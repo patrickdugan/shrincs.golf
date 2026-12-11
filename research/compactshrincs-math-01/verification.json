@@ -1,0 +1,19 @@
+{
+  "deterministic_artifacts_compared": 4,
+  "exact_replay": {
+    "candidate_rows": 34,
+    "frontier_points": 281,
+    "hard_bound_rows": 5,
+    "independent_dp_checks": 315,
+    "rank_witnesses": 5
+  },
+  "lean": {
+    "source_sha256": "b4ef2583144f8c84a5af9036988c4f80c4f5b4188200a6c8b7cb63c710df6312",
+    "status": "PASS",
+    "theorem_declarations": 23,
+    "version": "Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)"
+  },
+  "python_tests": 15,
+  "scope": "encoding mathematics and finite-model tests; signature security remains open",
+  "status": "PASS"
+}
