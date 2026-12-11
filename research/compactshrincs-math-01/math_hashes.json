@@ -1,0 +1,8 @@
+{
+  "candidate_table.csv": "ed456a59fc624620bb29f264bee0d6e8c7e3556f58bde28f0eee0d152563644c",
+  "compact_wots.py": "67d8dd9441da0dd53087d0f114d145cd1020f1d889fb4199169f2205871aeae3",
+  "frontier.csv": "05fd820f4c31ac033d37d1bdb372d5801717eee5d7dfcd3f2b65fec1c8d70370",
+  "receipt.json": "17c8c94b88aad5205e33f3ed063c85a1329b0654b1edf0e79520ae1475cbd768",
+  "run_math.py": "217da9013b6ea450b7120171bea50adec78a55b2ce59079ca9042d29a88b698e",
+  "test_compact_wots.py": "409527da8f9c4cdbcc10c16f98b87a7d8830d3f454ba995f8816f2c539cbb4b3"
+}

@@ -1,0 +1,9 @@
+{
+  "archive_bytes": 216476,
+  "archive_sha256": "ec78bc7c651a7e6470efb75351eed88365b057c2960dcbf791b47996760959bb",
+  "exit_code": 0,
+  "extracted_archive_full_replay": "PASS",
+  "independent_dp_checks": 315,
+  "lean_theorems": 23,
+  "python_tests": 15
+}

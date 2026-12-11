@@ -1,0 +1,17 @@
+command: "$LEAN_BIN" research/compactshrincs-math-01/CompactWots.lean
+Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)
+'CompactWots.baseline_formula_evaluation' does not depend on any axioms
+'CompactWots.compact_formula_evaluation' does not depend on any axioms
+'CompactWots.golf_formula_evaluation' does not depend on any axioms
+'CompactWots.radix64_formula_evaluation' does not depend on any axioms
+'CompactWots.compact_capacity_at_least_baseline' does not depend on any axioms
+'CompactWots.compact_grinding_at_most_66' does not depend on any axioms
+'CompactWots.constant_sum_antichain' depends on axioms: [propext, Quot.sound]
+'CompactWots.decoder_partition' depends on axioms: [propext, Quot.sound]
+'CompactWots.decoder_capacity' depends on axioms: [propext, Quot.sound]
+'CompactWots.threshold_fiber' depends on axioms: [propext, Quot.sound]
+'CompactWots.threshold_capacity_exact' depends on axioms: [propext, Quot.sound]
+'CompactWots.wire_20_16_slots' does not depend on any axioms
+elapsed_s=0.600586
+max_rss_kib=814808
+exit=0
