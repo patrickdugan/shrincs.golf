@@ -1,0 +1,154 @@
+{
+  "study": "SHRINCS-FRAMEUP-02",
+  "title": "Certify coverage or reject the 2,748-byte tapered ring",
+  "source_pins": {
+    "contest_repo": "Layr-Labs/shrincs.golf",
+    "contest_commit": "77365c73668d2ae7288bb1b7112b69157738baad",
+    "upstream_ring_repo": "bramcohen/layered-ring-hash-signatures",
+    "upstream_ring_commit": "f879f214997e0a8a33397d1c5a510745e28b4f25"
+  },
+  "contest_contract": {
+    "submission_dir_modified": false,
+    "rv64im_image_built": false,
+    "lean_contest_acceptance_proof": false,
+    "research_root": "research/shrincs-frameup-02"
+  },
+  "verdicts": {
+    "exact_frameup_01_candidate": {
+      "status": "REJECTED",
+      "parameters": {
+        "sig_bytes": 2748,
+        "ht_chains": 85,
+        "N": [512, 992, 512, 412],
+        "L": [20, 22, 21, 22],
+        "w": [66, 43, 54, 43],
+        "V": [512, 397, 441, 397],
+        "auth0_hi": [156, 158, 182, 158],
+        "auth_top_hi": 4757,
+        "HMSG_T": 59526,
+        "ring_shift_s": 0,
+        "ring_X0": 1
+      },
+      "rejection_reasons": [
+        "Seam diamond counterexample: repeating X_0 = 1 after Layer 9 step 2^0 = 1 creates a deterministic 2,053x worst-case rejoin spike (1,026.5x vs 1/2m) and -0.897172 bits exact loss at q=18, collapsing adaptive Bs > 1.09.",
+        "Zero proof-slack margin at HMSG_T = 59,526: fails unsplit (Bs = 1.16967 > 1.0), razor-thin (~0.9966 calibrated) with PathLe split at 1.0024x, and fails even with PathLe split under a conservative 1.05x scalar envelope (Bs = 1.01086 > 1.0)."
+      ]
+    },
+    "repaired_2748_candidate": {
+      "status": "QUANTITATIVELY_VIABLE_NOT_YET_LEAN_CERTIFIED",
+      "parameters": {
+        "sig_bytes": 2748,
+        "wire_bits": 21982.430,
+        "wire_spare_bits": 1.570,
+        "ht_chains": 85,
+        "N": [512, 992, 512, 412],
+        "L": [20, 22, 21, 22],
+        "w": [66, 43, 54, 43],
+        "V": [512, 397, 441, 397],
+        "auth0_hi": [156, 158, 182, 158],
+        "auth_top_hi": 4757,
+        "HMSG_T": 108200,
+        "ring_shift_s": 1,
+        "ring_X0": 1027,
+        "digest_global_scan_cap_calls": 33554432,
+        "digest_global_scan_cap_log2": 25
+      },
+      "fts_and_verify_counts": {
+        "fts_build": 602460,
+        "fts_verify": 464,
+        "whole_worst_route_verify": 2254,
+        "universal_verify_cap": 2254,
+        "verify_cap_numerator_slack": 412
+      },
+      "gate1_exact_metrics": {
+        "reduced_graph_dp_vs_bruteforce_passed": "300/300",
+        "q18_prefix_mass_n10_ge_4": 4.98614259e-11,
+        "q18_n10_ge_4_continuation": 2.343361e-37,
+        "q18_untruncated_nmax_loss_bits": -0.0018,
+        "poisson_untruncated_nmax_loss_bits": -0.0016,
+        "seam_s0_loss_q18_bits": -0.897172,
+        "seam_s1_worst_rejoin_mult_1_over_m": 2.0,
+        "s1_exact_cooldown_zero_layers": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+        "s1_exact_cooldown_wrap_layer_10_mult": 2.0,
+        "s1_exact_cooldown_tail_ge_11_mult": 1.0,
+        "q18_exact_K1_bits": 108.603197,
+        "q18_exact_K2_bits": 133.305962,
+        "strong_tier_Zm": 107129273333,
+        "strong_tier_lambda": 10.262609,
+        "strong_tier_muLo_q1_28_bits": 112.133085,
+        "strong_tier_muHi_q29_35_bits": 122.073572,
+        "strong_tier_mu_tot_bits": 112.131617,
+        "strong_tier_E_pathCov_sq_bits": 136.974767,
+        "strong_tier_unsplit_diag_dg_bits": 223.6154,
+        "weak_tier_Zw": 105823927793,
+        "weak_tier_lambda": 10.389189,
+        "weak_tier_mu_tot_bits": 112.019490,
+        "weak_tier_unsplit_diag_dg_bits": 223.4819,
+        "max_offdiag_PairLe_ratio_to_diag": 0.0002,
+        "adaptive_Bs_1p0024x_unsplit_108200": 0.99284,
+        "adaptive_Bs_1p0024x_split_108200": 0.96266,
+        "adaptive_Bs_1p05x_split_108200": 0.96727,
+        "adaptive_Bs_1p15x_split_108200": 0.99262,
+        "adaptive_Bs_2p0x_scalar_pois_bits": 106.521
+      },
+      "gate2_signing_and_machine_metrics": {
+        "wots_CT": [56991, 56181, 48784, 56181],
+        "wots_CR": [753676, 908293, 953829, 1342694],
+        "wots_q_skip_per_1e7": [41277, 139025, 73541, 139025],
+        "ht_tree_build_calls": [667262, 919830, 571518, 382025],
+        "wots_counter_geom_mgf_sum_calls": 240618.4,
+        "digest_geom_mgf_calls_59526": 65484.1,
+        "digest_geom_mgf_calls_108200": 130439.7,
+        "remaining_for_ht_match_at_108200": 164427.8,
+        "single_24bit_scan_fail_log2_108200": -223.70,
+        "two_scan_25bit_cap_fail_log2_108200": -447.40,
+        "all_message_union_bound_log2_108200": -191.40,
+        "worst_case_25bit_cap_cycles_approx": 5000000000,
+        "cycle_limit_2_pow_36_fraction": 0.073,
+        "dp_w0_66_required_prepad_bytes": 528,
+        "dp_w0_66_max_entry": 10228984817673116,
+        "dp_w0_66_max_entry_bits": 54,
+        "dp_distinct_tables_required": 3
+      },
+      "formalization_blocker": "Must formalize multi-block exposure-closure dominance (<= 1.15x effective off-route arrival rate via the 9-layer exact 0x cooldown + sound combination firewall) and canonical strong-unforgeability encodings in Lean 4 before building RV64IM signer/verifier."
+    },
+    "independent_fourth_moment_task": {
+      "status": "COMPLETE_AND_LEAN_KERNEL_VERIFIED",
+      "finite_space_exact_checks": "18/18",
+      "bipartite_C4_term_preserved": true,
+      "old_tail_cells_reproduced": "958/958",
+      "tail_cells_strictly_tightened": "958/958",
+      "total_v7_cells": 1038,
+      "old_R0": 20361108267007854441,
+      "old_R": 24227536101205557446,
+      "old_X0": 32834,
+      "new_R0": 20359176347106778202,
+      "new_R": 24225237323627531222,
+      "new_X0": 32802,
+      "delta_X0": -32,
+      "v7_fourth_sha256": "705a7289d02746195acc78b814a878def453a402899ca46d80d28f3c6fc1470d",
+      "lean_receipts": {
+        "PairFourthMoment.lean": {
+          "command": "lake env lean research/shrincs-frameup-02/PairFourthMoment.lean",
+          "exit_code": 0,
+          "wall_time_seconds": 42.827,
+          "axioms": {
+            "ShrincsGolfCandidate.Match.FourthMoment.cnt_fourth": ["propext", "Classical.choice", "Quot.sound"],
+            "ShrincsGolfCandidate.Match.FourthMoment.markov4": ["propext", "Classical.choice", "Quot.sound"],
+            "ShrincsGolfCandidate.Match.FourthMoment.cheb4_ok": ["propext", "Classical.choice", "Quot.sound"]
+          }
+        },
+        "Unsent60V7Fourth.lean": {
+          "command": "lake env lean research/shrincs-frameup-02/Unsent60V7Fourth.lean",
+          "exit_code": 0,
+          "wall_time_seconds": 238.843,
+          "axioms": {
+            "ShrincsGolfCandidate.Match.FourthMomentV7.c7_fourth": ["propext"],
+            "ShrincsGolfCandidate.Match.FourthMomentV7.j0_fourth": ["propext"],
+            "ShrincsGolfCandidate.Match.FourthMomentV7.pays0_fourth": ["propext"]
+          }
+        }
+      }
+    }
+  }
+}

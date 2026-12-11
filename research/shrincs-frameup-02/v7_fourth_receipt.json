@@ -1,0 +1,13 @@
+{
+  "old_tail_cells_matched": 958,
+  "total_cells": 1038,
+  "tail_cells_strictly_tightened": 958,
+  "old_R0": 20361108267007854441,
+  "old_R": 24227536101205557446,
+  "old_X0": 32834,
+  "new_R0": 20359176347106778202,
+  "new_R": 24225237323627531222,
+  "new_X0": 32802,
+  "delta_X0": -32,
+  "v7_fourth_sha256": "705a7289d02746195acc78b814a878def453a402899ca46d80d28f3c6fc1470d"
+}
