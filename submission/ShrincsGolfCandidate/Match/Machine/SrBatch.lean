@@ -81,7 +81,7 @@ theorem MoreI.read {n : Nat} {b : Nat} {X Y es : List PEnt} {s : Nat} (h : MoreI
 theorem MoreI.mono {n nx ny nx' ny' : Nat} {es : List PEnt} {s : Nat} {q : List (Nat × Nat)} (h : MoreI n nx ny es s q) (hx : nx ≤ nx') (hy : ny ≤ ny') :
     MoreI n nx' ny' es s q := ⟨h.len, h.nodup, fun p hp => by have := h.rng p hp; omega⟩
 
-/-- Steps that `m2_more` still makes, at most: the fuel of `moreP`. -/
+/-- SafeSteps that `m2_more` still makes, at most: the fuel of `moreP`. -/
 def left (n nx ny : Nat) (es : List PEnt) (s : Nat) : Nat := (n - es.length) + (nx + ny - s)
 
 /-! ### Known pairs: `MS_HL`, `MS_HN`, `MS_MARK` -/

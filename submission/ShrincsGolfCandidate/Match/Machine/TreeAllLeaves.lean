@@ -24,8 +24,8 @@ include C hT
 /-- Leaf `i`, from `tr_have` to the next round. -/
 theorem leaf_step (co : List Nat) (cb : Word) (hcb : cb = ADDR_COEF_A ∨ cb = ADDR_COEF_B) (i : Nat) (xs : List (Node × List Node)) (t : MachineState)
     (hi : i < htN l) (I : LeavesInv F l tree H M pr op opn s i xs t) (hpc : t.pc = T.ht_tree + 0x84#64) (h23 : t.getReg .x23 = cb) (hco : CoefAt t cb co) :
-    SimRun image t (leaf1M l tree pre ds co i) 39038 (fun u a c => u.pc = T.ht_tree + (if i + 1 < htN l then 0x50#64 else 0x118#64) ∧
-      LeavesInv F l tree H M pr op opn s (i + 1) (xs ++ [a]) u ∧ u.getReg .x23 = cb ∧ CoefAt u cb co ∧ Cost c 45538 (htL l * (htW l - 1) + 2)) := by
+    SimRun image t (leaf1M l tree pre ds co i) 41138 (fun u a c => u.pc = T.ht_tree + (if i + 1 < htN l then 0x50#64 else 0x110#64) ∧
+      LeavesInv F l tree H M pr op opn s (i + 1) (xs ++ [a]) u ∧ u.getReg .x23 = cb ∧ CoefAt u cb co ∧ Cost c 48538 (htL l * (htW l - 1) + 2)) := by
   have hN := htN_bd C.hl
   have hb := leafSlot_bd C.hl hi
   have hoR := opR_bd C.hl opn
@@ -44,7 +44,7 @@ theorem leaf_step (co : List Nat) (cb : Word) (hcb : cb = ADDR_COEF_A ∨ cb = A
       · exact Or.inr ⟨e1, e2, rfl, ho⟩
     · exact Or.inl (if_neg ho)
   generalize (if opn = some i then opR l opn else (0, 0)) = iR at m1 hiR
-  have kR : ∀ r ∈ [Reg.x2, .x8, .x9, .x18, .x19, .x20, .x21, .x22], r ∉ callerClob := by decide
+  have kR : ∀ r ∈ [Reg.x2, .x3, .x8, .x9, .x18, .x19, .x20, .x21, .x22], r ∉ callerClob := by decide
   have mem1 : MemEqOutside (treeW F l H opn) s t1 := fun b hb => by
     rw [m1 b, I.mem b hb]
     simp only [treeW] at hb; rngs at hb ⊢
@@ -82,7 +82,7 @@ theorem leaf_step (co : List Nat) (cb : Word) (hcb : cb = ADDR_COEF_A ∨ cb = A
   refine ⟨26, 26, t5, le_rfl, Steps.of_eq (((a2.trans a3).trans a4).trans a5) rfl rfl, p5, ?_, (R5 _ (by decide)).trans h23, ?_,
     cost_mono (cost_add c1 (cost_steps _ _)) (by omega) (by omega)⟩
   · have S := I.regs
-    refine ⟨⟨(R5 _ (by decide)).trans S.r2, (R5 _ (by decide)).trans S.r8, (R5 _ (by decide)).trans S.r9, (R5 _ (by decide)).trans S.r18,
+    refine ⟨⟨(R5 _ (by decide)).trans S.r2, (R5 _ (by decide)).trans S.r3, (R5 _ (by decide)).trans S.r8, (R5 _ (by decide)).trans S.r9, (R5 _ (by decide)).trans S.r18,
       (R5 _ (by decide)).trans S.r19, (R5 _ (by decide)).trans S.r20, (R5 _ (by decide)).trans S.r21, z22⟩,
       I.keep.trans R5 (fun _ h => h) (by decide), fun b hb' => ?_, fun p hp => ?_, ?_, by simp [hlen], ?_, fun j hj => ?_, fun lf hlf hj c hc => ?_⟩
     · have hb'' := hb'
@@ -143,7 +143,7 @@ theorem group_head (g : Nat) (xs : List (Node × List Node)) (t : MachineState) 
   have keepI : ∀ u : MachineState, RegsPreserved (.x23 :: callerClob) t u →
       MemEqOutside [(0x1000, 0x1040), (0x4000, 0x40a0), (0x4100, 0x4228), (F - 160, F)] t u → LeavesInv F l tree H M pr op opn s (4 * g) xs u := by
     intro u hr hm
-    have K : ∀ b : Word, (0x19c0 ≤ b.toNat ∧ b.toNat < 0x4000 ∨ 0x4228 ≤ b.toNat) → (b.toNat < F - 160 ∨ F ≤ b.toNat) → u.getMem b = t.getMem b :=
+    have K : ∀ b : Word, (0x1780 ≤ b.toNat ∧ b.toNat < 0x3600 ∨ 0x38d0 ≤ b.toNat ∧ b.toNat < 0x4000 ∨ 0x4228 ≤ b.toNat) → (b.toNat < F - 160 ∨ F ≤ b.toNat) → u.getMem b = t.getMem b :=
       fun b h1 h2 => hm b (by rngs; omega)
     refine ⟨I.regs.keep hr (by decide), I.keep.trans hr (fun _ h => h) (by decide), fun b hb => ?_, fun p hp => ?_, ?_, I.len, I.lt, fun j hj => ?_, fun lf hlf hj c hc => ?_⟩
     · have hb'' := hb
@@ -193,7 +193,7 @@ theorem group_head (g : Nat) (xs : List (Node × List Node)) (t : MachineState) 
     have I4 := keepI t4 R4 (fun b _ => M4 b)
     have sp4 : (t4.getReg .x2).toNat = F := by rw [I4.regs.r2, BitVec.toNat_ofNat]; omega
     have run := coefs_spec hT.field t4 p4 seed l tree g ADDR_COEF_A C.hl (by unfold nGrps; omega) (Or.inl rfl)
-      ⟨by rw [sp4]; exact hF8, by rw [sp4]; omega, by rw [sp4]; omega⟩ (C.still I4.mem).2.1 ((k4 _ (by decide)).trans x10) ((k4 _ (by decide)).trans x11)
+      ⟨by rw [sp4]; exact hF8, by rw [sp4]; omega, by rw [sp4]; omega⟩ I4.regs.r3 (C.still I4.mem).2.1 ((k4 _ (by decide)).trans x10) ((k4 _ (by decide)).trans x11)
       ((k4 _ (by decide)).trans ((r3 _ (by decide)).trans x12)) ((k4 _ (by decide)).trans x13) ((k4 _ (by decide)).trans x14)
     refine steps_run (((a1.trans a2).trans a3).trans a4) (run.conseq (m₂ := 32000) le_rfl ?_) (by decide)
     rintro u co c ⟨⟨q1, q2, q3⟩, q4, _, q6⟩ _
@@ -207,21 +207,21 @@ theorem group_head (g : Nat) (xs : List (Node × List Node)) (t : MachineState) 
 /-- One group of up to four leaves. -/
 theorem group_step (g : Nat) (xs : List (Node × List Node)) (t : MachineState) (hg : 4 * g < htN l) (I : LeavesInv F l tree H M pr op opn s (4 * g) xs t)
     (hpc : t.pc = T.ht_tree + 0x50#64) :
-    SimRun image t (coM seed l tree pre g >>= fun co => seqM (fun j => leaf1M l tree pre ds co (4 * g + j)) (grpLeaves l g) 0) 188173 (fun u ys c =>
-      u.pc = T.ht_tree + (if 4 * g + grpLeaves l g < htN l then 0x50#64 else 0x118#64) ∧ LeavesInv F l tree H M pr op opn s (4 * g + grpLeaves l g) (xs ++ ys) u ∧
-      Cost c 214173 (4 * (htL l * (htW l - 1) + 2) + 5)) := by
+    SimRun image t (coM seed l tree pre g >>= fun co => seqM (fun j => leaf1M l tree pre ds co (4 * g + j)) (grpLeaves l g) 0) 196573 (fun u ys c =>
+      u.pc = T.ht_tree + (if 4 * g + grpLeaves l g < htN l then 0x50#64 else 0x110#64) ∧ LeavesInv F l tree H M pr op opn s (4 * g + grpLeaves l g) (xs ++ ys) u ∧
+      Cost c 226173 (4 * (htL l * (htW l - 1) + 2) + 5)) := by
   have hgl : grpLeaves l g = min 4 (htN l - 4 * g) := rfl
-  refine (VfCommonHelpers.SimRun.bind_flat (m₂ := 4 * 39040) (group_head hT C g xs t hg I hpc) ?_).conseq (by decide) (fun _ _ _ h _ => h)
+  refine (VfCommonHelpers.SimRun.bind_flat (m₂ := 4 * 41140) (group_head hT C g xs t hg I hpc) ?_).conseq (by decide) (fun _ _ _ h _ => h)
   rintro t1 co c1 ⟨p1, I1, ⟨cb, hcb, h23, hco⟩, hc1⟩ _
-  have loop := seqM_run (image := image) (f := fun j => leaf1M l tree pre ds co (4 * g + j)) (n := grpLeaves l g) (m := 39040) (K := 45540) (B := htL l * (htW l - 1) + 2)
-    (I := fun j ys u => u.pc = T.ht_tree + (if j < grpLeaves l g then 0x84#64 else if 4 * g + j < htN l then 0x50#64 else 0x118#64) ∧
+  have loop := seqM_run (image := image) (f := fun j => leaf1M l tree pre ds co (4 * g + j)) (n := grpLeaves l g) (m := 41140) (K := 48540) (B := htL l * (htW l - 1) + 2)
+    (I := fun j ys u => u.pc = T.ht_tree + (if j < grpLeaves l g then 0x84#64 else if 4 * g + j < htN l then 0x50#64 else 0x110#64) ∧
       LeavesInv F l tree H M pr op opn s (4 * g + j) (xs ++ ys) u ∧ u.getReg .x23 = cb ∧ CoefAt u cb co) ?_
     (grpLeaves l g) 0 [] t1 (by omega) ⟨by rw [p1, if_pos (by omega)], by rwa [List.append_nil], h23, hco⟩
-  · have hb1 : grpLeaves l g * 39040 ≤ 4 * 39040 := Nat.mul_le_mul_right _ (by omega)
+  · have hb1 : grpLeaves l g * 41140 ≤ 4 * 41140 := Nat.mul_le_mul_right _ (by omega)
     refine loop.conseq hb1 ?_
     rintro u ys c ⟨⟨q1, q2, _, _⟩, hc⟩ _
     rw [if_neg (by omega)] at q1
-    have hb2 : grpLeaves l g * 45540 ≤ 4 * 45540 := Nat.mul_le_mul_right _ (by omega)
+    have hb2 : grpLeaves l g * 48540 ≤ 4 * 48540 := Nat.mul_le_mul_right _ (by omega)
     have hb3 : grpLeaves l g * (htL l * (htW l - 1) + 2) ≤ 4 * (htL l * (htW l - 1) + 2) := Nat.mul_le_mul_right _ (by omega)
     exact ⟨q1, by simpa using q2, cost_mono (cost_add hc1 hc) (by omega) (by omega)⟩
   · rintro j ys u hj ⟨q1, q2, q3, q4⟩
@@ -241,8 +241,8 @@ theorem group_step (g : Nat) (xs : List (Node × List Node)) (t : MachineState) 
     · exact ⟨0, 0, v, by decide, Steps.refl _, ⟨by rw [e1, if_neg hj']; rfl, e2, e3, e4⟩, cost_mono (cost_add e5 (cost_steps _ _)) (by omega) (by omega)⟩
 
 theorem leaves_run (t : MachineState) (I : LeavesInv F l tree H M pr op opn s 0 [] t) (hpc : t.pc = T.ht_tree + 0x50#64) :
-    SimRun image t (htLeavesM seed l tree pre ds) (nGrps l * 188173) (fun u xs c => u.pc = T.ht_tree + 0x118#64 ∧
-      LeavesInv F l tree H M pr op opn s (htN l) xs u ∧ Cost c (nGrps l * 214173) (nGrps l * (4 * (htL l * (htW l - 1) + 2) + 5))) := by
+    SimRun image t (htLeavesM seed l tree pre ds) (nGrps l * 196573) (fun u xs c => u.pc = T.ht_tree + 0x110#64 ∧
+      LeavesInv F l tree H M pr op opn s (htN l) xs u ∧ Cost c (nGrps l * 226173) (nGrps l * (4 * (htL l * (htW l - 1) + 2) + 5))) := by
   have e : htLeavesM seed l tree pre ds = List.flatten <$> seqM (fun g => coM seed l tree pre g >>= fun co =>
       seqM (fun j => leaf1M l tree pre ds co (4 * g + j)) (grpLeaves l g) 0) (nGrps l) 0 := by
     rw [map_eq_bind_pure_comp]
@@ -255,9 +255,9 @@ theorem leaves_run (t : MachineState) (I : LeavesInv F l tree H M pr op opn s 0 
       split_ifs <;> rfl
   have hN0 : 0 < htN l := by rcases layer_cases C.hl with h | h | h | h <;> rw [h] <;> decide
   have hgn : nGrps l = (htN l + 3) / 4 := rfl
-  have loop := seqM_run (image := image) (n := nGrps l) (m := 188173) (K := 214173) (B := 4 * (htL l * (htW l - 1) + 2) + 5)
+  have loop := seqM_run (image := image) (n := nGrps l) (m := 196573) (K := 226173) (B := 4 * (htL l * (htW l - 1) + 2) + 5)
     (f := fun g => coM seed l tree pre g >>= fun co => seqM (fun j => leaf1M l tree pre ds co (4 * g + j)) (grpLeaves l g) 0)
-    (I := fun g xss u => u.pc = T.ht_tree + (if 4 * g < htN l then 0x50#64 else 0x118#64) ∧ LeavesInv F l tree H M pr op opn s (min (4 * g) (htN l)) xss.flatten u) ?_
+    (I := fun g xss u => u.pc = T.ht_tree + (if 4 * g < htN l then 0x50#64 else 0x110#64) ∧ LeavesInv F l tree H M pr op opn s (min (4 * g) (htN l)) xss.flatten u) ?_
     (nGrps l) 0 [] t (by omega) ⟨by rw [hpc, if_pos (by omega)], by rw [Nat.mul_zero, Nat.zero_min]; exact I⟩
   · rw [e]
     refine (loop.map List.flatten).conseq le_rfl ?_

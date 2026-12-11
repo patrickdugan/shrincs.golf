@@ -15,14 +15,14 @@ open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
 open ShrincsGolfCandidate.S2795 ShrincsGolfCandidate.S2795.Wire
 open ShrincsGolfCandidate.S2795.Scheme (hQuery)
 open ShrincsGolfCandidate.M167_2832.Machine.Rv
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.LeafHashSpecs ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.Specs
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.LeafHashSpecs ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.Specs
 
 set_option maxRecDepth 8000
 
 /-- `m2_lists` to `m2_next`: node `i` has the entries `es` in memory (`s9` of them), the first `nF` are its complete list, the parent has read `rd`; `MS_ES` holds the `s10` used entries `out`.
 Only the frame words 112 to 143, the work arrays from `MS_SA` on, the entries and the usable buckets of `i` change. -/
 def TailStmt (image : Image) (b : Word) : Prop :=
-  ∀ (T : Tab) (i rd nF : Nat) (es : List PEnt) (out : List Nat) (s : MachineState), TabOK T → Env T s → T.Nd i → s.pc = ad b 271 → AtN T s i → MarkZ s →
+  ∀ (T : Tab) (i rd nF : Nat) (es : List PEnt) (out : List Nat) (s : MachineState), TabOK T → Env T s → T.Nd i → s.pc = ad b 251 → AtN T s i → MarkZ s →
     s.getReg .x25 = BitVec.ofNat 64 es.length → s.getReg .x26 = BitVec.ofNat 64 out.length → NodeL T s i rd es → s.getMem (BitVec.ofNat 64 (Tab.sa i + 8)) = BitVec.ofNat 64 nF →
     rd ≤ nF → nF ≤ es.length → es.length ≤ 17408 → Arr s aES out → out.length ≤ 9216 → (∀ j ∈ out, j < es.length) → out.Nodup →
     ∃ t, Run image s t (tailC es.length out.length + 3 * zW T i) ∧ PostB T b i (fun j => j = i) s t rd es nF (loneP es out) ∧
@@ -40,7 +40,7 @@ theorem Run.mn {s t : MachineState} {K K' : Nat} (h : Run image s t K) (hK : K �
   obtain ⟨n, k, a1, a2, a3⟩ := h
   exact ⟨n, k, a1, by omega, a3⟩
 theorem Stp.toRun {n p : Nat} {cl : List Reg} {s t : MachineState} (h : Stp image b n p cl s t) : Run image s t n := ⟨n, n, le_rfl, le_rfl, h.run⟩
-theorem Run.one {s t : MachineState} (h : Steps image s 1 1 t) : Run image s t 1 := ⟨1, 1, le_rfl, le_rfl, h⟩
+theorem Run.one {s t : MachineState} (h : SafeSteps image s 1 1 t) : Run image s t 1 := ⟨1, 1, le_rfl, le_rfl, h⟩
 
 /-- All that the second phase at a nonce node writes. -/
 abbrev FrN (T : Tab) (i : Nat) : List (Nat × Nat) :=
@@ -54,7 +54,7 @@ theorem out_mono {rs rs' : List (Nat × Nat)} {s t : MachineState} (h : MemEqOut
     · have := ha r' h1; omega
 
 theorem env_frN (hT : TabOK T) {i : Nat} (hi : T.Nd i) {s t : MachineState} (h : MemEqOutside (FrN T i) s t) (e : Env T s)
-    (hr : ∀ r ∈ [Reg.x2, .x18, .x19, .x20, .x21, .x22, .x23], t.getReg r = s.getReg r) : Env T t :=
+    (hr : ∀ r ∈ [Reg.x2, .x3, .x18, .x19, .x20, .x21, .x22, .x23], t.getReg r = s.getReg r) : Env T t :=
   Z.Env.frameP hT e hr fun a ha h1 h2 => Z.outN h ha (by
     have h3 := hT.eb i hi
     have h4 := hT.ub i hi
@@ -159,7 +159,7 @@ theorem lone_snoc {es : List PEnt} (d : List Nat) {j : Nat} (hj : j < es.length)
 
 /-- Before the next used entry; `d`: entries done. `s0`: the state before the loop. -/
 structure UI (T : Tab) (b : Word) (i β : Nat) (es : List PEnt) (out : List Nat) (s0 s : MachineState) (d : List Nat) : Prop where
-  pc : s.pc = ad b 292
+  pc : s.pc = ad b 272
   x11 : s.getReg .x11 = BitVec.ofNat 64 (aES + 8 * d.length)
   regs : RegsPreserved [.x1, .x5, .x6, .x7, .x10, .x11, .x28, .x29, .x30] s0 s
   ents : EntsAt s (T.eb i) es
@@ -193,7 +193,7 @@ theorem shr48 (w : Word) : w >>> 48 = 0#64 ↔ w.toNat / 2 ^ 48 % 2 ^ 16 = 0 := 
 
 open Classical in
 theorem use_step (hc : SrAt image b) (hT : TabOK T) (hL : LinkSpecB image b T) {i β : Nat} {es : List PEnt} {out : List Nat} {s0 s : MachineState} {d r : List Nat} {j : Nat}
-    (C : UC T i β es out s0) (h : UI T b i β es out s0 s d) (ho : out = d ++ j :: r) : ∃ t, Run image s t 42 ∧ UI T b i β es out s0 t (d ++ [j]) := by
+    (C : UC T i β es out s0) (h : UI T b i β es out s0 s d) (ho : out = d ++ j :: r) : ∃ t, Run image s t 43 ∧ UI T b i β es out s0 t (d ++ [j]) := by
   have hM : MEMORY_BYTES = 2 ^ 24 := rfl
   have hES : aES = 0x128000 := rfl
   have e0 := hT.eb i C.nd
@@ -215,16 +215,16 @@ theorem use_step (hc : SrAt image b) (hT : TabOK T) (hL : LinkSpecB image b T) {
     congr 1
     simp only [ho]; rw [List.getElem_append_right le_rfl]; simp
   have k : ∀ r ∉ [Reg.x1, .x5, .x6, .x7, .x10, .x11, .x28, .x29, .x30], s.getReg r = s0.getReg r := h.regs
-  have ew : s.getReg .x13 + ((((s.getMem (s.getReg .x11)) <<< 1) + s.getMem (s.getReg .x11)) <<< 3) + 16#64 = BitVec.ofNat 64 (T.eb i + 24 * j + 16) := by
-    rw [w10, t24, k _ (by decide), C.x13, ad8, ad8]
+  have ew : s.getReg .x13 + s.getMem (s.getReg .x11) * 24#64 + 16#64 = BitVec.ofNat 64 (T.eb i + 24 * j + 16) := by
+    rw [w10, k _ (by decide), C.x13, show (24#64 : Word) = BitVec.ofNat 64 24 from rfl, ← BitVec.ofNat_mul, ad8, ad8]; congr 1; ring
   obtain ⟨s1, t1, m1⟩ := u292 hc.search s h.pc
   rw [h.x11, k .x12 (by decide), C.x12, tn (by omega), tn (by omega), if_pos (by omega)] at t1
   have k1 : ∀ r, s1.getReg r = s.getReg r := fun r => t1.regs r (by simp)
-  obtain ⟨s2, t2, -, a10, a11, m2⟩ := u293 hc.search s1 t1.pc (by simp only [k1, m1, ew]; exact ok (by omega) (by omega)) (by rw [k1, h.x11]; exact ok (by omega) (by omega))
-  simp only [k1, m1, ew] at t2 a10 a11
+  obtain ⟨s2, t2_st, t2_pc, t2_rg, -, a10, a11, m2⟩ := u293 hc.search s1 t1.pc (by simp only [k1, m1, ew]; exact ok (by omega) (by omega)) (by rw [k1, h.x11]; exact ok (by omega) (by omega) (Or.inl (by have : aES = 0x128000 := rfl; omega)))
+  simp only [k1, m1, ew] at t2_pc a10 a11
   rw [w10] at a10
   rw [h.x11, ad8] at a11
-  have K2 : RegsPreserved [.x5, .x10, .x11] s s2 := fun r hr => (t2.regs r hr).trans (k1 r)
+  have K2 : RegsPreserved [.x5, .x10, .x11] s s2 := fun r hr => (t2_rg r hr).trans (k1 r)
   have M2 : ∀ a, s2.getMem a = s.getMem a := fun a => (m2 a).trans (m1 a)
   have X11 : s2.getReg .x11 = BitVec.ofNat 64 (aES + 8 * (d ++ [j]).length) := by rw [a11]; congr 1; simp; ring
   have ef : ∀ f x, fld f s2 (T.eb i) x = fld f s (T.eb i) x := fun f x => by unfold fld lw; rw [M2]
@@ -233,16 +233,17 @@ theorem use_step (hc : SrAt image b) (hT : TabOK T) (hL : LinkSpecB image b T) {
   have regs2 : RegsPreserved [.x1, .x5, .x6, .x7, .x10, .x11, .x28, .x29, .x30] s0 s2 := h.regs.trans K2 (fun _ h => h) (by decide)
   have tw := h.us j hj hnd
   unfold fld lw at tw
-  rw [if_congr (shr48 _) rfl rfl, if_congr tw rfl rfl] at t2
+  rw [if_congr (shr48 _) rfl rfl, if_congr tw rfl rfl] at t2_pc
+  have R2 : Run image s1 s2 10 := ⟨7, 10, by omega, le_rfl, t2_st⟩
   by_cases c : Twin es j
   · -- a twin
-    rw [if_neg (not_not.mpr c)] at t2
-    refine ⟨s2, (t1.toRun.tr t2.toRun).mn (by omega), t2.pc, X11, regs2, ents2, fun x hx hn => ?_, ?_, fun x hx => (ef 32 x).trans (h.f32 x hx), fun a ha => (M2 a).trans (h.fr a ha)⟩
+    rw [if_neg (not_not.mpr c)] at t2_pc
+    refine ⟨s2, (t1.toRun.tr R2).mn (by omega), t2_pc, X11, regs2, ents2, fun x hx hn => ?_, ?_, fun x hx => (ef 32 x).trans (h.f32 x hx), fun a ha => (M2 a).trans (h.fr a ha)⟩
     · rw [ef]; exact h.us x hx fun h' => hn (List.mem_append_left _ h')
     · rw [lone_snoc d hj, if_pos c]; exact bk2
   · -- ms_link
-    rw [if_pos c] at t2
-    obtain ⟨s3, r3, q3, ra3, g3, m3⟩ := Z.callM hc 302 434 0x210000ef#32 _ rfl rfl (by decide) s2 t2.pc
+    rw [if_pos c] at t2_pc
+    obtain ⟨s3, r3, q3, ra3, g3, m3⟩ := Z.callM hc 280 408 _ _ rfl rfl (by decide) s2 t2_pc
     have M3 : ∀ a, s3.getMem a = s.getMem a := fun a => (m3 a).trans (M2 a)
     have k3 : ∀ r ∉ [Reg.x1, .x5, .x6, .x7, .x10, .x11, .x28, .x29, .x30], s3.getReg r = s0.getReg r :=
       (regs2.trans g3 (fun _ h => h) (by decide) : RegsPreserved [.x1, .x5, .x6, .x7, .x10, .x11, .x28, .x29, .x30] s0 s3)
@@ -255,11 +256,11 @@ theorem use_step (hc : SrAt image b) (hT : TabOK T) (hL : LinkSpecB image b T) {
       ((g3 _ (by decide)).trans a10) (EntsAt.congr (fun a _ _ => M3 _) h.ents) C.room hj (fun x hx => C.lt x (by rw [ho]; exact List.mem_append_left _ (ld x hx)))
       ((C.nodup.sublist (by rw [ho]; exact List.sublist_append_left _ _)).filter _) (fun hx => hnd (ld j hx)) ((ef3 48 j).trans ((h.us j hj hnd).mpr c))
       (fun x hx => ⟨(M3 _).trans (h.bk x hx).1, Chain.congr (fun k _ => ef3 48 k) (h.bk x hx).2⟩)
-    rw [ra3, adEven hc.search] at q4
+    rw [ra3, hc.search.even] at q4
     obtain ⟨s5, t5, m5⟩ := u303 hc.search s4 q4
     have k5 : ∀ r, s5.getReg r = s4.getReg r := fun r => t5.regs r (by simp)
     have ef5 : ∀ f x, fld f s5 (T.eb i) x = fld f s4 (T.eb i) x := fun f x => by unfold fld lw; rw [m5]
-    refine ⟨s5, ((((t1.toRun.tr t2.toRun).tr (Run.one r3)).tr r4).tr t5.toRun).mn (by omega), t5.pc, ?_, fun r hr => ?_, EntsAt.congr (fun a _ _ => m5 _) en4, fun x hx hn => ?_, ?_,
+    refine ⟨s5, ((((t1.toRun.tr R2).tr (Run.one r3)).tr r4).tr t5.toRun).mn (by omega), t5.pc, ?_, fun r hr => ?_, EntsAt.congr (fun a _ _ => m5 _) en4, fun x hx hn => ?_, ?_,
       fun x hx => ?_, fun a ha => ?_⟩
     · rw [k5, g4 _ (by decide), g3 _ (by decide)]; exact X11
     · rw [k5, g4 r (fun h => hr ((by decide : ∀ x ∈ [Reg.x5, .x6, .x7, .x10, .x28, .x29, .x30], x ∈ [Reg.x1, .x5, .x6, .x7, .x10, .x11, .x28, .x29, .x30]) r h)), k3 r hr]
@@ -274,8 +275,8 @@ theorem use_step (hc : SrAt image b) (hT : TabOK T) (hL : LinkSpecB image b T) {
       exact h.fr a ha
 
 theorem use_loop (hc : SrAt image b) (hT : TabOK T) (hL : LinkSpecB image b T) {i β : Nat} {es : List PEnt} {out : List Nat} {s0 : MachineState} (C : UC T i β es out s0) :
-    ∀ (r d : List Nat) (s : MachineState), UI T b i β es out s0 s d → out = d ++ r → ∃ t, Run image s t (42 * r.length) ∧ UI T b i β es out s0 t out
-  | [], d, s, h, ho => ⟨s, ⟨0, 0, le_rfl, Nat.zero_le _, Steps.refl s⟩, by rw [List.append_nil] at ho; rw [ho] at h ⊢; exact h⟩
+    ∀ (r d : List Nat) (s : MachineState), UI T b i β es out s0 s d → out = d ++ r → ∃ t, Run image s t (43 * r.length) ∧ UI T b i β es out s0 t out
+  | [], d, s, h, ho => ⟨s, ⟨0, 0, le_rfl, Nat.zero_le _, SafeSteps.refl s⟩, by rw [List.append_nil] at ho; rw [ho] at h ⊢; exact h⟩
   | j :: r, d, s, h, ho => by
     obtain ⟨t, r1, h1⟩ := use_step hc hT hL C h ho
     obtain ⟨u, r2, h2⟩ := use_loop hc hT hL C r (d ++ [j]) t h1 (by rw [ho]; simp)
@@ -284,14 +285,14 @@ theorem use_loop (hc : SrAt image b) (hT : TabOK T) (hL : LinkSpecB image b T) {
 /-! ### `m2_lists` to `m2_next` -/
 
 /-- The mask of the usable buckets: one bucket for a left child. -/
-theorem mask_spec (hc : SrAt image b) (hT : TabOK T) {i : Nat} (hi : T.Nd i) (s : MachineState) (e : Env T s) (hA : AtN T s i) (hpc : s.pc = ad b 273) :
-    ∃ t β, Run image s t 8 ∧ t.pc = ad b 278 ∧ β ≤ T.bt i ∧ β = (if i % 2 = 0 then 0 else T.bt i) ∧ t.getReg .x31 = BitVec.ofNat 64 (2 ^ β - 1) ∧ RegsPreserved [.x5, .x31] s t ∧
+theorem mask_spec (hc : SrAt image b) (hT : TabOK T) {i : Nat} (hi : T.Nd i) (s : MachineState) (e : Env T s) (hA : AtN T s i) (hpc : s.pc = ad b 253) :
+    ∃ t β, Run image s t 8 ∧ t.pc = ad b 258 ∧ β ≤ T.bt i ∧ β = (if i % 2 = 0 then 0 else T.bt i) ∧ t.getReg .x31 = BitVec.ofNat 64 (2 ^ β - 1) ∧ RegsPreserved [.x5, .x31] s t ∧
       ∀ a, t.getMem a = s.getMem a := by
   have hM : MEMORY_BYTES = 2 ^ 24 := rfl
   have hES : aES = 0x128000 := rfl
   have i2 := hi.2
   have t2 := hT.tip0.2
-  obtain ⟨s2, r2, p2, y31, g2, m2⟩ : ∃ s2, Run image s s2 3 ∧ s2.pc = ad b 276 ∧ s2.getReg .x31 = BitVec.ofNat 64 (2 ^ T.bt i - 1) ∧ RegsPreserved [.x31] s s2 ∧ ∀ a, s2.getMem a = s.getMem a := by
+  obtain ⟨s2, r2, p2, y31, g2, m2⟩ : ∃ s2, Run image s s2 3 ∧ s2.pc = ad b 256 ∧ s2.getReg .x31 = BitVec.ofNat 64 (2 ^ T.bt i - 1) ∧ RegsPreserved [.x31] s s2 ∧ ∀ a, s2.getMem a = s.getMem a := by
     obtain ⟨s1, t1, x31, m1⟩ := u273 hc.search s hpc
     rw [hA.1, e.s4, tn (by omega), tn (by omega)] at t1
     have hb := (hT.bt i hi).2.2
@@ -334,10 +335,10 @@ theorem tail_spec (hc : SrAt image b) (hL : ∀ T, TabOK T → LinkSpecB image b
   have hp0 : 0 < 2 ^ T.bt i := by positivity
   have hsa : 0x110000 ≤ Tab.sa i ∧ Tab.sa i + 32 ≤ 0x118000 := by unfold Tab.sa; omega
   -- ms_twins
-  obtain ⟨s1, r1, q1, ra1, g1, m1⟩ := Z.callM hc 271 495 0x380000ef#32 _ rfl rfl (by decide) s hpc
+  obtain ⟨s1, r1, q1, ra1, g1, m1⟩ := Z.callM hc 251 458 _ _ rfl rfl (by decide) s hpc
   have E1 : Env T s1 := Z.Env.frameP hT hE (fun r hr => g1 r (by revert r; decide)) fun a _ _ _ => m1 _
   obtain ⟨s2, n2, k2, l2, l2', r2, -, w2, q2, g2, o2⟩ := twins_spec hc hT E1 hi ⟨(g1 _ (by decide)).trans hA.1, (g1 _ (by decide)).trans hA.2⟩ q1 ((g1 _ (by decide)).trans r25) hr h17
-  rw [ra1, adEven hc.search] at q2
+  rw [ra1, hc.search.even] at q2
   simp only [m1] at w2
   have O2 : MemEqOutside [(T.F + 112, T.F + 144), (0x13a000, 0x17e000), (T.eb i, T.eb i + 24 * es.length)] s s2 := fun a ha => by
     have a1 := ha _ List.mem_cons_self
@@ -362,9 +363,9 @@ theorem tail_spec (hc : SrAt image b) (hL : ∀ T, TabOK T → LinkSpecB image b
     unfold fld lw at hu ⊢
     rw [h3]
     by_cases c : Twin es j
-    · rw [if_pos (hd.mpr c), BitVec.toNat_or, show tbit.toNat = 2 ^ 48 from rfl, or48 (by rcases hu with h | h <;> omega)]
+    · rw [if_pos (hd.mpr c), setTbit_eq_or_tbit _ (by rcases hu with h | h <;> omega), BitVec.toNat_or, show tbit.toNat = 2 ^ 48 from rfl, or48 (by rcases hu with h | h <;> omega)]
       refine ⟨by omega, ⟨fun h => by omega, fun h => absurd c h⟩⟩
-    · rw [if_neg (fun h => c (hd.mp h)), BitVec.or_zero]
+    · rw [if_neg (fun h => c (hd.mp h))]
       refine ⟨rfl, fun _ => c, fun _ => ?_⟩
       rcases hu with h | h
       · exact h
@@ -374,11 +375,11 @@ theorem tail_spec (hc : SrAt image b) (hL : ∀ T, TabOK T → LinkSpecB image b
     obtain ⟨⟨a0, a1, a2⟩, a3, a4⟩ := hN.ents j hj
     exact ⟨⟨(w2 j hj).1.trans a0, (w2 j hj).2.1.trans a1, a2⟩, by have := (lws j hj).1; omega, a4⟩
   -- ms_base
-  obtain ⟨s3, r3, q3, ra3, g3, m3⟩ := Z.callM hc 272 361 0x164000ef#32 _ rfl rfl (by decide) s2 q2
+  obtain ⟨s3, r3, q3, ra3, g3, m3⟩ := Z.callM hc 252 342 _ _ rfl rfl (by decide) s2 q2
   have G3 : RegsPreserved (.x1 :: leafClob) s s3 := G2.trans g3 (fun _ h => h) (by decide)
   have E3 : Env T s3 := Z.Env.frameP hT E2 (fun r hr => g3 r (by revert r; decide)) fun a _ _ _ => m3 _
   obtain ⟨s4, r4, x13, q4, g4, m4⟩ := base_spec hc hT E3 hi ⟨(G3 _ (by decide)).trans hA.1, (G3 _ (by decide)).trans hA.2⟩ q3
-  rw [ra3, adEven hc.search] at q4
+  rw [ra3, hc.search.even] at q4
   have G4 : RegsPreserved (.x1 :: leafClob) s s4 := G3.trans g4 (fun _ h => h) (by decide)
   have M4 : ∀ a, s4.getMem a = s2.getMem a := fun a => (m4 a).trans (m3 a)
   have E4 : Env T s4 := Z.Env.frameP hT E2 (fun r hr => (g4 r (by revert r; decide)).trans (g3 r (by revert r; decide))) fun a _ _ _ => M4 _
@@ -481,8 +482,8 @@ theorem tail_spec (hc : SrAt image b) (hL : ∀ T, TabOK T → LinkSpecB image b
 
 /-- `m2_nonce`: the nonces that are left. -/
 theorem nonce_loop (hc : SrAt image b) (hT : TabOK T) {i k x rd : Nat} (hi : T.Nd i) (hF : Fits T c (.tip T.R) i k x) :
-    ∀ (m : Nat) (s : MachineState) (es : List PEnt), es.length + m = T.R → s.pc = ad b 125 → Env T s → AtS T s i es.length → NodeL T s i rd es →
-    Amt image s (tipsP c k x m es) (77 * m + 1) fun u es' _ n => n = m ∧ es'.length = T.R ∧ u.pc = ad b 129 ∧ Env T u ∧ AtS T u i T.R ∧ NodeL T u i rd es' ∧ RegsPreserved allClob s u ∧
+    ∀ (m : Nat) (s : MachineState) (es : List PEnt), es.length + m = T.R → s.pc = ad b 121 → Env T s → AtS T s i es.length → NodeL T s i rd es →
+    Amt image s (tipsP c k x m es) (79 * m + 1) fun u es' _ n => n = m ∧ es'.length = T.R ∧ u.pc = ad b 125 ∧ Env T u ∧ AtS T u i T.R ∧ NodeL T u i rd es' ∧ RegsPreserved allClob s u ∧
       MemEqOutside (FrN T i) s u
   | 0, s, es, hm, hpc, hE, hA, hN => by
     have hR := hT.R
@@ -506,7 +507,7 @@ theorem nonce_loop (hc : SrAt image b) (hT : TabOK T) {i k x rd : Nat} (hi : T.N
     have hsa : 0x110000 ≤ Tab.sa i ∧ Tab.sa i + 32 ≤ 0x118000 := by unfold Tab.sa; omega
     obtain ⟨s1, t1, m1⟩ := u125 hc.search s hpc
     rw [hA.2.2, hE.s5, tn (by omega), tn (by omega), if_pos (by omega)] at t1
-    obtain ⟨s2, r2, q2, ra2, g2, m2⟩ := Z.callM hc 126 396 0x438000ef#32 _ rfl rfl (by decide) s1 t1.pc
+    obtain ⟨s2, r2, q2, ra2, g2, m2⟩ := Z.callM hc 122 374 _ _ rfl rfl (by decide) s1 t1.pc
     have G2 : RegsPreserved [.x1] s s2 := t1.regs.trans g2 (by decide) (fun _ h => h)
     have M2 : ∀ a, s2.getMem a = s.getMem a := fun a => (m2 a).trans (m1 a)
     have E2 : Env T s2 := Z.Env.frameP hT hE (fun r hr => G2 r (by revert r; decide)) fun a _ _ _ => M2 _
@@ -514,12 +515,12 @@ theorem nonce_loop (hc : SrAt image b) (hT : TabOK T) {i k x rd : Nat} (hi : T.N
     have et : tipsP c k x (m + 1) es = hQuery (c.ask k x es.length (T.inp i).1 (T.inp i).2) >>= fun a => tipsP c k x m (es ++ [⟨merkleNodeOf a, 0, 0⟩]) := by
       rw [tipsP, tipP, f4, bind_assoc]; simp only [pure_bind]
     rw [et]
-    refine (Amt.steps (k1 := 2) (K := 77 * m + 76) (t1.run.trans r2) le_rfl le_rfl (Amt.bind H (by omega) ?_)).mono (by omega) fun _ _ _ _ _ h => h
+    refine (Amt.steps (k1 := 2) (K := 79 * m + 78) (t1.run.trans r2) le_rfl le_rfl (Amt.bind H (by omega) ?_)).mono (by omega) fun _ _ _ _ _ h => h
     rintro s3 a k3 n3 hk3 ⟨hn3, q3, v10, v11, v12, g3, o3⟩
-    rw [ra2, adEven hc.search] at q3
+    rw [ra2, hc.search.even] at q3
     have far3 : ∀ y, y < MEMORY_BYTES → (0x1060 ≤ y ∧ y < T.F + 112) → s3.getMem (BitVec.ofNat 64 y) = s.getMem (BitVec.ofNat 64 y) := fun y hy h => (Z.outN o3 hy (by
       simp only [List.forall_mem_cons]; exact ⟨by omega, by omega, fun _ h => absurd h List.not_mem_nil⟩)).trans (M2 _)
-    obtain ⟨s4, r4, q4, ra4, g4, m4⟩ := Z.callM hc 127 420 0x494000ef#32 _ rfl rfl (by decide) s3 q3
+    obtain ⟨s4, r4, q4, ra4, g4, m4⟩ := Z.callM hc 123 395 _ _ rfl rfl (by decide) s3 q3
     have G4 : RegsPreserved (.x1 :: Z.hCl) s s4 := (G2.trans g3 (by decide) (by decide) : RegsPreserved (.x1 :: Z.hCl) s s3).trans g4 (fun _ h => h) (by decide)
     have E4 : Env T s4 := Z.Env.frameP hT E2 (fun r hr => by rw [G4 r (by revert r; decide), G2 r (by revert r; decide)]) fun y hy h _ => (m4 _).trans (Z.outN o3 hy (by
       unfold Scr at h; simp only [List.forall_mem_cons]; exact ⟨by omega, by omega, fun _ h => absurd h List.not_mem_nil⟩))
@@ -528,7 +529,7 @@ theorem nonce_loop (hc : SrAt image b) (hT : TabOK T) {i k x rd : Nat} (hi : T.N
     obtain ⟨s5, ⟨n5, k5, l5, l5', r5⟩, A5, -, N5, q5, g5, o5⟩ := append_spec hc hT s4 i rd es ⟨merkleNodeOf a, 0, 0⟩ q4 E4 hi
       ⟨⟨(G4 _ (by decide)).trans hA.1.1, (G4 _ (by decide)).trans hA.1.2⟩, (G4 _ (by decide)).trans hA.2.1, (G4 _ (by decide)).trans hA.2.2⟩ N4 (by omega)
       ((g4 _ (by decide)).trans v10) ((g4 _ (by decide)).trans v11) (merkle_hiBit_zero (inMerkle_merkleNodeOf a)) ((g4 _ (by decide)).trans v12) (by dsimp only; omega) (by dsimp only; omega)
-    rw [ra4, adEven hc.search] at q5
+    rw [ra4, hc.search.even] at q5
     obtain ⟨s6, t6, m6⟩ := u128 hc.search s5 q5
     have k6 : ∀ r, s6.getReg r = s5.getReg r := fun r => t6.regs r (by simp)
     have G6 : RegsPreserved allClob s s6 := fun r hr => by
@@ -547,8 +548,8 @@ theorem nonce_loop (hc : SrAt image b) (hT : TabOK T) {i k x rd : Nat} (hi : T.N
     have ll : (es ++ [(⟨merkleNodeOf a, 0, 0⟩ : PEnt)]).length = es.length + 1 := by simp
     have IH := nonce_loop hc hT hi ⟨f1, f2, rfl, f4, f5⟩ m s6 (es ++ [⟨merkleNodeOf a, 0, 0⟩]) (by omega) t6.pc E6
       ⟨⟨(k6 _).trans A5.1.1, (k6 _).trans A5.1.2⟩, (k6 _).trans A5.2.1, by rw [k6, A5.2.2, ll]⟩ (N5.congr (m6 _) (fun _ _ _ => m6 _) (fun _ _ _ => m6 _))
-    refine (Amt.steps (k1 := 19) (K := 77 * m + 1) (Q := fun u es' _ n => n = m ∧ es'.length = T.R ∧ u.pc = ad b 129 ∧ Env T u ∧ AtS T u i T.R ∧ NodeL T u i rd es' ∧ RegsPreserved allClob s6 u ∧
-      MemEqOutside (FrN T i) s6 u) ((Steps.trans r4 r5).trans t6.run) (by omega) (by omega) IH).mono (by omega) ?_
+    refine (Amt.steps (k1 := 21) (K := 79 * m + 1) (Q := fun u es' _ n => n = m ∧ es'.length = T.R ∧ u.pc = ad b 125 ∧ Env T u ∧ AtS T u i T.R ∧ NodeL T u i rd es' ∧ RegsPreserved allClob s6 u ∧
+      MemEqOutside (FrN T i) s6 u) ((SafeSteps.trans r4 r5).trans t6.run) (by omega) (by omega) IH).mono (by omega) ?_
     rintro u es' ku n _ ⟨b1, b2, b3, b4, b5, b6, b7, b8⟩
     exact ⟨by omega, b2, b3, b4, b5, b6, G6.trans b7 (fun _ h => h) (fun _ h => h), fun y hy => (b8 y hy).trans (O6 y hy)⟩
 
@@ -573,7 +574,7 @@ theorem tip_stmt (hc : SrAt image b) (hL : ∀ T, TabOK T → LinkSpecB image b 
   have H := nonce_loop (rd := es.length) hc hT hi hF (T.R - es.length) s1 es (by omega) t1.pc E1 ⟨⟨(t1.keep .x8).trans hA.1, (t1.keep .x9).trans hA.2⟩, x24, x25⟩
     (hN.congr (m1 _) (fun _ _ _ => m1 _) (fun _ _ _ => m1 _))
   rw [← bind_pure (tipsP c k x (T.R - es.length) es)]
-  refine (Amt.steps (k1 := 3) (K := 77 * (T.R - es.length) + 1 + (4 * T.R + 4 + (tailC T.R T.R + 3 * zW T i))) t1.run le_rfl le_rfl (Amt.bind H (by omega) ?_)).mono
+  refine (Amt.steps (k1 := 3) (K := 79 * (T.R - es.length) + 1 + (4 * T.R + 4 + (tailC T.R T.R + 3 * zW T i))) t1.run le_rfl le_rfl (Amt.bind H (by omega) ?_)).mono
     (by unfold wTip cEnt; omega) fun _ _ _ _ _ h => h
   rintro s2 es' k2 n2 hk2 ⟨hn2, hlen, q2, E2, A2, N2, g2, o2⟩
   -- the length of the complete list, and MS_ES

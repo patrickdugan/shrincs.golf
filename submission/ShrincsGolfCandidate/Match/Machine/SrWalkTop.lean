@@ -11,7 +11,7 @@ namespace ShrincsGolfCandidate.S2769.Machine.Sr.Wk
 
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
 open ShrincsGolfCandidate.M167_2832.Machine.Rv
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.Specs ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.MemPreds
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.Specs ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.MemPreds
 
 set_option maxRecDepth 8000
 
@@ -37,7 +37,7 @@ theorem markZ_mem {s t : MachineState} (h : MarkZ s) (hm : ∀ a, t.getMem a = s
 
 /-- **The walk.** -/
 theorem walk_spec (hc : SrAt image b) (hT : TabOK T) (hL : Lim T) (h1 : TipStmt image b) (h2 : JoinStmt image b) : ∀ (t : Tr) (i k x : Nat) (st : PSt) (s : MachineState),
-    Env T s → T.Nd i → Fits T c t i k x → s.pc = ad b 118 → AtN T s i → MarkZ s → LazyAt T s t i st.es.length st → Even t st → Pd t st →
+    Env T s → T.Nd i → Fits T c t i k x → s.pc = ad b 114 → AtN T s i → MarkZ s → LazyAt T s t i st.es.length st → Even t st → Pd t st →
     Amt image s (batchP c t k x st) (wW T t i - cr st) fun u y _ m => Post T b t i s st u y m
   | .tip r, i, k, x, .tip es, s, hE, hi, hF, hpc, hA, hm, hz, he, _ => by
     obtain rfl : r = T.R := hF.2.2.1

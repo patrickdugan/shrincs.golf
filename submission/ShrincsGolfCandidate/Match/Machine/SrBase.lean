@@ -1,5 +1,6 @@
 import ShrincsGolfCandidate.S2795.Machine.Defs
 import ShrincsGolfCandidate.Match.Machine.SrSort
+import ShrincsGolfCandidate.Match.Machine.VmSafe
 
 /-!
 # Tree search `ms_search` (`match.s`): proof plan and shared predicates
@@ -50,14 +51,14 @@ open ShrincsGolfCandidate.M167_2832.Machine.Rv
 open ShrincsGolfCandidate.S2795.Machine.Base
 
 /-- `ms_twins` from `slli a2,s9,3` to its return. Labels: `so_fill` 4, `so_pass` 9, `so_run` 11, `so_mid` 14, `so_end` 17, `so_step` 24, `so_left` 35, `so_right` 38,
-`so_put` 40, `so_sorted` 48, `so_twin` 53, `so_ret` 71. -/
+`so_put` 40, `so_sorted` 48, `so_twin` 51, `so_ret` 65. -/
 def CODE_sort : List (BitVec 32) := [
-  0x003c9613#32, 0x10060c63#32, 0x00050293#32, 0x00c50333#32, 0x00d2b023#32, 0x01868693#32, 0x00828293#32, 0xfe62eae3#32, 0x00800713#32, 0x08c77e63#32, 0x00000293#32, 0x00e287b3#32,
+  0x003c9613#32, 0x10060063#32, 0x00050293#32, 0x00c50333#32, 0x00d2b023#32, 0x01868693#32, 0x00828293#32, 0xfe62eae3#32, 0x00800713#32, 0x08c77e63#32, 0x00000293#32, 0x00e287b3#32,
   0x00c7e463#32, 0x00060793#32, 0x00e78833#32, 0x00c86463#32, 0x00060813#32, 0x00550333#32, 0x00558e33#32, 0x00080293#32, 0x010586b3#32, 0x00f503b3#32, 0x00038793#32, 0x01050833#32,
   0x00033e83#32, 0x0003bf03#32, 0x02f37863#32, 0x0303f063#32, 0x000eb883#32, 0x000f3f83#32, 0x01f8ea63#32, 0x01f89e63#32, 0x008eb883#32, 0x008f3f83#32, 0x011fe863#32, 0x01de3023#32,
   0x00830313#32, 0x00c0006f#32, 0x01ee3023#32, 0x00838393#32, 0x008e0e13#32, 0xfade6ee3#32, 0xf8c2e2e3#32, 0x00050293#32, 0x00058513#32, 0x00028593#32, 0x00171713#32, 0xf69ff06f#32,
-  0x00000893#32, 0x00c50633#32, 0xff860613#32, 0x00100f93#32, 0x030f9f93#32, 0x04c57463#32, 0x00053e83#32, 0x00853f03#32, 0x00850513#32, 0x000eb283#32, 0x000f3303#32, 0xfe6294e3#32,
-  0x008eb283#32, 0x008f3303#32, 0xfc629ee3#32, 0x00100893#32, 0x010eb283#32, 0x01f2e2b3#32, 0x005eb823#32, 0x010f3283#32, 0x01f2e2b3#32, 0x005f3823#32, 0xfbdff06f#32, 0x00008067#32]
+  0x00000893#32, 0x00c50633#32, 0xff860613#32, 0x02c57c63#32, 0x00053e83#32, 0x00853f03#32, 0x00850513#32, 0x000eb283#32, 0x000f3303#32, 0xfe6294e3#32, 0x008eb283#32, 0x008f3303#32,
+  0xfc629ee3#32, 0x00100893#32, 0x011e8b23#32, 0x011f0b23#32, 0xfcdff06f#32, 0x00008067#32]
 
 /-- Address of instruction `i` of a routine at `b`. -/
 abbrev ad (b : Word) (i : Nat) : Word := b + BitVec.ofNat 64 (4 * i)

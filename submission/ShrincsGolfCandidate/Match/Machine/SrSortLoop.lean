@@ -6,7 +6,7 @@ namespace ShrincsGolfCandidate.S2769.Machine.Sr
 
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
 open ShrincsGolfCandidate.M167_2832.Machine.Rv
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers
 
 set_option maxRecDepth 8000
 
@@ -17,9 +17,9 @@ structure Geo (a c eb m : Nat) : Prop where
   a8 : a % 8 = 0
   c8 : c % 8 = 0
   e8 : eb % 8 = 0
-  ab : a + 8 * m + 8 ≤ MEMORY_BYTES
-  cb : c + 8 * m + 8 ≤ MEMORY_BYTES
-  eB : eb + 24 * m ≤ MEMORY_BYTES
+  ab : a + 8 * m + 8 ≤ 0xe00000
+  cb : c + 8 * m + 8 ≤ 0xe00000
+  eB : eb + 24 * m ≤ 0xe00000
   ac : a + 8 * m ≤ c ∨ c + 8 * m ≤ a
   ae : a + 8 * m ≤ eb ∨ eb + 24 * m ≤ a
   ce : c + 8 * m ≤ eb ∨ eb + 24 * m ≤ c
@@ -83,6 +83,7 @@ theorem runS (hc : CodeAt image b CODE_sort) {a c eb m w : Nat} {K : Nat → Nat
   | zero => intro s lo l h1 h2; rw [Nat.mul_zero] at h1; omega
   | succ C ih =>
     intro s lo l h1 h2 h3 hpc r5 r14 r12 r10 r11 hA hl hK hR
+    have hMB : MEMORY_BYTES = 0x1000000 := rfl
     obtain ⟨a8, c8, e8, ab, cb, eB, ac, ae, ce⟩ := g
     obtain ⟨s1, k1, hk1, t1, u5, u6, u7, u13, u15, u16, u28, m1⟩ := headS hc hpc r5 r14 r12 r10 r11 hwm (by omega) (by omega)
     generalize hLd : l.take w = L at *
@@ -123,7 +124,7 @@ theorem runS (hc : CodeAt image b CODE_sort) {a c eb m w : Nat} {K : Nat → Nat
         (by
           have := aT.out o3 (by simp only [List.length_map]; omega) (by simp only [List.length_map]; omega)
           rwa [show a + 8 * lo + 8 * L.length + 8 * R'.length = a + 8 * (lo + 2 * w) by omega] at this)
-        (fun x hx => hl x (by rw [e0]; simp [hx])) (hK.out o3 eB (by omega)) hRT
+        (fun x hx => hl x (by rw [e0]; simp [hx])) (hK.out o3 (by have : MEMORY_BYTES = 2 ^ 24 := rfl; omega) (by omega)) hRT
       refine ⟨t, k1 + k2 + 1 + k, mrg K L R' ++ l', by omega, j3.trans ht clR, ?_, ?_, Runs.cons hMs rl (Or.inl (by omega)), fun x hx => ?_⟩
       · rw [ptr, List.map_append, arr_append]
         refine ⟨Arr.out (a2.same m3) ol (by simp only [List.length_map]; omega) (by simp only [List.length_map]; omega), ?_⟩
@@ -180,7 +181,7 @@ theorem passS (hc : CodeAt image b CODE_sort) {eb m : Nat} {K : Nat → Nat} : �
         (by rw [Nat.pow_succ] at hp; nlinarith) h1 (by rw [pv.length_eq, hl]) hy.pc
         (by rw [y14, q2 _ (by simp), r14, bv_shl_ofNat_eq _ 1 (by omega) (by omega)]; congr 1; omega)
         (by rw [hy.keep .x12, q2 _ (by simp), r12]) (by rw [y10, q2 _ (by simp), r11]) (by rw [y11, q2 _ (by simp), r10]) (av.same my) (fun x hx => hn x (pv.mem_iff.mp hx))
-        (hK.out oy g.eB g.ce.symm) rv
+        (hK.out oy (by have := g.eB; unfold MEMORY_BYTES; omega) g.ce.symm) rv
       refine ⟨z, 1 + 1 + k + 5 + k', l2, a', ?_, ((j1.trans hv clP).trans hy clP).trans hz clP, ha'.symm, z10, az, pz.trans pv, sz, kz, fun x hx => ?_⟩
       · rw [hl] at hk; rw [Nat.succ_mul]; omega
       · rw [oz x (fun r hr => hx r (by simp at hr ⊢; tauto)), oy x (fun r hr => hx r (by simp at hr ⊢; tauto))]

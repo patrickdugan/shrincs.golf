@@ -18,7 +18,7 @@ namespace ShrincsGolfCandidate.S2769.Machine.Sr
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
 open ShrincsGolfCandidate.S2795 ShrincsGolfCandidate.S2795.Wire
 open ShrincsGolfCandidate.M167_2832.Machine.Rv
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.Specs
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.Specs
 
 set_option maxRecDepth 8000
 
@@ -33,7 +33,7 @@ theorem tailC_mono {m m' u u' : Nat} (h : m ≤ m') (h' : u ≤ u') : tailC m u 
 
 /-- The sum for one node. -/
 theorem join_cyc {n a e h z nx nu f m u : Nat} (h1 : e ≤ n) (h2 : nx ≤ 2 * a) (h3 : nu ≤ a) (h4 : f ≤ n) (h5 : m ≤ 2 * n) (h6 : u ≤ n) :
-    cEnt * (n - e) + cHlf * h + 20 + (3 * nx + 113 * nu + 48 * f + cEnt * n + 39 + (tailC m u + 3 * z)) ≤ cEnt * (2 * n - e) + cHlf * h + wJoin n a + 3 * z := by
+    cEnt * (n - e) + cHlf * h + 20 + (3 * nx + 118 * nu + 48 * f + cEnt * n + 41 + (tailC m u + 3 * z)) ≤ cEnt * (2 * n - e) + cHlf * h + wJoin n a + 3 * z := by
   have := tailC_mono h5 h6
   unfold wJoin cEnt cHlf; omega
 
@@ -145,7 +145,7 @@ theorem join_stmt (hMo : MoreStmtB image b) (hUs : UseStmt image b) (hTa : TailS
   rw [if_neg (by omega)] at hur
   have hle := hI.len
   unfold nodeP
-  refine AmtP.mono (K := cEnt * (T.cap i - es.length) + cHlf * (nl + nr - st) + 20 + (3 * l.es.length + 113 * ul.length + 48 * T.cap i + cEnt * T.cap i + 39 +
+  refine AmtP.mono (K := cEnt * (T.cap i - es.length) + cHlf * (nl + nr - st) + 20 + (3 * l.es.length + 118 * ul.length + 48 * T.cap i + cEnt * T.cap i + 41 +
     (tailC (2 * T.cap i) (T.cap i) + 3 * zW T i))) ?_ (join_cyc hle h3 h4 le_rfl le_rfl le_rfl) fun _ _ _ h => h
   -- m2_more
   refine AmtP.bind (hMo T c i k x es.length l r nl nr es st q s hT hE hi hj hq hpc hA hN hst hW hI hDl.full hDr.full hDl.le hDr.le (hDl.k (by omega)) (hDr.k (by omega)) h5) ?_

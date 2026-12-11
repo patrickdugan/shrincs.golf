@@ -1,4 +1,5 @@
 import ShrincsGolfCandidate.Match.Machine.TreeLeafLay
+import ShrincsGolfCandidate.Match.Machine.VmSafe
 
 /-! # `mulmod`: multiplication modulo `P_F = 135 * 2 ^ 121 - 7` -/
 
@@ -7,7 +8,7 @@ namespace ShrincsGolfCandidate.S2769.Machine
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
 open ShrincsGolfCandidate.S2795 ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers
 open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Img
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.MemPreds ShrincsGolfCandidate.S2795.Machine.Specs
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.MemPreds ShrincsGolfCandidate.S2795.Machine.Specs
 
 set_option maxRecDepth 8000
 
@@ -211,10 +212,10 @@ private theorem mmIndC : allPcIndep mmC = true := rfl
 private theorem mmIndD : allPcIndep mmD = true := rfl
 
 /-- `mulmod`: `acc * x + c` modulo `P_F`, and the quotient. 50 instructions, 74 cycles. With `x = 2 ^ 32` it is one step of a long division. -/
-theorem mulmod_spec {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s : MachineState) (hpc : s.pc = b) (acc x c : Nat)
+theorem mulmod_spec_safe {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s : MachineState) (hpc : s.pc = b) (acc x c : Nat)
     (hacc : acc < P_F) (hx : x ≤ 2 ^ 32) (hcP : c < P_F) (hcx : x = 2 ^ 32 → c < 2 ^ 32)
     (ha : NatRegs s .x10 .x11 .x12 acc) (h13 : s.getReg .x13 = BitVec.ofNat 64 x) (hcr : NatRegs s .x14 .x15 .x16 c) :
-    ∃ t, Steps image s 50 74 t ∧ Ret s t mulmodClob [] ∧ NatRegs t .x10 .x11 .x12 ((acc * x + c) % P_F) ∧
+    ∃ t, SafeSteps image s 50 74 t ∧ Ret s t mulmodClob [] ∧ NatRegs t .x10 .x11 .x12 ((acc * x + c) % P_F) ∧
       t.getReg .x17 = BitVec.ofNat 64 ((acc * x + c) / P_F) := by
   have hP : P_F < 2 ^ 129 := by norm_num [P_F]
   have hV : acc * x + c < P_F * 2 ^ 32 := by
@@ -230,7 +231,7 @@ theorem mulmod_spec {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s 
   have nc := n3 c (by omega)
   have nx : (BitVec.ofNat 64 x).toNat = x := bv_ofNat_toNat_of_lt (by omega)
   -- A: the product
-  have s1 := symRun_reloc mmSymA mmIndA (by have h := CodeAt.sub hc 0 16 (by decide); rwa [show b + BitVec.ofNat 64 (4 * 0) = b from BitVec.add_zero b] at h) s hpc (by simp [Result.obligs, mmSymA.res, Oblig.all])
+  have s1 := symRun_safe_reloc mmSymA mmIndA (by have h := CodeAt.sub hc 0 16 (by decide); rwa [show b + BitVec.ofNat 64 (4 * 0) = b from BitVec.add_zero b] at h) s hpc (by simp [Result.obligsSafe, mmSymA.res, Oblig.allSafe])
   have v1 := mmA_val _ _ _ _ _ _ _ na.2 nc.2 (by rw [nx]; exact hx) s ha.1 ha.2.1 ha.2.2 h13 hcr.1 hcr.2.1 hcr.2.2 (mmSymA.res.pc.eval s + (b - 0x1000#64))
   simp only [na.1, nc.1, nx] at v1
   have r1 : RegsPreserved mulmodClob s (mmSymA.res.st.toState s (mmSymA.res.pc.eval s + (b - 0x1000#64))) := SymState.regsPreserved rfl s _
@@ -239,7 +240,7 @@ theorem mulmod_spec {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s 
   generalize mmSymA.res.st.toState s (mmSymA.res.pc.eval s + (b - 0x1000#64)) = t1 at *
   generalize hVd : acc * x + c = V at *
   -- B: the quotient estimate
-  have s2 := symRun_reloc mmSymB mmIndB (CodeAt.sub hc 16 7 (by decide)) t1 p1 (by simp [Result.obligs, mmSymB.res, Oblig.all])
+  have s2 := symRun_safe_reloc mmSymB mmIndB (CodeAt.sub hc 16 7 (by decide)) t1 p1 (by simp [Result.obligsSafe, mmSymB.res, Oblig.allSafe])
   generalize hq2 : mmSymB.res.pc.eval t1 + (b + BitVec.ofNat 64 (4 * 16) - 0x1000#64) = q2 at *
   have v2 := mmB_val _ _ (by rw [v1.2.2]; simp only [P_F] at hV; omega) t1 rfl rfl q2
   have r2 : RegsPreserved mulmodClob t1 (mmSymB.res.st.toState t1 q2) := SymState.regsPreserved rfl t1 _
@@ -250,7 +251,7 @@ theorem mulmod_spec {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s 
   have hHv : (t1.getReg .x28).toNat * 2 ^ 7 + (t1.getReg .x6).toNat / 2 ^ 57 = V / 2 ^ 121 := by rw [v1.2.2, v1.2.1]; clear * -; omega
   simp only [hHv] at v2
   -- C: the correction sum
-  have s3 := symRun_reloc mmSymC mmIndC (CodeAt.sub hc 23 11 (by decide)) t2 p2 (by simp [Result.obligs, mmSymC.res, Oblig.all])
+  have s3 := symRun_safe_reloc mmSymC mmIndC (CodeAt.sub hc 23 11 (by decide)) t2 p2 (by simp [Result.obligsSafe, mmSymC.res, Oblig.allSafe])
   generalize hq3 : mmSymC.res.pc.eval t2 + (b + BitVec.ofNat 64 (4 * 23) - 0x1000#64) = q3 at *
   have v3 := mmC_val _ _ _ _ (by rw [v2.1]; exact Nat.mod_lt _ (by decide)) (by rw [v2.2.1]; omega) t2 rfl rfl rfl rfl q3
   have r3 : RegsPreserved mulmodClob t2 (mmSymC.res.st.toState t2 q3) := SymState.regsPreserved rfl t2 _
@@ -265,7 +266,7 @@ theorem mulmod_spec {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s 
   rw [hSd] at hS hm1 hm2 hSv
   simp only [hSv] at v3
   -- D: the final subtraction
-  have s4 := symRun_reloc mmSymD mmIndD (CodeAt.sub hc 34 15 (by decide)) t3 p3 (by simp [Result.obligs, mmSymD.res, Oblig.all])
+  have s4 := symRun_safe_reloc mmSymD mmIndD (CodeAt.sub hc 34 15 (by decide)) t3 p3 (by simp [Result.obligsSafe, mmSymD.res, Oblig.allSafe])
   generalize hq4 : mmSymD.res.pc.eval t3 + (b + BitVec.ofNat 64 (4 * 34) - 0x1000#64) = q4 at *
   have v4 := mmD_val S _ _ _ _ hS (by rw [← hSd]; clear * -; omega) (by rw [w3.1, v2.2.1]; clear * -; omega) v3.2.2 v3.2.1 v3.1 t3 rfl rfl rfl rfl
     (w3.2.trans v2.2.2) q4
@@ -273,7 +274,7 @@ theorem mulmod_spec {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s 
   have m4 := SymState.memEq_of_nil (st := mmSymD.res.st) rfl t3 q4
   have p4 : (mmSymD.res.st.toState t3 q4).pc = b + BitVec.ofNat 64 (4 * 49) := hq4.symm.trans (bv_reloc_off b _ _ _ (by simp [mmSymD.res, E.eval]))
   generalize mmSymD.res.st.toState t3 q4 = t4 at *
-  have s5 := Steps.of_ret hc 49 rfl t4 p4
+  have s5 := SafeSteps.of_ret hc 49 rfl t4 p4
   have hid : ∀ r ∈ mulmodClob, r ∈ mulmodClob := fun _ h => h
   have hr := ((r1.trans r2 hid hid).trans r3 hid hid).trans r4 hid hid
   refine ⟨_, (((s1.trans s2).trans s3).trans s4).trans s5 |>.of_eq rfl rfl, ⟨?_, fun r h => MachineState.getReg_setPC.trans (hr r h), fun a _ => ?_⟩, ?_, ?_⟩
@@ -294,5 +295,13 @@ theorem mulmod_spec {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s 
     split_ifs with h
     · rw [(hm1 h).1]; rfl
     · exact (hm2 h).1.symm
+
+theorem mulmod_spec {image : Image} {b : Word} (hc : CodeAt image b mulmodC) (s : MachineState) (hpc : s.pc = b) (acc x c : Nat)
+    (hacc : acc < P_F) (hx : x ≤ 2 ^ 32) (hcP : c < P_F) (hcx : x = 2 ^ 32 → c < 2 ^ 32)
+    (ha : NatRegs s .x10 .x11 .x12 acc) (h13 : s.getReg .x13 = BitVec.ofNat 64 x) (hcr : NatRegs s .x14 .x15 .x16 c) :
+    ∃ t, Steps image s 50 74 t ∧ Ret s t mulmodClob [] ∧ NatRegs t .x10 .x11 .x12 ((acc * x + c) % P_F) ∧
+      t.getReg .x17 = BitVec.ofNat 64 ((acc * x + c) / P_F) := by
+  obtain ⟨t, hs, h⟩ := mulmod_spec_safe hc s hpc acc x c hacc hx hcP hcx ha h13 hcr
+  exact ⟨t, hs.toSteps, h⟩
 
 end ShrincsGolfCandidate.S2769.Machine

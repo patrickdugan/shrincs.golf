@@ -91,6 +91,8 @@ structure OwEnv (s : MachineState) (seed : BitVec 128) (gd : GoodDigest) (r src 
   tp : r = 14 ∨ tops.length = nOwners gd.pos.U (r + 1) ∧ TopsAt s src tops
   sp : StackOK s 144
   hi : (s.getReg .x2).toNat ≤ RODATA_LO
+  h3 : s.getReg .x3 = 0x1000#64
+  h4 : s.getReg .x4 = 0x1000000#64
   h8 : s.getReg .x8 = BitVec.ofNat 64 src
   h9 : s.getReg .x9 = BitVec.ofNat 64 dst
   h18 : s.getReg .x18 = BitVec.ofNat 64 (gd.owner r)
@@ -133,7 +135,7 @@ theorem OwEnv.next {s t : MachineState} {seed : BitVec 128} {gd : GoodDigest} {r
   have g2 := hg .x2 (by decide)
   have far : ∀ n w, n + w < 0x1000 ∨ 0x1060 ≤ n → n + w < 0x2000 ∨ 0x5c600 ≤ n → n + w < lo ∨ hi ≤ n → n + w < 0x200000 →
       ∀ x ∈ owR a r lo hi (s.getReg .x2).toNat, n + w < x.1 ∨ x.2 ≤ n := fun n w a b c d => owR_far hr a b c (by omega)
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · refine ro_frame hm (fun n hn => ?_) h.ro
     have := h.hi
     exact owR_far (w := 0) hr (by unfold RODATA_LO at *; omega) (by unfold RODATA_LO at *; omega) (by unfold RODATA_LO at *; omega) (by omega)
@@ -148,6 +150,6 @@ theorem OwEnv.next {s t : MachineState} {seed : BitVec 128} {gd : GoodDigest} {r
   · exact ⟨by rw [g2]; exact h.sp.1, by rw [g2]; exact e2, by rw [g2]; exact e3⟩
   · rw [g2]; exact h.hi
   all_goals rw [hg _ (by decide)]
-  exacts [h.h8, h.h9, h.h18, h.h19, h.h21, h.h22, h.h23]
+  exacts [h.h3, h.h4, h.h8, h.h9, h.h18, h.h19, h.h21, h.h22, h.h23]
 
 end ShrincsGolfCandidate.S2769.Machine.FtsSignP

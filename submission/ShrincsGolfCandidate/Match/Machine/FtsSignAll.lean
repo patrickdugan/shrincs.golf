@@ -14,7 +14,7 @@ open ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers
 
 set_option maxRecDepth 8000
 
-shrincs_block bO5 := symRun {} ((CODE_bgs_sign.drop 50).take 5) 0x2f14#64 40
+shrincs_block bO5 := symRun {} ((CODE_bgs_sign.drop 37).take 5) 0x28a8#64 40
 
 def rdClob : List Reg := callerClob ++ [.x8, .x9, .x18, .x19, .x20, .x21, .x22, .x23]
 
@@ -23,13 +23,15 @@ theorem Bufs.swap {src dst : Nat} (h : Bufs src dst) : Bufs dst src := by unfold
 
 /-- State at the head of round `r`. -/
 structure RdEnv (s : MachineState) (seed : BitVec 128) (gd : GoodDigest) (r src dst : Nat) (tops : List (Node × Node)) : Prop where
-  pc : s.pc = 0x2e84#64
+  pc : s.pc = 0x2828#64
   ro : RodataAt s
   dig : DigestInMem s gd
   sd : SkSeedInMem s seed
   tp : r = 14 ∨ tops.length = nOwners gd.pos.U (r + 1) ∧ TopsAt s src tops
   sp : StackOK s 144
   hi : (s.getReg .x2).toNat ≤ RODATA_LO
+  h3 : s.getReg .x3 = 0x1000#64
+  h4 : s.getReg .x4 = 0x1000000#64
   h8 : s.getReg .x8 = BitVec.ofNat 64 src
   h9 : s.getReg .x9 = BitVec.ofNat 64 dst
   h22 : s.getReg .x22 = BitVec.ofNat 64 r
@@ -49,20 +51,20 @@ theorem rdR_out {a b g sp n w : Nat} (h1 : n + w < 0x1000 ∨ 0x1060 ≤ n) (h1'
 def rdK (r : Nat) : Nat := nCap r * 12011 + 335
 
 theorem bge_val {r : Nat} (hr : r < 15) {x : Word} (hx : x = BitVec.ofNat 64 r) :
-    (if !(x + 18446744073709551615#64).slt 0#64 then 0x2e84#64 else 0x2f28#64) = (if r = 0 then 0x2f28#64 else 0x2e84#64) ∧
+    (if !(x + 18446744073709551615#64).slt 0#64 then 0x2828#64 else 0x28bc#64) = (if r = 0 then 0x28bc#64 else 0x2828#64) ∧
       (r ≠ 0 → x + 18446744073709551615#64 = BitVec.ofNat 64 (r - 1)) := by
   subst hx; revert r; decide
 
 theorem oneRound {F : Nat} {B : Nat → Nat} (hO : OwnerSpec F B) {s : MachineState} {seed : BitVec 128} {gd : GoodDigest} {r src dst : Nat}
     {tops : List (Node × Node)} (h : RdEnv s seed gd r src dst tops) (hr : r < 15) (hbuf : Bufs src dst) :
     SimRun signImage s (seqM (ftsOwnerM seed gd.pos.nat r tops (gd.ch.leaf r) (gd.ch.digits r)) (nOwners gd.pos.U r) 0) (nCap r * (F + 11) + 335)
-      (fun t os c => t.pc = (if r = 0 then 0x2f28#64 else 0x2e84#64) ∧ (r ≠ 0 → t.getReg .x22 = BitVec.ofNat 64 (r - 1)) ∧
+      (fun t os c => t.pc = (if r = 0 then 0x28bc#64 else 0x2828#64) ∧ (r ≠ 0 → t.getReg .x22 = BitVec.ofNat 64 (r - 1)) ∧
         t.getReg .x8 = BitVec.ofNat 64 dst ∧ t.getReg .x9 = BitVec.ofNat 64 src ∧ t.getReg .x18 = BitVec.ofNat 64 (gd.owner r) ∧
         t.getReg .x21 = BitVec.ofNat 64 (nOwners gd.pos.U r) ∧ RegsPreserved rdClob s t ∧
         MemEqOutside (rdR (eEnd r) (eEnd (r + 1)) (gSlot r) (s.getReg .x2).toNat) s t ∧ os.length = nOwners gd.pos.U r ∧
         (∀ j < nOwners gd.pos.U r, OwnOut t gd r dst j (os.getD j ((0, 0), 0, []))) ∧ Cost c (rdK r) (nCap r * B r)) := by
   obtain ⟨hc, hc0⟩ := nOwners_cap gd.pos r
-  obtain ⟨u, k, y, hk, hy, su, pu, u18, u19, u20, u21, u23, uf, ru, mu⟩ := roundPre s h.pc gd r hr h.h22 h.ro h.dig
+  obtain ⟨u, k, y, hk, hy, su, pu, u18, u19, u20, u21, u23, uf, ru, mu⟩ := roundPre s h.pc h.h3 h.h4 gd r hr h.h22 h.ro h.dig
   have u2 := ru .x2 (by decide)
   obtain ⟨e1, e2, e3⟩ := h.sp
   have hL := h.hi
@@ -71,8 +73,8 @@ theorem oneRound {F : Nat} {B : Nat → Nat} (hO : OwnerSpec F B) {s : MachineSt
   have hu : OwEnv u seed gd r src dst tops := by
     refine ⟨ro_frame mu (fun n hn => near n 0 (by unfold RODATA_LO at hn; omega)) h.ro, dig_frame mu (fun n a b c => near n 0 (by omega)) h.dig,
       seed_frame mu (near 0x10 8 (by decide)) h.sd, uf, h.tp.imp id fun ⟨a, b⟩ => ⟨a, tops_frame mu ?_ ?_ (fun n hn hn' => near n 16 ?_) b⟩,
-      ⟨by rw [u2]; exact e1, by rw [u2]; exact e2, by rw [u2]; exact e3⟩, by rw [u2]; exact hL, (ru _ (by decide)).trans h.h8, (ru _ (by decide)).trans h.h9,
-      u18, u19, u21, (ru _ (by decide)).trans h.h22, u23⟩
+      ⟨by rw [u2]; exact e1, by rw [u2]; exact e2, by rw [u2]; exact e3⟩, by rw [u2]; exact hL, (ru _ (by decide)).trans h.h3, (ru _ (by decide)).trans h.h4,
+      (ru _ (by decide)).trans h.h8, (ru _ (by decide)).trans h.h9, u18, u19, u21, (ru _ (by decide)).trans h.h22, u23⟩
     · unfold Bufs at hbuf; omega
     · rw [a]; exact (nOwners_cap gd.pos (r + 1)).1
     · unfold Bufs at hbuf; omega
@@ -93,7 +95,7 @@ theorem oneRound {F : Nat} {B : Nat → Nat} (hO : OwnerSpec F B) {s : MachineSt
     · decide
     · exact List.mem_append_left _ h'
   have t22 : t.getReg .x22 = BitVec.ofNat 64 r := (q _ (by decide)).trans h.h22
-  refine ⟨5, 5, _, le_rfl, symRun_sound bO5 (bsAt 50 5 (by decide)) t pt trivial, ?_, fun h0 => ?_, (q .x9 (by decide)).trans h.h9,
+  refine ⟨5, 5, _, le_rfl, symRun_sound bO5 (bsAt 37 5 (by decide)) t pt trivial, ?_, fun h0 => ?_, (q .x9 (by decide)).trans h.h9,
     (q .x8 (by decide)).trans h.h8, (rt .x18 (by decide)).trans u18, (rt .x21 (by decide)).trans u21, ?_, ?_, hl, fun j hj => by have := ho j hj; rw [Nat.zero_add] at this; exact this, ?_⟩
   · have e := (bge_val hr t22).1
     simp only [Result.toState, SymState.toState_pc, bO5.res, E.eval, CmpOp.eval, BinOp.eval]
@@ -136,7 +138,7 @@ theorem getD_app_r {l r : List Node} {i : Nat} (h : l.length ≤ i) : (l ++ r).g
 
 /-- The rounds leave the round-0 tops in a buffer, and the guard value and all edges in their slots. -/
 def RdOut (s t : MachineState) (gd : GoodDigest) (fb n : Nat) (o : List (Node × Node) × Node × List Node) : Prop :=
-  t.pc = 0x2f28#64 ∧ t.getReg .x8 = BitVec.ofNat 64 fb ∧ TopsAt t fb o.1 ∧ o.1.length = gd.pos.U ∧
+  t.pc = 0x28bc#64 ∧ t.getReg .x8 = BitVec.ofNat 64 fb ∧ TopsAt t fb o.1 ∧ o.1.length = gd.pos.U ∧
   t.getReg .x18 = BitVec.ofNat 64 (gd.owner 0) ∧ t.getReg .x21 = BitVec.ofNat 64 gd.pos.U ∧ RegsPreserved rdClob s t ∧
   MemEqOutside (rdR 0 (eEnd n) (gSlot (n - 1)) (s.getReg .x2).toNat) s t ∧ (n = 15 → NodeAt t (BitVec.ofNat 64 (slotA 0)) o.2.1) ∧
   o.2.2.length = eEnd n ∧ ∀ i < eEnd n, NodeAt t (BitVec.ofNat 64 (slotA (1 + i))) (o.2.2.getD i 0)
@@ -189,7 +191,7 @@ theorem allRounds {F : Nat} {B : Nat → Nat} (hO : OwnerSpec F B) {seed : BitVe
       have far : ∀ n w, n + w < 0x1000 ∨ 0x1060 ≤ n → n + w < 0x1240 ∨ 0x1260 ≤ n → n + w < 0x2000 ∨ 0xb0000 ≤ n → n + w < (s.getReg .x2).toNat - 144 ∨ (s.getReg .x2).toNat ≤ n →
           ∀ x ∈ rdR (eEnd (r + 1)) (eEnd (r + 1 + 1)) (gSlot (r + 1)) (s.getReg .x2).toNat, n + w < x.1 ∨ x.2 ≤ n := fun n w a b c d => by
         refine rdR_out a b ?_ ?_ ?_ d ?_ ?_ <;> (try unfold slotA) <;> omega
-      refine (ih (by omega) t dst src (os.map Prod.fst) ⟨p1, ?_, ?_, ?_, Or.inr ⟨by rw [List.length_map, l1], fun i hi => ?_⟩, ?_, ?_, a8, a9, a22 (by omega)⟩ hbuf.swap).map (fin os)
+      refine (ih (by omega) t dst src (os.map Prod.fst) ⟨p1, ?_, ?_, ?_, Or.inr ⟨by rw [List.length_map, l1], fun i hi => ?_⟩, ?_, ?_, (r1 _ (by decide)).trans h.h3, (r1 _ (by decide)).trans h.h4, a8, a9, a22 (by omega)⟩ hbuf.swap).map (fin os)
       · exact ro_frame m1 (fun n hn => far n 0 (by unfold RODATA_LO at hn; omega) (by unfold RODATA_LO at hn; omega) (by unfold RODATA_LO at hn; omega) (by omega)) h.ro
       · exact dig_frame m1 (fun n a b c => far n 0 (by omega) (by omega) (by omega) (by omega)) h.dig
       · exact seed_frame m1 (far 0x10 8 (by omega) (by omega) (by omega) (by omega)) h.sd

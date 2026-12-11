@@ -10,7 +10,7 @@ open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
 open ShrincsGolfCandidate.S2795 ShrincsGolfCandidate.S2795.Wire
 open ShrincsGolfCandidate.S2795.Scheme (hQuery)
 open ShrincsGolfCandidate.M167_2832.Machine.Rv
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.MemPreds ShrincsGolfCandidate.S2795.Machine.LeafHashSpecs
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.MemPreds ShrincsGolfCandidate.S2795.Machine.LeafHashSpecs
 open ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.Specs
 
 set_option maxRecDepth 8000
@@ -34,7 +34,7 @@ theorem AmtP.bind {i : OracleComp HashSpec α} {j : α → OracleComp HashSpec �
     (h' : ∀ t a m, P t a m → AmtP image t (j a) K2 fun u y m' => Q u y (m + m')) : AmtP image s (i >>= j) (K1 + K2) Q :=
   Amt.bind (M := K1 + K2) h (by omega) fun t a k m hk hp => Amt.mono (h' t a m hp) (by omega) fun _ _ _ _ _ h => h
 
-theorem Run.of {n k K : Nat} (h : Steps image s n k t) (h1 : n ≤ k) (h2 : k ≤ K) : Run image s t K := ⟨n, k, h1, h2, h⟩
+theorem Run.of {n k K : Nat} (h : SafeSteps image s n k t) (h1 : n ≤ k) (h2 : k ≤ K) : Run image s t K := ⟨n, k, h1, h2, h⟩
 theorem Run.seq {u : MachineState} {K K' : Nat} (h : Run image s t K) (h' : Run image t u K') : Run image s u (K + K') := by
   obtain ⟨n, k, h1, h2, h3⟩ := h
   obtain ⟨n', k', h1', h2', h3'⟩ := h'
@@ -174,8 +174,8 @@ theorem weq {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) : BitVec.ofNat 64 x 
 
 /-- `m2_known` (255): the index `j` goes to `MS_ES`. -/
 theorem putES (hc : SrAt image b) (hT : TabOK T) {i rd j : Nat} (hi : T.Nd i) {s0 s : MachineState} {es : List PEnt} {out : List Nat} (h : UV T i rd s0 s es out) (ho : out.length < 8704)
-    (hpc : s.pc = ad b 255) (h6 : s.getReg .x6 = BitVec.ofNat 64 j) :
-    ∃ t, Run image s t 6 ∧ t.pc = ad b 232 ∧ UV T i rd s0 t es (out ++ [j]) ∧ t.getReg .x27 = s.getReg .x27 ∧ t.getMem (BitVec.ofNat 64 (T.F + 112)) = s.getMem (BitVec.ofNat 64 (T.F + 112)) ∧
+    (hpc : s.pc = ad b 236) (h6 : s.getReg .x6 = BitVec.ofNat 64 j) :
+    ∃ t, Run image s t 6 ∧ t.pc = ad b 214 ∧ UV T i rd s0 t es (out ++ [j]) ∧ t.getReg .x27 = s.getReg .x27 ∧ t.getMem (BitVec.ofNat 64 (T.F + 112)) = s.getMem (BitVec.ofNat 64 (T.F + 112)) ∧
       ∀ f, Wds s aMK 4096 f → Wds t aMK 4096 f := by
   have hM : MEMORY_BYTES = 2 ^ 24 := rfl
   have q1 : aMK = 0x120000 := rfl
@@ -184,7 +184,7 @@ theorem putES (hc : SrAt image b) (hT : TabOK T) {i rd j : Nat} (hi : T.Nd i) {s
   have F0 := hT.F
   have ea : s.getReg .x26 <<< 3 + 1212416#64 = BitVec.ofNat 64 (aES + 8 * out.length) := by
     rw [h.s10, bv_shl_ofNat_eq _ 3 (by omega) (by omega), show (1212416#64 : Word) = BitVec.ofNat 64 1212416 from rfl, ad8]; congr 1; omega
-  obtain ⟨t, r, -, -, t26, m⟩ := u255 hc.search s hpc (by rw [ea]; exact ok (by omega) (by omega))
+  obtain ⟨t, r, -, -, t26, m⟩ := u255 hc.search s hpc (by rw [ea]; exact ok (by omega) (by omega) (Or.inl (by omega)))
   rw [ea, h6] at m
   have o1 : MemEqOutside [(aES + 8 * out.length, aES + 8 * out.length + 8)] s t := out1 m (by omega) le_rfl le_rfl
   have far : ∀ a < MEMORY_BYTES, (a < aES ∨ aES + 8 * 8704 ≤ a) → t.getMem (BitVec.ofNat 64 a) = s.getMem (BitVec.ofNat 64 a) := fun a ha h1 =>

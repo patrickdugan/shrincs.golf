@@ -58,14 +58,14 @@ variable {image : Image} {b : Word} (hc : CodeAt image b CODE_build_dp0_only) {t
   (hN : N ≤ 448) (hk : k ≤ 10)
 include hc h8 ht hw0 hw hN hk
 
-/-- Four entries. -/
-theorem quad_run {M : Nat} (hMN : M ≤ N) (n : Nat) (hn : n + 4 ≤ M) (s : MachineState) (hpc : s.pc = b + BitVec.ofNat 64 (4 * 19)) (hf : Filled tbl w N k n s)
+/-- Two entries. -/
+theorem pair_run {M : Nat} (hMN : M ≤ N) (n : Nat) (hn : n + 2 ≤ M) (s : MachineState) (hpc : s.pc = b + BitVec.ofNat 64 (4 * 19)) (hf : Filled tbl w N k n s)
     (h7 : s.getReg .x7 = BitVec.ofNat 64 (run w k n)) (h28 : s.getReg .x28 = BitVec.ofNat 64 (cell tbl k (64 + n)))
     (h30 : s.getReg .x30 = BitVec.ofNat 64 (cell tbl k (64 + n - w))) (h10 : s.getReg .x10 = BitVec.ofNat 64 (cell tbl (k + 1) (64 + n)))
     (h31 : s.getReg .x31 = BitVec.ofNat 64 (cell tbl k (64 + M))) :
-    ∃ t, Steps image s 24 24 t ∧ t.pc = (if n + 4 < M then b + BitVec.ofNat 64 (4 * 19) else b + BitVec.ofNat 64 (4 * 43)) ∧ Filled tbl w N k (n + 4) t ∧
-      t.getReg .x7 = BitVec.ofNat 64 (run w k (n + 4)) ∧ t.getReg .x28 = BitVec.ofNat 64 (cell tbl k (64 + (n + 4))) ∧
-      t.getReg .x30 = BitVec.ofNat 64 (cell tbl k (64 + (n + 4) - w)) ∧ t.getReg .x10 = BitVec.ofNat 64 (cell tbl (k + 1) (64 + (n + 4))) ∧
+    ∃ t, Steps image s 14 14 t ∧ t.pc = (if n + 2 < M then b + BitVec.ofNat 64 (4 * 19) else b + BitVec.ofNat 64 (4 * 33)) ∧ Filled tbl w N k (n + 2) t ∧
+      t.getReg .x7 = BitVec.ofNat 64 (run w k (n + 2)) ∧ t.getReg .x28 = BitVec.ofNat 64 (cell tbl k (64 + (n + 2))) ∧
+      t.getReg .x30 = BitVec.ofNat 64 (cell tbl k (64 + (n + 2) - w)) ∧ t.getReg .x10 = BitVec.ofNat 64 (cell tbl (k + 1) (64 + (n + 2))) ∧
       RegsPreserved sumClob s t ∧ MemEqOutside [(tbl, tbl + 0x18000)] s t := by
   have bP : cell tbl k (64 + n) % 8 = 0 ∧ cell tbl k (64 + n) + 32 ≤ MEMORY_BYTES := by unfold cell MEMORY_BYTES; omega
   have bQ : cell tbl k (64 + n - w) % 8 = 0 ∧ cell tbl k (64 + n - w) + 32 ≤ MEMORY_BYTES := by unfold cell MEMORY_BYTES; omega
@@ -79,71 +79,64 @@ theorem quad_run {M : Nat} (hMN : M ≤ N) (n : Nat) (hn : n + 4 ≤ M) (s : Mac
   obtain ⟨t1, s1, p1, v1, r1, m1⟩ := elem1 hc t0 p0 ((r0 _ (by decide)).trans h28) ((r0 _ (by decide)).trans h30) ((r0 _ (by decide)).trans h10) bP bQ bR
   rw [aR 1] at m1
   obtain ⟨e1, f1, o1⟩ := fill_step ht hw0 hw hN hk (by omega) f0 (by rw [v0, e0, aP 1, aQ 1]) m1
-  obtain ⟨t2, s2, p2, v2, r2, m2⟩ := elem2 hc t1 p1 ((r1 _ (by decide)).trans ((r0 _ (by decide)).trans h28)) ((r1 _ (by decide)).trans ((r0 _ (by decide)).trans h30))
-    ((r1 _ (by decide)).trans ((r0 _ (by decide)).trans h10)) bP bQ bR
-  rw [aR 2] at m2
-  obtain ⟨e2, f2, o2⟩ := fill_step ht hw0 hw hN hk (by omega) f1 (by rw [v1, e1, aP 2, aQ 2]) m2
   have id3 : ∀ r ∈ [Reg.x5, .x6, .x7], r ∈ [Reg.x5, .x6, .x7] := fun _ h => h
-  have R2 := (r0.trans r1 id3 id3).trans r2 id3 id3
-  obtain ⟨t3, s3, p3, v3, r3, m3⟩ := elem3 hc t2 p2 ((R2 _ (by decide)).trans h28) ((R2 _ (by decide)).trans h30) ((R2 _ (by decide)).trans h10) bP bQ bR
-  rw [aR 3] at m3
-  obtain ⟨e3, f3, o3⟩ := fill_step ht hw0 hw hN hk (by omega) f2 (by rw [v2, e2, aP 3, aQ 3]) m3
-  have R3 := R2.trans r3 id3 id3
-  obtain ⟨t4, s4, p4, w10, w28, w30, r4, m4⟩ := dpS_run hc t3 p3
-  rw [R3 .x28 (by decide), h28, show (32#64 : Word) = BitVec.ofNat 64 (8 * 4) from rfl, ofNat_add, aP 4] at w28 p4
-  rw [R3 .x31 (by decide), h31, ofNat_ult (by unfold cell; omega) (by unfold cell; omega)] at p4
-  rw [R3 .x30 (by decide), h30, show (32#64 : Word) = BitVec.ofNat 64 (8 * 4) from rfl, ofNat_add, aQ 4] at w30
-  rw [R3 .x10 (by decide), h10, show (32#64 : Word) = BitVec.ofNat 64 (8 * 4) from rfl, ofNat_add, aR 4] at w10
-  refine ⟨t4, (((s0.trans s1).trans s2).trans s3).trans s4, ?_, fun i hi y hy => (m4 _).trans (f3 i hi y hy), (r4 _ (by decide)).trans (v3.trans e3), w28, w30, w10,
-    R3.trans r4 (by decide) (by decide), fun a ha => (m4 a).trans ((o3 a ha).trans ((o2 a ha).trans ((o1 a ha).trans (o0 a ha))))⟩
+  have R1 := r0.trans r1 id3 id3
+  obtain ⟨t4, s4, p4, w10, w28, w30, r4, m4⟩ := dpS_run hc t1 p1
+  rw [R1 .x28 (by decide), h28, show (16#64 : Word) = BitVec.ofNat 64 (8 * 2) from rfl, ofNat_add, aP 2] at w28 p4
+  rw [R1 .x31 (by decide), h31, ofNat_ult (by unfold cell; omega) (by unfold cell; omega)] at p4
+  rw [R1 .x30 (by decide), h30, show (16#64 : Word) = BitVec.ofNat 64 (8 * 2) from rfl, ofNat_add, aQ 2] at w30
+  rw [R1 .x10 (by decide), h10, show (16#64 : Word) = BitVec.ofNat 64 (8 * 2) from rfl, ofNat_add, aR 2] at w10
+  refine ⟨t4, ((s0.trans s1).trans s4), ?_, fun i hi y hy => (m4 _).trans (f1 i hi y hy), (r4 _ (by decide)).trans (v1.trans e1), w28, w30, w10,
+    R1.trans r4 (by decide) (by decide), fun a ha => (m4 a).trans ((o1 a ha).trans (o0 a ha))⟩
   rw [p4]
   exact if_congr (by rw [decide_eq_true_eq]; unfold cell; omega) rfl rfl
 
-/-- One row: `M = n + 4 (c + 1)` entries. -/
-theorem sum_run {M : Nat} (hMN : M ≤ N) : ∀ (c n : Nat) (s : MachineState), n + 4 * (c + 1) = M → s.pc = b + BitVec.ofNat 64 (4 * 19) → Filled tbl w N k n s →
+/-- One row: `M = n + 2 (c + 1)` entries. -/
+theorem sum_run {M : Nat} (hMN : M ≤ N) : ∀ (c n : Nat) (s : MachineState), n + 2 * (c + 1) = M → s.pc = b + BitVec.ofNat 64 (4 * 19) → Filled tbl w N k n s →
     s.getReg .x7 = BitVec.ofNat 64 (run w k n) → s.getReg .x28 = BitVec.ofNat 64 (cell tbl k (64 + n)) →
     s.getReg .x30 = BitVec.ofNat 64 (cell tbl k (64 + n - w)) → s.getReg .x10 = BitVec.ofNat 64 (cell tbl (k + 1) (64 + n)) →
     s.getReg .x31 = BitVec.ofNat 64 (cell tbl k (64 + M)) →
-    ∃ t, Steps image s (24 * (c + 1)) (24 * (c + 1)) t ∧ t.pc = b + BitVec.ofNat 64 (4 * 43) ∧ Filled tbl w N k M t ∧
+    ∃ t, Steps image s (14 * (c + 1)) (14 * (c + 1)) t ∧ t.pc = b + BitVec.ofNat 64 (4 * 33) ∧ Filled tbl w N k M t ∧
       RegsPreserved sumClob s t ∧ MemEqOutside [(tbl, tbl + 0x18000)] s t := by
   intro c
   induction c with
   | zero =>
     intro n s hM hpc hf h7 h28 h30 h10 h31
-    obtain ⟨t, s1, p1, f1, -, -, -, -, r1, m1⟩ := quad_run hc h8 ht hw0 hw hN hk hMN n (by omega) s hpc hf h7 h28 h30 h10 h31
+    obtain ⟨t, s1, p1, f1, -, -, -, -, r1, m1⟩ := pair_run hc h8 ht hw0 hw hN hk hMN n (by omega) s hpc hf h7 h28 h30 h10 h31
     rw [if_neg (by omega)] at p1
-    exact ⟨t, s1, p1, (show n + 4 = M by omega) ▸ f1, r1, m1⟩
+    exact ⟨t, s1, p1, (show n + 2 = M by omega) ▸ f1, r1, m1⟩
   | succ c ih =>
     intro n s hM hpc hf h7 h28 h30 h10 h31
-    obtain ⟨t, s1, p1, f1, g7, g28, g30, g10, r1, m1⟩ := quad_run hc h8 ht hw0 hw hN hk hMN n (by omega) s hpc hf h7 h28 h30 h10 h31
+    obtain ⟨t, s1, p1, f1, g7, g28, g30, g10, r1, m1⟩ := pair_run hc h8 ht hw0 hw hN hk hMN n (by omega) s hpc hf h7 h28 h30 h10 h31
     rw [if_pos (by omega)] at p1
-    obtain ⟨u, s2, p2, f2, r2, m2⟩ := ih (n + 4) t (by omega) p1 f1 g7 g28 g30 g10 ((r1 _ (by decide)).trans h31)
+    obtain ⟨u, s2, p2, f2, r2, m2⟩ := ih (n + 2) t (by omega) p1 f1 g7 g28 g30 g10 ((r1 _ (by decide)).trans h31)
     exact ⟨u, (s1.trans s2).of_eq (by omega) (by omega), p2, f2, r1.trans r2 (fun _ h => h) (fun _ h => h), m1.trans m2⟩
 end
 
 /-- Cycles of the rows `k + 1, ..., k + c`. -/
 def rowsCost (w V : Nat) : Nat → Nat → Nat
   | 0, _ => 0
-  | c + 1, k => 19 + 6 * rowN w V k + rowsCost w V c (k + 1)
+  | c + 1, k => 19 + 7 * rowN w V k + rowsCost w V c (k + 1)
 
 /-- The row loop. -/
 theorem rows_run {image : Image} {b : Word} (hc : CodeAt image b CODE_build_dp0_only) {tbl w V : Nat} (h8 : tbl % 8 = 0) (ht : tbl ≤ 0x28000) (hw0 : 0 < w)
-    (hw : w ≤ 54) (hV : V ≤ 444) : ∀ (c k : Nat) (s : MachineState), k + c = 10 → s.pc = b + BitVec.ofNat 64 (4 * 6) → Filled tbl w (V / 4 * 4 + 4) k 0 s →
+    (hw : w ≤ 54) (hV : V ≤ 445) : ∀ (c k : Nat) (s : MachineState), k + c = 10 → s.pc = b + BitVec.ofNat 64 (4 * 6) → Filled tbl w (V / 2 * 2 + 2) k 0 s →
     s.getReg .x11 = BitVec.ofNat 64 11 → s.getReg .x13 = BitVec.ofNat 64 V → s.getReg .x14 = BitVec.ofNat 64 (w - 1) → s.getReg .x15 = BitVec.ofNat 64 (8 * w) →
     s.getReg .x16 = BitVec.ofNat 64 (k + 1) → s.getReg .x17 = BitVec.ofNat 64 (cell tbl k 64) →
-    ∃ t n cyc, n ≤ rowsCost w V (c + 1) k ∧ cyc ≤ rowsCost w V (c + 1) k ∧ Steps image s n cyc t ∧ t.pc = b + BitVec.ofNat 64 (4 * 46) ∧
-      Filled tbl w (V / 4 * 4 + 4) 11 0 t ∧ RegsPreserved leafClob s t ∧ MemEqOutside [(tbl, tbl + 0x18000)] s t := by
-  have row : ∀ (k : Nat) (s : MachineState), k ≤ 10 → s.pc = b + BitVec.ofNat 64 (4 * 6) → Filled tbl w (V / 4 * 4 + 4) k 0 s →
+    ∃ t n cyc, n ≤ rowsCost w V (c + 1) k ∧ cyc ≤ rowsCost w V (c + 1) k ∧ Steps image s n cyc t ∧ t.pc = b + BitVec.ofNat 64 (4 * 36) ∧
+      Filled tbl w (V / 2 * 2 + 2) 11 0 t ∧ RegsPreserved leafClob s t ∧ MemEqOutside [(tbl, tbl + 0x18000)] s t ∧
+      t.getReg .x11 = BitVec.ofNat 64 11 := by
+  have row : ∀ (k : Nat) (s : MachineState), k ≤ 10 → s.pc = b + BitVec.ofNat 64 (4 * 6) → Filled tbl w (V / 2 * 2 + 2) k 0 s →
       s.getReg .x11 = BitVec.ofNat 64 11 → s.getReg .x13 = BitVec.ofNat 64 V → s.getReg .x14 = BitVec.ofNat 64 (w - 1) → s.getReg .x15 = BitVec.ofNat 64 (8 * w) →
       s.getReg .x16 = BitVec.ofNat 64 (k + 1) → s.getReg .x17 = BitVec.ofNat 64 (cell tbl k 64) →
-      ∃ t n cyc, n ≤ 19 + 6 * rowN w V k ∧ cyc ≤ 19 + 6 * rowN w V k ∧ Steps image s n cyc t ∧
-        t.pc = (if k < 10 then b + BitVec.ofNat 64 (4 * 6) else b + BitVec.ofNat 64 (4 * 46)) ∧ Filled tbl w (V / 4 * 4 + 4) (k + 1) 0 t ∧
+      ∃ t n cyc, n ≤ 19 + 7 * rowN w V k ∧ cyc ≤ 19 + 7 * rowN w V k ∧ Steps image s n cyc t ∧
+        t.pc = (if k < 10 then b + BitVec.ofNat 64 (4 * 6) else b + BitVec.ofNat 64 (4 * 36)) ∧ Filled tbl w (V / 2 * 2 + 2) (k + 1) 0 t ∧
         t.getReg .x16 = BitVec.ofNat 64 (k + 1 + 1) ∧ t.getReg .x17 = BitVec.ofNat 64 (cell tbl (k + 1) 64) ∧
         RegsPreserved [.x5, .x6, .x7, .x10, .x16, .x17, .x28, .x29, .x30, .x31] s t ∧ MemEqOutside [(tbl, tbl + 0x18000)] s t := by
     intro k s hk hpc hf h11 h13 h14 h15 h16 h17
     obtain ⟨t1, n1, c1, hn1, hc1, s1, p1, a28, a30, a10, a7, a29, a31, r1, m1⟩ := dpHead hc s hpc ht hw hV hk h13 h14 h15 h16 h17
-    have hle : rowN w V k ≤ V / 4 * 4 + 4 := by unfold rowN; omega
-    obtain ⟨t2, s2, p2, f2, r2, m2⟩ := sum_run hc h8 ht hw0 hw (N := V / 4 * 4 + 4) (by omega) hk hle (min ((k + 1) * (w - 1)) V / 4) 0 t1 (by unfold rowN; omega) p1
+    have hle : rowN w V k ≤ V / 2 * 2 + 2 := by unfold rowN; omega
+    obtain ⟨t2, s2, p2, f2, r2, m2⟩ := sum_run hc h8 ht hw0 hw (N := V / 2 * 2 + 2) (by omega) hk hle (min ((k + 1) * (w - 1)) V / 2) 0 t1 (by unfold rowN; omega) p1
       (fun i hi y hy => (m1 _).trans (hf i hi y hy)) a7 a28 a30 a10 a31
     obtain ⟨t3, s3, p3, b17, b16, r3, m3⟩ := dpK_run hc t2 p2
     rw [r2 .x16 (by decide), r1 .x16 (by decide), h16, show (1#64 : Word) = BitVec.ofNat 64 1 from rfl, ofNat_add] at b16 p3
@@ -167,26 +160,28 @@ theorem rows_run {image : Image} {b : Word} (hc : CodeAt image b CODE_build_dp0_
     intro k s hk hpc hf h11 h13 h14 h15 h16 h17
     obtain ⟨t, n, cyc, hn, hcyc, s1, p1, f1, -, -, r1, m1⟩ := row k s (by omega) hpc hf h11 h13 h14 h15 h16 h17
     obtain rfl : k = 10 := by omega
-    exact ⟨t, n, cyc, hn, hcyc, s1, p1, f1, r1.mono (by decide), m1⟩
+    exact ⟨t, n, cyc, hn, hcyc, s1, p1, f1, r1.mono (by decide), m1, (r1 _ (by decide)).trans h11⟩
   | succ c ih =>
     intro k s hk hpc hf h11 h13 h14 h15 h16 h17
     obtain ⟨t, n, cyc, hn, hcyc, s1, p1, f1, g16, g17, r1, m1⟩ := row k s (by omega) hpc hf h11 h13 h14 h15 h16 h17
     rw [if_pos (by omega)] at p1
-    obtain ⟨u, n', cyc', hn', hcyc', s2, p2, f2, r2, m2⟩ := ih (k + 1) t (by omega) p1 f1 ((r1 _ (by decide)).trans h11) ((r1 _ (by decide)).trans h13)
+    obtain ⟨u, n', cyc', hn', hcyc', s2, p2, f2, r2, m2, x2⟩ := ih (k + 1) t (by omega) p1 f1 ((r1 _ (by decide)).trans h11) ((r1 _ (by decide)).trans h13)
       ((r1 _ (by decide)).trans h14) ((r1 _ (by decide)).trans h15) g16 g17
-    refine ⟨u, _, _, ?_, ?_, s1.trans s2, p2, f2, r1.trans r2 (by decide) (fun _ h => h), m1.trans m2⟩ <;> rw [rowsCost] <;> omega
+    refine ⟨u, _, _, ?_, ?_, s1.trans s2, p2, f2, r1.trans r2 (by decide) (fun _ h => h), m1.trans m2, x2⟩ <;> rw [rowsCost] <;> omega
 
 theorem build_run {image : Image} {b : Word} (hc : CodeAt image b CODE_build_dp0_only) (s : MachineState) (hpc : s.pc = b) (l : Nat) (hl : l < 4)
     (hz : ∀ a : Word, dpA l ≤ a.toNat → a.toNat < dpA l + 0x18000 → s.getMem a = 0) (ha0 : s.getReg .x10 = BitVec.ofNat 64 (dpA l))
-    (ha1 : s.getReg .x11 = 11#64) (ha2 : s.getReg .x12 = BitVec.ofNat 64 (htW l)) (ha3 : s.getReg .x13 = BitVec.ofNat 64 (htV l)) :
-    ∃ t k cyc, k ≤ 21000 ∧ cyc ≤ 21000 ∧ Steps image s k cyc t ∧ Ret s t leafClob [(dpA l, dpA l + 0x18000)] ∧ DpInMem t (dpA l) (htW l) (htV l) := by
-  obtain ⟨fw0, fw, fV, f8, fb, fc⟩ : 0 < htW l ∧ htW l ≤ 54 ∧ htV l ≤ 444 ∧ dpA l % 8 = 0 ∧ dpA l ≤ 0x28000 ∧ rowsCost (htW l) (htV l) 11 0 ≤ 20000 := by
+    (ha1 : s.getReg .x11 = 11#64) (ha2 : s.getReg .x12 = BitVec.ofNat 64 (htW l)) (ha3 : s.getReg .x13 = BitVec.ofNat 64 (htV l))
+    (D : Nat) (hD : rowsCost (htW l) (htV l) 11 0 + 50 ≤ D) :
+    ∃ t k cyc, k ≤ D ∧ cyc ≤ D ∧ Steps image s k cyc t ∧ Ret s t leafClob [(dpA l, dpA l + 0x18000)] ∧ DpInMem t (dpA l) (htW l) (htV l) ∧
+      t.getReg .x11 = 11#64 := by
+  obtain ⟨fw0, fw, fV, f8, fb⟩ : 0 < htW l ∧ htW l ≤ 54 ∧ htV l ≤ 445 ∧ dpA l % 8 = 0 ∧ dpA l ≤ 0x28000 := by
     interval_cases l <;> decide
   generalize dpA l = tbl at *
   generalize htW l = w at *
   generalize htV l = V at *
   obtain ⟨t1, s1, p1, a14, a15, a16, a17, r1, a11, a13, m1⟩ := dpI_run hc s hpc f8 fb fw0 fw ha0 ha2
-  have f1 : Filled tbl w (V / 4 * 4 + 4) 0 0 t1 := fun i hi y hy => by
+  have f1 : Filled tbl w (V / 2 * 2 + 2) 0 0 t1 := fun i hi y hy => by
     have hz' := hz (BitVec.ofNat 64 (cell tbl i y))
     rw [bv_ofNat_toNat_of_lt (by unfold cell; omega)] at hz'
     rw [m1]
@@ -198,11 +193,11 @@ theorem build_run {image : Image} {b : Word} (hc : CodeAt image b CODE_build_dp0
       · obtain rfl : i = 0 := by omega
         rw [if_pos e', cntW, if_neg (by omega)]; rfl
       · rw [if_neg e']; rfl
-  obtain ⟨t2, n, cyc, hn, hcyc, s2, p2, f2, r2, m2⟩ := rows_run hc f8 fb fw0 fw fV 10 0 t1 (by omega) p1 f1 (a11.trans ha1) (a13.trans ha3) a14 a15 a16 a17
+  obtain ⟨t2, n, cyc, hn, hcyc, s2, p2, f2, r2, m2, x2⟩ := rows_run hc f8 fb fw0 fw fV 10 0 t1 (by omega) p1 f1 (a11.trans ha1) (a13.trans ha3) a14 a15 a16 a17
   simp only [Nat.reduceAdd] at hn hcyc
-  have s3 := Steps.of_ret hc 46 rfl t2 p2
+  have s3 := Steps.of_ret hc 36 rfl t2 p2
   have R := r1.trans r2 (fun _ h => h) (fun _ h => h)
-  refine ⟨_, _, _, ?_, ?_, (s1.trans s2).trans s3, ⟨?_, fun r hr => MachineState.getReg_setPC.trans (R r hr), fun a ha => (m2 a ha).trans ?_⟩, fun k hk x hx => ?_⟩
+  refine ⟨_, _, _, ?_, ?_, (s1.trans s2).trans s3, ⟨?_, fun r hr => MachineState.getReg_setPC.trans (R r hr), fun a ha => (m2 a ha).trans ?_⟩, fun k hk x hx => ?_, MachineState.getReg_setPC.trans x2⟩
   · omega
   · omega
   · change t2.getReg .x1 &&& ~~~1#64 = _

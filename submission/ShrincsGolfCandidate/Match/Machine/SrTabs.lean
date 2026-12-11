@@ -14,7 +14,7 @@ namespace ShrincsGolfCandidate.S2769.Machine.Sr
 
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
 open ShrincsGolfCandidate.S2795 ShrincsGolfCandidate.S2795.Wire
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers
 
 set_option maxRecDepth 8000
 
@@ -238,7 +238,7 @@ theorem msT_sep (hk : k < 7) {i j a : Nat} (hi : 1 ≤ i) (hi2 : i < 2 * tip0 k)
     · have := two d1; omega
 
 /-- **The real tables are good**, wherever `MsSpec3` allows the table, the heap and the stack. `F + 144` is the stack pointer of the caller. -/
-theorem msT_ok (hk : k < 7) (hF : F % 8 = 0) (hF0 : MS_TAB_END ≤ F) (hF1 : F + 144 ≤ MEMORY_BYTES) (ht : tb % 8 = 0) (ht0 : F + 144 ≤ tb) (ht1 : tb + 640 ≤ MEMORY_BYTES)
+theorem msT_ok (hk : k < 7) (hF : F % 8 = 0) (hF0 : 0xe10000 ≤ F) (hF1 : F + 144 ≤ MEMORY_BYTES) (ht : tb % 8 = 0) (ht0 : F + 144 ≤ tb) (ht1 : tb + 640 ≤ MEMORY_BYTES)
     (hh : hp % 8 = 0) (hh0 : 0x1060 ≤ hp) (hh1 : hp + 128 * tip0 k ≤ MS_STATE) : TabOK (msT k F tb hp x2 inp) := by
   have q1 : MS_TAB_END = srTabHi := rfl
   have q2 : MS_STATE = 0x110000 := rfl
@@ -253,7 +253,7 @@ theorem msT_ok (hk : k < 7) (hF : F % 8 = 0) (hF0 : MS_TAB_END ≤ F) (hF1 : F +
     have h1' : tb ≤ a := h1
     show ¬ ((0x1000 ≤ a ∧ a < 0x1060) ∨ F + 112 ≤ a ∧ a < F + 144) ∧ _
     omega
-  refine ⟨⟨t1, t2⟩, ⟨t4, t5⟩, ⟨hF, hF0, hF1⟩, ⟨ht, ht1⟩, ⟨hh, hh1⟩, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_,
+  refine ⟨⟨t1, t2⟩, ⟨t4, t5⟩, ⟨hF, hF0, hF1⟩, ⟨ht, ht1, Or.inr (by change 0xe10000 ≤ tb; omega)⟩, ⟨hh, hh1⟩, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_,
     fun i j a h1 h2 h3 h4 h5 h6 => msT_sep hk h1 h2 h3 h4 h5 h6, fun i hi h4 => ?_, tbo, hh0⟩
   all_goals obtain ⟨r, a1, a2, a3, a4⟩ := nodeRow hk hi
   all_goals have s1 := slot (w := tN k i.log2 1) (show i - 2 ^ i.log2 < tH k i.log2 - 2 ^ i.log2 by omega)

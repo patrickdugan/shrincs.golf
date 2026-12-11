@@ -28,7 +28,7 @@ def opR (l : Nat) (opn : Option Nat) : Nat × Nat := if opn = none then (0, 0) e
 structure TreeCtx (s : MachineState) (F l tree H M : Nat) (pr op : Word) (seed : BitVec 128) (pre : Option Pre) (opn : Option Nat) (ds : List Nat) : Prop where
   hl : l < 4
   F8 : F % 8 = 0
-  Flo : 0xdd30a0 ≤ F
+  Flo : 0xe100a0 ≤ F
   Fhi : F + 112 ≤ MEMORY_BYTES
   M8 : M % 8 = 0
   Mlo : F + 112 ≤ M
@@ -121,16 +121,16 @@ include hT
 /-- Node of leaf `i` in registers: the known one, or a call of `ht_leaf`. -/
 theorem getLeaf_spec (co : List Nat) (cb : Word) (hcb : cb = ADDR_COEF_A ∨ cb = ADDR_COEF_B) (i : Nat) (xs : List (Node × List Node)) (t : MachineState)
     (hi : i < htN l) (I : LeavesInv F l tree H M pr op opn s i xs t) (hpc : t.pc = T.ht_tree + 0x84#64) (h23 : t.getReg .x23 = cb) (hco : CoefAt t cb co) :
-    SimRun image t (leaf1M l tree pre ds co i) 39012 (fun u a c => u.pc = T.ht_tree + 0xcc#64 ∧ NodeRegs u .x10 .x11 .x12 a.1 ∧ RegsPreserved callerClob t u ∧
+    SimRun image t (leaf1M l tree pre ds co i) 41112 (fun u a c => u.pc = T.ht_tree + 0xc4#64 ∧ NodeRegs u .x10 .x11 .x12 a.1 ∧ RegsPreserved callerClob t u ∧
       MemEqOutside [(0x1000, 0x1060), (0x1600, 0x1780), (0x3600, 0x38d0), if opn = some i then opR l opn else (0, 0), (F - 160, F)] t u ∧ a.1.toNat < MERKLE_RADIX ∧
-      (opn = some i → ∀ c < htL l, NodeAt u (BitVec.ofNat 64 (slotA (1 + htChainOff l + c))) (a.2.getD c 0)) ∧ Cost c 45512 (htL l * (htW l - 1) + 2)) := by
+      (opn = some i → ∀ c < htL l, NodeAt u (BitVec.ofNat 64 (slotA (1 + htChainOff l + c))) (a.2.getD c 0)) ∧ Cost c 48512 (htL l * (htW l - 1) + 2)) := by
   obtain ⟨S1, S2, S3, S4⟩ := C.still I.mem
   have hN := htN_bd C.hl
   obtain ⟨t1, a1, p1, r1, m1⟩ := trD_spec hT t hpc I.regs
   by_cases hp : ∃ p, pre = some p ∧ p.lf = i
   · rw [if_pos ((C.hpr i (by omega)).mpr hp)] at p1
     obtain ⟨p, hp, hpi⟩ := hp
-    obtain ⟨t2, a2, p2, r2, m2, v0, v1, v2⟩ := trE_spec hT t1 p1
+    obtain ⟨t2, a2, p2, r2, m2, v0, v1, v2⟩ := trE_spec hT t1 p1 ((r1 .x3 (by decide)).trans I.regs.r3)
     rw [show leaf1M l tree pre ds co i = pure (p.nd, []) by rw [hp]; exact if_pos hpi]
     refine (SimRun.of_steps_val _ (a1.trans a2)).conseq (by decide) ?_
     rintro u a c ⟨rfl, rfl, rfl⟩ _
@@ -149,7 +149,7 @@ theorem getLeaf_spec (co : List Nat) (cb : Word) (hcb : cb = ADDR_COEF_A ∨ cb 
     have mk : ∀ {v : MachineState}, (∀ a, v.getMem a = t.getMem a) → MetaR v M l := fun hv =>
       ⟨(hv _).trans S1.m0, (hv _).trans S1.m8, (hv _).trans S1.m24, (hv _).trans S1.m32, (hv _).trans S1.m104, (hv _).trans S1.m112⟩
     -- where to save
-    obtain ⟨t3, kk, sv, hkk, a3, p3, r3, m3, y13, hsv⟩ : ∃ t3 kk sv, kk ≤ 1 ∧ Steps image t2 kk kk t3 ∧ t3.pc = T.ht_tree + 0xac#64 ∧ RegsPreserved [.x13] t2 t3 ∧
+    obtain ⟨t3, kk, sv, hkk, a3, p3, r3, m3, y13, hsv⟩ : ∃ t3 kk sv, kk ≤ 1 ∧ Steps image t2 kk kk t3 ∧ t3.pc = T.ht_tree + 0xa4#64 ∧ RegsPreserved [.x13] t2 t3 ∧
         (∀ a, t3.getMem a = t2.getMem a) ∧ t3.getReg .x13 = BitVec.ofNat 64 sv ∧ sv = if opn = some i then slotA (1 + htChainOff l) else 0 := by
       by_cases ho : opn = some i
       · rw [if_pos ((C.hop i (by omega)).mpr ho)] at p2
@@ -175,10 +175,10 @@ theorem getLeaf_spec (co : List Nat) (cb : Word) (hcb : cb = ADDR_COEF_A ∨ cb 
         · right
           exact ⟨if_pos ho, fun c hc => (M5 _).trans (S4 (by rw [ho]; simp) c hc)⟩
         · left; exact if_neg ho)
-      ⟨by rw [sp5]; exact hF8, by rw [sp5]; omega, by rw [sp5]; omega⟩ ((k5 _ (by decide)).trans x10) ((k5 _ (by decide)).trans x11) ((k5 _ (by decide)).trans x12)
+      ⟨by rw [sp5]; exact hF8, by rw [sp5]; omega, by rw [sp5]; omega⟩ ((I.regs.keep R5 (by decide)).r3) ((k5 _ (by decide)).trans x10) ((k5 _ (by decide)).trans x11) ((k5 _ (by decide)).trans x12)
       ((k5 _ (by decide)).trans ((r4 _ (by decide)).trans y13)) ((k5 _ (by decide)).trans x14) ((k5 _ (by decide)).trans x15)
       ((k5 _ (by decide)).trans (x16.trans ((R3 _ (by decide)).trans h23)))
-    refine steps_run ((((a1.trans a2).trans a3).trans a4).trans a5) (run.conseq (m₂ := 39000) le_rfl ?_) (by omega)
+    refine steps_run ((((a1.trans a2).trans a3).trans a4).trans a5) (run.conseq (m₂ := 41100) le_rfl ?_) (by omega)
     rintro u a c ⟨⟨q1, q2, q3⟩, q4, q5, q6, q7⟩ _
     refine ⟨by rw [q1, ra5, BitVec.add_assoc]; rfl, q4, R5.trans q2 (fun _ h => h) (fun _ h => h), fun b hb => ?_, q5, fun ho c hc => ?_,
       cost_mono (cost_add (cost_steps _ _) q7) (by omega) (by omega)⟩

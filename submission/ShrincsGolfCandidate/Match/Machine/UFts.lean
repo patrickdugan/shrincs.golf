@@ -18,15 +18,15 @@ open ShrincsGolfCandidate.S2769.Machine ShrincsGolfCandidate.S2769.Machine.Sr.Z 
 set_option maxRecDepth 8000
 
 /-- The program in the sign image. -/
-local notation "bS" => SG_PC_ms_search
+local notation "bS" => SG_B_ms_search
 
 theorem cyc_fts {u : Nat} (h4 : 4 ≤ u) (h6 : u ≤ 6) : msCyc u = msCyc 4 := by interval_cases u <;> rfl
 theorem root_fts {u : Nat} (h4 : 4 ≤ u) (h6 : u ≤ 6) :
-    (rootN (ftsShape u)).1 = mTop 4 ∧ (rootN (ftsShape u)).2 ≤ 8704 ∧ mTop 4 < 2 ^ 32 ∧ 1 ≤ mTop 4 ∧ 2000000 + 1500000 ≤ Wk.left u := by
+    (rootN (ftsShape u)).1 = mTop 4 ∧ (rootN (ftsShape u)).2 ≤ 8704 ∧ mTop 4 < 2 ^ 32 ∧ 1 ≤ mTop 4 ∧ Wk.msSum u (ftsShape u) + 2550000 ≤ msCyc u := by
   interval_cases u <;> decide +kernel
 
-theorem msUF_of (h2 : U2Spec signImage SG_PC_ms_search SG_PC_u2_root ufP) : MsUFSpec := by
-  intro s pos tn lf cr l tops m tab heap hpc hu4 hu6 hp _ hlf hcr hub hup htab t8 sp1 t1 h32 h5 h6 hin hst a0 a1 a2
+theorem msUF_of (h2 : U2Spec signImage SG_B_ms_search SG_PC_u2_root ufP) : MsUFSpec := by
+  intro s pos tn lf cr l tops m tab heap hpc hgp hu4 hu6 hp _ hlf hcr hub hup htab t8 sp1 t1 h32 h5 h6 hin hst a0 a1 a2
   rw [show msCyc 4 = msCyc l from (cyc_fts hu4 hu6).symm]
   obtain ⟨st8, st0, st1⟩ := hst
   have hcase : MsCase (ftsCtx pos tops) (ftsShape l) l l pos := .fts pos tops l hu4 hu6 hp
@@ -39,7 +39,8 @@ theorem msUF_of (h2 : U2Spec signImage SG_PC_ms_search SG_PC_u2_root ufP) : MsUF
   obtain ⟨y1, y2⟩ := lay_ok 0 (by omega)
   have u1 := hup.al; have u2 := hup.lo; have u3 := hup.hi
   set sp := (s.getReg .x2).toNat with hsp
-  have sm := Wk.sum_ok hcase (sp - 144) tab.toNat heap.toNat (BitVec.ofNat 64 pos) (msLv (ftsCtx pos tops) l)
+  have sm : 3224093 + 126 + Wk.wAll 212 (ftsShape l) + Top.twC (msT l (sp - 144) tab.toNat heap.toNat (BitVec.ofNat 64 pos) (msLv (ftsCtx pos tops) l)) (2 * (msT l (sp - 144) tab.toNat heap.toNat (BitVec.ofNat 64 pos) (msLv (ftsCtx pos tops) l)).tip0 - 2) 2 + 74 * (msT l (sp - 144) tab.toNat heap.toNat (BitVec.ofNat 64 pos) (msLv (ftsCtx pos tops) l)).tip0 + frC (ftsShape l) + 2550000 ≤ msCyc l := by
+    rwa [Wk.msSum, ← Wk.twC_eq l (sp - 144) tab.toNat heap.toNat (BitVec.ofNat 64 pos) (msLv (ftsCtx pos tops) l)] at rF
   have f0 := TopE.fits_tab hcase (fun _ => hp) (sp - 144) tab.toNat heap.toNat
   have hT : TabOK (msT l (sp - 144) tab.toNat heap.toNat (BitVec.ofNat 64 pos) (msLv (ftsCtx pos tops) l)) := msT_ok hk (by omega) (by omega) (by omega) t8 (by omega) t1 (by omega) (by omega) h6
   have et : BitVec.ofNat 64 tab.toNat = tab := by simp
@@ -50,6 +51,7 @@ theorem msUF_of (h2 : U2Spec signImage SG_PC_ms_search SG_PC_u2_root ufP) : MsUF
     sp := by
       change s.getReg .x2 = BitVec.ofNat 64 (sp - 144 + 144)
       rw [Nat.sub_add_cancel (by omega), hsp]; simp
+    gp := hgp
     a0 := a0.trans et.symm
     a1 := a1.trans eh.symm
     a2 := a2
@@ -81,8 +83,8 @@ theorem msUF_of (h2 : U2Spec signImage SG_PC_ms_search SG_PC_u2_root ufP) : MsUF
   have J : GJ T ⟨0, tn, lf, cr, m.toNat⟩ (upCtx (ftsCtx pos tops) l 0 tn lf) β (mTop 4) l tl tr :=
     ⟨⟨hT, ⟨P.w0.2.1, P.w0.2.2⟩, ⟨⟨by dsimp only; omega, by dsimp only; omega⟩, by dsimp only; omega, by dsimp only; omega, by dsimp only; omega⟩, by omega, by dsimp only; omega, by omega, by omega⟩,
       hLim, by omega, f, fun v w => by simp only [upCtx, if_true], hfl⟩
-  have e := Wk.wAll_eq hT 206 f
-  obtain ⟨s1, b1, E1, a8, a9, a24, S1, z1, z2, o1⟩ := entryS srAtU.search hT (hpc.trans (BitVec.add_zero _).symm) P
+  have e := Wk.wAll_eq hT 212 f
+  obtain ⟨s1, k1, hk1, b1, E1, a8, a9, a24, S1, z1, z2, o1⟩ := frameIn_sg T s hT hpc P
   have kp : ∀ x, (x < 0x110000 ∨ T.F + 112 ≤ x ∧ x < 2 ^ 24) → gm s1 x = gm s x := fun x hx => out_at o1 (by omega) (by simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]; omega)
   have fx : UFix ⟨0, tn, lf, cr, m.toNat⟩ s := ⟨hub.hdr.trans (by simp [TAG_H_WOTS]), hub.tree, hub.z0, hub.z1, hub.carry, hub.row.trans em.symm, by dsimp only; rw [em]; exact hup.row, hup.dp⟩
   have u0 : UAt T ⟨0, tn, lf, cr, m.toNat⟩ (mTop 4) SKIP_K s1 := ⟨fixK J (fun x hx => kp x (by omega)) fx, (kp _ (by omega)).trans hub.offers, (kp _ (by omega)).trans hub.refused, (kp _ (by omega)).trans hub.state, S1.1⟩
@@ -103,12 +105,12 @@ theorem msUF_of (h2 : U2Spec signImage SG_PC_ms_search SG_PC_u2_root ufP) : MsUF
     rw [fullUP, ← bind_pure (tryP ..)]
     simp only [frC] at sm
     unfold PC
-    refine Amt.go (k1 := 1364893) b1.run le_rfl le_rfl (by omega) (Amt.bind S (by omega) ?_)
+    refine Amt.go (k1 := 3224095) b1.run.toSteps hk1 hk1 (by omega) (Amt.bind S (by omega) ?_)
     rintro v y κ m1 hκ ⟨fin, c1⟩
     have S3 : Sav T s v := S1.out hT fin.mem (by
       simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]; omega)
-    obtain ⟨w, r1, r2, r3, r4, r5⟩ := retS srAtU hT P.sp S3 fin.sp (b1.regs.trans fin.regs (fun _ h => h) (fun r hr => List.mem_cons_of_mem _ hr)) fin.pc
-    refine (Amt.steps (k1 := 15) (K := 0) r1 le_rfl le_rfl (Amt.pure ?_)).mono (by omega) (fun _ _ _ _ _ h => h)
+    obtain ⟨w, r1, r2, r3, r4, r5⟩ := retS srAtU leaveU hT P.sp S3 fin.sp (b1.regs.trans fin.regs (fun _ h => h) (fun r hr => List.mem_cons_of_mem _ hr)) fin.pc
+    refine (Amt.steps (k1 := 17) (K := 0) r1.toSteps le_rfl le_rfl (Amt.pure ?_)).mono (by omega) (fun _ _ _ _ _ h => h)
     refine ⟨by omega, ⟨r2, r3, fun a ha => ?_⟩, ?_⟩
     · simp only [uMem, stk, List.cons_append, List.nil_append, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true] at ha
       have hA : ADDR_UB = 0x4900 := rfl

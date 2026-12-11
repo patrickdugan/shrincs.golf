@@ -20,8 +20,8 @@ open ShrincsGolfCandidate.S2769.Scheme
 
 set_option maxRecDepth 8000
 
-/-- `entryS`: 29 instructions, `ms_zstate` (3 for each of 12,288 words), `ms_ztab` (10 for each of 132,800 blocks). -/
-abbrev cIn : Nat := 1364893
+/-- Entry budget: SG un-unrolled clearing loops (`12288 + 1062400` words x 3 cycles + setup). -/
+abbrev cIn : Nat := 3224093
 
 /-- The twin check does not depend on addresses. -/
 def twN (k : Nat) : Nat := Top.twC (msT k 0 0 0 0 fun _ => (0, 0)) (2 * tip0 k - 2) 2
@@ -32,12 +32,13 @@ theorem twC_eq (k F tb hp : Nat) (x2 : Word) (inp : Nat → Node × Node) : Top.
     | succ N ih => intro i; rw [Top.twC, Top.twC, ih]; rfl
   exact this _ _
 
-def msSum (k : Nat) (t : Tr) : Nat := cIn + 126 + wAll 206 t + twN k + 74 * tip0 k + frC t
+def msSum (k : Nat) (t : Tr) : Nat := cIn + 126 + wAll 212 t + twN k + 74 * tip0 k + frC t
 
 /-- The tree of table `k`. -/
 def tabTr (k : Nat) : Tr := if k < 4 then htShape k else ftsShape k
 /-- Room that is left. -/
-def left : Nat → Nat | 0 => 4000000 | 1 => 4000000 | 2 => 4000000 | 3 => 3000000 | 4 => 4000000 | 5 => 4000000 | _ => 4000000
+def left : Nat → Nat | 0 => 2000000 | 1 => 2000000 | 2 => 2000000 | 3 => 1000000 | 4 => 2000000 | 5 => 2000000 | _ => 2000000
+theorem left_ge (k : Nat) : 4 ≤ left k := by unfold left; split <;> decide
 
 theorem sum_tab : ∀ k < 7, msSum k (tabTr k) + left k ≤ msCyc k := by decide +kernel
 
@@ -48,13 +49,13 @@ theorem case_tab {c : Ctx} {t : Tr} {H k w : Nat} (h : MsCase c t H k w) : k < 7
 
 /-- **All parts of one search, on its real table**, in the form of SrTop. `wAll_eq` splits `wAll`. -/
 theorem sum_ok {c : Ctx} {t : Tr} {H k w : Nat} (h : MsCase c t H k w) (F tb hp : Nat) (x2 : Word) (inp : Nat → Node × Node) :
-    1364893 + 126 + wAll 206 t + Top.twC (msT k F tb hp x2 inp) (2 * (msT k F tb hp x2 inp).tip0 - 2) 2 + 74 * (msT k F tb hp x2 inp).tip0 + frC t + left k ≤ msCyc k := by
+    3224093 + 126 + wAll 212 t + Top.twC (msT k F tb hp x2 inp) (2 * (msT k F tb hp x2 inp).tip0 - 2) 2 + 74 * (msT k F tb hp x2 inp).tip0 + frC t + left k ≤ msCyc k := by
   obtain ⟨hk, rfl⟩ := case_tab h
   have := sum_tab k hk
   rwa [msSum, ← twC_eq k F tb hp x2 inp] at this
 
 /-- The lazy phase alone: its entries are paid by the second phase that does not run. -/
-theorem lazy_le {T : Tab} {c : Ctx} {t : Tr} {st : PSt} {i k x : Nat} (f : Fits T c t i k x) (e : Even t st) : 206 * tot st ≤ wT 206 T t i := by
+theorem lazy_le {T : Tab} {c : Ctx} {t : Tr} {st : PSt} {i k x : Nat} (f : Fits T c t i k x) (e : Even t st) : 212 * tot st ≤ wT 212 T t i := by
   obtain ⟨a1, a2, -⟩ := cr_le f e
   have := tot_hs e
   simp only [cr, wT, cEnt, cHlf] at a2 ⊢

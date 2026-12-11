@@ -10,7 +10,7 @@ namespace ShrincsGolfCandidate.S2769.Machine.Sr
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
 open ShrincsGolfCandidate.S2795 ShrincsGolfCandidate.S2795.Wire
 open ShrincsGolfCandidate.M167_2832.Machine.Rv
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.MemPreds
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.MemPreds
 open ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.Specs
 
 set_option maxRecDepth 8000
@@ -24,13 +24,13 @@ abbrev XR (T : Tab) (i : Nat) : List (Nat × Nat) :=
 /-- **`m2_full` (168) to `m2_lists` (271)**: `F` is the complete list of node `i`, `ul` and `ur` are the usable entries of the children. The children do not change. -/
 def UseStmt (image : Image) (b : Word) : Prop :=
   ∀ (T : Tab) (c : Ctx) (i k x rd : Nat) (l r : PSt) (nl nr : Nat) (ul ur : List Nat) (F : List PEnt) (st : Nat) (q : List (Nat × Nat)) (s : MachineState),
-    TabOK T → Lim T → Env T s → T.Nd i → i < T.tip0 → IsAsk (c.ask k x 0) (T.hdJ i) T.x2 → s.pc = ad b 168 → AtS T s i F.length → MarkZ s →
+    TabOK T → Lim T → Env T s → T.Nd i → i < T.tip0 → IsAsk (c.ask k x 0) (T.hdJ i) T.x2 → s.pc = ad b 164 → AtS T s i F.length → MarkZ s →
     NodeL T s i rd F → MoreI (T.cap i) nl nr F st q → nl ≤ l.es.length → nr ≤ r.es.length → s.getMem (BitVec.ofNat 64 (Tab.sa (2 * i))) = BitVec.ofNat 64 l.es.length →
     EntsAt s (T.eb (2 * i)) l.es → EntsAt s (T.eb (2 * i + 1)) r.es → l.es.length ≤ T.room (2 * i) → r.es.length ≤ T.room (2 * i + 1) →
     UseB T s (2 * i) l.es ul → (∀ j ∈ ul, j < l.es.length) → ul.Nodup → UseB T s (2 * i + 1) r.es ur → (∀ j ∈ ur, j < r.es.length) → ur.Nodup →
     Amt image s (useP c k x l r F ((pairsP (T.bt (2 * i)) l r ul ur).take (T.cap i)) F [])
-      (3 * l.es.length + 113 * ul.length + 48 * F.length + cEnt * T.cap i + 39) fun t y _ m =>
-      t.pc = ad b 271 ∧ Env T t ∧ RegsPreserved allClob s t ∧ MemEqOutside (XR T i) s t ∧ AtS T t i y.1.length ∧ MarkZ t ∧ NodeL T t i rd y.1 ∧
+      (3 * l.es.length + 118 * ul.length + 48 * F.length + cEnt * T.cap i + 41) fun t y _ m =>
+      t.pc = ad b 251 ∧ Env T t ∧ RegsPreserved allClob s t ∧ MemEqOutside (XR T i) s t ∧ AtS T t i y.1.length ∧ MarkZ t ∧ NodeL T t i rd y.1 ∧
       t.getMem (BitVec.ofNat 64 (Tab.sa i + 8)) = BitVec.ofNat 64 F.length ∧ t.getReg .x26 = BitVec.ofNat 64 y.2.length ∧ Arr t aES y.2 ∧ y.2.Nodup ∧ (∀ j ∈ y.2, j < y.1.length) ∧
       y.1.length = F.length + m ∧ y.1.length ≤ 2 * T.cap i ∧ y.2.length ≤ T.cap i
 
@@ -105,12 +105,12 @@ theorem leafK {s t : MachineState} (h : RegsPreserved leafClob s t) : ∀ r ∈ 
 /-- **`m2_x`.** The usable left entries `xs` with their partners among `ur`. -/
 theorem xS (hc : SrAt image b) (hT : TabOK T) {i rd k x : Nat} {s0 : MachineState} {F : List PEnt} {l r : PSt} {ur : List Nat} (G : KS T i s0 F l.es r.es) (hq : IsAsk (c.ask k x 0) (T.hdJ i) T.x2)
     (hH : HlI s0 F l.es.length 0) (hR : Bkts 48 s0 (T.ub (2 * i + 1)) (T.eb (2 * i + 1)) (T.bt (2 * i + 1)) r.es ur) (hur : ∀ y ∈ ur, y < r.es.length) :
-    ∀ (xs : List Nat) {s : MachineState} {es : List PEnt} {out : List Nat} {done : List (Nat × Nat)}, (∀ x ∈ xs, x < l.es.length) → s.pc = ad b 209 → UV T i rd s0 s es out →
+    ∀ (xs : List Nat) {s : MachineState} {es : List PEnt} {out : List Nat} {done : List (Nat × Nat)}, (∀ x ∈ xs, x < l.es.length) → s.pc = ad b 201 → UV T i rd s0 s es out →
     s.getReg .x27 = BitVec.ofNat 64 (hd1 xs) → Chain 48 s0 (T.eb (2 * i)) xs → Wds s aMK 4096 (fun _ => 0) → out.length ≤ T.cap i → UseI F done es out →
     (done ++ pairsP (T.bt (2 * i)) l r xs ur).Nodup →
     AmtP image s (useP c k x l r F ((pairsP (T.bt (2 * i)) l r xs ur).take (T.cap i - out.length)) es out)
-      (113 * xs.length + 36 * wlS F xs + cEnt * (T.cap i - out.length) + 1) fun t y m =>
-      t.pc = ad b 271 ∧ UV T i rd s0 t y.1 y.2 ∧ Wds t aMK 4096 (fun _ => 0) ∧
+      (118 * xs.length + 36 * wlS F xs + cEnt * (T.cap i - out.length) + 1) fun t y m =>
+      t.pc = ad b 251 ∧ UV T i rd s0 t y.1 y.2 ∧ Wds t aMK 4096 (fun _ => 0) ∧
       UseI F (done ++ (pairsP (T.bt (2 * i)) l r xs ur).take (T.cap i - out.length)) y.1 y.2 ∧ y.1.length = es.length + m := by
   have hM : MEMORY_BYTES = 2 ^ 24 := rfl
   have q1 : aMK = 0x120000 := rfl
@@ -149,25 +149,25 @@ theorem xS (hc : SrAt image b) (hT : TabOK T) {i rd k x : Nat} {s0 : MachineStat
     obtain ⟨s2, r2, g14, m2⟩ := u210 hc.search s1 r1.pc
     have U2 := U1.nop hT hi ho (fun r hr => r2.regs r (by revert r; decide)) m2
     -- ms_mark
-    obtain ⟨s3, r3, p3, ra3, k3, m3⟩ := callB hc 211 467 _ _ rfl rfl (by decide) s2 r2.pc
+    obtain ⟨s3, r3, p3, ra3, k3, m3⟩ := callB hc 203 433 _ _ rfl rfl (by decide) s2 r2.pc
     have U3 := U2.nop hT hi ho (fun r hr => k3 r (by revert r; decide)) m3
     have v3 : s3.getReg .x27 = BitVec.ofNat 64 (x0 + 1) := by rw [k3 _ (by decide), r2.keep _, r1.keep _, r27]; rfl
     obtain ⟨s4, n4, c4, l4, l4', R4, W4, p4, k4, o4⟩ := mark_on hc hT (F := F) U3.env hi U3.at_.1 p3 hx x4 v3 (by rw [k3 _ (by decide), g14]) (ny := 4096) le_rfl (by omega) rmF
       (fun e he => (G.ri e he).trans_le y4) (U3.node.ents.pre hI.pre).lws G.nodup (U3.hl hT hi (by omega) x4 hH) (fun k hk => by rw [m3, m2, m1]; exact hW k hk)
-    rw [ra3, adEven hc.search] at p4
+    rw [ra3, hc.search.even] at p4
     have U4 := U3.scr hT hi ho (leafK k4) (mkSR o4)
     have v4 : s4.getReg .x27 = BitVec.ofNat 64 (x0 + 1) := (k4 _ (by decide)).trans v3
     -- ms_kids
     obtain ⟨s5, r5, g10, g11, m5⟩ := u212 hc.search s4 p4
     rw [v4, show BitVec.ofNat 64 (x0 + 1) + 18446744073709551615#64 = BitVec.ofNat 64 x0 from sub8 _ (by decide)] at g10
     have U5 := U4.nop hT hi ho (fun r hr => r5.regs r (by revert r; decide)) m5
-    obtain ⟨s6, r6, p6, ra6, k6, m6⟩ := callB hc 214 366 _ _ rfl rfl (by decide) s5 r5.pc
+    obtain ⟨s6, r6, p6, ra6, k6, m6⟩ := callB hc 206 347 _ _ rfl rfl (by decide) s5 r5.pc
     have U6 := U5.nop hT hi ho (fun r hr => k6 r (by revert r; decide)) m6
     obtain ⟨s7, r7, f10, -, p7, k7, m7⟩ := kids_spec hc hT s6 i x0 0 p6 U6.env i1 jn U6.at_.1 ((k6 _ (by decide)).trans g10) ((k6 _ (by decide)).trans g11)
-    rw [ra6, adEven hc.search] at p7
+    rw [ra6, hc.search.even] at p7
     have U7 := U6.nop hT hi ho (fun r hr => k7 r (by revert r; decide)) m7
     -- the mask
-    obtain ⟨s9, R9, p9, g5, g31, k9, m9⟩ : ∃ t, Run image s7 t 4 ∧ t.pc = ad b 219 ∧ t.getReg .x5 = BitVec.ofNat 64 (2 * i) ∧ t.getReg .x31 = BitVec.ofNat 64 (2 ^ T.bt (2 * i) - 1) ∧
+    obtain ⟨s9, R9, p9, g5, g31, k9, m9⟩ : ∃ t, Run image s7 t 4 ∧ t.pc = ad b 211 ∧ t.getReg .x5 = BitVec.ofNat 64 (2 * i) ∧ t.getReg .x31 = BitVec.ofNat 64 (2 ^ T.bt (2 * i) - 1) ∧
         RegsPreserved [.x5, .x31] s7 t ∧ ∀ a, t.getMem a = s7.getMem a := by
       obtain ⟨s8, r8, h5, h31, m8⟩ := u215 hc.search s7 p7
       rw [U7.at_.1.1, shl1] at h5 r8
@@ -221,11 +221,11 @@ theorem xS (hc : SrAt image b) (hT : TabOK T) {i rd k x : Nat} {s0 : MachineStat
     rw [take_pairs, useP_append, List.map_take]
     set A := (ys.map fun y => (x0, y)).take (T.cap i - out.length) with hA
     have Al : A.length = min (T.cap i - out.length) ys.length := by rw [hA, List.length_take, List.length_map]
-    have Rb : Run image s sB (18 * (withL F x0).length + 61) := ((((((((((r1.r.seq r2.r).seq (Run.of r3 le_rfl le_rfl)).seq (Run.of R4 l4 l4')).seq r5.r).seq (Run.of r6 le_rfl le_rfl)).seq r7).seq R9).seq rA.r).seq
+    have Rb : Run image s sB (18 * (withL F x0).length + 64) := ((((((((((r1.r.seq r2.r).seq (Run.of r3 le_rfl le_rfl)).seq (Run.of R4 l4 l4')).seq r5.r).seq (Run.of r6 le_rfl le_rfl)).seq r7).seq R9).seq rA.r).seq
       rB.r)).up (by omega)
     have ws : wlS F (x0 :: xs) = (withL F x0).length + wlS F xs := by simp [wlS]
-    have key := AmtP.run Rb (AmtP.bind Y (K2 := 18 * (withL F x0).length + 48 + (113 * xs.length + 36 * wlS F xs + cEnt * (T.cap i - (out.length + A.length)) + 1))
-      (Q := fun t y m => t.pc = ad b 271 ∧ UV T i rd s0 t y.1 y.2 ∧ Wds t aMK 4096 (fun _ => 0) ∧
+    have key := AmtP.run Rb (AmtP.bind Y (K2 := 18 * (withL F x0).length + 50 + (118 * xs.length + 36 * wlS F xs + cEnt * (T.cap i - (out.length + A.length)) + 1))
+      (Q := fun t y m => t.pc = ad b 251 ∧ UV T i rd s0 t y.1 y.2 ∧ Wds t aMK 4096 (fun _ => 0) ∧
         UseI F (done ++ (A ++ (pairsP (T.bt (2 * i)) l r xs ur).take (T.cap i - out.length - ys.length))) y.1 y.2 ∧ y.1.length = es.length + m)
       (j := fun x' => useP c k x l r F ((pairsP (T.bt (2 * i)) l r xs ur).take (T.cap i - out.length - ys.length)) x'.1 x'.2) ?_)
     · refine key.mono ?_ fun _ _ _ h => h
@@ -239,12 +239,12 @@ theorem xS (hc : SrAt image b) (hT : TabOK T) {i rd k x : Nat} {s0 : MachineStat
     -- clear the marks
     obtain ⟨sD, rD, gD, mD⟩ := u261 hc.search sC pC
     have UD := UC.nop hT hi ho' (fun r hr => rD.regs r (by revert r; decide)) mD
-    obtain ⟨sE, rE, pE, raE, kE, mE⟩ := callB hc 262 467 _ _ rfl rfl (by decide) sD rD.pc
+    obtain ⟨sE, rE, pE, raE, kE, mE⟩ := callB hc 243 433 _ _ rfl rfl (by decide) sD rD.pc
     have UE := UD.nop hT hi ho' (fun r hr => kE r (by revert r; decide)) mE
     have vE : sE.getReg .x27 = BitVec.ofNat 64 (x0 + 1) := by rw [kE _ (by decide), rD.keep _, vC]
     obtain ⟨sG, nG, cG, lG, lG', RG, WG, pG, kG, oG⟩ := mark_off hc hT (F := F) UE.env hi UE.at_.1 pE hx x4 vE (by rw [kE _ (by decide), gD]) (ny := 4096) le_rfl (by omega) rmF
       (fun e he => (G.ri e he).trans_le y4) (UE.node.ents.pre IC.pre).lws (UE.hl hT hi (by omega) x4 hH) (fun k hk => by rw [mE, mD]; exact WC k hk)
-    rw [raE, adEven hc.search] at pG
+    rw [raE, hc.search.even] at pG
     have UG := UE.scr hT hi ho' (leafK kG) (mkSR oG)
     have vG : sG.getReg .x27 = BitVec.ofNat 64 (x0 + 1) := (kG _ (by decide)).trans vE
     have e16 : sG.getReg .x9 + 16#64 = BitVec.ofNat 64 (T.row i + 8 * 2) := by rw [UG.at_.1.2]; exact ad8 _ 16
@@ -264,10 +264,10 @@ theorem xS (hc : SrAt image b) (hT : TabOK T) {i rd k x : Nat} {s0 : MachineStat
     obtain ⟨sI, rI, i10, i11, mI⟩ := u265 hc.search sH rH.pc
     rw [rH.keep .x27, vG, show BitVec.ofNat 64 (x0 + 1) + 18446744073709551615#64 = BitVec.ofNat 64 x0 from sub8 _ (by decide)] at i10
     have UI := UH.nop hT hi ho' (fun r hr => rI.regs r (by revert r; decide)) mI
-    obtain ⟨sJ, rJ, pJ, raJ, kJ, mJ⟩ := callB hc 267 366 _ _ rfl rfl (by decide) sI rI.pc
+    obtain ⟨sJ, rJ, pJ, raJ, kJ, mJ⟩ := callB hc 248 347 _ _ rfl rfl (by decide) sI rI.pc
     have UJ := UI.nop hT hi ho' (fun r hr => kJ r (by revert r; decide)) mJ
     obtain ⟨sK, rK, k10, -, pK, kK, mK⟩ := kids_spec hc hT sJ i x0 0 pJ UJ.env i1 jn UJ.at_.1 ((kJ _ (by decide)).trans i10) ((kJ _ (by decide)).trans i11)
-    rw [raJ, adEven hc.search] at pK
+    rw [raJ, hc.search.even] at pK
     have UK := UJ.nop hT hi ho' (fun r hr => kK r (by revert r; decide)) mK
     have a16 : sK.getReg .x10 + 16#64 = BitVec.ofNat 64 (T.eb (2 * i) + 24 * x0 + 16) := by rw [k10]; exact ad8 _ 16
     obtain ⟨sL, rL, vL, mL⟩ := u268 hc.search sK pK (by rw [a16]; exact ok (by omega) (by omega))
@@ -283,11 +283,11 @@ theorem xS (hc : SrAt image b) (hT : TabOK T) {i rd k x : Nat} {s0 : MachineStat
 
 /-- **`m2_go` to `m2_lists`.** -/
 theorem useS (hc : SrAt image b) (hT : TabOK T) {i rd k x : Nat} {s : MachineState} {F : List PEnt} {l r : PSt} {ul ur : List Nat} (G : KS T i s F l.es r.es) (hq : IsAsk (c.ask k x 0) (T.hdJ i) T.x2)
-    (hpc : s.pc = ad b 200) (hE : Env T s) (hA : AtS T s i F.length) (hN : NodeL T s i rd F) (hH : HlI s F l.es.length 0) (hZ : Wds s aMK 4096 fun _ => 0)
+    (hpc : s.pc = ad b 194) (hE : Env T s) (hA : AtS T s i F.length) (hN : NodeL T s i rd F) (hH : HlI s F l.es.length 0) (hZ : Wds s aMK 4096 fun _ => 0)
     (hL : Bkt 48 s (T.ub (2 * i)) (T.eb (2 * i)) ul) (hul : ∀ y ∈ ul, y < l.es.length) (nul : ul.Nodup)
     (hR : Bkts 48 s (T.ub (2 * i + 1)) (T.eb (2 * i + 1)) (T.bt (2 * i + 1)) r.es ur) (hur : ∀ y ∈ ur, y < r.es.length) (nur : ur.Nodup) :
-    AmtP image s (useP c k x l r F ((pairsP (T.bt (2 * i)) l r ul ur).take (T.cap i)) F []) (113 * ul.length + 36 * F.length + cEnt * T.cap i + 10) fun t y m =>
-      t.pc = ad b 271 ∧ UV T i rd s t y.1 y.2 ∧ Wds t aMK 4096 (fun _ => 0) ∧ UseI F ((pairsP (T.bt (2 * i)) l r ul ur).take (T.cap i)) y.1 y.2 ∧ y.1.length = F.length + m := by
+    AmtP image s (useP c k x l r F ((pairsP (T.bt (2 * i)) l r ul ur).take (T.cap i)) F []) (118 * ul.length + 36 * F.length + cEnt * T.cap i + 10) fun t y m =>
+      t.pc = ad b 251 ∧ UV T i rd s t y.1 y.2 ∧ Wds t aMK 4096 (fun _ => 0) ∧ UseI F ((pairsP (T.bt (2 * i)) l r ul ur).take (T.cap i)) y.1 y.2 ∧ y.1.length = F.length + m := by
   have i1 : 1 ≤ i := by have := G.nd.1; omega
   have x4 := G.x4
   have ux := hT.ub _ G.ndx

@@ -31,7 +31,7 @@ def ownB (r : Nat) : Nat := if r = 0 then 255 else if r = 1 then 191 else if r <
 
 /-- `bgs_build_owner`: owner `ow` of round `r`, in `F` steps and at most `B r` compressions; with `act` it also saves what the target opens. -/
 def OwnerSpec (F : Nat) (B : Nat → Nat) : Prop :=
-  ∀ (s : MachineState) (_ : s.pc = SG_PC_bgs_build_owner) (seed : BitVec 128) (gd : GoodDigest) (r ow src dst : Nat)
+  ∀ (s : MachineState) (_ : s.pc = SG_PC_bgs_build_owner) (_ : s.getReg .x3 = 0x1000#64) (_ : s.getReg .x4 = 0x1000000#64) (seed : BitVec 128) (gd : GoodDigest) (r ow src dst : Nat)
     (tops : List (Node × Node)) (act : Bool) (_ : r < 15) (_ : ow < nOwners gd.pos.U r) (_ : RodataAt s) (_ : DigestInMem s gd)
     (_ : SkSeedInMem s seed) (_ : FDigs s r (gd.ch.digits r)) (_ : src = 0xa0000 ∧ dst = 0xa8000 ∨ src = 0xa8000 ∧ dst = 0xa0000)
     (_ : r = 14 ∨ tops.length = nOwners gd.pos.U (r + 1) ∧ TopsAt s src tops) (_ : StackOK s 144) (_ : (s.getReg .x2).toNat ≤ RODATA_LO)

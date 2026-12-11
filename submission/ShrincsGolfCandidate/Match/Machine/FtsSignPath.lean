@@ -103,118 +103,12 @@ theorem opens_pair {s : MachineState} {heap : Word} {j n : Nat} {t : Tr} {p : VT
     exact opens_step h1.1 h1.2 (by rw [hj]; exact h2) (by rw [hj]; exact h3) (fun e => opens_vt hf.1 h1.1 (by rw [e, hj]; exact h2))
       fun e => opens_vt hf.2 h1.2 (by rw [e, hj]; exact h3)
 
-/-! ### The copy loop -/
-
-shrincs_block bL := symRun {} ((CODE_bgs_sign.drop 80).take 12) 0x2f8c#64 40
-
-/-- Words written at `a`, `a + 8`, `a + 16`, as the symbolic blocks do it. -/
-theorem sto3 {s t : MachineState} {a : Nat} {x y z : Word} (ha : a + 24 < 2 ^ 64)
-    (h : ∀ b, t.getMem b = if b = BitVec.ofNat 64 a + 16#64 then z else if b = BitVec.ofNat 64 a + 8#64 then y else if b = BitVec.ofNat 64 a then x else s.getMem b) :
-    t.getMem (BitVec.ofNat 64 a) = x ∧ t.getMem (BitVec.ofNat 64 a + 8#64) = y ∧ t.getMem (BitVec.ofNat 64 a + 16#64) = z ∧
-      MemEqOutside [(a, a + 32)] s t := by
-  have e8 : BitVec.ofNat 64 a + 8#64 = BitVec.ofNat 64 (a + 8) := bv_ofNat_add a 8
-  have e16 : BitVec.ofNat 64 a + 16#64 = BitVec.ofNat 64 (a + 16) := bv_ofNat_add a 16
-  rw [e8, e16] at h ⊢
-  have ne : ∀ i j, i < 2 ^ 64 → j < 2 ^ 64 → i ≠ j → BitVec.ofNat 64 i ≠ BitVec.ofNat 64 j := fun i j hi hj hn c => hn (by
-    have := congrArg BitVec.toNat c; rwa [bv_ofNat_toNat_of_lt hi, bv_ofNat_toNat_of_lt hj] at this)
-  refine ⟨?_, ?_, ?_, fun b hb => ?_⟩
-  · rw [h, if_neg (ne _ _ (by omega) (by omega) (by omega)), if_neg (ne _ _ (by omega) (by omega) (by omega)), if_pos rfl]
-  · rw [h, if_neg (ne _ _ (by omega) (by omega) (by omega)), if_pos rfl]
-  · rw [h, if_pos rfl]
-  · have hb := hb _ List.mem_cons_self
-    have n0 : b ≠ BitVec.ofNat 64 a := fun c => by
-      rw [c, bv_ofNat_toNat_of_lt (by omega)] at hb; simp only at hb; omega
-    have ne' : ∀ i, i ≤ 16 → b ≠ BitVec.ofNat 64 (a + i) := fun i hi c => by
-      rw [c, bv_ofNat_toNat_of_lt (by omega)] at hb; simp only at hb; omega
-    rw [h, if_neg (ne' 16 (by omega)), if_neg (ne' 8 (by omega)), if_neg n0]
+/-! ### Helpers for the path copy -/
 
 theorem hiBit_zero {x : Node} (h : InMerkle x) : nodeHiBit x = 0 := by
   have h' : x.toNat < 2 ^ 128 := lt_of_lt_of_le h (by decide)
   unfold nodeHiBit
   rw [if_neg]
   rw [← BitVec.testBit_toNat, Nat.testBit_lt_two_pow h']; decide
-
-theorem idx_arith : ∀ x < 128, (BitVec.ofNat 64 x ^^^ 1#64) <<< 5 = BitVec.ofNat 64 (32 * (x ^^^ 1)) ∧ BitVec.ofNat 64 x >>> 1 = BitVec.ofNat 64 (x / 2) ∧
-    (BitVec.ofNat 64 x >>> 1 != 1#64) = decide (x / 2 ≠ 1) ∧ x ^^^ 1 < 128 := by decide +kernel
-
-theorem pathStep (s : MachineState) (hpc : s.pc = 0x2f8c#64) (hp i k : Nat) (hi : i < 128) (hk : k < 37) (h8 : hp % 8 = 0) (hh : hp + 0x1000 ≤ MS_STATE) (nd : Node)
-    (h18 : s.getReg .x18 = BitVec.ofNat 64 i) (h23 : s.getReg .x23 = BitVec.ofNat 64 hp) (h30 : s.getReg .x30 = BitVec.ofNat 64 (mnodeA k))
-    (hn : NodeAt s (BitVec.ofNat 64 hp + BitVec.ofNat 64 (32 * (i ^^^ 1))) nd) (hm : InMerkle nd) :
-    ∃ t, Steps signImage s 12 12 t ∧ t.pc = (if i / 2 ≠ 1 then 0x2f8c#64 else 0x2fbc#64) ∧ t.getReg .x18 = BitVec.ofNat 64 (i / 2) ∧
-      t.getReg .x30 = BitVec.ofNat 64 (mnodeA (k + 1)) ∧ RegsPreserved [.x5, .x6, .x7, .x18, .x30] s t ∧ MemEqOutside [(mnodeA k, mnodeA k + 32)] s t ∧
-      NodeAt t (BitVec.ofNat 64 (mnodeA k)) nd := by
-  obtain ⟨a1, a2, a3, a4⟩ := idx_arith i hi
-  have hM : mnodeA k + 32 ≤ 0x4000 ∧ mnodeA k % 8 = 0 := by unfold mnodeA; omega
-  have hb : bL.res.obligs s := by
-    simp only [Result.obligs, bL.res, Oblig.all, Oblig.holds, Addr.eval, E.eval, BinOp.eval, h18, h23, h30]
-    change accessValid (BitVec.ofNat 64 (mnodeA k) + BitVec.ofNat 64 16) 8 = true ∧ accessValid (BitVec.ofNat 64 (mnodeA k) + BitVec.ofNat 64 8) 8 = true ∧
-      accessValid (BitVec.ofNat 64 (mnodeA k) + BitVec.ofNat 64 0) 8 = true ∧ accessValid (BitVec.ofNat 64 hp + (BitVec.ofNat 64 i ^^^ 1#64) <<< 5 + BitVec.ofNat 64 8) 8 = true ∧
-      accessValid (BitVec.ofNat 64 hp + (BitVec.ofNat 64 i ^^^ 1#64) <<< 5 + BitVec.ofNat 64 0) 8 = true
-    rw [a1]; simp only [bv_ofNat_add]
-    simp only [MS_STATE] at hh
-    refine ⟨valid8 ?_ ?_, valid8 ?_ ?_, valid8 ?_ ?_, valid8 ?_ ?_, valid8 ?_ ?_⟩ <;> (try unfold MEMORY_BYTES) <;> omega
-  have e0 : s.getReg .x23 + (s.getReg .x18 ^^^ 1#64) <<< 5 = BitVec.ofNat 64 hp + BitVec.ofNat 64 (32 * (i ^^^ 1)) := by rw [h23, h18, a1]
-  have hst := sto3 (s := s) (t := bL.res.toState s) (a := mnodeA k) (x := nodeLo0 nd) (y := nodeLo1 nd) (z := 0#64) (by omega) (fun b => by
-    have z : s.getReg .x30 + 0#64 = BitVec.ofNat 64 (mnodeA k) := (BitVec.add_zero _).trans h30
-    refine Eq.trans ?_ (congrArg (fun z => if b = BitVec.ofNat 64 (mnodeA k) + 16#64 then 0#64 else
-      if b = BitVec.ofNat 64 (mnodeA k) + 8#64 then nodeLo1 nd else if b = z then nodeLo0 nd else s.getMem b) z)
-    rw [← h30, ← hn.1, ← hn.2.1, ← e0]; rfl)
-  refine ⟨_, symRun_sound bL (bsAt 80 12 (by decide)) s hpc hb, ?_, ?_, ?_, SymState.regsPreserved rfl s _, hst.2.2.2, hst.1, hst.2.1, ?_⟩
-  · change (if s.getReg .x18 >>> 1 != 1#64 then 0x2f8c#64 else 0x2fbc#64) = _
-    rw [h18, a3]; simp only [decide_eq_true_eq]
-  · change s.getReg .x18 >>> 1 = _
-    rw [h18, a2]
-  · change s.getReg .x30 + 32#64 = _
-    rw [h30, bv_ofNat_add _ 32]; unfold mnodeA; congr 1
-  · rw [hst.2.2.1, hiBit_zero hm]
-
-theorem pathLoop {hp j u : Nat} (hj : j / 2 ^ u = 1) (hu : u ≤ 6) (h8 : hp % 8 = 0) (hh : hp + 0x1000 ≤ MS_STATE) (h5 : 0x5000 ≤ hp) (P : Nat → Node) (hP : ∀ k < u, InMerkle (P k)) :
-    ∀ (m k : Nat) (s : MachineState), k + (m + 1) = u → s.pc = 0x2f8c#64 → s.getReg .x18 = BitVec.ofNat 64 (j / 2 ^ k) → s.getReg .x23 = BitVec.ofNat 64 hp →
-      s.getReg .x30 = BitVec.ofNat 64 (mnodeA k) → (∀ i < u, NodeAt s (BitVec.ofNat 64 hp + BitVec.ofNat 64 (32 * (j / 2 ^ i ^^^ 1))) (P i)) →
-      ∃ t, Steps signImage s (12 * (m + 1)) (12 * (m + 1)) t ∧ t.pc = 0x2fbc#64 ∧ RegsPreserved [.x5, .x6, .x7, .x18, .x30] s t ∧
-        MemEqOutside [(mnodeA k, mnodeA u)] s t ∧ ∀ i, k ≤ i → i < u → NodeAt t (BitVec.ofNat 64 (mnodeA i)) (P i) := by
-  have hj2 : j < 128 := by
-    have h := Nat.lt_mul_div_succ j (Nat.two_pow_pos u)
-    rw [hj] at h
-    have := Nat.pow_le_pow_right (n := 2) (by decide) hu
-    omega
-  have hlt : ∀ k, j / 2 ^ k < 128 := fun k => (Nat.div_le_self _ _).trans_lt hj2
-  have hdiv : ∀ k, j / 2 ^ k / 2 = j / 2 ^ (k + 1) := fun k => by rw [Nat.div_div_eq_div_mul, ← pow_succ]
-  intro m
-  induction m with
-  | zero =>
-    intro k s hk hpc h18 h23 h30 hn
-    obtain ⟨t, s1, p1, _, _, r1, m1, n1⟩ := pathStep s hpc hp _ k (hlt k) (by omega) h8 hh (P k) h18 h23 h30 (hn k (by omega)) (hP k (by omega))
-    obtain rfl : u = k + 1 := by omega
-    rw [hdiv, hj, if_neg (by simp)] at p1
-    refine ⟨t, s1, p1, r1, m1, fun i h1 h2 => ?_⟩
-    obtain rfl : i = k := by omega
-    exact n1
-  | succ m ih =>
-    intro k s hk hpc h18 h23 h30 hn
-    obtain ⟨t, s1, p1, a18, a30, r1, m1, n1⟩ := pathStep s hpc hp _ k (hlt k) (by omega) h8 hh (P k) h18 h23 h30 (hn k (by omega)) (hP k (by omega))
-    have hne : j / 2 ^ k / 2 ≠ 1 := by
-      rw [hdiv]
-      intro h
-      have e : j / 2 ^ u = j / 2 ^ (k + 1) / 2 ^ (m + 1) := by rw [Nat.div_div_eq_div_mul, ← pow_add]; congr 2; omega
-      rw [h, hj, Nat.div_eq_of_lt (Nat.one_lt_two_pow (by omega))] at e
-      exact absurd e (by decide)
-    rw [if_pos hne] at p1
-    rw [hdiv] at a18
-    have keep : ∀ i < u, NodeAt t (BitVec.ofNat 64 hp + BitVec.ofNat 64 (32 * (j / 2 ^ i ^^^ 1))) (P i) := fun i hi => by
-      have := (idx_arith _ (hlt i)).2.2.2
-      have h0 := hn i hi
-      rw [bv_ofNat_add] at h0 ⊢
-      simp only [MS_STATE] at hh
-      exact node_frame m1 (by omega) (by simp only [List.forall_mem_singleton]; unfold mnodeA; omega) h0
-    obtain ⟨v, s2, p2, r2, m2, n2⟩ := ih (k + 1) t (by omega) p1 a18 ((r1 _ (by decide)).trans h23) a30 keep
-    refine ⟨v, by rw [show 12 * (m + 1 + 1) = 12 + 12 * (m + 1) by omega]; exact s1.trans s2, p2, r1.trans r2 (fun _ h => h) (fun _ h => h), ?_, fun i h1 h2 => ?_⟩
-    · refine (frame_sub m1 fun n hn => ?_).trans (frame_sub m2 fun n hn => ?_) <;>
-      · simp only [List.forall_mem_singleton] at hn ⊢
-        unfold mnodeA at *; omega
-    · by_cases c : i = k
-      · subst c
-        exact node_frame m2 (by unfold mnodeA; omega) (by simp only [List.forall_mem_singleton]; unfold mnodeA; omega) n1
-      · exact n2 i (by omega) h2
 
 end ShrincsGolfCandidate.S2769.Machine.FtsSignP

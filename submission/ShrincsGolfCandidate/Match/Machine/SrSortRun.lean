@@ -6,7 +6,7 @@ namespace ShrincsGolfCandidate.S2769.Machine.Sr
 
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
 open ShrincsGolfCandidate.M167_2832.Machine.Rv
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers
 
 set_option maxRecDepth 8000
 
@@ -14,8 +14,10 @@ variable {image : Image} {b : Word}
 
 /-! ### Words, steps, arrays -/
 
+private theorem _m_pad : MEMORY_BYTES = 0x1000000 := rfl
 theorem tn {x : Nat} (h : x ≤ MEMORY_BYTES) : (BitVec.ofNat 64 x).toNat = x := bv_ofNat_toNat_of_lt (by unfold MEMORY_BYTES at h; omega)
-theorem ok {x : Nat} (h8 : x % 8 = 0) (h : x + 8 ≤ MEMORY_BYTES) : Ok (BitVec.ofNat 64 x) := accessValid_of_align8 h8 h
+theorem ok {x : Nat} (h8 : x % 8 = 0) (h : x + 8 ≤ MEMORY_BYTES) (hs : x < 0xe00000 ∨ 0xe10000 ≤ x := by simp only [MEMORY_BYTES] at *; omega) : Ok (BitVec.ofNat 64 x) :=
+  safeAccessValid_of_align8 h8 h hs
 theorem ad8 (x k : Nat) : BitVec.ofNat 64 x + BitVec.ofNat 64 k = BitVec.ofNat 64 (x + k) := bv_ofNat_add x k
 theorem ne' {x y : Nat} (hx : x ≤ MEMORY_BYTES) (hy : y ≤ MEMORY_BYTES) (h : x ≠ y) : BitVec.ofNat 64 x ≠ BitVec.ofNat 64 y := fun e => h (by
   rw [← tn hx, ← tn hy, e])
@@ -72,9 +74,10 @@ theorem memOut {s t : MachineState} {r v : Nat} {w : Word} (hm : ∀ a, t.getMem
 
 /-- The comparison of two heads. -/
 theorem cmpS (hc : CodeAt image b CODE_sort) {s : MachineState} (hpc : s.pc = ad b 27) {eb n x y q e₂ : Nat} {K : Nat → Nat} (hK : Ks s eb n K) (hx : x < n) (hy : y < n)
-    (h8 : eb % 8 = 0) (hb : eb + 24 * n ≤ MEMORY_BYTES) (r7 : s.getReg .x7 = BitVec.ofNat 64 q) (r16 : s.getReg .x16 = BitVec.ofNat 64 e₂) (hq : q < e₂) (he : e₂ ≤ MEMORY_BYTES)
+    (h8 : eb % 8 = 0) (hb : eb + 24 * n ≤ 0xe00000) (r7 : s.getReg .x7 = BitVec.ofNat 64 q) (r16 : s.getReg .x16 = BitVec.ofNat 64 e₂) (hq : q < e₂) (he : e₂ ≤ MEMORY_BYTES)
     (r29 : s.getReg .x29 = BitVec.ofNat 64 (eb + 24 * x)) (r30 : s.getReg .x30 = BitVec.ofNat 64 (eb + 24 * y)) :
     ∃ t k, k ≤ 8 ∧ Stp image b k (if K x ≤ K y then 35 else 38) [.x17, .x31] s t ∧ ∀ a, t.getMem a = s.getMem a := by
+  have hMB : MEMORY_BYTES = 0x1000000 := rfl
   obtain ⟨s1, h1, m1⟩ := sS2 hc s hpc
   rw [r7, r16, tn (by omega), tn he, if_pos hq] at h1
   have k29 := (h1.keep .x29).trans r29
@@ -120,21 +123,23 @@ abbrev clS : List Reg := [.x6, .x7, .x17, .x28, .x29, .x30, .x31]
 
 /-- One entry from the left run to the output. -/
 theorem putL (hc : CodeAt image b CODE_sort) {s : MachineState} (hpc : s.pc = ad b 35) {p r z : Nat} (r6 : s.getReg .x6 = BitVec.ofNat 64 p) (r28 : s.getReg .x28 = BitVec.ofNat 64 r)
-    (r13 : s.getReg .x13 = BitVec.ofNat 64 z) (h8 : r % 8 = 0) (hr : r + 8 ≤ z) (hz : z ≤ MEMORY_BYTES) :
+    (r13 : s.getReg .x13 = BitVec.ofNat 64 z) (h8 : r % 8 = 0) (hr : r + 8 ≤ z) (hz : z ≤ 0xe00000) :
     ∃ t, Stp image b 5 (if r + 8 < z then 24 else 42) [.x6, .x28] s t ∧ t.getReg .x6 = BitVec.ofNat 64 (p + 8) ∧ t.getReg .x28 = BitVec.ofNat 64 (r + 8) ∧
       ∀ a, t.getMem a = if a = BitVec.ofNat 64 r then s.getReg .x29 else s.getMem a := by
+  have hMB : MEMORY_BYTES = 0x1000000 := rfl
   obtain ⟨s1, h1, a6, m1⟩ := sL hc s hpc (by rw [r28]; exact ok h8 (by omega))
   obtain ⟨s2, h2, a28, m2⟩ := sQ hc s1 h1.pc
-  rw [h1.keep .x28, h1.keep .x13, r28, r13, ad8, tn (by omega), tn hz] at h2
+  rw [h1.keep .x28, h1.keep .x13, r28, r13, ad8, tn (by omega), tn (by omega)] at h2
   exact ⟨s2, h1.trans h2 _, by rw [h2.keep .x6, a6, r6, ad8], by rw [a28, h1.keep .x28, r28, ad8], fun a => by rw [m2, m1, r28]⟩
 
 /-- One entry from the right run to the output. -/
 theorem putR (hc : CodeAt image b CODE_sort) {s : MachineState} (hpc : s.pc = ad b 38) {q r z : Nat} (r7 : s.getReg .x7 = BitVec.ofNat 64 q) (r28 : s.getReg .x28 = BitVec.ofNat 64 r)
-    (r13 : s.getReg .x13 = BitVec.ofNat 64 z) (h8 : r % 8 = 0) (hr : r + 8 ≤ z) (hz : z ≤ MEMORY_BYTES) :
+    (r13 : s.getReg .x13 = BitVec.ofNat 64 z) (h8 : r % 8 = 0) (hr : r + 8 ≤ z) (hz : z ≤ 0xe00000) :
     ∃ t, Stp image b 4 (if r + 8 < z then 24 else 42) [.x7, .x28] s t ∧ t.getReg .x7 = BitVec.ofNat 64 (q + 8) ∧ t.getReg .x28 = BitVec.ofNat 64 (r + 8) ∧
       ∀ a, t.getMem a = if a = BitVec.ofNat 64 r then s.getReg .x30 else s.getMem a := by
+  have hMB : MEMORY_BYTES = 0x1000000 := rfl
   obtain ⟨s1, h1, a7, a28, m1⟩ := sRt hc s hpc (by rw [r28]; exact ok h8 (by omega))
-  rw [r28, r13, ad8, tn (by omega), tn hz] at h1
+  rw [r28, r13, ad8, tn (by omega), tn (by omega)] at h1
   exact ⟨s1, h1, by rw [a7, r7, ad8], by rw [a28, r28, ad8], fun a => by rw [m1, r28]⟩
 
 /-- What `so_step` needs: the rests `L`, `R` of two runs at `p`, `q`, and the output place `r`. -/
@@ -154,10 +159,10 @@ structure StI (s : MachineState) (eb n : Nat) (K : Nat → Nat) (L R : List Nat)
   q8 : q % 8 = 0
   r8 : r % 8 = 0
   e8 : eb % 8 = 0
-  pb : p + 8 * L.length + 8 ≤ MEMORY_BYTES
-  qb : q + 8 * R.length + 8 ≤ MEMORY_BYTES
-  rb : r + 8 * (L.length + R.length) ≤ MEMORY_BYTES
-  eB : eb + 24 * n ≤ MEMORY_BYTES
+  pb : p + 8 * L.length + 8 ≤ 0xe00000
+  qb : q + 8 * R.length + 8 ≤ 0xe00000
+  rb : r + 8 * (L.length + R.length) ≤ 0xe00000
+  eB : eb + 24 * n ≤ 0xe00000
   dp : p + 8 * L.length ≤ r ∨ r + 8 * (L.length + R.length) ≤ p
   dq : q + 8 * R.length ≤ r ∨ r + 8 * (L.length + R.length) ≤ q
   de : eb + 24 * n ≤ r ∨ r + 8 * (L.length + R.length) ≤ eb
@@ -166,31 +171,34 @@ structure StI (s : MachineState) (eb n : Nat) (K : Nat → Nat) (L R : List Nat)
 theorem StI.left {s u t : MachineState} {eb n p q r x : Nat} {K : Nat → Nat} {L R : List Nat} (h : StI s eb n K (x :: L) R p q r) {c₁ c₂ : List Reg}
     (g₁ : RegsPreserved c₁ s u) (g₂ : RegsPreserved c₂ u t) (d₁ : ∀ r ∈ [Reg.x15, .x7, .x16, .x13], r ∉ c₁ ∧ r ∉ c₂) (t6 : t.getReg .x6 = BitVec.ofNat 64 (p + 8))
     (t28 : t.getReg .x28 = BitVec.ofNat 64 (r + 8)) (hm : MemEqOutside [(r, r + 8)] s t) : StI t eb n K L R (p + 8) q (r + 8) := by
+  have hMB : MEMORY_BYTES = 0x1000000 := rfl
   have k : ∀ r ∈ [Reg.x15, .x7, .x16, .x13], t.getReg r = s.getReg r := fun r hr => (g₂ r (d₁ r hr).2).trans (g₁ r (d₁ r hr).1)
   have hl : (x :: L).length = L.length + 1 := rfl
   obtain ⟨h6, h15, h7, h16, h28, h13, aL, aR, nL, nR, ks, p8, q8, r8, e8, pb, qb, rb, eB, dp, dq, de⟩ := h
   rw [hl] at h15 h13 pb rb dp dq de
   exact ⟨t6, by rw [k _ (by simp), h15]; congr 1; omega, by rw [k _ (by simp), h7], by rw [k _ (by simp), h16], t28, by rw [k _ (by simp), h13]; congr 1; omega,
     ((arr_cons.mp aL).2).out hm (by simp; omega) (by simp; omega), aR.out hm (by simp; omega) (by simp; omega), fun y hy => nL y (List.mem_cons_of_mem _ hy), nR,
-    ks.out hm eB (by omega), by omega, q8, by omega, e8, by omega, qb, by omega, eB, by omega, by omega, by omega⟩
+    ks.out hm (by have := _m_pad; omega) (by omega), by omega, q8, by omega, e8, by omega, qb, by omega, eB, by omega, by omega, by omega⟩
 
 /-- The right head `y` is the next output. -/
 theorem StI.right {s u t : MachineState} {eb n p q r y : Nat} {K : Nat → Nat} {L R : List Nat} (h : StI s eb n K L (y :: R) p q r) {c₁ c₂ : List Reg}
     (g₁ : RegsPreserved c₁ s u) (g₂ : RegsPreserved c₂ u t) (d₁ : ∀ r ∈ [Reg.x15, .x6, .x16, .x13], r ∉ c₁ ∧ r ∉ c₂) (t7 : t.getReg .x7 = BitVec.ofNat 64 (q + 8))
     (t28 : t.getReg .x28 = BitVec.ofNat 64 (r + 8)) (hm : MemEqOutside [(r, r + 8)] s t) : StI t eb n K L R p (q + 8) (r + 8) := by
+  have hMB : MEMORY_BYTES = 0x1000000 := rfl
   have k : ∀ r ∈ [Reg.x15, .x6, .x16, .x13], t.getReg r = s.getReg r := fun r hr => (g₂ r (d₁ r hr).2).trans (g₁ r (d₁ r hr).1)
   have hl : (y :: R).length = R.length + 1 := rfl
   obtain ⟨h6, h15, h7, h16, h28, h13, aL, aR, nL, nR, ks, p8, q8, r8, e8, pb, qb, rb, eB, dp, dq, de⟩ := h
   rw [hl] at h16 h13 qb rb dp dq de
   exact ⟨by rw [k _ (by simp), h6], by rw [k _ (by simp), h15], t7, by rw [k _ (by simp), h16]; congr 1; omega, t28, by rw [k _ (by simp), h13]; congr 1; omega,
     aL.out hm (by simp; omega) (by simp; omega), ((arr_cons.mp aR).2).out hm (by simp; omega) (by simp; omega), nL, fun y hy => nR y (List.mem_cons_of_mem _ hy),
-    ks.out hm eB (by omega), p8, by omega, by omega, e8, pb, by omega, by omega, eB, by omega, by omega, by omega⟩
+    ks.out hm (by have := _m_pad; omega) (by omega), p8, by omega, by omega, e8, pb, by omega, by omega, eB, by omega, by omega, by omega⟩
 
 /-- One round of `so_step`: the head `m` of the merge goes to `r`, the rests are `L'`, `R'`. -/
 theorem stepS (hc : CodeAt image b CODE_sort) {s : MachineState} {eb n p q r : Nat} {K : Nat → Nat} {L R : List Nat} (hpc : s.pc = ad b 24) (h : StI s eb n K L R p q r)
     (hne : 0 < L.length + R.length) :
     ∃ t k m L' R' p' q', k ≤ 16 ∧ Stp image b k (if 0 < L'.length + R'.length then 24 else 42) clS s t ∧ mrg K L R = m :: mrg K L' R' ∧ L.length + R.length = L'.length + R'.length + 1 ∧
       StI t eb n K L' R' p' q' (r + 8) ∧ t.getMem (BitVec.ofNat 64 r) = BitVec.ofNat 64 (eb + 24 * m) ∧ MemEqOutside [(r, r + 8)] s t := by
+  have hMB : MEMORY_BYTES = 0x1000000 := rfl
   have h' := h
   obtain ⟨h6, h15, h7, h16, h28, h13, aL, aR, nL, nR, ks, p8, q8, r8, e8, pb, qb, rb, eB, dp, dq, de⟩ := h'
   obtain ⟨u, hu, a29, a30, mu⟩ := sS1 hc s hpc (by rw [h6]; exact ok p8 (by omega)) (by rw [h7]; exact ok q8 (by omega))
@@ -250,6 +258,7 @@ theorem stepS (hc : CodeAt image b CODE_sort) {s : MachineState} {eb n p q r : N
 /-- **`so_step`.** The merge of the two runs goes to `r`. -/
 theorem mergeS (hc : CodeAt image b CODE_sort) {eb n : Nat} {K : Nat → Nat} : ∀ (N : Nat) {s : MachineState} {p q r : Nat} {L R : List Nat}, L.length + R.length = N + 1 → s.pc = ad b 24 →
     StI s eb n K L R p q r → ∃ t k, k ≤ 16 * (N + 1) ∧ Stp image b k 42 clS s t ∧ Arr t r (ptr eb (mrg K L R)) ∧ MemEqOutside [(r, r + 8 * (N + 1))] s t := by
+  have hMB : MEMORY_BYTES = 0x1000000 := rfl
   intro N
   induction N with
   | zero =>

@@ -1,4 +1,5 @@
 import ShrincsGolfCandidate.Match.Machine.Iface
+import ShrincsGolfCandidate.Match.Machine.FtsVerBase
 import ShrincsGolfCandidate.Match.Machine.WotsDp
 import ShrincsGolfCandidate.Match.Machine.Rod
 import ShrincsGolfCandidate.Match.Machine.Slot
@@ -23,17 +24,18 @@ set_option maxRecDepth 8000
 
 /-! ### Code -/
 
+def slIdx (i : Nat) : Nat := i
 def sl (i n : Nat) : List (BitVec 32) := (CODE_ht_verify.drop i).take n
 /-- Address of instruction `i`. -/
-abbrev pcv (i : Nat) : Word := BitVec.ofNat 64 (0x2044 + 4 * i)
+abbrev pcv (i : Nat) : Word := BitVec.ofNat 64 (0x1aa0 + 4 * i)
 
-theorem code_sl (i n : Nat) (h : i + n ≤ 244) : CodeAt verifyImage (pcv i) (sl i n) := by
-  have h1 := CodeAt.sub codeAt_VF_ht_verify i n (by have : CODE_ht_verify.length = 244 := by decide +kernel
-                                                    omega)
-  rwa [show VF_PC_ht_verify = BitVec.ofNat 64 0x2044 from rfl, bv_ofNat_add] at h1
+theorem code_sl (i n : Nat) (h : i + n ≤ 146) : CodeAt verifyImage (pcv i) (sl i n) := by
+  have hlen : CODE_ht_verify.length = 146 := by decide +kernel
+  have h1 := CodeAt.sub codeAt_VF_ht_verify i n (by omega)
+  rwa [show VF_PC_ht_verify = BitVec.ofNat 64 0x1aa0 from rfl, bv_ofNat_add] at h1
 
 /-- One straight piece of `ht_verify`. -/
-theorem stp {r : Result} {i n : Nat} (hr : symRun { noAlias := true } (sl i n) (pcv i) 60 = some r) (h : i + n ≤ 244) (s : MachineState)
+theorem stp {r : Result} {i n : Nat} (hr : symRun { noAlias := true } (sl i n) (pcv i) 60 = some r) (h : i + n ≤ 146) (s : MachineState)
     (hpc : s.pc = pcv i) (ho : r.obligs s) : Steps verifyImage s r.steps r.cycles (r.toState s) := symRun_sound hr (code_sl i n h) s hpc ho
 
 /-! ### Simulation -/
@@ -88,23 +90,24 @@ structure Env (s0 : MachineState) (gd : GoodDigest) (p : ParsedSig) (authTop : N
   dp : ∀ l < 4, DpInMem s0 (dpA l) (htW l) (htV l)
   sp8 : (s0.getReg .x2).toNat % 8 = 0
   spLo : 0x200000 + 208 ≤ (s0.getReg .x2).toNat
-  spHi : (s0.getReg .x2).toNat ≤ RODATA_LO
+  spHi : (s0.getReg .x2).toNat + 144 ≤ RO_R0
 
-abbrev rng (s0 : MachineState) : List (Nat × Nat) := [(0x1000, 0x1060), (0x1260, 0x1310), (0x1360, 0x1380), (0x1600, 0x1780), (0x3600, 0x38d0), stk s0 208]
+abbrev rng (s0 : MachineState) : List (Nat × Nat) :=
+  [(0x1000, 0x1060), (0x1260, 0x1310), (0x1360, 0x1380), (0x1600, 0x1780), (0x3600, 0x38d0), ((s0.getReg .x2).toNat, (s0.getReg .x2).toNat + 144), stk s0 208]
 abbrev Fr (s0 s : MachineState) : Prop := MemEqOutside (rng s0) s0 s
 
 /-- Addresses that the whole run leaves alone. -/
-def Saf (n : Nat) : Prop := (0x1060 ≤ n ∧ n < 0x1260) ∨ (0x1310 ≤ n ∧ n < 0x1360) ∨ (0x1380 ≤ n ∧ n < 0x1600) ∨ (0x1780 ≤ n ∧ n < 0x3600) ∨
-  (0x38d0 ≤ n ∧ n < 0x200000) ∨ (0xfffa70 ≤ n ∧ n < 0x1000000)
+def Saf (n : Nat) : Prop := (0x1060 ≤ n ∧ n < 0x1260) ∨ (0x1310 ≤ n ∧ n < 0x1360) ∨ (0x1380 ≤ n ∧ n < 0x1600) ∨ (0x1780 ≤ n ∧ n < 0x3600) ∨ (0x38d0 ≤ n ∧ n < 0x200000) ∨
+  (0xfffa70 ≤ n ∧ n < 0x1000000)
 
-/-- Stack pointer inside the routine. -/
-def spn (s0 : MachineState) : Nat := (s0.getReg .x2).toNat - 160
+/-- Stack pointer inside the routine (reused from `bgs_verify`). -/
+def spn (s0 : MachineState) : Nat := (s0.getReg .x2).toNat
 
 variable {s0 : MachineState} {gd : GoodDigest} {p : ParsedSig} {authTop : Nat}
 
-theorem Env.spn_spec (E : Env s0 gd p authTop) : spn s0 % 8 = 0 ∧ 0x200030 ≤ spn s0 ∧ spn s0 + 160 ≤ 0xfffa70 ∧ (s0.getReg .x2).toNat = spn s0 + 160 := by
+theorem Env.spn_spec (E : Env s0 gd p authTop) : spn s0 % 8 = 0 ∧ 0x2000d0 ≤ spn s0 ∧ spn s0 + 144 ≤ 0xfffa70 ∧ (s0.getReg .x2).toNat = spn s0 := by
   have h1 := E.sp8; have h2 := E.spLo; have h3 := E.spHi
-  unfold spn; simp only [RODATA_LO] at h3; omega
+  unfold spn; simp only [RO_R0] at h3; omega
 
 theorem Env.get (E : Env s0 gd p authTop) {s : MachineState} (h : Fr s0 s) (n : Nat) (hn : Saf n) :
     s.getMem (BitVec.ofNat 64 n) = s0.getMem (BitVec.ofNat 64 n) := by
@@ -115,7 +118,7 @@ theorem Env.get (E : Env s0 gd p authTop) {s : MachineState} (h : Fr s0 s) (n : 
   rw [bv_ofNat_toNat_of_lt hlt]
   unfold Saf at hn
   simp only [rng, stk, List.mem_cons, List.not_mem_nil, or_false] at hr
-  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;> simp only [h4] <;> omega
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp only [h4] <;> omega
 
 theorem Env.node (E : Env s0 gd p authTop) {s : MachineState} (h : Fr s0 s) (n : Nat) (nd : Node) (hn : NodeAt s0 (BitVec.ofNat 64 n) nd)
     (h0 : Saf n) (h1 : Saf (n + 8)) (h2 : Saf (n + 16)) : NdA s n nd := by
@@ -138,17 +141,18 @@ theorem Fr.step {s t : MachineState} {rs : List (Nat × Nat)} (h : Fr s0 s) (hm 
 
 structure LR (s0 : MachineState) (l tree lf : Nat) (t : MachineState) : Prop where
   x2 : t.getReg .x2 = BitVec.ofNat 64 (spn s0)
+  x3 : t.getReg .x3 = 0x1000#64
   x8 : t.getReg .x8 = BitVec.ofNat 64 l
   x9 : t.getReg .x9 = BitVec.ofNat 64 (0xfffa70 + 128 * l)
   x18 : t.getReg .x18 = BitVec.ofNat 64 tree
   x19 : t.getReg .x19 = BitVec.ofNat 64 lf
 
 theorem LR.keep {l tree lf : Nat} {s t : MachineState} {c : List Reg} (h : LR s0 l tree lf s) (hr : RegsPreserved c s t)
-    (hc : ([.x2, .x8, .x9, .x18, .x19] : List Reg).all (fun r => !c.contains r) = true) : LR s0 l tree lf t := by
-  have k : ∀ r ∈ ([.x2, .x8, .x9, .x18, .x19] : List Reg), t.getReg r = s.getReg r := fun r hm => hr r fun hcc => by
+    (hc : ([.x2, .x3, .x8, .x9, .x18, .x19] : List Reg).all (fun r => !c.contains r) = true) : LR s0 l tree lf t := by
+  have k : ∀ r ∈ ([.x2, .x3, .x8, .x9, .x18, .x19] : List Reg), t.getReg r = s.getReg r := fun r hm => hr r fun hcc => by
     have := List.all_eq_true.mp hc r hm
     simp at this; exact this hcc
-  exact ⟨(k _ (by decide)).trans h.x2, (k _ (by decide)).trans h.x8, (k _ (by decide)).trans h.x9, (k _ (by decide)).trans h.x18,
+  exact ⟨(k _ (by decide)).trans h.x2, (k _ (by decide)).trans h.x3, (k _ (by decide)).trans h.x8, (k _ (by decide)).trans h.x9, (k _ (by decide)).trans h.x18,
     (k _ (by decide)).trans h.x19⟩
 
 theorem nrKeep {a b d : Reg} {nd : Node} {s t : MachineState} {c : List Reg} (h : NodeRegs s a b d nd) (hr : RegsPreserved c s t)

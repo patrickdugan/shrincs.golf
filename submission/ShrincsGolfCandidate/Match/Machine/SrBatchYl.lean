@@ -10,7 +10,7 @@ open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
 open ShrincsGolfCandidate.S2795 ShrincsGolfCandidate.S2795.Wire
 open ShrincsGolfCandidate.S2795.Scheme (hQuery)
 open ShrincsGolfCandidate.M167_2832.Machine.Rv
-open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2795.Machine.MemPreds ShrincsGolfCandidate.S2795.Machine.LeafHashSpecs
+open ShrincsGolfCandidate.S2795.Machine.Base ShrincsGolfCandidate.S2769.Machine.VmSafe ShrincsGolfCandidate.S2795.Machine.MemPreds ShrincsGolfCandidate.S2795.Machine.LeafHashSpecs
 open ShrincsGolfCandidate.S2795.Machine.VfCommonHelpers ShrincsGolfCandidate.S2795.Machine.Specs
 
 set_option maxRecDepth 8000
@@ -50,11 +50,11 @@ end
 
 /-- **`m2_y`.** The partners `ys` of the left entry `x0`, as far as the limit allows. -/
 theorem yS (hc : SrAt image b) (hT : TabOK T) {i rd k x x0 : Nat} {s0 : MachineState} {F : List PEnt} {l r : PSt} (G : KS T i s0 F l.es r.es) (hq : IsAsk (c.ask k x 0) (T.hdJ i) T.x2)
-    (hx : x0 < l.es.length) : ∀ (ys : List Nat) {s : MachineState} {es : List PEnt} {out : List Nat} {done : List (Nat × Nat)}, (∀ y ∈ ys, y < r.es.length) → s.pc = ad b 232 →
+    (hx : x0 < l.es.length) : ∀ (ys : List Nat) {s : MachineState} {es : List PEnt} {out : List Nat} {done : List (Nat × Nat)}, (∀ y ∈ ys, y < r.es.length) → s.pc = ad b 214 →
     UV T i rd s0 s es out → s.getReg .x27 = BitVec.ofNat 64 (x0 + 1) → s.getMem (BitVec.ofNat 64 (T.F + 112)) = BitVec.ofNat 64 (hd1 ys) → Chain 48 s0 (T.eb (2 * i + 1)) ys →
     Wds s aMK 4096 (mark F x0) → out.length ≤ T.cap i → UseI F done es out → (done ++ ys.map fun y => (x0, y)).Nodup →
     AmtP image s (useP c k x l r F ((ys.map fun y => (x0, y)).take (T.cap i - out.length)) es out) (cEnt * min ys.length (T.cap i - out.length) + 4) fun t y m =>
-      t.pc = ad b 261 ∧ UV T i rd s0 t y.1 y.2 ∧ t.getReg .x27 = BitVec.ofNat 64 (x0 + 1) ∧ Wds t aMK 4096 (mark F x0) ∧
+      t.pc = ad b 242 ∧ UV T i rd s0 t y.1 y.2 ∧ t.getReg .x27 = BitVec.ofNat 64 (x0 + 1) ∧ Wds t aMK 4096 (mark F x0) ∧
       UseI F (done ++ (ys.map fun y => (x0, y)).take (T.cap i - out.length)) y.1 y.2 ∧ y.1.length = es.length + m := by
   have hM : MEMORY_BYTES = 2 ^ 24 := rfl
   have q1 : aMK = 0x120000 := rfl
@@ -114,7 +114,7 @@ theorem yS (hc : SrAt image b) (hT : TabOK T) {i rd k x x0 : Nat} {s0 : MachineS
     have bm' : BitVec.ofNat 64 y <<< 3 + 1179648#64 = BitVec.ofNat 64 (aMK + 8 * y) := by
       rw [bv_shl_ofNat_eq _ 3 (by omega) (by omega), show (1179648#64 : Word) = BitVec.ofNat 64 1179648 from rfl, ad8]; congr 1; omega
     have a128 := ffr U2.env 128
-    obtain ⟨s3, r3, g5, -, g10, g11, m3⟩ := u236 hc.search s2 r2.pc (by rw [b7, bm', a128]; exact ne' (by omega) (by omega) (by omega)) (by rw [b7, bm']; exact ok (by omega) (by omega))
+    obtain ⟨s3, r3, g5, -, g10, g11, m3⟩ := u236 hc.search s2 r2.pc (by rw [b7, bm', a128]; exact ne' (by omega) (by omega) (by omega)) (by rw [b7, bm']; exact ok (by omega) (by omega) (by simp only [aMK, VM_LO]; omega))
       (by rw [a128]; exact ok (by omega) (by omega))
     rw [b7, bm', m2, m1, hW y (by omega)] at g5
     rw [b27] at g10
@@ -123,10 +123,10 @@ theorem yS (hc : SrAt image b) (hT : TabOK T) {i rd k x x0 : Nat} {s0 : MachineS
     have o3 := frOut hT (by omega) (by omega) m3
     have U3 := U2.scr hT hi ho (fun r hr => r3.regs r (by revert r; decide)) (frSR o3)
     -- ms_kids
-    obtain ⟨s4, r4, p4, ra4, k4, m4⟩ := callB hc 245 366 _ _ rfl rfl (by decide) s3 r3.pc
+    obtain ⟨s4, r4, p4, ra4, k4, m4⟩ := callB hc 227 347 _ _ rfl rfl (by decide) s3 r3.pc
     have U4 := U3.nop hT hi ho (fun r hr => k4 r (by revert r; decide)) m4
     obtain ⟨s5, r5, f10, f11, p5, k5, m5⟩ := kids_spec hc hT s4 i x0 y p4 U4.env (by omega) G.jn U4.at_.1 ((k4 _ (by decide)).trans g10) ((k4 _ (by decide)).trans g11)
-    rw [ra4, adEven hc.search] at p5
+    rw [ra4, hc.search.even] at p5
     have U5 := U4.nop hT hi ho (fun r hr => k5 r (by revert r; decide)) m5
     -- the next partner
     have a112' := ffr U5.env 112
@@ -142,7 +142,7 @@ theorem yS (hc : SrAt image b) (hT : TabOK T) {i rd k x x0 : Nat} {s0 : MachineS
     have v27 : s6.getReg .x27 = BitVec.ofNat 64 (x0 + 1) := by rw [r6.keep _, k5 _ (by decide), k4 _ (by decide), r3.keep _, r2.keep _, r1.keep _, r27]
     have v112 : s6.getMem (BitVec.ofNat 64 (T.F + 112)) = BitVec.ofNat 64 (hd1 ys) := by rw [m6, if_pos rfl]
     have v128 : s6.getMem (BitVec.ofNat 64 (T.F + 128)) = BitVec.ofNat 64 (x0 + y * 2 ^ 16) := by rw [m6, if_neg (ne' (by omega) (by omega) (by omega)), m5, m4, m3, if_pos rfl]
-    have R6 : Run image s s6 37 := ((((((r1.r.seq r2.r).seq r3.r).seq (Run.of r4 le_rfl le_rfl)).seq r5).seq r6.r)).up (by omega)
+    have R6 : Run image s s6 39 := ((((((r1.r.seq r2.r).seq r3.r).seq (Run.of r4 le_rfl le_rfl)).seq r5).seq r6.r)).up (by omega)
     have nd' : ((done ++ [(x0, y)]) ++ ys.map fun y => (x0, y)).Nodup := by rw [List.append_assoc]; exact hnd
     have mn : min (y :: ys).length (T.cap i - out.length) = min ys.length d + 1 := by rw [List.length_cons, hd]; omega
     rw [mn, hd, List.map_cons, List.take_succ_cons, useP_cons]
@@ -155,18 +155,18 @@ theorem yS (hc : SrAt image b) (hT : TabOK T) {i rd k x x0 : Nat} {s0 : MachineS
       have fc := G.cap
       have rm : es.length < T.room i := by unfold Tab.room; rw [if_pos G.jn]; omega
       have rm' := (hT.cap i hi).2.2
-      obtain ⟨s7, r7, p7, ra7, k7, m7⟩ := callB hc 251 381 _ _ rfl rfl (by decide) s6 r6.pc
+      obtain ⟨s7, r7, p7, ra7, k7, m7⟩ := callB hc 232 359 _ _ rfl rfl (by decide) s6 r6.pc
       have U7 := U6.nop hT hi ho (fun r hr => k7 r (by revert r; decide)) m7
       have vx := valKid G.x hx (s := s7) fun z hz => U7.kid hT hi G.ndx (by omega) (Or.inr ⟨G.ndx, Or.inl ⟨by omega, by omega⟩⟩)
       have vy := valKid G.y hy (s := s7) fun z hz => U7.kid hT hi G.ndy (by omega) (own z hz)
       have H := Z.hjoin_spec hc hT s7 p7 U7.env hi (log2_lt hT hi) U7.at_.1 hq (by rw [k7 _ (by decide), r6.keep _, f10]) (by rw [k7 _ (by decide), r6.keep _, f11]) (by omega) (by omega) vx vy
-      refine (AmtP.run (R6.seq (Run.of r7 le_rfl le_rfl)) (K := 50 + (26 + (cEnt * min ys.length d + 4))) ?_).mono (by unfold cEnt; omega) fun _ _ _ h => h
+      refine (AmtP.run (R6.seq (Run.of r7 le_rfl le_rfl)) (K := 50 + (28 + (cEnt * min ys.length d + 4))) ?_).mono (by unfold cEnt; omega) fun _ _ _ h => h
       unfold askP
       rw [bind_assoc]
       refine AmtP.bind (P := fun t a m => m = 1 ∧ t.pc = s7.getReg .x1 &&& ~~~1#64 ∧ t.getReg .x10 = nodeLo0 (merkleNodeOf a) ∧ t.getReg .x11 = nodeLo1 (merkleNodeOf a) ∧ RegsPreserved Z.hCl s7 t ∧
         MemEqOutside [(0x1000, 0x1060), (T.F + 120, T.F + 128)] s7 t) (Amt.mono H le_rfl fun _ _ _ _ _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩) ?_
       rintro s8 a m ⟨rfl, p8, h10, h11, k8, o8⟩
-      rw [ra7, adEven hc.search] at p8
+      rw [ra7, hc.search.even] at p8
       rw [pure_bind]
       have far8 : ∀ a < MEMORY_BYTES, 0x1060 ≤ a → (a < T.F + 120 ∨ T.F + 128 ≤ a) → s8.getMem (BitVec.ofNat 64 a) = s7.getMem (BitVec.ofNat 64 a) := fun a ha h1 h2 =>
         outB o8 ha (by simp only [List.forall_mem_cons]; exact ⟨by omega, by omega, fun _ h => absurd h List.not_mem_nil⟩)
@@ -179,12 +179,12 @@ theorem yS (hc : SrAt image b) (hT : TabOK T) {i rd k x x0 : Nat} {s0 : MachineS
       obtain ⟨s9, r9, g12, m9⟩ := u252 hc.search s8 p8 (by rw [a128']; exact ok (by omega) (by omega))
       rw [a128', far8 _ (by omega) (by omega) (by omega), m7, v128] at g12
       have U9 := U8.nop hT hi ho (fun r hr => r9.regs r (by revert r; decide)) m9
-      obtain ⟨sA, rA, pA, raA, kA, mA⟩ := callB hc 253 420 _ _ rfl rfl (by decide) s9 r9.pc
+      obtain ⟨sA, rA, pA, raA, kA, mA⟩ := callB hc 234 395 _ _ rfl rfl (by decide) s9 r9.pc
       have UA := U9.nop hT hi ho (fun r hr => kA r (by revert r; decide)) mA
       obtain ⟨sB, rB, atB, -, nB, pB, kB, oB⟩ := append_spec hc hT sA i rd es ⟨merkleNodeOf a, x0, y⟩ pA UA.env hi UA.at_ UA.node rm
         (by rw [kA _ (by decide), r9.keep _, h10]) (by rw [kA _ (by decide), r9.keep _, h11]) (merkle_hiBit_zero (inMerkle_merkleNodeOf a))
         (by rw [kA _ (by decide), g12]; congr 1; ring) (by dsimp only; omega) (by dsimp only; omega)
-      rw [raA, adEven hc.search] at pB
+      rw [raA, hc.search.even] at pB
       have UB := UA.app hT hi ho rm atB nB (fun r hr => kB r (by revert r; decide)) oB
       obtain ⟨sC, rC, g6C, mC⟩ := u254 hc.search sB pB
       have UC := UB.nop hT hi ho (fun r hr => rC.regs r (by revert r; decide)) mC
