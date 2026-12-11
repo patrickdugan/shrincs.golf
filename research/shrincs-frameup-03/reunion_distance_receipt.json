@@ -1,0 +1,652 @@
+{
+  "full_width_2053": {
+    "continuous_halving_s1": {
+      "X_0": 1027,
+      "d_min_seam": 11,
+      "d_min_ring_pm2": 11,
+      "d_min_ring_pm4": 10,
+      "d_min_overall": 11,
+      "max_early_op_prob_mult_m": 0.0
+    },
+    "naive_halving_s0": {
+      "X_0": 1,
+      "d_min_seam": 1,
+      "d_min_ring_pm2": 11,
+      "d_min_ring_pm4": 10,
+      "d_min_overall": 1,
+      "max_early_op_prob_mult_m": 1026.5
+    },
+    "shifted_halving_s2": {
+      "X_0": 1540,
+      "d_min_seam": 10,
+      "d_min_ring_pm2": 11,
+      "d_min_ring_pm4": 10,
+      "d_min_overall": 10,
+      "max_early_op_prob_mult_m": 0.0
+    },
+    "shifted_halving_s10": {
+      "X_0": 1642,
+      "d_min_seam": 10,
+      "d_min_ring_pm2": 11,
+      "d_min_ring_pm4": 10,
+      "d_min_overall": 10,
+      "max_early_op_prob_mult_m": 0.0
+    },
+    "constant_stride_1": {
+      "X_0": 1,
+      "d_min_seam": 1,
+      "d_min_ring_pm2": 1,
+      "d_min_ring_pm4": 2,
+      "d_min_overall": 1,
+      "max_early_op_prob_mult_m": 1026.5
+    },
+    "inv3_geometric": {
+      "X_0": 1369,
+      "d_min_seam": 7,
+      "d_min_ring_pm2": 7,
+      "d_min_ring_pm4": 7,
+      "d_min_overall": 7,
+      "max_early_op_prob_mult_m": 0.0
+    },
+    "inv5_geometric": {
+      "X_0": 1232,
+      "d_min_seam": 8,
+      "d_min_ring_pm2": 8,
+      "d_min_ring_pm4": 6,
+      "d_min_overall": 8,
+      "max_early_op_prob_mult_m": 0.0
+    },
+    "inv7_geometric": {
+      "X_0": 880,
+      "d_min_seam": 7,
+      "d_min_ring_pm2": 7,
+      "d_min_ring_pm4": 7,
+      "d_min_overall": 7,
+      "max_early_op_prob_mult_m": 0.0
+    },
+    "fibonacci_mod_m": {
+      "X_0": 1,
+      "d_min_seam": 1,
+      "d_min_ring_pm2": 2,
+      "d_min_ring_pm4": 1,
+      "d_min_overall": 1,
+      "max_early_op_prob_mult_m": 1026.5
+    },
+    "pseudorandom_seed": {
+      "X_0": 348,
+      "d_min_seam": 6,
+      "d_min_ring_pm2": 5,
+      "d_min_ring_pm4": 4,
+      "d_min_overall": 5,
+      "max_early_op_prob_mult_m": 16.0390625
+    }
+  },
+  "reduced_exact_closure": {
+    "m29_P3_R11": {
+      "continuous_halving_s1": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 1.642578125,
+        "cov_bits_by_q": {
+          "3": 25.425159769254222,
+          "4": 23.0098288159691,
+          "5": 20.625360885152006,
+          "6": 18.540878893063592
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 2.138333333333333,
+          "4": 4.351666666666667,
+          "5": 7.26,
+          "6": 11.476666666666667
+        },
+        "poisson_cov_bits": 20.237332650591412
+      },
+      "naive_halving_s0": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 14.5,
+        "cov_bits_by_q": {
+          "3": 24.727560503147895,
+          "4": 21.5948300095181,
+          "5": 19.6341473883686,
+          "6": 17.7914109841074
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 2.631666666666667,
+          "4": 5.058333333333334,
+          "5": 8.575,
+          "6": 12.505
+        },
+        "poisson_cov_bits": 19.401400872454268
+      },
+      "shifted_halving_s2": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 2.9453125,
+        "cov_bits_by_q": {
+          "3": 26.052299560514648,
+          "4": 22.33056993123497,
+          "5": 20.373036284230132,
+          "6": 18.356242517987656
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 2.2133333333333334,
+          "4": 4.828333333333333,
+          "5": 7.66,
+          "6": 11.453333333333333
+        },
+        "poisson_cov_bits": 20.01851407215381
+      },
+      "shifted_halving_s10": {
+        "d_min_seam": 3,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 3,
+        "max_early_op_prob_mult_m": 1.755859375,
+        "cov_bits_by_q": {
+          "3": 25.779584910049568,
+          "4": 22.993604928122306,
+          "5": 20.665138030476907,
+          "6": 18.455340021023176
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 2.145,
+          "4": 4.3116666666666665,
+          "5": 7.423333333333333,
+          "6": 11.278333333333334
+        },
+        "poisson_cov_bits": 20.182376934996356
+      },
+      "constant_stride_1": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 1,
+        "d_min_ring_pm4": 2,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 14.5,
+        "cov_bits_by_q": {
+          "3": 8.44086227628182,
+          "4": 6.926191858484444,
+          "5": 5.9950368999378645,
+          "6": 5.148966139174831
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 8.816666666666666,
+          "4": 14.07,
+          "5": 19.673333333333332,
+          "6": 25.541666666666668
+        },
+        "poisson_cov_bits": 6.192180125207354
+      },
+      "inv3_geometric": {
+        "d_min_seam": 3,
+        "d_min_ring_pm2": 3,
+        "d_min_ring_pm4": 3,
+        "d_min_overall": 3,
+        "max_early_op_prob_mult_m": 1.8125,
+        "cov_bits_by_q": {
+          "3": 24.510453853234317,
+          "4": 22.62335066056426,
+          "5": 20.45047962898984,
+          "6": 18.36157642378995
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 2.09,
+          "4": 3.995,
+          "5": 6.963333333333333,
+          "6": 10.116666666666667
+        },
+        "poisson_cov_bits": 20.044256334847024
+      },
+      "inv5_geometric": {
+        "d_min_seam": 2,
+        "d_min_ring_pm2": 2,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 2,
+        "max_early_op_prob_mult_m": 3.625,
+        "cov_bits_by_q": {
+          "3": 24.237808317676645,
+          "4": 21.396517944095514,
+          "5": 18.95080071071523,
+          "6": 17.13202209367555
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 2.183333333333333,
+          "4": 4.341666666666667,
+          "5": 7.258333333333334,
+          "6": 11.023333333333333
+        },
+        "poisson_cov_bits": 18.76110587720203
+      },
+      "inv7_geometric": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 3,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 2.0390625,
+        "cov_bits_by_q": {
+          "3": 25.388005368601817,
+          "4": 22.557550228012914,
+          "5": 20.266471996722796,
+          "6": 18.499728486848657
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 2.325,
+          "4": 4.391666666666667,
+          "5": 7.473333333333334,
+          "6": 11.121666666666666
+        },
+        "poisson_cov_bits": 20.10521636835176
+      },
+      "fibonacci_mod_m": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 2,
+        "d_min_ring_pm4": 1,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 14.5,
+        "cov_bits_by_q": {
+          "3": 21.916140143894403,
+          "4": 18.58451032050925,
+          "5": 16.132019306468944,
+          "6": 14.430966058318239
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 3.0566666666666666,
+          "4": 6.183333333333334,
+          "5": 9.981666666666667,
+          "6": 14.531666666666666
+        },
+        "poisson_cov_bits": 16.027363309428562
+      },
+      "pseudorandom_seed": {
+        "d_min_seam": 3,
+        "d_min_ring_pm2": 2,
+        "d_min_ring_pm4": 2,
+        "d_min_overall": 2,
+        "max_early_op_prob_mult_m": 7.25,
+        "cov_bits_by_q": {
+          "3": 24.570178134506147,
+          "4": 21.667050623088773,
+          "5": 19.508074071116436,
+          "6": 17.60352699071531
+        },
+        "mean_comb_nodes_by_q": {
+          "3": 2.28,
+          "4": 4.551666666666667,
+          "5": 7.641666666666667,
+          "6": 11.288333333333334
+        },
+        "poisson_cov_bits": 19.242464445563222
+      }
+    },
+    "m37_P4_R10": {
+      "continuous_halving_s1": {
+        "d_min_seam": 5,
+        "d_min_ring_pm2": 5,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 5,
+        "max_early_op_prob_mult_m": 1.951171875,
+        "cov_bits_by_q": {
+          "4": 23.95489108577205,
+          "5": 21.5394565889891,
+          "6": 20.251794188580764
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.3233333333333333,
+          "5": 5.705,
+          "6": 8.671666666666667
+        },
+        "poisson_cov_bits": 21.354052762250245
+      },
+      "naive_halving_s0": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 5,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 18.5,
+        "cov_bits_by_q": {
+          "4": 23.491887367788365,
+          "5": 21.052335791108526,
+          "6": 19.265644707641954
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.3966666666666665,
+          "5": 5.975,
+          "6": 8.7
+        },
+        "poisson_cov_bits": 20.533523529195783
+      },
+      "shifted_halving_s2": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 5,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 3.1796875,
+        "cov_bits_by_q": {
+          "4": 24.046988232823132,
+          "5": 22.04307159544453,
+          "6": 19.945616968772093
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.276666666666667,
+          "5": 5.58,
+          "6": 8.243333333333334
+        },
+        "poisson_cov_bits": 21.277855529422435
+      },
+      "shifted_halving_s10": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 5,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 1.951171875,
+        "cov_bits_by_q": {
+          "4": 24.09554327904219,
+          "5": 21.724632385900573,
+          "6": 19.846952007398958
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.3366666666666664,
+          "5": 5.683333333333334,
+          "6": 8.415
+        },
+        "poisson_cov_bits": 21.137740360098945
+      },
+      "constant_stride_1": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 1,
+        "d_min_ring_pm4": 2,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 18.5,
+        "cov_bits_by_q": {
+          "4": 9.3750671993843,
+          "5": 8.25241399027955,
+          "6": 7.442636610357178
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 7.9,
+          "5": 12.693333333333333,
+          "6": 17.221666666666668
+        },
+        "poisson_cov_bits": 8.20892987106379
+      },
+      "inv3_geometric": {
+        "d_min_seam": 3,
+        "d_min_ring_pm2": 3,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 3,
+        "max_early_op_prob_mult_m": 2.3125,
+        "cov_bits_by_q": {
+          "4": 23.504921733103306,
+          "5": 21.46547750347911,
+          "6": 19.77291308760627
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.1616666666666666,
+          "5": 5.208333333333333,
+          "6": 7.458333333333333
+        },
+        "poisson_cov_bits": 20.99093721954784
+      },
+      "inv5_geometric": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 4,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 1.4453125,
+        "cov_bits_by_q": {
+          "4": 23.889478967018306,
+          "5": 21.690537288729693,
+          "6": 19.92897777125464
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.1416666666666666,
+          "5": 5.255,
+          "6": 7.861666666666666
+        },
+        "poisson_cov_bits": 21.177492099736284
+      },
+      "inv7_geometric": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 3,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 1.4453125,
+        "cov_bits_by_q": {
+          "4": 23.659058503699345,
+          "5": 21.834159912951264,
+          "6": 19.95965805700779
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.0216666666666665,
+          "5": 5.153333333333333,
+          "6": 7.578333333333333
+        },
+        "poisson_cov_bits": 21.21966816902589
+      },
+      "fibonacci_mod_m": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 2,
+        "d_min_ring_pm4": 1,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 18.5,
+        "cov_bits_by_q": {
+          "4": 20.99918339901032,
+          "5": 18.756236512757166,
+          "6": 17.317677236184007
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.5716666666666668,
+          "5": 6.1033333333333335,
+          "6": 8.96
+        },
+        "poisson_cov_bits": 18.463799196654083
+      },
+      "pseudorandom_seed": {
+        "d_min_seam": 2,
+        "d_min_ring_pm2": 3,
+        "d_min_ring_pm4": 2,
+        "d_min_overall": 2,
+        "max_early_op_prob_mult_m": 4.625,
+        "cov_bits_by_q": {
+          "4": 23.27028756581019,
+          "5": 21.347981470921553,
+          "6": 19.59941773579068
+        },
+        "mean_comb_nodes_by_q": {
+          "4": 3.19,
+          "5": 5.256666666666667,
+          "6": 7.8933333333333335
+        },
+        "poisson_cov_bits": 20.827570265810262
+      }
+    },
+    "m67_P4_R10": {
+      "continuous_halving_s1": {
+        "d_min_seam": 6,
+        "d_min_ring_pm2": 6,
+        "d_min_ring_pm4": 5,
+        "d_min_overall": 6,
+        "max_early_op_prob_mult_m": 1.99560546875,
+        "cov_bits_by_q": {
+          "5": 24.01212340328513,
+          "6": 22.377347953878257,
+          "7": 21.17228149129529
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 2.844,
+          "6": 4.12,
+          "7": 5.958
+        },
+        "poisson_cov_bits": 22.170266169839053
+      },
+      "naive_halving_s0": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 6,
+        "d_min_ring_pm4": 5,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 33.5,
+        "cov_bits_by_q": {
+          "5": 23.784049196091267,
+          "6": 21.995550496281492,
+          "7": 20.8685698419378
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 3.532,
+          "6": 5.256,
+          "7": 7.392
+        },
+        "poisson_cov_bits": 21.849522097753905
+      },
+      "shifted_halving_s2": {
+        "d_min_seam": 5,
+        "d_min_ring_pm2": 6,
+        "d_min_ring_pm4": 5,
+        "d_min_overall": 5,
+        "max_early_op_prob_mult_m": 3.794921875,
+        "cov_bits_by_q": {
+          "5": 23.842803941538982,
+          "6": 22.364645785763965,
+          "7": 21.215182248009125
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 2.882,
+          "6": 4.27,
+          "7": 6.19
+        },
+        "poisson_cov_bits": 22.17418826016933
+      },
+      "shifted_halving_s10": {
+        "d_min_seam": 5,
+        "d_min_ring_pm2": 6,
+        "d_min_ring_pm4": 5,
+        "d_min_overall": 5,
+        "max_early_op_prob_mult_m": 1.99560546875,
+        "cov_bits_by_q": {
+          "5": 23.779486894846503,
+          "6": 22.85877198280502,
+          "7": 21.45623117020291
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 3.404,
+          "6": 4.73,
+          "7": 6.86
+        },
+        "poisson_cov_bits": 22.449531168318885
+      },
+      "constant_stride_1": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 1,
+        "d_min_ring_pm4": 2,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 33.5,
+        "cov_bits_by_q": {
+          "5": 8.31728072615841,
+          "6": 7.538499312774371,
+          "7": 6.693798988056591
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 12.696,
+          "6": 18.028,
+          "7": 23.42
+        },
+        "poisson_cov_bits": 7.410512017553978
+      },
+      "inv3_geometric": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 3,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 1.30859375,
+        "cov_bits_by_q": {
+          "5": 24.06092602308688,
+          "6": 21.953527536757328,
+          "7": 20.81245728093667
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 2.546,
+          "6": 3.766,
+          "7": 5.418
+        },
+        "poisson_cov_bits": 21.825423554366438
+      },
+      "inv5_geometric": {
+        "d_min_seam": 4,
+        "d_min_ring_pm2": 4,
+        "d_min_ring_pm4": 5,
+        "d_min_overall": 4,
+        "max_early_op_prob_mult_m": 1.30859375,
+        "cov_bits_by_q": {
+          "5": 23.86451446311001,
+          "6": 22.793506862706476,
+          "7": 21.429086851095448
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 2.664,
+          "6": 3.944,
+          "7": 5.56
+        },
+        "poisson_cov_bits": 22.427239325951586
+      },
+      "inv7_geometric": {
+        "d_min_seam": 3,
+        "d_min_ring_pm2": 3,
+        "d_min_ring_pm4": 5,
+        "d_min_overall": 3,
+        "max_early_op_prob_mult_m": 4.1875,
+        "cov_bits_by_q": {
+          "5": 23.337072279528076,
+          "6": 22.37902150541743,
+          "7": 20.827235955107003
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 2.652,
+          "6": 3.764,
+          "7": 5.388
+        },
+        "poisson_cov_bits": 21.883630794679572
+      },
+      "fibonacci_mod_m": {
+        "d_min_seam": 1,
+        "d_min_ring_pm2": 2,
+        "d_min_ring_pm4": 1,
+        "d_min_overall": 1,
+        "max_early_op_prob_mult_m": 33.5,
+        "cov_bits_by_q": {
+          "5": 20.118668458155476,
+          "6": 18.63085162309775,
+          "7": 17.699763758645272
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 4.114,
+          "6": 6.266,
+          "7": 8.238
+        },
+        "poisson_cov_bits": 18.564856068389048
+      },
+      "pseudorandom_seed": {
+        "d_min_seam": 3,
+        "d_min_ring_pm2": 3,
+        "d_min_ring_pm4": 2,
+        "d_min_overall": 3,
+        "max_early_op_prob_mult_m": 4.1875,
+        "cov_bits_by_q": {
+          "5": 23.07043481971374,
+          "6": 21.930242515512578,
+          "7": 20.720715827611112
+        },
+        "mean_comb_nodes_by_q": {
+          "5": 3.21,
+          "6": 4.37,
+          "7": 6.256
+        },
+        "poisson_cov_bits": 21.664109712594488
+      }
+    }
+  }
+}

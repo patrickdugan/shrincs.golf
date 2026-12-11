@@ -1,0 +1,97 @@
+{
+  "reduced_fixtures": [
+    {
+      "m": 11,
+      "inv2": 6,
+      "d_zero_pm2_max": 1,
+      "first_wrap_d_pm2": 2,
+      "d_zero_pm4_max": 0,
+      "first_wrap_d_pm4": 1,
+      "tail_ceil_ok": true
+    },
+    {
+      "m": 19,
+      "inv2": 10,
+      "d_zero_pm2_max": 2,
+      "first_wrap_d_pm2": 3,
+      "d_zero_pm4_max": 1,
+      "first_wrap_d_pm4": 2,
+      "tail_ceil_ok": true
+    },
+    {
+      "m": 29,
+      "inv2": 15,
+      "d_zero_pm2_max": 2,
+      "first_wrap_d_pm2": 3,
+      "d_zero_pm4_max": 2,
+      "first_wrap_d_pm4": 3,
+      "tail_ceil_ok": true
+    },
+    {
+      "m": 37,
+      "inv2": 19,
+      "d_zero_pm2_max": 3,
+      "first_wrap_d_pm2": 4,
+      "d_zero_pm4_max": 2,
+      "first_wrap_d_pm4": 3,
+      "tail_ceil_ok": true
+    },
+    {
+      "m": 67,
+      "inv2": 34,
+      "d_zero_pm2_max": 4,
+      "first_wrap_d_pm2": 5,
+      "d_zero_pm4_max": 3,
+      "first_wrap_d_pm4": 4,
+      "tail_ceil_ok": true
+    },
+    {
+      "m": 131,
+      "inv2": 66,
+      "d_zero_pm2_max": 5,
+      "first_wrap_d_pm2": 6,
+      "d_zero_pm4_max": 4,
+      "first_wrap_d_pm4": 5,
+      "tail_ceil_ok": true
+    },
+    {
+      "m": 257,
+      "inv2": 129,
+      "d_zero_pm2_max": 6,
+      "first_wrap_d_pm2": 7,
+      "d_zero_pm4_max": 5,
+      "first_wrap_d_pm4": 6,
+      "tail_ceil_ok": true
+    }
+  ],
+  "full_width_2053": {
+    "m": 2053,
+    "inv2": 1027,
+    "X_seam": {
+      "X9": 1,
+      "X10": 1027,
+      "X11": 1540
+    },
+    "h_pm2_d10": "1/1024",
+    "h_pm2_d38": "1/1990",
+    "h_pm2_d38_float": 0.0005025125628140704,
+    "h_pm2_d38_mult_2048": 1.0291457286432162,
+    "h_pm4_d9": "1/512",
+    "h_pm4_d10": "1/1020",
+    "h_pm4_d38": "1/1982",
+    "h_pm4_d38_float": 0.0005045408678102926,
+    "h_pm4_d38_mult_2048": 1.0332996972754793,
+    "exact_absorbing_markov_audit": {
+      "pm2": {
+        "max_actual_cond_div_hsound": 1.0,
+        "max_actual_cond_mult_1_over_m": 2.0048828125,
+        "times_empirical_mean_1_over_m_violated": 114
+      },
+      "pm4": {
+        "max_actual_cond_div_hsound": 1.0,
+        "max_actual_cond_mult_1_over_m": 4.009765625,
+        "times_empirical_mean_1_over_m_violated": 115
+      }
+    }
+  }
+}

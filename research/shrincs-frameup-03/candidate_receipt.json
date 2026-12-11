@@ -1,0 +1,278 @@
+{
+  "study": "SHRINCS-FRAMEUP-03",
+  "title": "Certified Cooldown Renewal and Ring Soundness",
+  "branch": "research/shrincs-frameup-03",
+  "source_pins": {
+    "fork_repo": "patrickdugan/shrincs.golf",
+    "base_research_commit": "68f0597e98a9c4b889ad41e68a15b15b8b950eba",
+    "contest_repo": "Layr-Labs/shrincs.golf",
+    "contest_commit": "77365c73668d2ae7288bb1b7112b69157738baad",
+    "upstream_ring_repo": "bramcohen/layered-ring-hash-signatures",
+    "upstream_ring_commit": "f879f214997e0a8a33397d1c5a510745e28b4f25"
+  },
+  "contest_contract": {
+    "submission_dir_modified": false,
+    "rv64im_image_built": false,
+    "lean_contest_acceptance_proof": false,
+    "research_root": "research/shrincs-frameup-03"
+  },
+  "frozen_parameters": {
+    "sig_bytes": 2748,
+    "ring_width_m": 2053,
+    "ring_shift_s": 1,
+    "ring_X0": 1027,
+    "prefix_P": 10,
+    "ring_R": 39,
+    "total_D": 49,
+    "cap_c": 6,
+    "block_g": 5,
+    "sum_E": 12,
+    "HMSG_T": 108200,
+    "global_digest_cap_log2": 25,
+    "global_digest_cap_calls": 33554432,
+    "TLO": 80,
+    "THI": 2617,
+    "N": [
+      512,
+      992,
+      512,
+      412
+    ],
+    "L": [
+      20,
+      22,
+      21,
+      22
+    ],
+    "w": [
+      66,
+      43,
+      54,
+      43
+    ],
+    "V": [
+      512,
+      397,
+      441,
+      397
+    ],
+    "CHI": [
+      156,
+      158,
+      182,
+      158
+    ],
+    "verify_calls": 2254,
+    "verify_ceiling": 2254
+  },
+  "gate_verdicts": {
+    "gate_a_cooldown_geometry": {
+      "status": "PROVED",
+      "lean_file": "CooldownGeometry.lean",
+      "theorems": 16,
+      "permitted_axioms_only": true,
+      "key_results": {
+        "M_prime": 2053,
+        "X_seam": {
+          "X9": 1,
+          "X10": 1027,
+          "X11": 1540
+        },
+        "zero_cooldown_pm2_d_le": 9,
+        "wrap_d10_pm2": "1/1024",
+        "tail_pm2_le": "1/1990",
+        "zero_cooldown_pm4_d_le": 8,
+        "wrap_d9_pm4": "1/512",
+        "wrap_d10_pm4": "1/1020",
+        "tail_pm4_le": "1/1982",
+        "reduced_primes_checked": 7,
+        "markov_max_actual_div_hsound": 1.0,
+        "empirical_mean_1_over_m_violations_pm2": 114,
+        "empirical_mean_1_over_m_violations_pm4": 115
+      }
+    },
+    "gate_b_renewal_transfer_operator": {
+      "status": "FAILED",
+      "sub_verdicts": {
+        "single_donor_T6_dONF_coupling_and_domination": "PROVED",
+        "poisson_mean_acc_muLo_lt_c_and_zero_cliff_tail": "PROVED",
+        "multi_donor_matrix_replay_in_lean": "OPEN",
+        "adaptive_closing_bill_lt_1_at_108200": "FAILED"
+      },
+      "lean_file": "RenewalTransfer.lean",
+      "theorems": 14,
+      "operator": "T_6_dONF (ON_F, FAR, S1_C2, W1_1024, MAX, ON_P; clean-phantom dONF coupling; C2-only cooldown W1=1/1024; untruncated n_on; smart overflow promotes ONLY dONF->dONP and {S1,W1}->MAX)",
+      "permitted_axioms_only": true,
+      "key_results": {
+        "strong_mu_lo_bits": 110.4523234701944,
+        "strong_mu_hi_bits": 117.99766741036916,
+        "strong_mu_tot_bits": 110.4446208265492,
+        "weak_mu_tot_bits": 110.31905649411672,
+        "acc_muLo_units_2_m127": 0.8853596662935576,
+        "D_gap_units_2_m127": 0.06278848185459085,
+        "acc_muHi_units_2_m127": 0.004739634801080108,
+        "pathle_split_envelope": {
+          "h_eff": "1.105/1982",
+          "mu_lo_pl_bits": 110.18303096628165,
+          "dominates_T6_muLo": true,
+          "e2_lo_pl": 2.387489320825019e-41,
+          "e2_lo_pl_bits": 134.94355761035482
+        },
+        "pathle_Bs_108200_units_2_m127": 1.143547117722331,
+        "pathle_bill_rateA_108200": 1.1437093979658626,
+        "pathle_bill_rateB_108200": 1.1436483627932417,
+        "closing_bill_below_1_at_108200": false,
+        "reduced_domination_checks_passed": "14/14",
+        "preserved_negative_results": {
+          "M3_absorbing_MAX": {
+            "q18_bits": 102.23,
+            "verdict": "FAILED (-6.1 b loss)"
+          },
+          "T5_ON_to_absorbing_MAX": {
+            "q18_bits": 105.5242,
+            "muLo_bits": 108.9771,
+            "acc_muLo_units_2_m127": 2.4615,
+            "verdict": "FAILED (acc*muLo = 2.46 > c = 0.948)"
+          },
+          "T6_dONF_ablation_u4_and_shared_to_C2": {
+            "q10_bits": 114.1744,
+            "q18_bits": 107.4148,
+            "note": "Fixing u=4 recovers +0.40 b and shared->MAX recovers +0.08 b; remaining ~0.5 b comes from 5-step W1=1/1024 block smearing."
+          }
+        }
+      },
+      "remaining_mechanization_gap": "Single-donor T_6_dONF coupling/domination and exact rational Poisson mean/tail bounds (`acc*muLo = 0.88536 < c`, `acc*muHi = 0.00474`) are Lean 4 kernel-verified (`14/14` theorems); however, full PathLe-split closing bill still exceeds 1.0 at frozen `HMSG_T = 108,200` because `D_gap = 0.06279` amplifies the diagonal PathLe variance penalty, and mechanized Lean replay of the 6-state multi-donor GEMM matrix product remains OPEN."
+    },
+    "gate_c_adaptive_composition_and_firewall": {
+      "status": "OPEN",
+      "sub_verdicts": {
+        "structural_graph_and_domain_freshness": "PROVED",
+        "numsec_additive_firewall_1e_4_at_m2053": "FAILED",
+        "absorbed_into_muLo_mean_below_c": "NUMERICALLY_SUPPORTED",
+        "full_vcvio_suf_cma_instantiation": "OPEN"
+      },
+      "lean_file": "FirewallAndComposition.lean",
+      "theorems": 12,
+      "permitted_axioms_only": true,
+      "key_results": {
+        "pr_e_eq_c": 0.07058823529411765,
+        "p_rev": 0.5352941176470588,
+        "M_boost_q12": 262.4797120530046,
+        "M_boost_q18": 169.3515249511238,
+        "full_width_firewall": {
+          "source_K1": "gate_b_receipt.json (certified T_5)",
+          "acc_mu_dir_u": 0.9710399334195956,
+          "p_join_and_comb": 0.01764705882352941,
+          "main_nonjoin_u": 0.13451764455713225,
+          "main_pct_covD": 13.852946714911866,
+          "join_e6_u": 0.20324634110331632,
+          "join_pct_covD": 20.930791217573095,
+          "total_comb_u": 0.33776398566044863,
+          "total_pct_covD": 34.78373793248496,
+          "entire_blk_free_u": 2731.086978590915,
+          "exceeds_numsec_additive_fire_1e_4": true,
+          "exceeds_numsec_spare_above_c": true,
+          "absorbed_mean_u": 1.3088039190800442,
+          "absorbed_mean_below_c": false
+        }
+      }
+    },
+    "gate_d_budget_recertification": {
+      "status": "PROVED",
+      "lean_file": "BudgetRecert.lean",
+      "theorems": 17,
+      "permitted_axioms_only": true,
+      "key_results": {
+        "wire_bits_base": 21982.430782917865,
+        "wire_bits_2scan": 21983.430782917865,
+        "wire_spare_bits_2scan": 0.5692170821348554,
+        "verify_calls": 2254,
+        "verify_ceiling": 2254,
+        "X_cheb": [
+          33071,
+          35925,
+          30620,
+          12478
+        ],
+        "X_cheb4": [
+          32617,
+          35556,
+          30273,
+          12336
+        ],
+        "XK_cheb": 12511,
+        "XK_cheb4": 12368,
+        "cheb4_signing_savings_calls": 1312,
+        "cheb4_keygen_savings_calls": 143,
+        "keygen_cheb4": 394394,
+        "keygen_spare_calls": 869,
+        "LMAX": 7859,
+        "signing_mgf_tot": 46086.40723406602,
+        "signing_mgf_cap": 65536.0,
+        "signing_eq_calls": 3626099.45697892,
+        "signing_spare_calls": 118896.54302108008,
+        "completeness_2_25_mean_hits_15_16": 290.73271719038814,
+        "completeness_all_2_256_union_bound_le": "2^-159 << 2^-128"
+      }
+    },
+    "gate_e_implementation_decision": {
+      "status": "HOLD_NO_RV64IM",
+      "rv64im_started": false,
+      "blocking_reasons": [
+        "Gate B PathLe-split closing bill exceeds 1.0 at frozen `HMSG_T = 108,200` under certified `T_6_dONF` (`acc*muLo = 0.88536 < c = 0.94815` passes mean, but `D_gap = 0.06279` amplifies diagonal PathLe variance penalty above `1.0`).",
+        "Gate C additive firewall (`fire = 10^-4 * 2^-127`) FAILS at m = 2053 (`acc * E[cov - cov_D] = 0.3378 * 2^-127` on `T_6_dONF`, `3,378x` fire and `6.5x` the `0.05185` spare above `c`; even at uniform `1/1982` it is `0.126 * 2^-127`, `1,260x` fire) because 1 free `c=6` sibling yields `M_boost(12) = 262.5x` and rare `e=6` join+combine yields `17,494x`.",
+        "Full VCVio SUF-CMA composition (`ShrincsGolf/Security.lean` instantiation) and mechanized Lean replay of the multi-donor `T_6_dONF` transfer table remain OPEN."
+      ],
+      "quantified_repairs": {
+        "option_1_widen_ring_within_existing_sign_spare": {
+          "change": "Raise prime ring width m from 2053 to m = 2411 (keeping P = 10, 2,748 B wire, 2,254 verify, HMSG_T = 108,200)",
+          "fts_build_exact": 702521,
+          "fts_build_delta_exact": "+100,061 calls (fits inside +118,896 spare -> +18,835 spare remaining)",
+          "cov_D_improvement": "3.08x (+1.62 bits)",
+          "additive_comb_firewall_est": "~0.030 x 2^-127 (< 0.0518 spare above c; still > 10^-4)"
+        },
+        "option_2_absorb_comb_into_muLo": {
+          "change": "Keep m = 2053, HMSG_T = 108,200; fold `cov - cov_D` inside `E[cov]` before quadratic `(x - c)_+` bound and prove a second-moment `E[(cov - cov_D)^2]` bound in `CenValue`"
+        },
+        "option_3_raise_HMSG_T_with_2_26_cap": {
+          "change": "Above HMSG_T = 118,225 (exact 2^25 completeness ceiling at 15/16 goodpos), use 2^26 cap (2-bit scan index); fits 2,748 B for HMSG_T >= 150,000 because THI shrinks"
+        }
+      }
+    }
+  },
+  "secondary_research_reunion_distance": {
+    "status": "PROVED_AND_NUMERICALLY_SUPPORTED",
+    "schedules_tested": 10,
+    "full_width_2053_continuous_halving_s1": {
+      "X_0": 1027,
+      "d_min_seam": 11,
+      "d_min_ring_pm2": 11,
+      "d_min_ring_pm4": 10,
+      "d_min_overall": 11,
+      "max_early_op_prob_mult_m": 0.0
+    },
+    "s1_uniquely_maximizes_d_min": true,
+    "reduced_rings_tested": [
+      "m29_P3_R11",
+      "m37_P4_R10",
+      "m67_P4_R10"
+    ],
+    "pearson_r_dmin_vs_pois_cov_bits": {
+      "m29": 0.59,
+      "m37": 0.57,
+      "m67": 0.57
+    }
+  },
+  "artifact_sha256": {
+    "CooldownGeometry.lean": "e0afbbb2d53f82a5228318a65c65e6d9b4fa7c39f3972a24ad3e17b8e38a1b4d",
+    "RenewalTransfer.lean": "4081dbeadc4d5edbe12f54ea4fce826de0763b506003474fde866229a39e0d6e",
+    "FirewallAndComposition.lean": "0172c3f0ca63eeff917d3d8ccab4afeb7ddd8e0e19dd8f8a20b1f359082ce4be",
+    "BudgetRecert.lean": "97f75e080cb63f182ead31b1c0ca49c29cd1c0919761813659d1c311f3980a1b",
+    "gate_a_receipt.json": "8440fe554eaab2f1bf68159c0f3d26fc977be050e4cd85dde18b28e74fa55f79",
+    "gate_b_receipt.json": "554ba86547486d18e0c6401cfa8ee315e7930ecf321b8d59d02107d0a515ca80",
+    "gate_c_receipt.json": "83c04b00215f9393e64d1333f64e607c2e0bd2cc222fedba3a7c0b500b690c58",
+    "gate_d_receipt.json": "4e909abb3cbb55d179c22a601e4beb361c4b67f2616ce221054953d5bfd3c6d4",
+    "gate_e_tradeoffs_receipt.json": "2338c9bc2ac15c14cbf5a3ddcc68c810d26efde5a41475d3e19552deb29d6c0b",
+    "reunion_distance_receipt.json": "d8ee83ec8cd3bf2b9e8e726c93a5bb1cbdcdb98660836ae43924379cf5c8404e"
+  }
+}
