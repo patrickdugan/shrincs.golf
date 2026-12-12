@@ -1,0 +1,42 @@
+{
+  "study": "SHRINCS-FRAMEUP-04",
+  "operator": "T_SandwichTwoON+C4_10+ADJ1",
+  "p_endpoint": 1.0,
+  "champion_m": 2203,
+  "champion_HMSG_T": 154000,
+  "cap_str": "2^26",
+  "hazard_params_1e9": {
+    "hLoFAR": 427246,
+    "hFAR": 468289,
+    "hW2_4": 492611,
+    "hW2_3": 492611,
+    "hW2_2": 492611,
+    "hW2_1": 492611,
+    "hW10": 980393,
+    "hMAX": 1953125
+  },
+  "replay_q10": {
+    "q": 10,
+    "N_st": 150,
+    "N_st_full": 1164,
+    "D_M": 1000000000000000000,
+    "D_K": 1000000000000000000000000000000000000000000,
+    "D_W": 1000000000000000000000000,
+    "nnz": [
+      1352,
+      3113,
+      3934
+    ],
+    "U_top": 625859784984995428477788234612139,
+    "cov_float": 3.6179526625554703e-35,
+    "cov_cert": 6.258597849849954e-34,
+    "cov_cert_bits": 110.29971574818964
+  },
+  "poisson_m_mu_lo_cert_bits": 111.09462291894026,
+  "poisson_m_mu_hi_cert_bits": 118.75325063879194,
+  "poisson_w_mu_lo_cert_bits": 110.96498328963989,
+  "certified_target_permille": 987,
+  "certified_billA_rat": 0.9865039573845716,
+  "certified_billB_rat": 0.9864429223663818,
+  "q_cut": 32
+}

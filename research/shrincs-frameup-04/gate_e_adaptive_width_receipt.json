@@ -1,0 +1,511 @@
+{
+  "study": "SHRINCS-FRAMEUP-04",
+  "gate": "Gate E (Exploratory Track): Nonuniform Adaptive-Width Ring Graph",
+  "exploratory_disclaimer": "Exploratory track strictly separate from primary uniform-width candidate; full-width comparison uses exact marginal exposure + 2-state block model without full multi-stage Lean cooldown proof.",
+  "reduced_sensitivity": [
+    {
+      "name": "baseline_uniform_37",
+      "widths": [
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37
+      ],
+      "build_cost": 2344,
+      "delta_cost": 0,
+      "indeg_ge3_nodes": 0,
+      "q3_covD_bits": 26.907071507383936,
+      "q3_covU_bits": 26.906041571487545,
+      "q5_covD_bits": 21.794434293321896,
+      "q5_covU_bits": 21.77416108127524,
+      "bits_per_1k_cost_q5": 0.0
+    },
+    {
+      "name": "boost_early_L4_7",
+      "widths": [
+        37,
+        49,
+        49,
+        49,
+        49,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37
+      ],
+      "build_cost": 2584,
+      "delta_cost": 240,
+      "indeg_ge3_nodes": 24,
+      "q3_covD_bits": 25.852649065763256,
+      "q3_covU_bits": 25.85197132022117,
+      "q5_covD_bits": 21.732843933131264,
+      "q5_covU_bits": 21.62697586777437,
+      "bits_per_1k_cost_q5": -0.613271722920287
+    },
+    {
+      "name": "boost_mid_L8_11",
+      "widths": [
+        37,
+        37,
+        37,
+        37,
+        37,
+        49,
+        49,
+        49,
+        49,
+        37,
+        37,
+        37
+      ],
+      "build_cost": 2584,
+      "delta_cost": 240,
+      "indeg_ge3_nodes": 24,
+      "q3_covD_bits": 25.967891220268395,
+      "q3_covU_bits": 25.869627266855563,
+      "q5_covD_bits": 21.963582807807594,
+      "q5_covU_bits": 21.867735987653322,
+      "bits_per_1k_cost_q5": 0.3898954432420165
+    },
+    {
+      "name": "boost_late_L12_13",
+      "widths": [
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        49,
+        49,
+        37
+      ],
+      "build_cost": 2464,
+      "delta_cost": 120,
+      "indeg_ge3_nodes": 24,
+      "q3_covD_bits": 26.19477772011372,
+      "q3_covU_bits": 26.18169409657907,
+      "q5_covD_bits": 21.048404590152668,
+      "q5_covU_bits": 20.97285310122801,
+      "bits_per_1k_cost_q5": -6.677566500393557
+    },
+    {
+      "name": "boost_bottom_L14",
+      "widths": [
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        49
+      ],
+      "build_cost": 2458,
+      "delta_cost": 114,
+      "indeg_ge3_nodes": 0,
+      "q3_covD_bits": 26.961636399764355,
+      "q3_covU_bits": 26.96138530699812,
+      "q5_covD_bits": 21.92584784867448,
+      "q5_covU_bits": 21.910271538310216,
+      "bits_per_1k_cost_q5": 1.1939513774998016
+    },
+    {
+      "name": "expand_late_all_L8_14",
+      "widths": [
+        37,
+        37,
+        37,
+        37,
+        37,
+        49,
+        49,
+        49,
+        49,
+        49,
+        49,
+        49
+      ],
+      "build_cost": 2818,
+      "delta_cost": 474,
+      "indeg_ge3_nodes": 0,
+      "q3_covD_bits": 27.0229723030136,
+      "q3_covU_bits": 27.014536609058414,
+      "q5_covD_bits": 22.82994990361964,
+      "q5_covU_bits": 22.803143034204755,
+      "bits_per_1k_cost_q5": 2.1708480019610055
+    }
+  ],
+  "reduced_matched_cost_comparison": [
+    {
+      "name": "1_uniform_control",
+      "widths": [
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37,
+        37
+      ],
+      "build_cost": 2344,
+      "delta_cost": 0,
+      "verify_cost": 95,
+      "indeg_ge3_nodes": 0,
+      "max_indeg": 2,
+      "geom_mean_eff_width": 35.393243476649445,
+      "geom_mean_l2_width": 36.22712997319872,
+      "q3_covD_bits": 27.495129223225604,
+      "q3_covU_bits": 27.4787123940303,
+      "q3_comb_nodes": 0.5475,
+      "q5_covD_bits": 21.898832083666523,
+      "q5_covU_bits": 21.874274362535356,
+      "q5_comb_nodes": 1.8325,
+      "delta_bits_vs_uniform_q5": 0.0
+    },
+    {
+      "name": "2_taper_bottom_only",
+      "widths": [
+        37,
+        39,
+        39,
+        39,
+        39,
+        39,
+        39,
+        39,
+        39,
+        39,
+        39,
+        27
+      ],
+      "build_cost": 2349,
+      "delta_cost": 5,
+      "verify_cost": 95,
+      "indeg_ge3_nodes": 24,
+      "max_indeg": 3,
+      "geom_mean_eff_width": 35.029390022024145,
+      "geom_mean_l2_width": 36.64658150958505,
+      "q3_covD_bits": 25.878289951101774,
+      "q3_covU_bits": 25.59240353420985,
+      "q3_comb_nodes": 0.8825,
+      "q5_covD_bits": 21.80293048403749,
+      "q5_covU_bits": 21.695583156711805,
+      "q5_comb_nodes": 2.55,
+      "delta_bits_vs_uniform_q5": -0.1786912058235508
+    },
+    {
+      "name": "3_front_loaded_contract",
+      "widths": [
+        37,
+        45,
+        45,
+        45,
+        45,
+        37,
+        37,
+        37,
+        29,
+        29,
+        29,
+        37
+      ],
+      "build_cost": 2384,
+      "delta_cost": 40,
+      "verify_cost": 95,
+      "indeg_ge3_nodes": 32,
+      "max_indeg": 3,
+      "geom_mean_eff_width": 31.338206948307022,
+      "geom_mean_l2_width": 34.979936082671664,
+      "q3_covD_bits": 26.141596207939727,
+      "q3_covU_bits": 26.092834837564148,
+      "q3_comb_nodes": 0.9675,
+      "q5_covD_bits": 21.47710464070086,
+      "q5_covU_bits": 21.439866366997716,
+      "q5_comb_nodes": 2.6925,
+      "delta_bits_vs_uniform_q5": -0.4344079955376401
+    },
+    {
+      "name": "4_back_loaded_expand",
+      "widths": [
+        37,
+        27,
+        27,
+        27,
+        27,
+        37,
+        37,
+        37,
+        47,
+        47,
+        47,
+        37
+      ],
+      "build_cost": 2294,
+      "delta_cost": -50,
+      "verify_cost": 95,
+      "indeg_ge3_nodes": 40,
+      "max_indeg": 3,
+      "geom_mean_eff_width": 28.797136058932693,
+      "geom_mean_l2_width": 33.86200944266811,
+      "q3_covD_bits": 25.912740847722052,
+      "q3_covU_bits": 25.850359359382534,
+      "q3_comb_nodes": 1.135,
+      "q5_covD_bits": 21.619353766658445,
+      "q5_covU_bits": 21.52960103779758,
+      "q5_comb_nodes": 2.835,
+      "delta_bits_vs_uniform_q5": -0.34467332473777645
+    },
+    {
+      "name": "5_monotone_expand_2stage",
+      "widths": [
+        37,
+        29,
+        29,
+        29,
+        29,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41,
+        41
+      ],
+      "build_cost": 2342,
+      "delta_cost": -2,
+      "verify_cost": 95,
+      "indeg_ge3_nodes": 16,
+      "max_indeg": 3,
+      "geom_mean_eff_width": 31.01952132143272,
+      "geom_mean_l2_width": 35.29223588270523,
+      "q3_covD_bits": 25.948693595477813,
+      "q3_covU_bits": 25.947894990039835,
+      "q3_comb_nodes": 0.8175,
+      "q5_covD_bits": 21.804427957799536,
+      "q5_covU_bits": 21.771967924956694,
+      "q5_comb_nodes": 2.27,
+      "delta_bits_vs_uniform_q5": -0.10230643757866176
+    },
+    {
+      "name": "6_monotone_expand_fromP",
+      "widths": [
+        25,
+        25,
+        25,
+        25,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43
+      ],
+      "build_cost": 2431,
+      "delta_cost": 87,
+      "verify_cost": 95,
+      "indeg_ge3_nodes": 0,
+      "max_indeg": 2,
+      "geom_mean_eff_width": 30.604324447424585,
+      "geom_mean_l2_width": 35.973917864514455,
+      "q3_covD_bits": 26.323218644185204,
+      "q3_covU_bits": 26.320066754298995,
+      "q3_comb_nodes": 0.635,
+      "q5_covD_bits": 22.079143286845476,
+      "q5_covU_bits": 22.05289114854825,
+      "q5_comb_nodes": 1.7825,
+      "delta_bits_vs_uniform_q5": 0.17861678601289555
+    }
+  ],
+  "full_width_block_sensitivity": [
+    {
+      "block": 0,
+      "delta_cost": 7000,
+      "indeg_ge3": 400,
+      "delta_l2_bits": 0.044450106414885227,
+      "delta_worst_bits": -0.2409009836167968
+    },
+    {
+      "block": 1,
+      "delta_cost": 7000,
+      "indeg_ge3": 400,
+      "delta_l2_bits": 0.04038719071607488,
+      "delta_worst_bits": -0.25122012688642315
+    },
+    {
+      "block": 2,
+      "delta_cost": 7000,
+      "indeg_ge3": 400,
+      "delta_l2_bits": 0.040597879664559855,
+      "delta_worst_bits": -0.2463684018315888
+    },
+    {
+      "block": 3,
+      "delta_cost": 7000,
+      "indeg_ge3": 400,
+      "delta_l2_bits": 0.040620613652890825,
+      "delta_worst_bits": -0.246305093987786
+    },
+    {
+      "block": 4,
+      "delta_cost": 7000,
+      "indeg_ge3": 400,
+      "delta_l2_bits": 0.04061327257306857,
+      "delta_worst_bits": -0.24601776080224624
+    },
+    {
+      "block": 5,
+      "delta_cost": 7000,
+      "indeg_ge3": 400,
+      "delta_l2_bits": 0.04052386482491954,
+      "delta_worst_bits": -0.2435522840814741
+    },
+    {
+      "block": 6,
+      "delta_cost": 7000,
+      "indeg_ge3": 400,
+      "delta_l2_bits": 0.03968704030600634,
+      "delta_worst_bits": -0.22715269523034465
+    },
+    {
+      "block": 7,
+      "delta_cost": 6993,
+      "indeg_ge3": 0,
+      "delta_l2_bits": 0.00813593509477073,
+      "delta_worst_bits": -4.290257038519485e-11
+    }
+  ],
+  "full_width_matched_cost_comparison": [
+    {
+      "name": "1_uniform_2411_control",
+      "build_cost": 702521,
+      "delta_cost": 0,
+      "indeg_ge3_nodes": 0,
+      "max_indeg": 2,
+      "l2_exact_avg_bits": {
+        "10": 115.69028503180579,
+        "12": 113.91893686671744,
+        "18": 109.69063659151061
+      },
+      "worst_case_max_bits": {
+        "10": 115.6468549426602,
+        "12": 113.87029687939157,
+        "18": 109.62972877329653
+      },
+      "min_m": 2411,
+      "max_m": 2411,
+      "delta_l2_vs_uniform_q12": 0.0,
+      "delta_max_vs_uniform_q12": 0.0
+    },
+    {
+      "name": "2_taper_bottom_L49_2053",
+      "build_cost": 703008,
+      "delta_cost": 487,
+      "indeg_ge3_nodes": 756,
+      "max_indeg": 3,
+      "l2_exact_avg_bits": {
+        "10": 115.71397917676566,
+        "12": 113.94505185365874,
+        "18": 109.7221595256791
+      },
+      "worst_case_max_bits": {
+        "10": 115.5580050932938,
+        "12": 113.76842962349981,
+        "18": 109.49560777114783
+      },
+      "min_m": 2053,
+      "max_m": 2431,
+      "delta_l2_vs_uniform_q12": 0.02611498694129466,
+      "delta_max_vs_uniform_q12": -0.10186725589176149
+    },
+    {
+      "name": "3_monotone_expand_2053_2503",
+      "build_cost": 703035,
+      "delta_cost": 514,
+      "indeg_ge3_nodes": 0,
+      "max_indeg": 2,
+      "l2_exact_avg_bits": {
+        "10": 115.65682081565393,
+        "12": 113.88229156669648,
+        "18": 109.64687509876208
+      },
+      "worst_case_max_bits": {
+        "10": 115.5975339317405,
+        "12": 113.81612590628032,
+        "18": 109.56461109809293
+      },
+      "min_m": 2053,
+      "max_m": 2503,
+      "delta_l2_vs_uniform_q12": -0.036645300020964555,
+      "delta_max_vs_uniform_q12": -0.05417097311125474
+    },
+    {
+      "name": "4_monotone_expand_2111_2477",
+      "build_cost": 705596,
+      "delta_cost": 3075,
+      "indeg_ge3_nodes": 0,
+      "max_indeg": 2,
+      "l2_exact_avg_bits": {
+        "10": 115.69316364069523,
+        "12": 113.92217325955231,
+        "18": 109.69466712458488
+      },
+      "worst_case_max_bits": {
+        "10": 115.62654256313743,
+        "12": 113.8482151769218,
+        "18": 109.60379039662385
+      },
+      "min_m": 2111,
+      "max_m": 2477,
+      "delta_l2_vs_uniform_q12": 0.003236392834864432,
+      "delta_max_vs_uniform_q12": -0.022081702469776587
+    },
+    {
+      "name": "5_front_loaded_2621_to_2203",
+      "build_cost": 699979,
+      "delta_cost": -2542,
+      "indeg_ge3_nodes": 836,
+      "max_indeg": 3,
+      "l2_exact_avg_bits": {
+        "10": 115.65972469651376,
+        "12": 113.88399385803443,
+        "18": 109.64517237283862
+      },
+      "worst_case_max_bits": {
+        "10": 115.40551080117325,
+        "12": 113.59779257915729,
+        "18": 109.28288709327832
+      },
+      "min_m": 2203,
+      "max_m": 2621,
+      "delta_l2_vs_uniform_q12": -0.034943008683015364,
+      "delta_max_vs_uniform_q12": -0.2725043002342886
+    }
+  ],
+  "elapsed_s": 63.69188833236694
+}
