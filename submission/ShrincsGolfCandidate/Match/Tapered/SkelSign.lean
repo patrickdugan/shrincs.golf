@@ -1,6 +1,7 @@
 import Mathlib.Data.List.GetD
 import ShrincsGolfCandidate.Match.Tapered.Bind2Fts
 import ShrincsGolfCandidate.Match.SkelSearch
+import ShrincsGolfCandidate.S2795.Infra
 
 /-! The 12-leaf PRF, sparse top tree, matched search and signing loop.
 Only the lowest WOTS+C layer has a transmitted counter. -/
@@ -1651,5 +1652,645 @@ theorem LayerWitness.check (w : LayerWitness h seed p l ctr msg ds (o l) q)
     (packed_header f hl).2, hp, evalWithAnswerFn_pure]
 
 end LayerVerification
+
+/-! Correctness of the lazy and batch search, independent of the
+probability model. The state records only entries evaluated under the
+current hash, and the queue contains matched pairs of those entries. -/
+namespace SearchProof
+open ShrincsGolfCandidate.S2769 (Tr Ctx Half St VT PairGood agree merkleNodeOf fillM nextM
+  batchM addM pairs lone forL searchM restU lastM tryM searchU fullU Judge)
+open ShrincsGolfCandidate.S2795.Scheme (hQuery evalWithAnswerFn_hQuery)
+
+variable (h : Hash) (c : Ctx)
+
+def tipVal (k i n : Nat) := merkleNodeOf (h (c.ask k i n (c.lv k i).1 (c.lv k i).2))
+def hashed (k i : Nat) (p : Node × Node) := merkleNodeOf (h (c.ask k i 0 p.1 p.2))
+
+def ValidLog (k i : Nat) (m : List ((Node × Node) × Node)) : Prop :=
+  ∀ x ∈ m, x.2 = hashed h c k i x.1
+
+def Queue (b : Nat) (P Q : VT → Prop) (xs ys : List VT) (q : List (VT × VT)) : Prop :=
+  (∀ x ∈ xs, P x) ∧ (∀ y ∈ ys, Q y) ∧
+  ∀ z ∈ q, agree b z.1.val z.2.val = true ∧ P z.1 ∧ Q z.2
+
+def Inv : Tr → Nat → Nat → St → Prop
+  | .tip r, k, i, .tip log => log.length ≤ r ∧ log = (List.range log.length).map (tipVal h c k i)
+  | .join b _ tl tr, k, i, .join log l r xs ys q =>
+      ValidLog h c k i log ∧ Inv tl (k-1) (2*i) l ∧ Inv tr (k-1) (2*i+1) r ∧
+        Queue b (VT.Good h c tl (k-1) (2*i)) (VT.Good h c tr (k-1) (2*i+1)) xs ys q
+  | _, _, _, _ => False
+
+theorem init (t : Tr) (k i : Nat) : Inv h c t k i (St.init t) := by
+  induction t generalizing k i with
+  | tip => simp [St.init, Inv]
+  | join b n tl tr il ir =>
+    rw [St.init, Inv]
+    exact ⟨by simp [ValidLog], il _ _, ir _ _, by simp [Queue]⟩
+
+def Stable (F : St → OracleComp HashSpec (Option VT × St)) (I : St → Prop)
+    (P : VT → Prop) : Prop :=
+  ∀ s, I s → I (evalWithAnswerFn h (F s)).2 ∧
+    ∀ x, (evalWithAnswerFn h (F s)).1 = some x → P x
+
+def HalfInv (b : Nat) (I J : St → Prop) (P Q : VT → Prop) (a : Half) : Prop :=
+  I a.l ∧ J a.r ∧ Queue b P Q a.xs a.ys a.q
+
+theorem fill {F G : St → OracleComp HashSpec (Option VT × St)} {I J : St → Prop}
+    {P Q : VT → Prop} (hf : Stable h F I P) (hg : Stable h G J Q)
+    (b fuel : Nat) (a : Half) (ha : HalfInv b I J P Q a) :
+    HalfInv b I J P Q (evalWithAnswerFn h (fillM b F G fuel a)).2 := by
+  induction fuel generalizing a with
+  | zero => exact ha
+  | succ n ih =>
+    rw [fillM]
+    split
+    · exact ha
+    obtain ⟨il,ir,xs,ys,qp⟩ := ha
+    split
+    · rw [evalWithAnswerFn_bind]
+      have hh := hf a.l il
+      cases e : evalWithAnswerFn h (F a.l) with
+      | mk z l =>
+        rw [e] at hh
+        cases z with
+        | none => exact ⟨hh.1,ir,xs,ys,qp⟩
+        | some x =>
+          have px := hh.2 x rfl
+          apply ih
+          refine ⟨hh.1,ir,?_,ys,?_⟩
+          · simpa only [List.forall_mem_append, List.forall_mem_singleton] using And.intro xs px
+          · intro z hz
+            obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hz
+            exact ⟨(List.mem_filter.mp hy).2,px,ys _ (List.mem_filter.mp hy).1⟩
+    · rw [evalWithAnswerFn_bind]
+      have hh := hg a.r ir
+      cases e : evalWithAnswerFn h (G a.r) with
+      | mk z r =>
+        rw [e] at hh
+        cases z with
+        | none => exact ⟨il,hh.1,xs,ys,qp⟩
+        | some y =>
+          have py := hh.2 y rfl
+          apply ih
+          refine ⟨il,hh.1,xs,?_,?_⟩
+          · simpa only [List.forall_mem_append, List.forall_mem_singleton] using And.intro ys py
+          · intro z hz
+            obtain ⟨x,hx,rfl⟩ := List.mem_map.mp hz
+            exact ⟨(List.mem_filter.mp hx).2,xs _ (List.mem_filter.mp hx).1,py⟩
+
+theorem extend {k i : Nat} {m : List ((Node × Node) × Node)}
+    (hm : ValidLog h c k i m) (p : Node × Node) :
+    ValidLog h c k i (m ++ [(p,hashed h c k i p)]) := by
+  intro x hx
+  rcases List.mem_append.mp hx with hx|hx
+  · exact hm x hx
+  · rw [List.mem_singleton.mp hx]
+
+
+theorem next (t : Tr) (k i : Nat) :
+    Stable h (nextM c t k i) (Inv h c t k i) (VT.Good h c t k i) := by
+  induction t generalizing k i with
+  | tip r =>
+    intro s hs
+    cases s with
+    | join => exact hs.elim
+    | tip seen =>
+      rw [Inv] at hs
+      rw [nextM]
+      split
+      · rename_i hv
+        rw [evalWithAnswerFn_bind, evalWithAnswerFn_hQuery, evalWithAnswerFn_pure]
+        constructor
+        · simp only [Inv, List.length_append, List.length_singleton, List.range_succ, List.map_append,
+            List.map_singleton]
+          exact ⟨hv,congrArg (· ++ [tipVal h c k i seen.length]) hs.2⟩
+        · intro x hx
+          dsimp only at hx
+          split at hx
+          · contradiction
+          cases hx
+          exact ⟨hv,rfl⟩
+      · exact ⟨hs,fun _ he => nomatch he⟩
+  | join b n tl tr il ir =>
+    intro s hs
+    cases s with
+    | tip => exact hs.elim
+    | join seen l r xs ys q =>
+      rw [nextM]
+      split
+      · rw [evalWithAnswerFn_bind]
+        obtain ⟨hv,hf⟩ := hs
+        have ha := fill h (il (k-1) (2*i)) (ir (k-1) (2*i+1)) b (tl.cap+tr.cap)
+          ⟨l,r,xs,ys,q⟩ hf
+        generalize evalWithAnswerFn h (fillM ..) = out at ha ⊢
+        rcases out with ⟨ok,a⟩
+        cases ok with
+        | false => exact ⟨⟨hv,ha⟩,fun _ he => nomatch he⟩
+        | true =>
+          obtain ⟨h1,h2,hx,hy,hq⟩ := ha
+          dsimp only at hq ⊢
+          cases e : a.q with
+          | nil => exact ⟨⟨hv,h1,h2,hx,hy,by simp⟩,fun _ he => nomatch he⟩
+          | cons p ps =>
+            rw [e] at hq
+            rw [evalWithAnswerFn_bind, evalWithAnswerFn_hQuery, evalWithAnswerFn_pure]
+            refine ⟨⟨extend h c hv _,h1,h2,hx,hy,
+              fun z hz => hq z (List.mem_cons_of_mem _ hz)⟩, ?_⟩
+            intro x ex
+            dsimp only at ex
+            split at ex
+            · contradiction
+            cases ex
+            obtain ⟨ag,hp,hp'⟩ := hq p List.mem_cons_self
+            exact ⟨ag,rfl,hp,hp'⟩
+      · exact ⟨hs,fun _ he => nomatch he⟩
+
+
+private theorem lookup_ok {k i : Nat} {m : List ((Node × Node) × Node)}
+    (hm : ValidLog h c k i m) (p : Node × Node) (hp : (m.lookup p).isSome) :
+    m.lookup p = some (hashed h c k i p) := by
+  obtain ⟨a,ha⟩ := Option.isSome_iff_exists.mp hp
+  obtain ⟨l,r,he,_⟩ := List.lookup_eq_some_iff.mp ha
+  have hx : (p,a) ∈ m := by rw [he]; simp
+  have : a = hashed h c k i p := hm (p,a) hx
+  rwa [← this]
+
+private theorem add_ok (k i : Nat) (ps : List (Node × Node))
+    (m : List ((Node × Node) × Node)) (hm : ValidLog h c k i m)
+    (x : Node × Node) (hx : x ∈ ps ∨ (m.lookup x).isSome = true) :
+    (evalWithAnswerFn h (addM c k i ps m)).lookup x = some (hashed h c k i x) := by
+  induction ps generalizing m with
+  | nil =>
+    exact lookup_ok h c hm x (hx.resolve_left (List.not_mem_nil))
+  | cons p ps ih =>
+    rw [addM]
+    simp only [List.mem_cons] at hx
+    split
+    · rename_i hp
+      apply ih m hm
+      rcases hx with (rfl|ha)|ha
+      · exact .inr hp
+      · exact .inl ha
+      · exact .inr ha
+    · rw [evalWithAnswerFn_bind, evalWithAnswerFn_hQuery]
+      apply ih _ (extend h c hm p)
+      rcases hx with (rfl|ha)|ha
+      · right
+        rw [List.lookup_append]
+        cases m.lookup x <;> simp
+      · exact .inl ha
+      · right
+        obtain ⟨b,hb⟩ := Option.isSome_iff_exists.mp ha
+        rw [List.lookup_append,hb]
+        rfl
+
+private theorem for_eval {α β : Type} (f : α → OracleComp HashSpec β) (xs : List α) :
+    evalWithAnswerFn h (forL f xs) = xs.map (fun x => evalWithAnswerFn h (f x)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [forL, evalWithAnswerFn_bind, evalWithAnswerFn_bind, evalWithAnswerFn_pure, ih, List.map_cons]
+
+private theorem pair_mem {xs ys : List VT} {b : Nat} {p : VT × VT} (hp : p ∈ pairs b xs ys) :
+    agree b p.1.val p.2.val = true ∧ p.1 ∈ xs ∧ p.2 ∈ ys := by
+  obtain ⟨x,hx,hp⟩ := List.mem_flatMap.mp hp
+  obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hp
+  exact ⟨(List.mem_filter.mp hy).2,hx,(List.mem_filter.mp hy).1⟩
+
+theorem batch (t : Tr) (k i : Nat) (s : St) (hs : Inv h c t k i s) :
+    ∀ v ∈ (evalWithAnswerFn h (batchM c t k i s)).2, v.Good h c t k i := by
+  induction t generalizing k i s with
+  | tip r =>
+    cases s with
+    | join => exact hs.elim
+    | tip seen =>
+      rw [Inv] at hs
+      have e : seen ++ ((List.range r).drop seen.length).map (tipVal h c k i) =
+          (List.range r).map (tipVal h c k i) := by
+        have a := congrArg (List.map (tipVal h c k i)) (List.take_append_drop seen.length (List.range r))
+        rw [List.map_append, List.take_range, Nat.min_eq_left hs.1, ← hs.2] at a
+        exact a
+      unfold tipVal at e
+      intro v hv
+      simp only [batchM, evalWithAnswerFn_bind, for_eval, evalWithAnswerFn_hQuery,
+        evalWithAnswerFn_pure, e, lone] at hv
+      obtain ⟨j,hj,rfl⟩ := List.mem_map.mp (List.mem_filter.mp hv).1
+      exact ⟨List.mem_range.mp hj,Wots.map_at _ _ (List.mem_range.mp hj)⟩
+  | join b n tl tr il ir =>
+    cases s with
+    | tip => exact hs.elim
+    | join seen l r xs ys q =>
+      obtain ⟨hv,hl,hr,_⟩ := hs
+      have left := il (k-1) (2*i) l hl
+      have right := ir (k-1) (2*i+1) r hr
+      intro v hmem
+      simp only [batchM, evalWithAnswerFn_bind, evalWithAnswerFn_pure, lone] at hmem
+      obtain ⟨p,hp,rfl⟩ := List.mem_map.mp (List.mem_filter.mp hmem).1
+      obtain ⟨ag,pl,pr⟩ := pair_mem (List.mem_of_mem_take hp)
+      refine ⟨ag,?_,left _ pl,right _ pr⟩
+      rw [add_ok h c k i _ seen hv (p.1.val,p.2.val) ?_]
+      · rfl
+      · exact .inl (List.mem_append_right _ (List.mem_map.mpr ⟨p,hp,rfl⟩))
+
+
+def AtRoot (b : Nat) (tl tr : Tr) (k : Nat) :=
+  HalfInv b (Inv h c tl (k-1) 0) (Inv h c tr (k-1) 1)
+    (VT.Good h c tl (k-1) 0) (VT.Good h c tr (k-1) 1)
+
+theorem root_init (b : Nat) (tl tr : Tr) (k : Nat) :
+    AtRoot h c b tl tr k ⟨St.init tl,St.init tr,[],[],[]⟩ :=
+  ⟨init h c _ _ _,init h c _ _ _,by simp [Queue]⟩
+
+private theorem batch_pair {b n k : Nat} {tl tr : Tr} {a : Half}
+    (ha : AtRoot h c b tl tr k a) {q : VT × VT}
+    (hq : q ∈ pairs b (evalWithAnswerFn h (batchM c tl (k-1) 0 a.l)).2
+      (evalWithAnswerFn h (batchM c tr (k-1) 1 a.r)).2) :
+    PairGood h c (.join b n tl tr) k q := by
+  obtain ⟨ag,hl,hr⟩ := pair_mem hq
+  exact ⟨ag,batch h c _ _ _ _ ha.1 _ hl,batch h c _ _ _ _ ha.2.1 _ hr⟩
+
+theorem search_good (t : Tr) (k : Nat) (q : VT × VT)
+    (e : evalWithAnswerFn h (searchM c t k) = some q) : PairGood h c t k q := by
+  cases t with
+  | tip => rw [searchM, evalWithAnswerFn_pure] at e; cases e
+  | join b n tl tr =>
+    have hf := fill h (next h c tl (k-1) 0) (next h c tr (k-1) 1) b (tl.cap+tr.cap)
+      _ (root_init h c b tl tr k)
+    rw [searchM,evalWithAnswerFn_bind] at e
+    generalize evalWithAnswerFn h (fillM ..) = out at hf e
+    obtain ⟨_,a⟩ := out
+    dsimp only at e hf
+    cases he : a.q with
+    | nil =>
+      rw [he] at e
+      dsimp only at e
+      rw [evalWithAnswerFn_bind,evalWithAnswerFn_bind,evalWithAnswerFn_pure] at e
+      exact batch_pair h c hf (List.mem_of_mem_head? e)
+    | cons p ps =>
+      rw [he] at e
+      dsimp only at e
+      cases Option.some.inj (show some p = some q from e)
+      exact hf.2.2.2.2 q (by rw [he]; simp)
+
+section Offered
+variable (A : Judge)
+
+private theorem last_ok (k : Nat) (ps : List (VT × VT)) (j : Nat) (q : VT × VT)
+    (e : evalWithAnswerFn h (lastM c A k j ps) = some q) :
+    q ∈ ps ∧ A (h (c.ask k 0 0 q.1.val q.2.val)) = true := by
+  induction ps generalizing j with
+  | nil => cases e
+  | cons p ps ih =>
+    rw [lastM,evalWithAnswerFn_bind,evalWithAnswerFn_hQuery] at e
+    split at e
+    · rw [evalWithAnswerFn_pure,Option.some.injEq] at e
+      subst p
+      exact ⟨List.mem_cons_self,by assumption⟩
+    · split at e
+      · cases e
+      · obtain ⟨hm,ha⟩ := ih _ e
+        exact ⟨List.mem_cons_of_mem _ hm,ha⟩
+
+private theorem try_ok {b n k : Nat} {tl tr : Tr} (fuel j : Nat) (a : Half)
+    (ha : AtRoot h c b tl tr k a) (q : VT × VT)
+    (e : evalWithAnswerFn h (tryM c A (restU c A b n tl tr k) b tl tr k fuel j a) = some q) :
+    PairGood h c (.join b n tl tr) k q ∧ A (h (c.ask k 0 0 q.1.val q.2.val)) = true := by
+  induction fuel generalizing j a with
+  | zero => cases e
+  | succ fuel ih =>
+    rw [ShrincsGolfCandidate.S2769.tryM,evalWithAnswerFn_bind] at e
+    have hf := fill h (next h c tl (k-1) (2*0)) (next h c tr (k-1) (2*0+1))
+      b (tl.cap+tr.cap) _ ha
+    generalize evalWithAnswerFn h (fillM ..) = out at hf e
+    rcases out with ⟨_,a'⟩
+    dsimp only at e hf
+    cases he : a'.q with
+    | nil =>
+      rw [he] at e
+      dsimp only at e
+      rw [restU] at e
+      split at e
+      · rw [evalWithAnswerFn_bind,evalWithAnswerFn_bind] at e
+        obtain ⟨hm,hj⟩ := last_ok h c A _ _ _ _ e
+        exact ⟨batch_pair h c hf (List.mem_filter.mp (List.mem_of_mem_take hm)).1,hj⟩
+      · cases e
+    | cons p ps =>
+      rw [he] at e
+      dsimp only at e
+      rw [evalWithAnswerFn_bind, evalWithAnswerFn_hQuery] at e
+      split at e
+      · rw [evalWithAnswerFn_pure,Option.some.injEq] at e
+        subst q
+        exact ⟨hf.2.2.2.2 p (by rw [he]; simp),by assumption⟩
+      · split at e
+        · cases e
+        · refine ih _ _ ?_ e
+          exact ⟨hf.1,hf.2.1,hf.2.2.1,hf.2.2.2.1,fun x hx =>
+            hf.2.2.2.2 x (by rw [he]; exact List.mem_cons_of_mem _ hx)⟩
+
+theorem full_good (t : Tr) (k : Nat) (q : VT × VT)
+    (e : evalWithAnswerFn h (fullU c A t k) = some q) :
+    PairGood h c t k q ∧ A (h (c.ask k 0 0 q.1.val q.2.val)) = true := by
+  cases t with
+  | tip => cases e
+  | join b n tl tr =>
+    rw [fullU,searchU] at e
+    exact try_ok h c A _ _ _ (root_init h c b tl tr k) q e
+
+end Offered
+
+/-- The nodes below the root do not use the root call. -/
+theorem good_congr {c c' : Ctx} (hl : c.lv = c'.lv) {K : Nat} (ha : ∀ k < K, c.ask k = c'.ask k) : ∀ (t : Tr) (k i : Nat) (v : VT), k < K → v.Good h c t k i → v.Good h c' t k i
+  | .tip _, k, i, .low _ _, hk, g => ⟨g.1, by rw [← ha k hk, ← hl]; exact g.2⟩
+  | .join _ _ tl tr, k, i, .up _ x y, hk, g => ⟨g.1, by rw [← ha k hk]; exact g.2.1, good_congr hl ha tl _ _ x (by omega) g.2.2.1, good_congr hl ha tr _ _ y (by omega) g.2.2.2⟩
+  | .tip _, _, _, .up .., _, g => g.elim
+  | .join .., _, _, .low .., _, g => g.elim
+theorem pair_congr {c c' : Ctx} (hl : c.lv = c'.lv) {k : Nat} (hk : 0 < k) (ha : ∀ j < k, c.ask j = c'.ask j) {t : Tr} {p : VT × VT} (g : PairGood h c t k p) : PairGood h c' t k p := by
+  cases t with
+  | tip r => exact g.elim
+  | join b n tl tr => exact ⟨g.1, good_congr h hl ha tl _ _ _ (by omega) g.2.1, good_congr h hl ha tr _ _ _ (by omega) g.2.2⟩
+
+
+theorem up_good (p : Pos) (l target : Nat) (q : VT × VT)
+    (e : evalWithAnswerFn h
+      (fullU (up c p l) (judge (l+1) target) (treeShape l) (ht l)) = some q) :
+    PairGood h c (treeShape l) (ht l) q ∧
+      ∃ ds, hit (l+1) target (h (asQuery (HT.wordBlock p (l+1) 0 (nodes q)))) = some ds ∧
+        HT.validDigits (l+1) ds = true := by
+  obtain ⟨hp,ha⟩ := full_good h _ _ _ _ _ e
+  have hk : 0 < ht l := by unfold ht; split <;> decide
+  refine ⟨pair_congr h (c := up c p l) (c' := c) rfl hk ?_ hp,?_⟩
+  · intro j hj
+    funext i n a b
+    rw [up]
+    exact if_neg (Nat.ne_of_lt hj)
+  · change (hit (l+1) target (h ((up c p l).ask (ht l) 0 0 q.1.val q.2.val))).any
+      (HT.validDigits (l+1)) = true at ha
+    have he : (up c p l).ask (ht l) 0 0 q.1.val q.2.val =
+        asQuery (HT.wordBlock p (l+1) 0 (nodes q)) := if_pos rfl
+    rw [he] at ha
+    cases hx : hit (l+1) target (h (asQuery (HT.wordBlock p (l+1) 0 (nodes q)))) with
+    | none => rw [hx] at ha; cases ha
+    | some ds =>
+      rw [hx] at ha
+      exact ⟨ds,rfl,ha⟩
+
+end SearchProof
+
+section Honest
+open ShrincsGolfCandidate.S2769 (PairGood VT searchM fullU)
+open Wots (treeNodes node coeff openings)
+open ShrincsGolfCandidate.S2795.Scheme (evalWithAnswerFn_hQuery)
+open HT (leaf)
+variable (h : Hash) (seed : Seed) (p : Pos)
+
+structure TopOK (t : Top) : Prop where
+  leaves : ∀ p, t.leaves = evalWithAnswerFn h (leavesM seed p 3 [])
+  pair : ∀ p, PairGood h (context p 3 (treeNodes h seed p 3)) (treeShape 3) (ht 3) t.pair
+
+theorem top_ok {t : Top} (e : evalWithAnswerFn h (makeTopM seed) = some t) : TopOK h seed t := by
+  let p0 : Pos := ⟨0,by decide⟩
+  rw [makeTopM, evalWithAnswerFn_bind, evalWithAnswerFn_bind, evalWithAnswerFn_pure] at e
+  obtain ⟨q,hq,he⟩ := Option.map_eq_some_iff.mp e
+  subst t
+  constructor
+  · intro p
+    rw [← Wots.same_top seed p0 p]
+  intro p
+  rw [Wots.same_top_context h seed p p0]
+  rw [Wots.grouped_nodes h seed p0 3 (by decide) [] (empty_digits _)] at hq
+  exact SearchProof.search_good h _ _ _ _ hq
+
+theorem sibling_ok {t : Top} (ht : TopOK h seed t) {l : Nat} (hl : l < 4) :
+    evalWithAnswerFn h (siblingM seed t p l) = node h seed p l (leaf p l ^^^ 1) := by
+  by_cases e : l = 3
+  · subst l
+    exact Wots.top_sibling h seed p t (ht.leaves p)
+  · exact Wots.sibling_eval h seed p l t (by omega)
+
+structure WordOK (l ctr : Nat) (msg : Node × Node) (ds : List Nat) : Prop where
+  valid : HT.validDigits l ds = true
+  word : HT.decodeWord l (h (asQuery (HT.wordBlock p l ctr msg))) =
+    some (ds,(node h seed p l (leaf p l ^^^ 1)).toNat % CT l)
+
+theorem sign_step {t : Top} (ht : TopOK h seed t) {l : Nat} (hl : l < 3) (ctr : Nat)
+    {msg : Node × Node} {ds : List Nat} (hw : WordOK h seed p l ctr msg ds)
+    {o : OpenLayer} {next : List Nat}
+    (e : evalWithAnswerFn h (signTreeM seed p l ds
+      (evalWithAnswerFn h (siblingM seed t p (l+1)))) = some (o,next)) :
+    ∃ q, LayerWitness h seed p l ctr msg ds o q ∧ WordOK h seed p (l+1) ctr (nodes q) next := by
+  have hd := valid_digits_lt hw.valid
+  have hl4 : l < 4 := by omega
+  rw [sibling_ok h seed p ht (by omega), signTreeM, evalWithAnswerFn_bind, evalWithAnswerFn_bind,
+    Wots.grouped_nodes h seed p l hl4 ds hd] at e
+  generalize eq : evalWithAnswerFn h (fullU ..) = out at e
+  cases out with
+  | none => cases e
+  | some q =>
+    obtain ⟨good,ys,hy,hok⟩ := SearchProof.up_good h _ p l _ q eq
+    dsimp only at e
+    rw [evalWithAnswerFn_bind, evalWithAnswerFn_pure, ask, evalWithAnswerFn_hQuery, hy,
+      Option.getD_some, Option.some.injEq, Prod.mk.injEq] at e
+    obtain ⟨rfl,rfl⟩ := e
+    refine ⟨q,⟨hw.valid,hw.word,good,rfl,rfl,?_,?_⟩,hok,?_⟩
+    · exact Wots.eval_node h seed p l hl4 ds hd (Path.lane_spec p hl4).2.2.1
+    · exact Wots.self_cuts h seed p l hl ds hd
+    · have he : HT.wordBlock p (l+1) ctr (nodes q) = HT.wordBlock p (l+1) 0 (nodes q) := by
+        simp [HT.wordBlock]
+      rw [he]
+      exact hit_decode hy hok
+
+theorem open_step {t : Top} (ht : TopOK h seed t) (ctr : Nat)
+    {msg : Node × Node} {ds : List Nat} (hw : WordOK h seed p 3 ctr msg ds) :
+    LayerWitness h seed p 3 ctr msg ds (evalWithAnswerFn h (openTopM t p ds)) t.pair := by
+  refine ⟨hw.valid,hw.word,ht.pair p,?_,?_,?_,Wots.top_cuts h seed p t (ht.leaves p) ds⟩
+  · rw [openTopM,evalWithAnswerFn_bind,evalWithAnswerFn_pure]
+  · rw [openTopM,evalWithAnswerFn_bind,evalWithAnswerFn_pure]
+  · rw [openTopM,evalWithAnswerFn_bind,evalWithAnswerFn_pure]
+    exact Wots.top_sibling h seed p t (ht.leaves p)
+
+end Honest
+
+section VerifyFour
+set_option exponentiation.threshold 32768
+open ShrincsGolfCandidate.S2769 (VT)
+open HT (layerM levelsM rootM)
+attribute [local irreducible] HT.verifyDigest HT.verifyPath HT.levelsM packed HT.layerM HT.rootM HT.pathM ftsVerifyM ftsSignM encode decode
+variable (h : Hash) (seed : Seed)
+
+def fourLayers (a b c d : OpenLayer) : Nat → OpenLayer
+  | 0 => a | 1 => b | 2 => c | _ => d
+
+theorem levels_verify {p : Pos} {ctr : Nat} {roots : Node × Node} {a b c d : OpenLayer}
+    {xs ys zs ts : List Nat} {u v w q : VT × VT}
+    (ha : LayerWitness h seed p 0 ctr roots xs a u)
+    (hb : LayerWitness h seed p 1 ctr (nodes u) ys b v)
+    (hc : LayerWitness h seed p 2 ctr (nodes v) zs c w)
+    (hd : LayerWitness h seed p 3 ctr (nodes w) ts d q) :
+    let o := fourLayers a b c d
+    let pk := evalWithAnswerFn h (rootM ask (nodes q))
+    FitsLayers p o ∧
+      evalWithAnswerFn h (levelsM ask pk p (packed p o) ctr (Path.topValue o) [0,1,2,3] roots) = true := by
+  let o := fourLayers a b c d
+  have f : FitsLayers p o := by
+    intro l hl
+    have hor : l = 0 ∨ l = 1 ∨ l = 2 ∨ l = 3 := by omega
+    rcases hor with rfl|rfl|rfl|rfl
+    · exact ha.fits hl
+    · exact hb.fits hl
+    · exact hc.fits hl
+    · exact hd.fits hl
+  have h0 := LayerWitness.check (o := o) (l := 0) ha (by decide) f
+  have h1 := LayerWitness.check (o := o) (l := 1) hb (by decide) f
+  have h2 := LayerWitness.check (o := o) (l := 2) hc (by decide) f
+  have h3 := LayerWitness.check (o := o) (l := 3) hd (by decide) f
+  dsimp only [o] at h0 h1 h2 h3
+  refine ⟨f,?_⟩
+  simp only [levelsM,evalWithAnswerFn_bind,evalWithAnswerFn_pure,h0,h1,h2,h3,beq_self_eq_true]
+
+theorem checked_fts (r : Route) :
+    let f := evalWithAnswerFn h (ftsSignM ask r seed)
+    evalWithAnswerFn h (ftsVerifyM ask r (packFts f).opening (packFts f).other) = f.roots := by
+  dsimp only
+  rw [pack_fts_eq (evalWithAnswerFn h (ftsSignM ask r seed)) ((run h).sign_encodable r seed)]
+  exact (run h).verify_fields r seed
+
+private theorem read_valid {M : Type → Type} [Monad M] {call : Block → M Answer}
+    (u : Run call) (pk : BitVec 128) (msg : BitVec 256) (x : ParsedSig) (sig : Sig)
+    (hs : decode sig = some x) :
+    u.out (HT.verifyIdeal call pk msg sig) =
+      u.out (HT.verifyDigest call pk x (u.out (call (msgBlock (x.1.1,x.1.2.1) msg)))) := by
+  unfold HT.verifyIdeal
+  rw [hs]
+  exact u.out_bind _ _
+
+private theorem verify_raw (pk : PublicKey) (msg : Message) (x : ParsedSig)
+    (sig : Sig) (hs : decode sig = some x) :
+    evalWithAnswerFn h (verifyIdeal pk msg sig) =
+      evalWithAnswerFn h (HT.verifyDigest ask pk x (h (asQuery (msgBlock (x.1.1,x.1.2.1) msg)))) := by
+  unfold verifyIdeal
+  exact read_valid (run h) pk msg x sig hs
+
+theorem verify_payload (t : Top) (msg : Message) (n : Nonce) (d : Digest)
+    (hit : decodeHMsgTarget (topTarget t) (h (asQuery (msgBlock n msg))) = some d)
+    (ctr : Nat) (hctr : ctr < 2^24) (o : Nat → OpenLayer)
+    (htop : (o 3).path = (topPath d.1 3 t.pair).1)
+    (fit : FitsLayers d.1 o) (pk : PublicKey)
+    (hv : evalWithAnswerFn h (levelsM ask pk d.1 (packed d.1 o) ctr (Path.topValue o) [0,1,2,3]
+      (evalWithAnswerFn h (ftsSignM ask d.route seed)).roots) = true) :
+    evalWithAnswerFn h (verifyIdeal pk msg
+      (encode ((n.1,n.2,low (2^24) ctr),
+        packFts (evalWithAnswerFn h (ftsSignM ask d.route seed)),packed d.1 o))) = true := by
+  have hh := (answer_spec _ _ _).mpr ((target_spec _ _ _).mp hit)
+  have ht : HT.joinTop (packed d.1 o) (topTarget t d.1) = some (Path.topValue o) := by
+    rw [topTarget, ← htop]
+    exact packed_top fit
+  refine (verify_raw h pk msg ((n.1,n.2,low (2^24) ctr),
+    packFts (evalWithAnswerFn h (ftsSignM ask d.route seed)),packed d.1 o) _
+    (decode_encode _)).trans ?_
+  rw [HT.verifyDigest]
+  dsimp only
+  rw [hh, HT.withDigest]
+  simp only [ht,packed_padding fit,if_true,HT.verifyPath,evalWithAnswerFn_bind,
+    checked_fts h seed,low,Nat.mod_eq_of_lt hctr]
+  exact hv
+
+end VerifyFour
+
+
+section Attempt
+open ShrincsGolfCandidate.S2795.Scheme (evalWithAnswerFn_hQuery)
+open HT (rootM)
+attribute [local irreducible] attemptM signTreeM ftsSignM openTopM counterM siblingM
+  HT.rootM encode signLoopM
+variable (h : Hash) (seed : Seed) (msg : Message) (t : Top)
+
+def rootPK := evalWithAnswerFn h (rootM ask (nodes t.pair))
+
+theorem attempt_verified (ht : TopOK h seed t) (n : Nonce) (d : Digest)
+    (hm : decodeHMsgTarget (topTarget t) (h (asQuery (msgBlock n msg))) = some d)
+    (sig : Sig) (e : evalWithAnswerFn h (attemptM seed t n d) = .inr sig) :
+    evalWithAnswerFn h (verifyIdeal (rootPK h t) msg sig) = true := by
+  rw [attemptM, evalWithAnswerFn_bind, evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  generalize hx : evalWithAnswerFn h (counterM ..) = x at e
+  rcases x with _|⟨ctr,ds⟩
+  · cases e
+  obtain ⟨hctr,hvalid,hword⟩ := counter_spec h _ _ _ hx
+  rw [sibling_ok h seed d.1 ht (by decide)] at hword
+  have hw : WordOK h seed d.1 0 ctr (evalWithAnswerFn h (ftsSignM ask d.route seed)).roots ds :=
+    ⟨hvalid,hword⟩
+  dsimp only at e
+  rw [evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  generalize ha : evalWithAnswerFn h (signTreeM ..) = a at e
+  rcases a with _|⟨a,u⟩
+  · cases e
+  obtain ⟨qa,wa,hb0⟩ := sign_step h seed d.1 ht (by decide) ctr hw ha
+  dsimp only at e
+  rw [evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  generalize hb : evalWithAnswerFn h (signTreeM ..) = b at e
+  rcases b with _|⟨b,v⟩
+  · cases e
+  obtain ⟨qb,wb,hc0⟩ := sign_step h seed d.1 ht (by decide) ctr hb0 hb
+  dsimp only at e
+  rw [evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  generalize hc : evalWithAnswerFn h (signTreeM ..) = c at e
+  rcases c with _|⟨c,z⟩
+  · cases e
+  obtain ⟨qc,wc,hd0⟩ := sign_step h seed d.1 ht (by decide) ctr hc0 hc
+  have wd := open_step h seed d.1 ht ctr hd0
+  obtain ⟨fit,out⟩ := levels_verify h seed wa wb wc wd
+  dsimp only at e
+  rw [evalWithAnswerFn_bind,evalWithAnswerFn_pure,Sum.inr.injEq] at e
+  subst sig
+  exact verify_payload h seed t msg n d hm ctr hctr
+    (fourLayers a b c (evalWithAnswerFn h (openTopM t d.1 z))) wd.path fit _ out
+
+end Attempt
+
+
+section HonestVerification
+open ShrincsGolfCandidate.S2795 (skSeedOf)
+open ShrincsGolfCandidate.S2795.Scheme (evalWithAnswerFn_hQuery)
+attribute [local irreducible] attemptM signLoopM
+
+theorem loop_verified (h : Hash) (seed : Seed) (msg : Message) (t : Top) (ht : TopOK h seed t)
+    (r : Salt) (sig : Sig) (fuel left : Nat) (bad3 : List Nat) (bad2 : List (Nat × Nat))
+    (e : evalWithAnswerFn h (signLoopM seed msg t r fuel left bad3 bad2) = some sig) :
+    evalWithAnswerFn h (verifyIdeal (rootPK h t) msg sig) = true := by
+  induction fuel generalizing left bad3 bad2 with
+  | zero => rw [signLoopM, evalWithAnswerFn_pure] at e; contradiction
+  | succ fuel ih =>
+    rw [signLoopM.eq_def] at e
+    dsimp only at e
+    rw [evalWithAnswerFn_bind, ask, evalWithAnswerFn_hQuery] at e
+    split at e
+    · exact ih _ _ _ e
+    · rename_i d hm
+      split at e
+      · exact ih _ _ _ e
+      · rw [evalWithAnswerFn_bind] at e
+        split at e
+        · rename_i s hs
+          rw [evalWithAnswerFn_pure, Option.some.injEq] at e
+          subst s
+          exact attempt_verified h seed msg t ht _ d hm _ hs
+        · split at e
+          · cases e
+          · exact ih _ _ _ e
+
+theorem sign_verified (h : Hash) (sk : SecretKey) (msg : Message) (sig : Sig)
+    (e : evalWithAnswerFn h (signIdeal sk msg) = some sig) :
+    evalWithAnswerFn h (verifyIdeal (evalWithAnswerFn h (keygenIdeal sk)) msg sig) = true := by
+  rw [signIdeal,evalWithAnswerFn_bind] at e
+  rw [keygenIdeal,evalWithAnswerFn_bind]
+  cases ht : evalWithAnswerFn h (makeTopM (skSeedOf sk)) with
+  | none => rw [ht] at e; cases e
+  | some t =>
+    rw [ht] at e
+    dsimp only at e
+    rw [evalWithAnswerFn_bind] at e
+    exact loop_verified h (skSeedOf sk) msg t (top_ok h _ ht) _ sig _ _ _ _ e
+
+end HonestVerification
 
 end ShrincsGolfCandidate.Match.Tapered.Contest
