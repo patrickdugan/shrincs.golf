@@ -57,11 +57,17 @@ def map (a : Radix α) (f : α → β) (g : β → α)
   unpack_pack _ := by rw [a.unpack_pack, fg]
   pack_unpack _ := by rw [gf, a.pack_unpack]
 
+/-- A single pattern match avoids traversing every preceding prefix
+when the interpreter reads the last component of a vector. -/
+def consDigit {n r : Nat} (x : Fin r) (xs : Fin n → Fin r) : Fin (n+1) → Fin r
+  | ⟨0, _⟩ => x
+  | ⟨i+1, hi⟩ => xs ⟨i,Nat.lt_of_succ_lt_succ hi⟩
+
 def vec (r : Nat) : (n : Nat) → Radix (Fin n → Fin r)
   | 0 => ⟨1, fun _ => 0, fun _ => Fin.elim0, fun _ => by funext i; exact i.elim0,
       fun _ => by apply Fin.ext; omega⟩
   | n+1 => ((digit r).prod (vec r n)).map
-      (fun x => Fin.cases x.1 x.2)
+      (fun x => consDigit x.1 x.2)
       (fun f => (f 0, fun i => f i.succ))
       (by intro f; funext i; cases i using Fin.cases <;> rfl)
       (by intro x; rfl)
