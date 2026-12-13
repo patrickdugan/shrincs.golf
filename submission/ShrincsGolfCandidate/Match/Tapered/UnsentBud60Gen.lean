@@ -1732,3 +1732,443 @@ theorem cached_split {γ : Type} (seed : Seed) (p : Pos) {l : ℕ} (hl : l < 3)
   exact add_le_add (mul_le_mul' (Budget.cached_tree_moment seed p hl s ds hd above ch hfresh) le_rfl) le_rfl
 
 end ShrincsGolfCandidate.Match.Tapered.Contest.Offers
+
+namespace ShrincsGolfCandidate.Match.Tapered.Contest.Retry
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open ShrincsGolfCandidate.S2795.Budgets (RCache roRun roRun_bind roRun_pure roRun_hQuery OnlyQueries
+  onlyQueries_bind onlyQueries_pure onlyQueries_hQuery onlyQueries_mono roRun_preserves_fresh
+  mem_support_ro zSign one_le_zSign V_bind_le V_pure V_of_compBlocks_le)
+open ShrincsGolfCandidate.S2795.Scheme (searchSkipM seqM compBlocks)
+open ShrincsGolfCandidate.S2769 (searchM fullU)
+open scoped ENNReal BigOperators
+set_option Elab.async false
+set_option exponentiation.threshold 1024
+set_option maxRecDepth 100000
+set_option maxHeartbeats 800000
+local notation "Weight" => S2795.Budgets.V
+
+/-- Level d owns the word for leaf d and, for positive d, the parent
+calls in the tree immediately below it. The index is the whole suffix
+of the position, including all its higher leaves. -/
+def key (p : Pos) (d : ℕ) := p.val / HT.span d
+
+theorem key_next (p : Pos) (d : ℕ) : key p (d+1) = key p d / N d := by
+  rw [key, HT.span, key, Nat.div_div_eq_div_mul]
+
+theorem key_here (p : Pos) (d : ℕ) : key p d = HT.leaf p d + N d * key p (d+1) := by
+  rw [key_next]
+  exact (Nat.mod_add_div _ _).symm
+
+theorem key_mono {p p' : Pos} {d d' : ℕ} (hd : d ≤ d') (e : key p d = key p' d) :
+    key p d' = key p' d' := by
+  induction hd with
+  | refl => exact e
+  | step _ ih => rw [key_next, key_next, ih]
+
+inductive Own (p : Pos) : ℕ → Query → Prop
+  | word (d n : ℕ) (a b : Node) (hd : d < 4) :
+      Own p d (asQuery (HT.wordBlock p d n (a,b)))
+  | parent (d i k n : ℕ) (a b : Node) (hd : d < 4) :
+      Own p (d+1) (asQuery (HT.parent d (HT.tree p d) i k n (a,b)))
+
+theorem Own.tag {p : Pos} {d : ℕ} {q : Query} (h : Own p d q) :
+    q.2.toNat % 256 = 7 ∨ q.2.toNat % 256 = 8 := by
+  cases h with
+  | word => exact Or.inr (Budget.tag 8 _ _ _ _ _ _ _ _ _ (by decide))
+  | parent => exact Or.inl (Budget.tag 7 _ _ _ _ _ _ _ _ _ (by decide))
+
+theorem Own.not_plain {p : Pos} {d : ℕ} {q : Query} (h : Own p d q) :
+    ¬ Budget.Plain q := fun hp => h.tag.elim hp.2.1 hp.2.2
+
+/-- Only the low fields are needed for separation. There are deliberately
+no bounds on the query's node index, height or nonce for the parent case. -/
+private theorem word_bits (p : Pos) {d : ℕ} (hd : d < 4) (n : ℕ) (a b : Node) :
+    (asQuery (HT.wordBlock p d n (a,b))).2.toNat % 2^57 =
+      8 + 256 * (d + 4 * (HT.tree p d + 2^37 * HT.leaf p d)) := by
+  have := Address.tree_lt p d
+  have := Address.leaf_lt p d
+  simp only [asQuery, HT.wordBlock, HT.block, BitVec.toNat_ofNat,
+    Nat.mod_mod_of_dvd _ (show 2^57 ∣ 2^512 by decide)]
+  omega
+
+private theorem parent_bits (p : Pos) {d : ℕ} (hd : d < 4) (i k n : ℕ) (a b : Node) :
+    (asQuery (HT.parent d (HT.tree p d) i k n (a,b))).2.toNat % 2^47 =
+      7 + 256 * (d + 4 * HT.tree p d) := by
+  have := Address.tree_lt p d
+  simp only [asQuery, HT.parent, HT.block, BitVec.toNat_ofNat,
+    Nat.mod_mod_of_dvd _ (show 2^47 ∣ 2^512 by decide)]
+  omega
+
+theorem Own.unique {p p' : Pos} {d d' : ℕ} {q : Query} (h : Own p d q) (h' : Own p' d' q) :
+    d = d' ∧ key p d = key p' d' := by
+  generalize eq : q = r at h'
+  cases h <;> cases h'
+  · rename_i n a b hi n' a' b' hj
+    have e := congrArg (fun x : Query => x.2.toNat % 2^57) eq
+    rw [word_bits p hi, word_bits p' hj] at e
+    have h1 := Address.tree_lt p d
+    have h2 := Address.tree_lt p' d'
+    have e1 : d = d' := by omega
+    subst d'
+    rw [key_here p, key_here p']
+    have ht : key p (d+1) = key p' (d+1) := show HT.tree p d = HT.tree p' d by omega
+    have hl : HT.leaf p d = HT.leaf p' d := by omega
+    rw [hl, ht]
+    exact ⟨rfl,rfl⟩
+  · have e := congrArg (fun x : Query => x.2.toNat % 256) eq
+    simp only [HT.wordBlock, HT.parent, Budget.tag 8 _ _ _ _ _ _ _ _ _ (by decide),
+      Budget.tag 7 _ _ _ _ _ _ _ _ _ (by decide)] at e
+    contradiction
+  · have e := congrArg (fun x : Query => x.2.toNat % 256) eq
+    simp only [HT.wordBlock, HT.parent, Budget.tag 8 _ _ _ _ _ _ _ _ _ (by decide),
+      Budget.tag 7 _ _ _ _ _ _ _ _ _ (by decide)] at e
+    contradiction
+  · rename_i i i1 k n a b hi j i2 k' n' a' b' hj
+    have e := congrArg (fun x : Query => x.2.toNat % 2^47) eq
+    rw [parent_bits p hi, parent_bits p' hj] at e
+    change i+1 = j+1 ∧ HT.tree p i = HT.tree p' j
+    omega
+
+open Budget (Plain)
+attribute [local irreducible] OnlyQueries ftsSignM cachedTreeM counterM treeShape saveM remainingM
+set_option maxHeartbeats 170000
+
+theorem wire_plain (s : Site) (a b : Node) : OnlyQueries Plain (ask (wire s a b)) := by
+  apply (onlyQueries_hQuery _ _).mpr
+  change 5 ≤ (wire s a b).toNat % 256 ∧ (wire s a b).toNat % 256 ≠ 7 ∧ (wire s a b).toNat % 256 ≠ 8
+  rw [wire_tag]
+  decide
+
+theorem table_plain {α : Type} [Inhabited α] (f : ℕ → OracleComp HashSpec α)
+    (hf : ∀ i, OnlyQueries Plain (f i)) (n : ℕ) : OnlyQueries Plain (table f n) := by
+  induction n with
+  | zero => exact onlyQueries_pure _ _
+  | succ n ih =>
+    rw [table]
+    exact onlyQueries_bind ih fun _ => onlyQueries_bind (hf _) fun _ => onlyQueries_pure _ _
+
+theorem walk_plain (s : Site) (n i : ℕ) (x : Node) :
+    OnlyQueries Plain (walk ask s n i x) := by
+  induction n generalizing i x with
+  | zero => exact onlyQueries_pure _ _
+  | succ n ih =>
+    rw [walk]
+    exact onlyQueries_bind (wire_plain ..) fun _ => ih _ _
+
+theorem step_plain (s : Site) (e : Fin 7) (x : Node) :
+    OnlyQueries Plain (save ask s e x) := by
+  rw [save]
+  exact onlyQueries_bind (walk_plain ..) fun _ =>
+    onlyQueries_bind (walk_plain ..) fun _ => onlyQueries_pure _ _
+
+theorem rounds_plain (r : Route) (seed : Seed) (n : ℕ) :
+    OnlyQueries Plain (ftsRoundsM ask r seed n) := by
+  induction n with
+  | zero =>
+    rw [ftsRoundsM]
+    refine onlyQueries_bind (table_plain _ (fun _ => wire_plain ..) _) fun prf => ?_
+    refine onlyQueries_bind (table_plain _ (fun i => ?_) _) fun _ => onlyQueries_pure _ _
+    rw [bottomCell]
+    exact onlyQueries_bind (step_plain ..) fun _ =>
+      onlyQueries_bind (wire_plain ..) fun _ => onlyQueries_pure _ _
+  | succ n ih =>
+    rw [ftsRoundsM]
+    refine onlyQueries_bind ih fun row =>
+      onlyQueries_bind (table_plain _ (fun i => step_plain ..) _) fun ends =>
+        onlyQueries_bind (table_plain _ (fun i => ?_) _) fun _ => onlyQueries_pure _ _
+    rw [parentCell]
+    exact onlyQueries_bind (wire_plain ..) fun _ => onlyQueries_pure _ _
+
+theorem fts_plain (r : Route) (seed : Seed) : OnlyQueries Plain (ftsSignM ask r seed) := by
+  rw [ftsSignM]
+  exact onlyQueries_bind (rounds_plain ..) fun _ => onlyQueries_pure _ _
+
+theorem opening_plain (t : Top) (p : Pos) (ds : List ℕ) :
+    OnlyQueries Plain (openTopM t p ds) := by
+  rw [openTopM]
+  exact onlyQueries_bind (S2769.BudU.pl_seq (fun _ => Budget.walk_plain ..) _ _) fun _ =>
+    onlyQueries_pure _ _
+
+theorem counter_only (p : Pos) (sib : Node) (roots : Node × Node) :
+    OnlyQueries (Own p 0) (counterM p sib roots) := by
+  unfold counterM
+  generalize CR 0 = fuel
+  generalize S2795.SKIP_K = k
+  suffices ∀ i, OnlyQueries (Own p 0) (searchSkipM (fun ctr => asQuery (HT.wordBlock p 0 ctr roots))
+      (hit 0 (sib.toNat % CT 0)) (HT.validDigits 0) fuel i k) from this 0
+  induction fuel generalizing k with
+  | zero => intro i; exact onlyQueries_pure _ _
+  | succ n ih =>
+    intro i
+    rw [S2795.Budgets.SignV.search_succ]
+    refine onlyQueries_bind ((onlyQueries_hQuery ..).mpr (Own.word _ _ _ _ (by decide))) fun a => ?_
+    cases hit 0 (sib.toNat % CT 0) a with
+    | none => exact ih _ _
+    | some ds =>
+      dsimp only
+      split
+      · exact onlyQueries_pure _ _
+      · cases k with
+        | zero => exact onlyQueries_pure _ _
+        | succ k => exact ih _ _
+
+theorem up_only (p : Pos) {l : ℕ} (hl : l < 3) (xs : List Node)
+    (k i n : ℕ) (a b : Node) : Own p (l+1) ((up (context p l xs) p l).ask k i n a b) := by
+  simp only [up]
+  split
+  · exact Own.word _ _ _ _ (by omega)
+  · exact Own.parent _ _ _ _ _ _ (by omega)
+
+theorem cached_only (seed : Seed) (p : Pos) {l : ℕ} (hl : l < 3)
+    (s : Saved) (ds : List ℕ) (above : Node) :
+    OnlyQueries (fun q => Plain q ∨ Own p (l+1) q) (cachedTreeM seed p l s ds above) := by
+  rw [cachedTreeM]
+  refine onlyQueries_bind (onlyQueries_mono (fun _ => Or.inl) (Budget.remaining_plain ..))
+    fun ys => ?_
+  refine onlyQueries_bind (S2769.BudU.only_full (fun k i n a b => Or.inr (up_only p hl _ k i n a b)) _ _ _)
+    fun res => ?_
+  cases res with
+  | none => exact onlyQueries_pure _ _
+  | some q =>
+    exact onlyQueries_bind ((onlyQueries_hQuery ..).mpr (Or.inr (Own.word _ _ _ _ (by omega))))
+      fun _ => onlyQueries_pure _ _
+
+def FreshAt (p : Pos) (d : ℕ) (c : RCache) := ∀ q, Own p d q → c q = none
+
+/-- Query history of one attempt up to, but excluding, stage `limit`.
+The reference cache already contains this trial's digest. -/
+def Keep (p : Pos) (limit : ℕ) (start c : RCache) : Prop :=
+  ∀ q, start q = none → ¬ Plain q → (∀ d < limit, ¬ Own p d q) → c q = none
+
+variable {p : Pos} {j k : ℕ} {start c : RCache}
+
+theorem Keep.refl (p : Pos) (c : RCache) : Keep p 0 c c := fun _ h _ _ => h
+
+theorem Keep.mono (h : Keep p j start c) (hj : j ≤ k) : Keep p k start c :=
+  fun q hq hp ho => h q hq hp (fun d hd => ho d (hd.trans_le hj))
+
+theorem Keep.plain {α : Type} {a : OracleComp HashSpec α} (h : Keep p j start c)
+    (ha : OnlyQueries Plain a) (x : α × RCache) (hx : x ∈ support (roRun a c)) :
+    Keep p j start x.2 := fun q hq hp ho =>
+  roRun_preserves_fresh ha hp c (h q hq hp ho) x hx
+
+theorem Keep.step {α : Type} {a : OracleComp HashSpec α} (h : Keep p j start c)
+    (ha : OnlyQueries (fun q => Plain q ∨ Own p j q) a)
+    (x : α × RCache) (hx : x ∈ support (roRun a c)) :
+    Keep p (j+1) start x.2 := fun q hq hp ho =>
+  roRun_preserves_fresh ha (fun v => v.elim hp (ho j (by omega))) c
+    (h.mono (Nat.le_succ j) q hq hp ho) x hx
+
+theorem Keep.next (h : Keep p j start c) (hf : FreshAt p j start) : FreshAt p j c :=
+  fun q hq => h q (hf q hq) hq.not_plain fun _ hd hdq => hd.ne (hdq.unique hq).1
+
+theorem Keep.write (h : Keep p (j+1) start c) {q : Query} (ho : Own p j q) (a : Answer) :
+    Keep p (j+1) start (c.cacheQuery q a) := by
+  intro q' he hp hn
+  rw [QueryCache.cacheQuery_of_ne]
+  · exact h q' he hp hn
+  · rintro rfl
+    exact hn j (by omega) ho
+
+theorem FreshAt.layer {l : ℕ} (hl : l < 3) (h : FreshAt p (l+1) c) :
+    Budget.FreshLayer p l c := fun i n m a b => h _ (up_only p hl [] i n m a b)
+
+def usablePos (b3 : List ℕ) (b2 : List (ℕ × ℕ)) (p : Pos) : Prop :=
+  HT.leaf p 3 ∉ b3 ∧ (HT.leaf p 3, HT.leaf p 2) ∉ b2
+
+/-- Rejected attempts only taint the low positions already tried.
+A failure at level three excludes its entire top branch. A failure
+at level two excludes only the corresponding pair of upper leaves. -/
+structure Inv (msg : Message) (r : Salt) (trial : ℕ)
+    (b3 : List ℕ) (b2 : List (ℕ × ℕ)) (old : List ℕ) (c : RCache) : Prop where
+  future : ∀ i : Trial, trial ≤ i.val → c (Scan.scanQuery msg r i) = none
+  lower : ∀ p, key p 1 ∉ old → ∀ d < 2, FreshAt p d c
+  second : ∀ p, usablePos b3 b2 p → FreshAt p 2 c
+  third : ∀ p, HT.leaf p 3 ∉ b3 → FreshAt p 3 c
+
+theorem from_top (seed : Seed) (p : Pos) (d : ℕ) (hd : d < 4) {q : Query} (ho : Own p d q) :
+    OnlyQueries (fun x => x ≠ q) (makeTopM seed) := by
+  rw [makeTopM]
+  refine onlyQueries_bind (onlyQueries_mono (fun x hx e => ho.not_plain (e ▸ hx))
+    (Budget.leaves_plain ..)) fun ys => ?_
+  refine onlyQueries_bind ?_ fun _ => onlyQueries_pure _ _
+  apply S2769.BudU.only_search
+  intro k i n a b e
+  have hp : Own ⟨0,by decide⟩ 4 ((context ⟨0,by decide⟩ 3 (ys.map Leaf.node)).ask k i n a b) :=
+    Own.parent 3 _ _ _ _ _ (by decide)
+  exact hd.ne (ho.unique (e ▸ hp)).1
+
+theorem start_fresh {sk : SecretKey} {msg : Message} {t : Top} {r : Salt}
+    (h : Budget.Start sk msg t r c) (p : Pos) (d : ℕ) (hd : d < 4) : FreshAt p d c := by
+  obtain ⟨ch, a, ht, ha, -⟩ := h
+  intro q hq
+  have htop : ch q = none :=
+    roRun_preserves_fresh (from_top _ p d hd hq) (fun h => h rfl) ∅ rfl _ ht
+  have hsalt : OnlyQueries (fun x => x.2.toNat % 256 = 2) (ask (saltBlock (S2795.skPrfOf sk) msg)) :=
+    (onlyQueries_hQuery ..).mpr (Budget.salt_tag ..)
+  exact roRun_preserves_fresh hsalt (by have := hq.tag; omega) ch htop _ ha
+
+theorem initial {sk : SecretKey} {msg : Message} {t : Top} {r : Salt}
+    (h : Budget.Start sk msg t r c) : Inv msg r 0 [] [] [] c :=
+  ⟨fun i _ => h.fresh _, fun q _ d hd => start_fresh h q d (by omega),
+    fun q _ => start_fresh h q 2 (by decide), fun q _ => start_fresh h q 3 (by decide)⟩
+
+set_option maxHeartbeats 800000
+variable {msg : Message} {r : Salt} {b3 : List ℕ} {b2 : List (ℕ × ℕ)} {old : List ℕ}
+
+theorem scan_tag (msg : Message) (r : Salt) (i : Trial) :
+    (Scan.scanQuery msg r i).2.toNat % 256 = 3 := Budget.msg_tag _ _
+
+theorem Inv.advance {i : Trial} (h : Inv msg r i.val b3 b2 old c) (a : Answer) :
+    Inv msg r (i.val+1) b3 b2 old (c.cacheQuery (Scan.scanQuery msg r i) a) := by
+  have carry (p : Pos) (d : ℕ) (hf : FreshAt p d c) :
+      FreshAt p d (c.cacheQuery (Scan.scanQuery msg r i) a) := by
+    intro q ho
+    rw [QueryCache.cacheQuery_of_ne]
+    · exact hf q ho
+    · rintro rfl
+      have := ho.tag
+      rw [scan_tag] at this
+      omega
+  refine ⟨?_, fun p hp d hd => carry p d (h.lower p hp d hd),
+    fun p hp => carry p _ (h.second p hp),fun p hp => carry p _ (h.third p hp)⟩
+  intro u hu
+  rw [QueryCache.cacheQuery_of_ne]
+  · exact h.future _ (by omega)
+  · intro e
+    have := Scan.scan_inj msg r e
+    subst u
+    omega
+
+theorem eq_leaf {p q : Pos} {d : ℕ} (e : key p d = key q d) :
+    HT.leaf p d = HT.leaf q d := congrArg (· % N d) e
+
+theorem Inv.reject {l : ℕ} (hl : l ≤ 3) (h : Inv msg r j b3 b2 old start)
+    (hk : Keep p (l+1) start c) :
+    Inv msg r j (if l = 3 then HT.leaf p 3 :: b3 else b3)
+      (if l = 2 then (HT.leaf p 3,HT.leaf p 2)::b2 else b2) (key p 1::old) c := by
+  have next (p' : Pos) (d : ℕ) (hf : FreshAt p' d start)
+      (diff : d ≤ l → key p d ≠ key p' d) : FreshAt p' d c := by
+    intro q ho
+    refine hk q (hf q ho) ho.not_plain ?_
+    intro i hi hiq
+    obtain ⟨e,he⟩ := hiq.unique ho
+    subst i
+    exact diff (by omega) he
+  refine ⟨?_,?_,?_,?_⟩
+  · intro i hi
+    refine hk _ (h.future i hi) ?_ ?_
+    · unfold Plain
+      rw [scan_tag]
+      decide
+    · intro d _ ho
+      have := ho.tag
+      rw [scan_tag] at this
+      omega
+  · intro p' hp d hd
+    rw [List.mem_cons,not_or] at hp
+    exact next p' d (h.lower p' hp.2 d hd) fun _ e => hp.1 (key_mono (by omega) e.symm)
+  · intro p' hp
+    have g : usablePos b3 b2 p' := by
+      unfold usablePos at *
+      split_ifs at hp <;> (try simp only [List.mem_cons,not_or] at hp) <;> tauto
+    refine next p' 2 (h.second p' g) ?_
+    intro hv he
+    have h3 := eq_leaf (key_mono (show 2 ≤ 3 by decide) he)
+    have h2 := eq_leaf he
+    unfold usablePos at hp
+    have : l = 2 ∨ l = 3 := by omega
+    rcases this with rfl|rfl <;> simp [h3,h2] at hp
+  · intro p' hp
+    have g : HT.leaf p' 3 ∉ b3 := by
+      split_ifs at hp <;> (try simp only [List.mem_cons, not_or] at hp) <;> tauto
+    refine next p' 3 (h.third p' g) ?_
+    intro hv he
+    have : l = 3 := by omega
+    simp [this,eq_leaf he] at hp
+
+/-- The accepted query and the subsequent repeated read see the same answer. -/
+theorem cached_valid (seed : Seed) (p : Pos) (l : ℕ) (s : Saved) (ds : List ℕ) (above : Node)
+    {x : Option (OpenLayer × List ℕ) × RCache}
+    (hx : x ∈ support (roRun (cachedTreeM seed p l s ds above) c)) (o : OpenLayer) (ys : List ℕ)
+    (e : x.1 = some (o,ys)) : HT.validDigits (l+1) ys = true := by
+  obtain ⟨h, _, hh⟩ := (exists_agreesWithFn_evalWithAnswerFn_eq_iff_mem_support
+    (cachedTreeM seed p l s ds above) c x.1).mpr ⟨x.2, hx⟩
+  rw [← hh, cachedTreeM, evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  generalize eq : evalWithAnswerFn h (fullU ..) = out at e
+  cases out with
+  | none => cases e
+  | some q =>
+    obtain ⟨-,zs,hy,hok⟩ := SearchProof.up_good h _ p l _ q eq
+    dsimp only at e
+    rw [evalWithAnswerFn_bind, evalWithAnswerFn_pure, ask, S2795.Scheme.evalWithAnswerFn_hQuery, hy,
+      Option.getD_some, Option.some.injEq, Prod.mk.injEq] at e
+    exact e.2 ▸ hok
+
+theorem counter_valid (p : Pos) (sib : Node) (roots : Node × Node)
+    {x : Option (ℕ × List ℕ) × RCache} (hx : x ∈ support (roRun (counterM p sib roots) c))
+    (ctr : ℕ) (ds : List ℕ) (e : x.1 = some (ctr,ds)) : HT.validDigits 0 ds = true := by
+  obtain ⟨h, _, hh⟩ := (exists_agreesWithFn_evalWithAnswerFn_eq_iff_mem_support
+    (counterM p sib roots) c x.1).mpr ⟨x.2,hx⟩
+  exact (counter_spec h p sib roots (hh.trans e)).2.1
+
+attribute [local irreducible] attemptM openTopM siblingM signLoopM
+
+theorem attempt_exit (seed : Seed) (t : Top) (n : Nonce) (d : Digest)
+    {l : ℕ} (hx : (Sum.inl l, c) ∈ support (roRun (attemptM seed t n d) start)) :
+    l ≤ 3 ∧ Keep d.1 (l+1) start c := by
+  rw [attemptM, roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨y, hy, hx⟩ := hx
+  have h0 := (Keep.refl d.1 start).plain (Budget.save_plain ..) y hy
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨z, hz, hx⟩ := hx
+  have h0' := h0.plain (fts_plain ..) z hz
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨⟨v,c0⟩, hv, hx⟩ := hx
+  have h1 : Keep d.1 1 start c0 := h0'.step
+    (onlyQueries_mono (fun _ => Or.inr) (counter_only ..)) _ hv
+  rcases v with _ | ⟨ctr,ds⟩
+  · simp only [roRun_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Sum.inl.injEq] at hx
+    obtain ⟨rfl,rfl⟩ := hx
+    exact ⟨by decide,h1⟩
+  dsimp only at hx
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨u, hu, hx⟩ := hx
+  have h1' := h1.plain (Budget.save_plain ..) u hu
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨⟨v1,c1⟩, hv1, hx⟩ := hx
+  have h2 : Keep d.1 2 start c1 := h1'.step (cached_only _ _ (l := 0) (by decide) ..) _ hv1
+  rcases v1 with _ | ⟨a,xs⟩
+  · simp only [roRun_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Sum.inl.injEq] at hx
+    obtain ⟨rfl,rfl⟩ := hx
+    exact ⟨by decide,h2⟩
+  dsimp only at hx
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨w, hw, hx⟩ := hx
+  have h2' := h2.plain (Budget.save_plain ..) w hw
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨⟨v2,c2⟩, hv2, hx⟩ := hx
+  have h3 : Keep d.1 3 start c2 := h2'.step (cached_only _ _ (l := 1) (by decide) ..) _ hv2
+  rcases v2 with _ | ⟨b,ys⟩
+  · simp only [roRun_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Sum.inl.injEq] at hx
+    obtain ⟨rfl,rfl⟩ := hx
+    exact ⟨by decide,h3⟩
+  dsimp only at hx
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨s, hs, hx⟩ := hx
+  have hp : OnlyQueries Plain (siblingM seed t d.1 3) := by
+    rw [siblingM, if_pos rfl]; exact onlyQueries_pure _ _
+  have h3' := h3.plain hp s hs
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨⟨v3,c3⟩, hv3, hx⟩ := hx
+  have h4 : Keep d.1 4 start c3 := h3'.step (cached_only _ _ (l := 2) (by decide) ..) _ hv3
+  rcases v3 with _ | ⟨a3,zs⟩
+  · simp only [roRun_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Sum.inl.injEq] at hx
+    obtain ⟨rfl,rfl⟩ := hx
+    exact ⟨by decide,h4⟩
+  dsimp only at hx
+  rw [roRun_bind, mem_support_bind_iff] at hx
+  obtain ⟨_, _, hx⟩ := hx
+  simp [roRun_pure] at hx
+
+end ShrincsGolfCandidate.Match.Tapered.Contest.Retry
