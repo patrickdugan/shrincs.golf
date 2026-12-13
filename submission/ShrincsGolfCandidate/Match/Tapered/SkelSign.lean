@@ -1,3 +1,4 @@
+import Mathlib.Data.List.GetD
 import ShrincsGolfCandidate.Match.Tapered.Bind2Fts
 import ShrincsGolfCandidate.Match.SkelSearch
 
@@ -501,5 +502,304 @@ theorem signTree_cost (h : Hash) (seed : Seed) (p : Pos) (l : Nat) (ds : List Na
   split
   · rw [compBlocks_pure]; decide
   · rw [compBlocks_bind, ask_cost, compBlocks_pure]
+
+/-! Variable-width matched siblings. At a short path the unused high
+digits are zero and the stream ends at the last occupied slot. -/
+section Stream
+open HT
+
+private def widthAt (p : Pos) (i : Nat) := 120 - (slotBits p).getD i 0
+private def payload (p : Pos) (xs : List Node) (i : Nat) :=
+  (xs.getD i 0).toNat % 2^120 / 2^((slotBits p).getD i 0)
+
+private def prefixValue (p : Pos) (xs : List Node) (n : Nat) :=
+  ((List.range n).map fun i => payload p xs i * 2^(streamOff p i)).sum
+
+private theorem prefix_succ (p : Pos) (xs : List Node) (n : Nat) :
+    prefixValue p xs (n+1) = prefixValue p xs n + payload p xs n * 2^(streamOff p n) :=
+  List.sum_range_succ _ _
+
+private theorem payload_lt (p : Pos) (xs : List Node) (i : Nat) :
+    payload p xs i < 2^(widthAt p i) := by
+  apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
+  rw [← Nat.pow_add]
+  exact Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos _))
+    (Nat.pow_le_pow_right (by decide) (by unfold widthAt; omega))
+
+private theorem off_succ (p : Pos) (i : Nat) (hi : i < (slotBits p).length) :
+    streamOff p (i+1) = streamOff p i + widthAt p i := by
+  rw [streamOff, List.take_succ_eq_append_getElem hi, List.map_append, List.sum_append,
+    widthAt, List.getD_eq_getElem _ _ hi]
+  rfl
+
+private theorem off_mono (p : Pos) {i j : Nat} (h : i ≤ j) :
+    streamOff p i ≤ streamOff p j := by
+  induction h with
+  | refl => exact le_rfl
+  | @step j _ ih =>
+    by_cases hj : j < (slotBits p).length
+    · rw [off_succ p j hj]; exact Nat.le_add_right_of_le ih
+    · refine ih.trans (le_of_eq ?_)
+      rw [streamOff, streamOff, List.take_of_length_le (show (slotBits p).length ≤ j by omega),
+        List.take_of_length_le (show (slotBits p).length ≤ j+1 by omega)]
+
+private theorem prefix_lt (p : Pos) (xs : List Node) (hx : xs.length ≤ (slotBits p).length)
+    (n : Nat) : prefixValue p xs n < 2^(streamOff p n) := by
+  induction n with
+  | zero => exact Nat.two_pow_pos _
+  | succ n ih =>
+    rw [prefix_succ]
+    by_cases hn : n < (slotBits p).length
+    · rw [off_succ p n hn, Nat.pow_add, Nat.mul_comm (2^(streamOff p n))]
+      have h := Nat.mul_le_mul_right (2^(streamOff p n)) (payload_lt p xs n)
+      rw [Nat.succ_mul] at h
+      omega
+    · rw [payload, List.getD_eq_default _ _ (by omega)]
+      rw [show (0 : Node).toNat = 0 by rfl, Nat.zero_mod, Nat.zero_div, Nat.zero_mul, Nat.add_zero]
+      exact ih.trans_le (Nat.pow_le_pow_right (by decide) (off_mono p (Nat.le_succ n)))
+
+private theorem read_after (x a j w t : Nat) (h : j + w ≤ t) :
+    (x + a * 2^t) / 2^j % 2^w = x / 2^j % 2^w := by
+  obtain ⟨u,hu⟩ := Nat.pow_dvd_pow 2 h
+  rw [hu, Nat.pow_add, Nat.mul_comm (2^j), Nat.mul_comm _ u, ← Nat.mul_assoc,
+    ← Nat.mul_assoc, Nat.add_mul_div_right _ _ (Nat.two_pow_pos _), Nat.add_mul_mod_self_right]
+
+theorem stream_bounds (p : Pos) (xs : List Node) (hx : xs.length ≤ (slotBits p).length) :
+    streamOf p xs < 2^(streamOff p authSlots) :=
+  prefix_lt p xs hx authSlots
+
+theorem stream_read (p : Pos) (xs : List Node) (hx : xs.length ≤ (slotBits p).length)
+    {i : Nat} (hi : i < (slotBits p).length) (ha : i < authSlots) :
+    streamOf p xs / 2^(streamOff p i) % 2^(120 - (slotBits p).getD i 0) =
+      (xs.getD i 0).toNat % 2^120 / 2^((slotBits p).getD i 0) := by
+  suffices h : ∀ n, i + 1 ≤ n →
+      prefixValue p xs n / 2^(streamOff p i) % 2^(widthAt p i) = payload p xs i from h _ ha
+  intro n hn
+  induction hn with
+  | refl =>
+    rw [prefix_succ, Nat.add_mul_div_right _ _ (Nat.two_pow_pos _),
+      Nat.div_eq_of_lt (prefix_lt p xs hx i), Nat.zero_add, Nat.mod_eq_of_lt (payload_lt p xs i)]
+  | @step n h ih =>
+    rw [prefix_succ, read_after _ _ _ _ _ (by rw [← off_succ p i hi]; exact off_mono p h)]
+    exact ih
+
+end Stream
+
+section SlotLayout
+open HT
+
+private theorem joined_length {α : Type} (xs : Nat → List α) (len off : Nat → Nat)
+    (h0 : off 0 = 0) (ho : ∀ i, off (i+1) = off i + len i)
+    (n : Nat) (hx : ∀ i < n, (xs i).length = len i) :
+    ((List.range n).flatMap xs).length = off n := by
+  induction n with
+  | zero => simp [h0]
+  | succ n ih =>
+    rw [List.range_succ, List.flatMap_append, List.length_append,
+      ih (fun i hi => hx i (by omega)), ho]
+    simp [hx n (by omega)]
+
+private theorem joined_get {α : Type} (z : α) (xs : Nat → List α) (len off : Nat → Nat)
+    (h0 : off 0 = 0) (ho : ∀ i, off (i+1) = off i + len i)
+    (n : Nat) (hx : ∀ i < n, (xs i).length = len i)
+    {i j : Nat} (hi : i < n) (hj : j < len i) :
+    off i + j < off n ∧
+    ((List.range n).flatMap xs).getD (off i+j) z = (xs i).getD j z := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    have hy := fun k (hk : k < n) => hx k (by omega)
+    have hl := joined_length xs len off h0 ho n hy
+    rw [List.range_succ, List.flatMap_append, ho]
+    by_cases h : i = n
+    · subst i
+      rw [List.getD_append_right _ _ _ _ (by omega), hl, Nat.add_sub_cancel_left]
+      simp [hj]
+    · obtain ⟨ha,hb⟩ := ih hy (by omega)
+      rw [List.getD_append _ _ _ _ (by omega)]
+      exact ⟨by omega,hb⟩
+
+theorem slots_len (p : Pos) : (slotBits p).length = startSlot p 4 :=
+  joined_length _ (slotCount p) (startSlot p) rfl (fun _ => rfl) 4
+    (fun i _ => by rw [List.length_map, List.length_range])
+
+theorem slot_at (p : Pos) {l j : Nat} (hl : l < 4) (hj : j < slotCount p l) :
+    startSlot p l + j < (slotBits p).length ∧
+    (slotBits p).getD (startSlot p l + j) 0 = skip p l j := by
+  rw [slots_len]
+  obtain ⟨h,e⟩ := joined_get 0 (fun i => (List.range (slotCount p i)).map (skip p i))
+    (slotCount p) (startSlot p) rfl (fun _ => rfl) 4
+    (fun i _ => by rw [List.length_map, List.length_range]) hl hj
+  refine ⟨h,e.trans ?_⟩
+  rw [List.getD_eq_getElem _ _ (by simpa), List.getElem_map, List.getElem_range]
+
+private def slotRow (l shallowBit : Nat) : List Nat :=
+  let n := ht l - shallowBit
+  (List.range (n - 1 - if l = 3 then 1 else 0)).map (fun j =>
+    if j = 0 then 0 else (mb.getD l []).getD (n - j - 2) 0)
+
+private def SlotBounds (xs : List Nat) : Prop :=
+  xs.length ≤ authSlots ∧ ((xs.take authSlots).map (120 - ·)).sum ≤ streamBits ∧
+    xs.all (fun b => decide (b ≤ 120)) = true
+
+private theorem slot_versions : ∀ a b c d : Fin 2,
+    SlotBounds (slotRow 0 a ++ slotRow 1 b ++ slotRow 2 c ++ slotRow 3 d) := by
+  unfold SlotBounds
+  decide +kernel
+
+private theorem slots_fit (p : Pos) : SlotBounds (slotBits p) := by
+  have hs (l : Nat) : shallow p l < 2 := by unfold shallow; split <;> decide
+  have h := slot_versions ⟨_,hs 0⟩ ⟨_,hs 1⟩ ⟨_,hs 2⟩ ⟨_,hs 3⟩
+  have e : slotBits p = slotRow 0 (shallow p 0) ++ slotRow 1 (shallow p 1) ++
+      slotRow 2 (shallow p 2) ++ slotRow 3 (shallow p 3) := by
+    simp only [slotBits, show List.range 4 = [0,1,2,3] by decide,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc]
+    rfl
+  rw [e]
+  exact h
+
+theorem skip_le (p : Pos) {l j : Nat} (hl : l < 4) (hj : j < slotCount p l) :
+    skip p l j ≤ 120 := by
+  obtain ⟨ha,hb⟩ := slot_at p hl hj
+  rw [← hb, List.getD_eq_getElem _ _ ha]
+  exact of_decide_eq_true ((List.all_eq_true.mp (slots_fit p).2.2) _ (List.getElem_mem ha))
+
+theorem slot_bounds (p : Pos) :
+    (slotBits p).length ≤ authSlots ∧ streamOff p authSlots ≤ streamBits :=
+  ⟨(slots_fit p).1,(slots_fit p).2.1⟩
+
+end SlotLayout
+
+section Packed
+open HT
+
+def sentPath (o : Nat → OpenLayer) (l : Nat) : List Node :=
+  if l = 3 then (o l).path.dropLast else (o l).path
+
+def allPaths (o : Nat → OpenLayer) : List Node := (List.range 4).flatMap (sentPath o)
+def allCuts (o : Nat → OpenLayer) : List Node := (List.range 4).flatMap (fun i => (o i).cuts)
+
+structure FitsLayer (p : Pos) (l : Nat) (o : OpenLayer) : Prop where
+  salt : o.salt < R_nonce l
+  sibling : o.sibling.toNat < merkleRadix
+  length : o.path.length = pathLen p l - 1
+  nodes : ∀ x ∈ o.path, x.toNat < merkleRadix
+  chains : o.cuts.length = L l
+  cuts : ∀ x ∈ o.cuts, x.toNat < chainRadix
+
+abbrev FitsLayers (p : Pos) (o : Nat → OpenLayer) := ∀ i < 4, FitsLayer p i (o i)
+
+variable {p : Pos} {o : Nat → OpenLayer}
+
+theorem sent_length (f : FitsLayers p o) (l : Nat) (hl : l < 4) :
+    (sentPath o l).length = slotCount p l := by
+  unfold sentPath slotCount
+  split <;> simp only [List.length_dropLast, (f l hl).length, Nat.sub_zero]
+
+theorem allPaths_length (f : FitsLayers p o) : (allPaths o).length = (slotBits p).length :=
+  (joined_length _ _ _ rfl (fun _ => rfl) 4 (sent_length f)).trans (slots_len p).symm
+
+private theorem path_at (f : FitsLayers p o) {l j : Nat} (hl : l < 4) (hj : j < slotCount p l) :
+    (allPaths o).getD (startSlot p l+j) 0 = (o l).path.getD j 0 := by
+  refine (joined_get 0 _ _ _ rfl (fun _ => rfl) 4 (sent_length f) hl hj).2.trans ?_
+  rw [← sent_length f l hl] at hj
+  unfold sentPath at hj ⊢
+  by_cases he : l = 3
+  · rw [if_pos he] at hj ⊢
+    have hx := hj
+    rw [List.length_dropLast] at hx
+    rw [List.getD_eq_getElem _ _ hj, List.getElem_dropLast, List.getD_eq_getElem _ _ (by omega)]
+  · rw [if_neg he]
+
+private theorem path_pack (o : Nat → OpenLayer) :
+    (o 0).path ++ (o 1).path ++ (o 2).path ++ (o 3).path.dropLast = allPaths o := by
+  simp only [allPaths, show List.range 4 = [0,1,2,3] by decide,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc]
+  rfl
+
+private theorem cut_pack (o : Nat → OpenLayer) :
+    (o 0).cuts ++ (o 1).cuts ++ (o 2).cuts ++ (o 3).cuts = allCuts o := by
+  simp only [allCuts, show List.range 4 = [0,1,2,3] by decide,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc]
+
+def packed (p : Pos) (o : Nat → OpenLayer) := packHT p (o 0) (o 1) (o 2) (o 3)
+
+theorem packed_stream (f : FitsLayers p o) :
+    stream (packed p o) = streamOf p (allPaths o) := by
+  have h := (stream_bounds p (allPaths o) (allPaths_length f).le).trans_le
+    (Nat.pow_le_pow_right (by decide) (slot_bounds p).2)
+  simp only [stream, packed, packHT, path_pack, low, Nat.mod_eq_of_lt h]
+
+private theorem packed_hi (p : Pos) (o : Nat → OpenLayer) (k : Nat) (hk : k < authSlots) :
+    hi (packed p o) k = ((allPaths o).getD k 0).toNat / 2^120 % A := by
+  simp only [hi, dif_pos hk, packed, packHT, path_pack, low]
+
+theorem packed_padding (f : FitsLayers p o) : padOK p (packed p o) = true := by
+  have hx := allPaths_length f
+  simp only [padOK, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range,
+    Bool.or_eq_true, beq_iff_eq, packed_stream f]
+  refine ⟨⟨⟨(slot_bounds p).1,(slot_bounds p).2⟩,stream_bounds p _ hx.le⟩,?_⟩
+  intro k hk
+  by_cases hh : k < (slotBits p).length
+  · exact .inl hh
+  · right
+    rw [packed_hi p o k hk, List.getD_eq_default _ _ (by omega)]
+    rfl
+
+theorem packed_header (f : FitsLayers p o) {l : Nat} (hl : l < 4) :
+    nonce (packed p o) l = (o l).salt ∧
+    joinLeaf (packed p o) l ((o l).sibling.toNat % CT l) = some (o l).sibling := by
+  have h1 := Nat.mod_eq_of_lt (f l hl).salt
+  have h2 := Nat.mod_eq_of_lt (rem0_fits l hl _ (f l hl).sibling)
+  refine ⟨?_,rem0_restore _ _ _ (f l hl).sibling ?_⟩ <;>
+    have h : l = 0 ∨ l = 1 ∨ l = 2 ∨ l = 3 := by omega
+  · rcases h with rfl | rfl | rfl | rfl <;> exact h1
+  · rcases h with rfl | rfl | rfl | rfl <;> exact h2
+
+private theorem node_id (x : Node) : BitVec.ofNat 129 x.toNat = x := by
+  rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+
+theorem packed_cut (f : FitsLayers p o) {l c : Nat} (hl : l < 4) (hc : c < L l) :
+    cut (packed p o) l c = (o l).cuts.getD c 0 := by
+  obtain ⟨hb,he⟩ := joined_get (0 : Node) (fun i => (o i).cuts) L chainOff rfl
+    (fun _ => rfl) 4 (fun i hi => (f i hi).chains) hl hc
+  have hcut : ((o l).cuts.getD c 0).toNat < chainRadix := by
+    rw [List.getD_eq_getElem _ _ (by rw [(f l hl).chains]; exact hc)]
+    exact (f l hl).cuts _ (List.getElem_mem _)
+  change chainOff l + c < htChains at hb
+  change (allCuts o).getD _ _ = _ at he
+  simp only [cut, dif_pos hb, packed, packHT, cut_pack, he, low, Nat.mod_eq_of_lt hcut, node_id]
+
+private theorem restore_middle (x y : Nat) {b : Nat} (hb : b ≤ 120)
+    (e : x % 2^b = y % 2^b) :
+    x / 2^120 * 2^120 + x % 2^120 / 2^b * 2^b + y % 2^b = x := by
+  rw [← e, ← Nat.mod_mod_of_dvd x (Nat.pow_dvd_pow 2 hb),
+    Nat.add_assoc, Nat.mul_comm _ (2^b), Nat.div_add_mod, Nat.mul_comm, Nat.div_add_mod]
+
+theorem packed_sibling (f : FitsLayers p o) {l j : Nat} (hl : l < 4) (hj : j < slotCount p l)
+    (cur : Node) (e : ((o l).path.getD j 0).toNat % 2^(skip p l j) =
+      cur.toNat % 2^(skip p l j)) :
+    sibling p (packed p o) l j cur = (o l).path.getD j 0 := by
+  obtain ⟨hk,hs⟩ := slot_at p hl hj
+  have ha := hk.trans_le (slot_bounds p).1
+  have hj' : j < (o l).path.length := by rw [(f l hl).length]; unfold slotCount at hj; omega
+  have hhi : ((o l).path.getD j 0).toNat / 2^120 < A := by
+    rw [List.getD_eq_getElem _ _ hj']
+    exact (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr ((f l hl).nodes _ (List.getElem_mem _))
+  have hm := stream_read p (allPaths o) (allPaths_length f).le hk ha
+  rw [hs,path_at f hl hj] at hm
+  simp only [sibling, packed_stream f, packed_hi p o _ ha, path_at f hl hj,
+    Nat.mod_eq_of_lt hhi, hm, restore_middle _ _ (skip_le p hl hj) e, node_id]
+
+theorem packed_top (f : FitsLayers p o) :
+    let x := (o 3).path.getLastD 0
+    joinTop (packed p o) (topStrip x).2 = some (x.toNat / 2^19) := by
+  have hx : ((o 3).path.getLastD 0).toNat < merkleRadix := by
+    rcases List.mem_cons.mp (List.getLastD_mem_cons (l := (o 3).path) (a := (0 : Node))) with h|h
+    · rw [h]; decide
+    · exact (f 3 (by decide)).nodes _ h
+  exact top_join _ _ _ hx (Nat.mod_eq_of_lt (top_fits _ hx)) rfl
+
+end Packed
 
 end ShrincsGolfCandidate.Match.Tapered.Contest
