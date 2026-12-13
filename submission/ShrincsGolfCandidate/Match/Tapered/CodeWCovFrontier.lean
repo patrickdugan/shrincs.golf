@@ -1454,25 +1454,36 @@ theorem frac_real {d : ℕ} (a : ℕ) (hd : 0 < d) :
   rw [tierFrac,ENNReal.ofReal_div_of_pos (by positivity),ENNReal.ofReal_natCast,
     ENNReal.ofReal_natCast]
 
+theorem live_mass_eq (p : Pos) (hp : p ∈ A) (n q : ℕ) :
+    loadMass A p n q = ENNReal.ofReal
+      ((n.choose q : ℝ) * (1 / (A.card : ℝ))^q * (1 - 1 / (A.card : ℝ))^(n-q)) := by
+  have hn : 1 ≤ A.card := Finset.card_pos.mpr ⟨p,hp⟩
+  have hk : 0 < (A.card : ℝ) := Nat.cast_pos.mpr hn
+  have hu : (1 : ℝ) / (A.card : ℝ) ≤ 1 := by
+    rw [div_le_iff₀ hk,one_mul,← Nat.cast_one (R := ℝ)]
+    exact Nat.cast_le.mpr hn
+  have hz : 0 ≤ 1 / (A.card : ℝ) := div_nonneg zero_le_one hk.le
+  have hr : rate A p = ENNReal.ofReal (1 / (A.card : ℝ)) := by
+    rw [rate,if_pos hp,ENNReal.ofReal_div_of_pos hk,
+      ENNReal.ofReal_one,ENNReal.ofReal_natCast,one_div]
+  have ho : oth (rate A) p = ENNReal.ofReal (1 - 1 / (A.card : ℝ)) := by
+    apply (ENNReal.add_right_inj (by rw [hr]; exact ENNReal.ofReal_ne_top : rate A p ≠ ⊤)).mp
+    rw [(tape_law (A := A) ⟨p,hp⟩).add_oth,hr,
+      ← ENNReal.ofReal_add hz (sub_nonneg.mpr hu),add_sub_cancel,ENNReal.ofReal_one]
+  rw [loadMass,hr,ho,← ENNReal.ofReal_pow hz,
+    ← ENNReal.ofReal_pow (sub_nonneg.mpr hu),← ENNReal.ofReal_natCast,
+    ← ENNReal.ofReal_mul (Nat.cast_nonneg _),← ENNReal.ofReal_mul
+      (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg hz _))]
+
+theorem live_mass_0 (p : Pos) (hp : p ∈ A) (n : ℕ) :
+    loadMass A p n 0 ≤ 1 := by
+  rw [loadMass,Nat.choose_zero_right,pow_zero,Nat.cast_one,one_mul,one_mul]
+  exact pow_le_one₀ zero_le ((tape_law (A := A) ⟨p,hp⟩).oth_le p)
+
 theorem tier_mass (b : Bool) (p : Pos) (hp : p ∈ A) (hc : A.card = poolSize b)
     (i : ℕ) (hi : i < 80) :
     loadMass A p lamM_num (i+1) ≤ tierFrac ((massTable b).getD i 0) (2^180) := by
-  have hn := (tier_arithmetic b).1
-  have hu : (1 : ℝ) / (poolSize b : ℝ) ≤ 1 := by
-    rw [div_le_iff₀ (by positivity),one_mul]
-    exact_mod_cast hn
-  have hr : rate A p = ENNReal.ofReal (1 / (poolSize b : ℝ)) := by
-    rw [rate,if_pos hp,hc,ENNReal.ofReal_div_of_pos (by positivity),
-      ENNReal.ofReal_one,ENNReal.ofReal_natCast,one_div]
-  have ho : oth (rate A) p = ENNReal.ofReal (1 - 1 / (poolSize b : ℝ)) := by
-    apply (ENNReal.add_right_inj (by rw [hr]; exact ENNReal.ofReal_ne_top : rate A p ≠ ⊤)).mp
-    rw [(tape_law (A := A) ⟨p,hp⟩).add_oth,hr,
-      ← ENNReal.ofReal_add (by positivity) (sub_nonneg.mpr hu),add_sub_cancel,ENNReal.ofReal_one]
-  rw [loadMass,hr,ho,← ENNReal.ofReal_pow (by positivity),
-    ← ENNReal.ofReal_pow (sub_nonneg.mpr hu),← ENNReal.ofReal_natCast,
-    ← ENNReal.ofReal_mul (Nat.cast_nonneg _),← ENNReal.ofReal_mul
-      (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg (by positivity) _)),
-    ← frac_real _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
+  rw [live_mass_eq p hp,hc,← frac_real _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
   exact ENNReal.ofReal_le_ofReal (tier_binomial b i hi)
 
 theorem tier_tail (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card) (p : Pos) :
@@ -2256,5 +2267,242 @@ theorem weak_price (ha : A.Nonempty) (hc : poolSize true ≤ A.card)
   rw [← frac_real _ (by positivity),← frac_real _ (by positivity),
     ← frac_real _ (by positivity),← ENNReal.ofReal_add (by positivity) (by positivity)]
   exact ENNReal.ofReal_le_ofReal (by norm_num)
+
+/-- A live pool may be larger than the one used for the main table.
+The change in the probability of missing this position on every other draw
+is bounded uniformly, including the first few loads below the mode. -/
+theorem miss_inflation (n : ℕ) (hn : n ≤ lamM_num) :
+    (1 - 1 / (positions : ℝ))^n ≤
+      1001 / 1000 * (1 - 1 / (poolSize false : ℝ))^n := by
+  let x : ℝ := 1 / 2000000000000000
+  have h : 1 - 1 / (positions : ℝ) ≤
+      (1 + x) * (1 - 1 / (poolSize false : ℝ)) := by
+    norm_num [positions,N,poolSize,GateC.Renewal.lamM_den,x]
+  have hp : 0 ≤ 1 - 1 / (positions : ℝ) := by norm_num [positions,N]
+  have hm : 0 ≤ 1 - 1 / (poolSize false : ℝ) := by
+    norm_num [poolSize,GateC.Renewal.lamM_den]
+  refine (pow_le_pow_left₀ hp h n).trans ?_
+  rw [mul_pow]
+  refine mul_le_mul_of_nonneg_right ?_ (pow_nonneg hm _)
+  have ht : 1 + x ≤ Real.exp x := by rw [add_comm]; exact Real.add_one_le_exp _
+  refine (pow_le_pow_left₀ (by unfold x; positivity) ht n).trans ?_
+  rw [← Real.exp_nat_mul, ← inv_inv (Real.exp _), ← Real.exp_neg,
+    ← one_div,div_le_iff₀ (Real.exp_pos _)]
+  have h₁ := Real.add_one_le_exp (-((n : ℝ) * x))
+  have h₂ : (n : ℝ) ≤ 1101660160000 := by exact_mod_cast hn
+  unfold x at *
+  linarith
+
+noncomputable def maxLoad (q : ℕ) : ENNReal :=
+  if q = 0 then 1 else ENNReal.ofReal (1001 / 1000) * rowWeight false (q-1)
+
+theorem live_mass_bound (p : Pos) (hp : p ∈ A) (hc : poolSize false ≤ A.card)
+    (n q : ℕ) (h : n ≤ lamM_num) :
+    loadMass A p n q ≤ ENNReal.ofReal (1001 / 1000) *
+      ENNReal.ofReal ((n.choose q : ℝ) * (1 / (poolSize false : ℝ))^q *
+        (1 - 1 / (poolSize false : ℝ))^(n-q)) := by
+  rw [live_mass_eq p hp,← ENNReal.ofReal_mul (by positivity)]
+  refine ENNReal.ofReal_le_ofReal ?_
+  have hn : 1 ≤ A.card := Finset.card_pos.mpr ⟨p,hp⟩
+  have hn' : 0 < (A.card : ℝ) := Nat.cast_pos.mpr hn
+  have hk := (GateC.Renewal.tier_arithmetic false).1
+  have hu : (1 : ℝ) / (A.card : ℝ) ≤ 1 := by
+    rw [div_le_iff₀ hn',one_mul,← Nat.cast_one (R := ℝ)]
+    exact Nat.cast_le.mpr hn
+  have hi : 1 / (A.card : ℝ) ≤ 1 / (poolSize false : ℝ) :=
+    one_div_le_one_div_of_le (by positivity) (Nat.cast_le.mpr hc)
+  have ha : A.card ≤ positions := by
+    simpa only [Fintype.card_fin] using Finset.card_le_univ A
+  have hm : 1 - 1 / (A.card : ℝ) ≤ 1 - 1 / (positions : ℝ) :=
+    sub_le_sub_left (one_div_le_one_div_of_le hn' (Nat.cast_le.mpr ha)) _
+  have hw := (pow_le_pow_left₀ (sub_nonneg.mpr hu) hm (n - q)).trans
+    (miss_inflation _ ((Nat.sub_le _ _).trans h))
+  refine (mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (div_nonneg zero_le_one hn'.le) hi q)
+    (Nat.cast_nonneg _)) hw (pow_nonneg (sub_nonneg.mpr hu) _)
+    (mul_nonneg (Nat.cast_nonneg (n.choose q)) (pow_nonneg (by positivity) q))).trans
+      (le_of_eq ?_)
+  exact mul_left_comm _ _ _
+
+theorem live_load_le (p : Pos) (hp : p ∈ A) (hc : poolSize false ≤ A.card)
+    (q : ℕ) (hq : q ≤ 80) : loadMass A p lamM_num q ≤ maxLoad q := by
+  cases q with
+  | zero => exact live_mass_0 p hp _
+  | succ i =>
+    refine (live_mass_bound p hp hc lamM_num (i+1) le_rfl).trans ?_
+    rw [maxLoad,if_neg (Nat.succ_ne_zero _),Nat.succ_sub_one,rowWeight,
+      ← frac_real _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
+    exact mul_le_mul' le_rfl (ENNReal.ofReal_le_ofReal (tier_binomial false i hq))
+
+theorem rank_at_iff (p : Pos) (l : List (Fin routes)) (P : Route → Prop) :
+    (∃ r ∈ atSet p l, P r) ↔ ∃ a ∈ l, P (Route.ofRank p a) := by
+  constructor
+  · rintro ⟨_,⟨a,ha,rfl⟩,h⟩
+    exact ⟨a,ha,h⟩
+  · rintro ⟨a,ha,h⟩
+    exact ⟨_,⟨a,ha,rfl⟩,h⟩
+
+theorem shift_index (p w : Pos) (a : Fin routes) :
+    (Route.ofRank p a).index = (Route.ofRank w a).index :=
+  funext (index_same rfl rfl)
+
+theorem shift_sibling (p w : Pos) (a : Fin routes) :
+    (Route.ofRank p a).sibling = (Route.ofRank w a).sibling := by
+  funext i
+  rw [Route.sibling,Route.sibling,shift_index p w]
+  rfl
+
+theorem shift_depth (p w : Pos) (a : Fin routes) :
+    (Route.ofRank p a).depth = (Route.ofRank w a).depth := rfl
+
+theorem shift_cut (p w : Pos) (l : List (Fin routes)) :
+    cut (atSet p l) = cut (atSet w l) := by
+  funext i j e
+  simp only [cut,rank_at_iff,shift_sibling p w,shift_depth p w]
+
+theorem shift_known (p w : Pos) (l : List (Fin routes)) :
+    known (atSet p l) = known (atSet w l) := by
+  suffices he : ∀ k, knownRev (atSet p l) k = knownRev (atSet w l) k from
+    funext fun i => he (49-i)
+  intro k
+  induction k with
+  | zero =>
+    funext j
+    simp only [knownRev,onPath,rank_at_iff,shift_index p w]
+  | succ k ih =>
+    funext j
+    simp only [knownRev,ih,onPath,rank_at_iff,shift_index p w,shift_cut p w l]
+
+theorem shift_height (p w : Pos) (l : List (Fin routes)) (a : Fin routes) :
+    height (atSet p l) (Route.ofRank p a) = height (atSet w l) (Route.ofRank w a) := by
+  funext i
+  classical
+  have h : Finset.univ.filter (available (atSet p l) (Route.ofRank p a) i) =
+      Finset.univ.filter (available (atSet w l) (Route.ofRank w a) i) := by
+    refine Finset.filter_congr fun e _ => ?_
+    simp only [available,rank_at_iff,shift_index p w,shift_sibling p w,shift_depth p w,
+      shift_cut p w l,shift_known p w l]
+  unfold height
+  rw [h]
+
+theorem shift_point (p w : Pos) (l : List (Fin routes)) :
+    point p (atSet p l) = point w (atSet w l) := by
+  rw [← local_set,← local_set,point_mass,point_mass]
+  simp only [pathMass,local_set,pathOf,shift_height p w]
+
+theorem shift_mean (p w : Pos) (i : ℕ) : RowMean p i ↔ RowMean w i := by
+  unfold RowMean
+  simp only [← atSet_ranks,shift_point p w]
+
+theorem shift_path (p w : Pos) (d t : ℕ) : pathUpper d t p = pathUpper d t w := by
+  funext l
+  simp only [pathUpper,binSum,H_path,pathMass,pathCell,local_set,pathOf,shift_height p w,
+    shift_point p w]
+
+theorem shift_pair (p w : Pos) (d t : ℕ) : pairUpper d t p = pairUpper d t w := by
+  funext l
+  have hc (a : Start9) (b : End9) : caps9 (localTape p l) p a b = caps9 (localTape w l) w a b := by
+    funext i
+    simp only [caps9,local_set,pathOf,shift_height p w]
+  have hl : clipped (localTape p l) p d t = clipped (localTape w l) w d t := by
+    funext a
+    simp only [clipped,pathMass,local_set,pathOf,shift_height p w]
+  simp only [pairUpper,binSum,H_path,pathMass,pathCell,clippedBins,hl,H_la_pair,pairCell9,
+    pairCount9,hc,pre9,local_set,pathOf,shift_height p w]
+  rfl
+
+theorem shift_row (p w : Pos) (d t q : ℕ) : pathRow p d t q = pathRow w d t q := by
+  simp only [pathRow,rowAvg,shift_path p w]
+
+def origin : Pos := ⟨0,by decide⟩
+
+/-- The numerical certificates no longer quantify over hypertree positions,
+live pools, messages or adversaries. The first row has a separate proof. -/
+def MeanRows := ∀ i, 1 ≤ i → i < 80 → RowMean origin i
+
+def PathTable (d t : ℕ) :=
+  (∑ q ∈ Finset.range 81, maxLoad q * pathRow origin d t q) +
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 164 (10^37)
+
+def PairTable (d t : ℕ) :=
+  (∑ q ∈ Finset.range 33, maxLoad q * rowAvg origin q (pairUpper d t)) ≤
+    tierFrac 405 (10^59)
+
+theorem all_positions (h : MeanRows) : Rows A :=
+  fun p _ i hl hu => (shift_mean p origin i).mpr (h i hl hu)
+
+theorem path_table (hc : poolSize false ≤ A.card) {d t : ℕ} (h : PathTable d t)
+    (p : Pos) (hp : p ∈ A) : PathLe A p d t := by
+  refine le_trans (add_le_add (Finset.sum_le_sum fun q hq => ?_) le_rfl) h
+  rw [shift_row p origin]
+  exact mul_le_mul' (live_load_le p hp hc q (by simp only [Finset.mem_range] at hq; omega)) le_rfl
+
+theorem pair_table (hc : poolSize false ≤ A.card) {d t : ℕ} (h : PairTable d t)
+    (p : Pos) (hp : p ∈ A) : PairLe_Unified A p d t := by
+  refine le_trans (Finset.sum_le_sum fun q hq => ?_) h
+  simp only [rowAvg,shift_pair p origin]
+  exact mul_le_mul' (live_load_le p hp hc q (by simp only [Finset.mem_range] at hq; omega)) le_rfl
+
+/-- Adding donors can only increase coverage. It therefore suffices to
+certify the last load of each constant block of the renewal table. -/
+theorem mean_mono (p : Pos) :
+    Monotone (fun n => mL n (fun l => point p (atSet p l))) := by
+  apply monotone_nat_of_le_succ
+  intro n
+  change mL n _ ≤ mC (fun x : Fin routes => mL n (fun l => point p (atSet p (x :: l))))
+  rw [← S2795.Cen.mC_const (Body := Fin routes) (mL n (fun l => point p (atSet p l)))]
+  exact S2795.Cen.mC_mono fun x => S2795.Cen.mL_mono n fun l _ => point_mono p (by
+    rintro r ⟨a,h,rfl⟩
+    exact ⟨a,List.mem_cons_of_mem _ h,rfl⟩)
+
+theorem mean_of_larger (p : Pos) {i j : ℕ} (h : i ≤ j) (he : rowCap i = rowCap j)
+    (hj : RowMean p j) : RowMean p i := by
+  have hm := mean_mono p (Nat.succ_le_succ h)
+  dsimp only at hm
+  rw [rank_mean,rank_mean] at hm
+  simp only [atSet_ranks] at hm
+  unfold RowMean
+  rw [he]
+  exact hm.trans hj
+
+def lastLoad (q : ℕ) : ℕ :=
+  if q ≤ 4 then 4 else if q ≤ 8 then 8 else if q ≤ 10 then 10 else if q ≤ 32 then q
+  else if q ≤ 34 then 34 else if q ≤ 36 then 36 else if q ≤ 40 then 40
+  else if q ≤ 48 then 48 else if q ≤ 64 then 64 else 80
+
+def meanLoads : List ℕ :=
+  [4,8,10] ++ List.range' 11 22 ++ [34,36,40,48,64,80]
+
+open GateC.Renewal (K_uni_ub) in
+theorem last_checked : ∀ i : Fin 80, i.val+1 ≤ lastLoad (i.val+1) ∧
+    lastLoad (i.val+1) ∈ meanLoads ∧
+    K_uni_ub.getD i.val 0 = K_uni_ub.getD (lastLoad (i.val+1)-1) 0 := by
+  decide +kernel
+
+def MeanTable := ∀ q ∈ meanLoads, RowMean origin (q-1)
+
+theorem means_from_table (h : MeanTable) : MeanRows := by
+  intro i _ hi
+  obtain ⟨hle,hm,he⟩ := last_checked ⟨i,hi⟩
+  exact mean_of_larger origin (Nat.le_sub_one_of_lt hle)
+    (congrArg (fun a => tierFrac a (10^42)) he) (h _ hm)
+
+theorem main_from_tables (ha : A.Nonempty) (hc : poolSize false ≤ A.card)
+    (tgt : Pos → Carry) (othDraw : ProbComp Bool) (adv : Adv Counter Message Digest)
+    (n : ℕ) (hlo : 380688 ≤ n) (hhi : n ≤ 2^127)
+    (d t : ℕ) (hd : 0 < d) (hr : MeanTable)
+    (hh : PathTable d t) (hp : PairTable d t) :
+    S2795.Cost.r97Cost (det ha tgt othDraw) covL (ENNReal.ofReal queryCharge)
+      adv n ShrincsGolf.LIFETIME ≤
+        (n : ENNReal) * tierFrac 9995 (10000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) :=
+  main_price ha hc tgt othDraw adv n hlo hhi d t hd (all_positions (means_from_table hr))
+    (path_table hc hh) (pair_table hc hp)
+
+theorem weak_from_table (ha : A.Nonempty) (hc : poolSize true ≤ A.card)
+    (tgt : Pos → Carry) (othDraw : ProbComp Bool) (adv : Adv Counter Message Digest)
+    (n : ℕ) (hlo : 380688 ≤ n) (hhi : n ≤ 2^127) (hr : MeanTable) :
+    S2795.Cost.r97Cost (det ha tgt othDraw) covL (ENNReal.ofReal queryCharge)
+      adv n ShrincsGolf.LIFETIME ≤
+        (n : ENNReal) * tierFrac 1412 (1000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) :=
+  weak_price ha hc tgt othDraw adv n hlo hhi (all_positions (means_from_table hr))
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
