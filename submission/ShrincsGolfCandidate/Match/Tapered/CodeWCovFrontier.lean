@@ -1,5 +1,7 @@
 import ShrincsGolfCandidate.Match.Tapered.CodeWCovGame
 
+import ShrincsGolfCandidate.S2795.CenBound
+
 import ShrincsGolfCandidate.S2795.CenLoad
 
 import ShrincsGolfCandidate.S2795.CenThin
@@ -1473,16 +1475,20 @@ theorem tier_mass (b : Bool) (p : Pos) (hp : p ∈ A) (hc : A.card = poolSize b)
     ← frac_real _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
   exact ENNReal.ofReal_le_ofReal (tier_binomial b i hi)
 
-theorem tier_tail (b : Bool) (p : Pos) (hp : p ∈ A) (hc : A.card = poolSize b) :
-    expectedValue (sampleList (liveDraw (A := A) ⟨p,hp⟩) lamM_num)
+theorem tier_tail (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card) (p : Pos) :
+    expectedValue (sampleList (liveDraw ha) lamM_num)
       (fun sd => if 81 ≤ load sd p then 1 else 0) ≤
-      tierFrac (over80 b) (2^180 * 10^42) := by
+      tierFrac (GateC.Renewal.over80 b) (2^180 * 10^42) := by
   have hn := (tier_arithmetic b).1
-  refine ((tape_law (A := A) ⟨p,hp⟩).ge_load p lamM_num 81).trans ?_
-  have hr : rate A p = ENNReal.ofReal (1 / (poolSize b : ℝ)) := by
-    rw [rate,if_pos hp,hc,ENNReal.ofReal_div_of_pos (by positivity),
+  refine ((tape_law ha).ge_load p lamM_num 81).trans ?_
+  have hr : rate A p ≤ ENNReal.ofReal (1 / (poolSize b : ℝ)) := by
+    rw [rate,ENNReal.ofReal_div_of_pos (by positivity),
       ENNReal.ofReal_one,ENNReal.ofReal_natCast,one_div]
-  rw [hr,← ENNReal.ofReal_pow (by positivity),← ENNReal.ofReal_natCast,
+    split
+    · exact ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr hc)
+    · exact zero_le
+  refine (mul_le_mul' le_rfl (pow_le_pow_left₀ zero_le hr _)).trans ?_
+  rw [← ENNReal.ofReal_pow (by positivity),← ENNReal.ofReal_natCast,
     ← ENNReal.ofReal_mul (Nat.cast_nonneg _),← frac_real _ (by positivity)]
   refine ENNReal.ofReal_le_ofReal ((mul_le_mul_of_nonneg_right
     (Nat.choose_le_pow_div 81 lamM_num) (by positivity)).trans ?_)
@@ -1578,7 +1584,7 @@ theorem tape_price (b : Bool) (p : Pos) (hp : p ∈ A) (hc : A.card = poolSize b
     rw [if_pos (by omega)]
   refine (expectedValue_mono _ cover).trans ?_
   rw [expectedValue_add,S2795.Cen.ev_sum]
-  refine add_le_add (Finset.sum_le_sum fun i hi => ?_) (tier_tail b p hp hc)
+  refine add_le_add (Finset.sum_le_sum fun i hi => ?_) (tier_tail b (A := A) ⟨p,hp⟩ hc.ge p)
   unfold g
   rw [tape_load (A := A) ⟨p,hp⟩ p lamM_num (i+1) f]
   exact mul_le_mul' (tier_mass b p hp hc i (Finset.mem_range.mp hi)) le_rfl
@@ -1923,5 +1929,332 @@ theorem det_bound (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card)
     (ENNReal.ofReal_pos.mpr (balance_pos n)).ne' ENNReal.ofReal_ne_top hm
     (second_price b ha hc hr)).trans ?_
   exact add_le_add le_rfl (early_price n hlo _ (mul_le_mul' le_rfl he.2.2.1) he.2.2.2)
+
+open GateC.Renewal (lamM_num poolSize priceTotal tier_arithmetic)
+open S2795.Cen (ev_max_le_centred_ofReal)
+set_option maxHeartbeats 700000
+
+/-- Pull all degrees of a local tape back to the positions used by
+the 5D CDFs. No ordering or independence of the other positions is needed. -/
+def localTape (p : Pos) (l : List (Fin routes)) : List Digest := l.map fun a => (p,a)
+
+theorem local_set (p : Pos) (l : List (Fin routes)) :
+    histAt (localTape p l) p = atSet p l := by
+  ext r
+  simp [histAt,atSet,localTape]
+
+abbrev LocalValue := Pos → List (Fin routes) → ENNReal
+
+noncomputable def mix (A : Finset Pos) (u : LocalValue) (sd : List Digest) :=
+  ∑ p, rate A p * u p (at1 Prod.fst Prod.snd p sd)
+
+noncomputable def thinLight (d t : ℕ) : LocalValue := fun p l =>
+  if l.length ≤ 32 then
+    tierFrac (∑ a : PathID, clipped (localTape p l) p d t a) (d*routes)
+  else 0
+
+noncomputable def thinHeavy (d t : ℕ) : LocalValue := fun p l =>
+  if l.length ≤ 32 then
+    tierFrac (∑ a : PathID, heavy d t (pathMass (localTape p l) p a)) (d*routes)
+  else point p (atSet p l)
+
+theorem local_split (p : Pos) (l : List (Fin routes)) (d t : ℕ) (hd : 0 < d) :
+    point p (atSet p l) = thinLight d t p l + thinHeavy d t p l := by
+  unfold thinLight thinHeavy
+  split
+  · rw [← local_set,point_mass,add_comm]
+    simp only [clipped,tierFrac,div_eq_mul_inv,← add_mul,← Nat.cast_add]
+    rw [split_total,Nat.cast_mul,Nat.cast_mul,
+      ENNReal.mul_inv (Or.inr (ENNReal.natCast_ne_top _)) (Or.inl (ENNReal.natCast_ne_top _)),
+      mul_mul_mul_comm,ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr hd.ne') (ENNReal.natCast_ne_top _),one_mul]
+  · rw [zero_add]
+
+theorem mix_split (ha : A.Nonempty) (sd : List Digest) (d t : ℕ) (hd : 0 < d) :
+    Pr[covL sd | liveDraw ha] = mix A (thinLight d t) sd + mix A (thinHeavy d t) sd := by
+  rw [coverage_live,mix,mix,← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun p _ => ?_
+  rw [← atSet_history,local_split _ _ d t hd,mul_add]
+
+/-- At low loads use the binned excess and the three parts of the
+joint histogram. At high loads the entire path is in the excess. -/
+noncomputable def pathUpper (d t : ℕ) : LocalValue := fun p l =>
+  if l.length ≤ 32 then
+    tierFrac (binSum (localTape p l) p (heavy d t)) (d*routes)
+  else point p (atSet p l)
+
+noncomputable def pairUpper (d t : ℕ) : LocalValue := fun p l =>
+  let sd := localTape p l
+  if l.length ≤ 32 then
+    tierFrac (binSum sd p (diag d t) + clippedBins sd p d t + earlyPair (clipped sd p d t))
+      ((d*routes)^2)
+  else 0
+
+theorem path_upper (d t : ℕ) (p : Pos) (l : List (Fin routes)) :
+    thinHeavy d t p l ≤ pathUpper d t p l := by
+  unfold thinHeavy pathUpper
+  split
+  · exact ENNReal.div_le_div_right (Nat.cast_le.mpr
+      (hist_bound _ _ (heavy_mono d t) (by simp [heavy]))) _
+  · exact le_rfl
+
+theorem pair_upper (d t : ℕ) (p : Pos) (l : List (Fin routes)) :
+    thinLight d t p l ^ 2 ≤ pairUpper d t p l := by
+  dsimp only [thinLight,pairUpper]
+  split
+  · rw [sq,frac_mult,← sq,← sq]
+    exact ENNReal.div_le_div_right (Nat.cast_le.mpr (light_second _ _ _ _)) _
+  · simp
+
+noncomputable def rowAvg (p : Pos) (q : ℕ) (g : LocalValue) :=
+  expectedValue (draws q) (fun a => g p (List.ofFn a))
+
+theorem local_load (ha : A.Nonempty) (p : Pos) (n q : ℕ) (g : LocalValue) :
+    expectedValue (sampleList (liveDraw ha) n) (fun sd =>
+      if load sd p = q then g p (at1 Prod.fst Prod.snd p sd) else 0) =
+      loadMass A p n q * rowAvg p q g := by
+  have e := (tape_law ha).eq_load p n q (g p)
+  rw [rank_mean] at e
+  exact e
+
+noncomputable def pathRow (p : Pos) (d t q : ℕ) :=
+  if q ≤ 32 then rowAvg p q (pathUpper d t) else rowCap (q-1)
+
+/-- The two finite histogram obligations. Only the first uses the
+already separated high-load and tail bounds. -/
+def PathLe (A : Finset Pos) (p : Pos) (d t : ℕ) :=
+  (∑ q ∈ Finset.range 81, loadMass A p lamM_num q * pathRow p d t q) +
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 164 (10^37)
+
+def PairLe_Unified (A : Finset Pos) (p : Pos) (d t : ℕ) :=
+  (∑ q ∈ Finset.range 33, loadMass A p lamM_num q * rowAvg p q (pairUpper d t)) ≤
+    tierFrac 405 (10^59)
+
+theorem heavy_row (p : Pos) (d t q : ℕ) (hq : q < 81)
+    (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    rowAvg p q (thinHeavy d t) ≤ pathRow p d t q := by
+  rw [pathRow]
+  split
+  · exact expectedValue_mono _ fun _ => path_upper d t _ _
+  rename_i hn
+  have he : q-1+1 = q := by omega
+  have h : expectedValue (draws q) (fun a => point p (sampleSet p a)) ≤ rowCap (q-1) := by
+    have h' := hr (q-1) (by omega) (by omega)
+    unfold RowMean at h'
+    rwa [he] at h'
+  unfold rowAvg
+  simp only [thinHeavy,List.length_ofFn,if_neg hn,atSet_ranks]
+  exact h
+
+theorem local_rows (ha : A.Nonempty) (p : Pos) (n k : ℕ) (g : LocalValue) (f : ℕ → ENNReal)
+    (he : ∀ q < k, rowAvg p q g ≤ f q) :
+    expectedValue (sampleList (liveDraw ha) n) (fun sd =>
+      if load sd p < k then g p (at1 Prod.fst Prod.snd p sd) else 0) ≤
+      ∑ q ∈ Finset.range k, loadMass A p n q * f q := by
+  have h (sd : List Digest) : (if load sd p < k then g p (at1 Prod.fst Prod.snd p sd) else 0) =
+      ∑ q ∈ Finset.range k, if load sd p = q then g p (at1 Prod.fst Prod.snd p sd) else 0 := by
+    simp only [Finset.sum_ite_eq,Finset.mem_range]
+  simp only [h]
+  rw [S2795.Cen.ev_sum]
+  refine Finset.sum_le_sum fun i hi => ?_
+  rw [local_load ha p n i g]
+  exact mul_le_mul' le_rfl (he i (Finset.mem_range.mp hi))
+
+theorem path_payment (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (p : Pos) (d t : ℕ)
+    (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) (h : PathLe A p d t) :
+    expectedValue (sampleList (liveDraw ha) lamM_num)
+      (fun sd => thinHeavy d t p (at1 Prod.fst Prod.snd p sd)) ≤ tierFrac 164 (10^37) := by
+  have e := local_rows ha p lamM_num 81 (thinHeavy d t) (pathRow p d t)
+    (fun q hq => heavy_row p d t q hq hr)
+  refine le_trans ?_ ((add_le_add e (tier_tail false ha hc p)).trans h)
+  rw [← expectedValue_add]
+  refine expectedValue_mono _ fun sd => ?_
+  by_cases hl : load sd p < 81
+  · rw [if_pos hl]
+    exact le_self_add
+  rw [if_neg hl,if_pos (Nat.le_of_not_gt hl),zero_add,thinHeavy,if_neg]
+  · exact probEvent_le_one
+  · unfold load at hl
+    omega
+
+theorem pair_payment (ha : A.Nonempty) (p : Pos) (d t : ℕ) (h : PairLe_Unified A p d t) :
+    expectedValue (sampleList (liveDraw ha) lamM_num)
+      (fun sd => thinLight d t p (at1 Prod.fst Prod.snd p sd) ^ 2) ≤ tierFrac 405 (10^59) := by
+  have e := local_rows ha p lamM_num 33 (fun p l => thinLight d t p l ^ 2)
+    (fun q => rowAvg p q (pairUpper d t))
+    (fun q _ => expectedValue_mono _ (fun _ => pair_upper d t _ _))
+  refine le_trans ?_ (e.trans h)
+  refine expectedValue_mono _ fun sd => ?_
+  split
+  · exact le_rfl
+  · rename_i hn
+    unfold load at hn
+    rw [thinLight,if_neg (by omega)]
+    simp
+
+def Rows (A : Finset Pos) := ∀ p ∈ A, ∀ i, 1 ≤ i → i < 80 → RowMean p i
+
+noncomputable abbrev Hist (A : Finset Pos) (ha : A.Nonempty) := sampleList (liveDraw ha) lamM_num
+
+theorem heavy_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
+    (hr : Rows A) (hh : ∀ p ∈ A, PathLe A p d t) :
+    expectedValue (Hist A ha) (mix A (thinHeavy d t)) ≤ tierFrac 164 (10^37) := by
+  unfold mix
+  rw [S2795.Cen.ev_sum]
+  conv_rhs => rw [← one_mul (tierFrac _ _),← rate_one ha,Finset.sum_mul]
+  refine Finset.sum_le_sum fun p _ => ?_
+  rw [S2795.Cen.ev_mul]
+  by_cases hp : p ∈ A
+  · exact mul_le_mul' le_rfl (path_payment ha hc p d t (hr p hp) (hh p hp))
+  · simp [rate,hp]
+
+theorem light_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
+    (hd : 0 < d) (hr : Rows A) :
+    expectedValue (Hist A ha) (mix A (thinLight d t)) ≤ tierFrac 363 (10^36) := by
+  refine le_trans ?_ ((mean_price false ha hc hr).trans
+    (frac_order (by positivity) (by positivity) (by decide +kernel)))
+  exact expectedValue_mono _ fun sd => by rw [mix_split ha sd d t hd]; exact le_self_add
+
+theorem light_diag (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
+    (hh : ∀ p ∈ A, PairLe_Unified A p d t) :
+    (∑ p, rate A p^2 * expectedValue (Hist A ha)
+      (fun sd => thinLight d t p (at1 Prod.fst Prod.snd p sd) ^ 2)) ≤ tierFrac 379 (10^70) := by
+  conv_rhs => rw [← one_mul (tierFrac _ _),← rate_one ha,Finset.sum_mul]
+  refine Finset.sum_le_sum fun p _ => ?_
+  by_cases hp : p ∈ A
+  · rw [sq,mul_assoc]
+    refine mul_le_mul' le_rfl ((mul_le_mul' le_rfl (pair_payment ha p d t (hh p hp))).trans ?_)
+    have he : rate A p ≤ tierFrac 1 (poolSize false) := by
+      rw [rate,if_pos hp,tierFrac,Nat.cast_one,one_div]
+      exact ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr hc)
+    refine (mul_le_mul' he le_rfl).trans ?_
+    rw [frac_mult]
+    exact frac_order (by decide) (by decide) (by decide +kernel)
+  · simp [rate,hp]
+
+theorem inflate_light : inflate^(2*32) ≤ 1 + tierFrac 1 (10^6) := by
+  rw [inflate,← ENNReal.ofReal_pow (by positivity),← frac_real 1 (by positivity),← ENNReal.ofReal_one,
+    ← ENNReal.ofReal_add (by positivity) (by positivity)]
+  apply ENNReal.ofReal_le_ofReal
+  norm_num
+
+theorem light_variance {x : ENNReal} (hx : x ≤ tierFrac 363 (10^36)) :
+    tierFrac 379 (10^70) + inflate^(2*32) * x^2 ≤ x^2 + tierFrac 38 (10^69) := by
+  refine (add_le_add le_rfl (mul_le_mul' inflate_light le_rfl)).trans ?_
+  rw [add_mul,one_mul,add_left_comm]
+  refine add_le_add le_rfl ((add_le_add le_rfl
+    (mul_le_mul' le_rfl (pow_le_pow_left₀ zero_le hx 2))).trans ?_)
+  rw [sq,frac_mult,frac_mult,← frac_real _ (by positivity),← frac_real _ (by positivity),
+    ← frac_real _ (by positivity),← ENNReal.ofReal_add (by positivity) (by positivity)]
+  exact ENNReal.ofReal_le_ofReal (by norm_num)
+
+theorem variance_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
+    (hd : 0 < d) (hr : Rows A) (hh : ∀ p ∈ A, PairLe_Unified A p d t) :
+    expectedValue (Hist A ha) (fun sd => mix A (thinLight d t) sd ^ 2) ≤
+      expectedValue (Hist A ha) (mix A (thinLight d t)) ^ 2 + tierFrac 38 (10^69) := by
+  have hk (p : Pos) (l : List (Fin routes)) (h : 32 < l.length) : thinLight d t p l = 0 :=
+    if_neg h.not_ge
+  have hn := (GateC.Renewal.square_arithmetic false).1.trans hc
+  refine ((tape_law ha).second inflate_ge (inflate_other ha hn) lamM_num 32 _ hk).trans ?_
+  exact (add_le_add (light_diag ha hc d t hh) le_rfl).trans
+    (light_variance (light_mix ha hc d t hd hr))
+
+/-- The charge for a non-message query, in unscaled probability units. -/
+noncomputable def queryCharge : ℝ := (2^59+135) / (135*2^179)
+
+theorem accepted_share (ha : A.Nonempty) (tgt : Pos → Carry) :
+    Pr[decodedLive A tgt (fun _ => True) | $ᵗ Answer] ≤ ENNReal.ofReal (1/154000) := by
+  rw [← det_accept ha tgt (pure false),det_mass]
+  have hc : A.card ≤ positions := by
+    have h := Finset.card_le_univ A
+    rwa [Fintype.card_fin] at h
+  have hn : A.card * routes * copies * 154000 ≤ 1 * 2^256 := by
+    rw [one_mul]
+    refine (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
+      (Nat.mul_le_mul_right _ hc))).trans ?_
+    exact le_trans (le_of_eq (show _ = copies * digestSpace by
+      unfold digestSpace HMSG_T
+      ac_rfl)) digest_mass.2.2.1
+  have he : tierFrac (A.card * routes * copies) (2^256) ≤ tierFrac 1 154000 :=
+    frac_order (by decide) (by decide) hn
+  rw [← frac_real 1 (by decide)] at he
+  simpa only [tierFrac,Nat.cast_one,Nat.cast_ofNat] using he
+
+theorem decoded_value (ha : A.Nonempty) (tgt : Pos → Carry) (sd : List Digest) :
+    Pr[decodedLive A tgt (covL sd) | $ᵗ Answer] ≤
+      ENNReal.ofReal (1/154000) * Pr[covL sd | liveDraw ha] := by
+  rw [live_probability ha]
+  exact mul_le_mul' (accepted_share ha tgt) le_rfl
+
+/-- The centred maximum bound in VCVio. The numerical premises are
+restricted to finite means of the actual same-history histograms. -/
+theorem max_price (ha : A.Nonempty) (hc : poolSize false ≤ A.card)
+    (tgt : Pos → Carry) (d t : ℕ) (hd : 0 < d) (hr : Rows A)
+    (hh : ∀ p ∈ A, PathLe A p d t) (hp : ∀ p ∈ A, PairLe_Unified A p d t) :
+    expectedValue (Hist A ha) (fun sd =>
+      max (ENNReal.ofReal queryCharge) (Pr[decodedLive A tgt (covL sd) | $ᵗ Answer])) ≤
+      tierFrac 9875 (10000 * 2^127) := by
+  have hl := light_mix ha hc d t hd hr
+  have hv := variance_mix ha hc d t hd hr hp
+  have he := heavy_mix ha hc d t hr hh
+  rw [← frac_real _ (by positivity)] at hl hv he ⊢
+  have h := ev_max_le_centred_ofReal (Hist A ha) (cR := queryCharge)
+    (aR := 1/154000) (s := 0) (by norm_num) (by positivity)
+    (by unfold queryCharge; norm_num) (by positivity) (by positivity) le_rfl
+    (fun sd => Pr[covL sd | liveDraw ha]) (mix A (thinLight d t)) (mix A (thinHeavy d t))
+    (fun sd => (mix_split ha sd d t hd).le) hl hv he
+  refine le_trans (expectedValue_mono _
+    (fun sd => max_le_max le_rfl (decoded_value ha tgt sd)))
+    (h.trans (ENNReal.ofReal_le_ofReal ?_))
+  unfold queryCharge
+  norm_num
+
+theorem main_price (ha : A.Nonempty) (hc : poolSize false ≤ A.card)
+    (tgt : Pos → Carry) (othDraw : ProbComp Bool) (adv : Adv Counter Message Digest)
+    (n : ℕ) (hlo : 380688 ≤ n) (hhi : n ≤ 2^127)
+    (d t : ℕ) (hd : 0 < d) (hr : Rows A)
+    (hh : ∀ p ∈ A, PathLe A p d t) (hp : ∀ p ∈ A, PairLe_Unified A p d t) :
+    S2795.Cost.r97Cost (det ha tgt othDraw) covL (ENNReal.ofReal queryCharge)
+      adv n ShrincsGolf.LIFETIME ≤
+        (n : ENNReal) * tierFrac 9995 (10000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) := by
+  refine (det_bound false ha hc tgt othDraw adv n hlo hhi _ _ hr
+    (max_price ha hc tgt d t hd hr hh hp)).trans ?_
+  rw [add_right_comm,← mul_add]
+  refine add_le_add (mul_le_mul' le_rfl ?_) le_rfl
+  rw [← frac_real _ (by positivity),← frac_real _ (by positivity),
+    ← frac_real _ (by positivity),← ENNReal.ofReal_add (by positivity) (by positivity)]
+  exact ENNReal.ofReal_le_ofReal (by norm_num)
+
+/-- The weak tier only needs the first moment of coverage. -/
+theorem weak_max (ha : A.Nonempty) (hc : poolSize true ≤ A.card) (tgt : Pos → Carry)
+    (hr : Rows A) :
+    expectedValue (Hist A ha) (fun sd =>
+      max (ENNReal.ofReal queryCharge) (Pr[decodedLive A tgt (covL sd) | $ᵗ Answer])) ≤
+      tierFrac 14 (10 * 2^127) := by
+  have e (sd : List Digest) :
+      max (ENNReal.ofReal queryCharge) (Pr[decodedLive A tgt (covL sd) | $ᵗ Answer]) ≤
+      ENNReal.ofReal queryCharge +
+        ENNReal.ofReal (1/154000) * Pr[covL sd | liveDraw ha] :=
+    max_le le_self_add ((decoded_value ha tgt sd).trans le_add_self)
+  refine (expectedValue_mono _ e).trans ?_
+  rw [expectedValue_add,S2795.Cen.ev_const,S2795.Cen.ev_mul]
+  refine (add_le_add le_rfl (mul_le_mul' le_rfl (mean_price true ha hc hr))).trans ?_
+  rw [← frac_real _ (by positivity),← frac_real _ (by positivity),
+    ← ENNReal.ofReal_mul (by positivity),← ENNReal.ofReal_add (by unfold queryCharge; positivity)
+      (by positivity)]
+  exact ENNReal.ofReal_le_ofReal (by norm_num [queryCharge,priceTotal])
+
+theorem weak_price (ha : A.Nonempty) (hc : poolSize true ≤ A.card)
+    (tgt : Pos → Carry) (othDraw : ProbComp Bool) (adv : Adv Counter Message Digest)
+    (n : ℕ) (hlo : 380688 ≤ n) (hhi : n ≤ 2^127) (hr : Rows A) :
+    S2795.Cost.r97Cost (det ha tgt othDraw) covL (ENNReal.ofReal queryCharge)
+      adv n ShrincsGolf.LIFETIME ≤
+        (n : ENNReal) * tierFrac 1412 (1000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) := by
+  refine (det_bound true ha hc tgt othDraw adv n hlo hhi _ _ hr
+    (weak_max ha hc tgt hr)).trans ?_
+  rw [add_right_comm,← mul_add]
+  refine add_le_add (mul_le_mul' le_rfl ?_) le_rfl
+  rw [← frac_real _ (by positivity),← frac_real _ (by positivity),
+    ← frac_real _ (by positivity),← ENNReal.ofReal_add (by positivity) (by positivity)]
+  exact ENNReal.ofReal_le_ofReal (by norm_num)
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
