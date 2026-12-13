@@ -3,6 +3,9 @@ import ShrincsGolfCandidate.Match.Tapered.CodeWCovGame
 import ShrincsGolfCandidate.S2795.CenThin
 import ShrincsGolfCandidate.Bgs4.Ext2899.DetFMBridge2899
 
+import ShrincsGolfCandidate.Match.Tapered.UnsentBud60Gen
+import ShrincsGolfCandidate.S2795.Cost
+
 namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
 open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
 open scoped ENNReal BigOperators
@@ -664,7 +667,7 @@ theorem cert_probability (p : Pos) (q t v : ℕ) {k : ℕ}
   exact ⟨⟨f,hi⟩,Finset.mem_univ _,hf⟩
 
 open S2795.Budgets.SignV (qE qE_mono qE_nat qE_mul qE_add qE_one)
-open GateC (Q pPosQ P1Q CrecQ crecStepQ Q_zero_le_one Q_ofNat_nonneg Q_mul_nonneg Q_add_nonneg
+open GateC (pPosQ P1Q CrecQ crecStepQ Q_zero_le_one Q_ofNat_nonneg Q_mul_nonneg Q_add_nonneg
   pPosQ_nonneg P1Q_nonneg CrecQ_bounds)
 
 def regular (z : ℚ) (h : 0 ≤ z) (hu : z ≤ 1/25) : Law where
@@ -944,28 +947,28 @@ theorem full_prob (p : Pos) (q t v : ℕ) (hq : 0 < q) (hQ : q ≤ 80)
   · exact Or.inr ⟨(u,y),Finset.mem_univ _,hu,hy⟩
 
 theorem fullQ_price (q t : ℕ) (hq : 1 ≤ q) : vC (fullQ q t) = fullPrice q t := by
-  have hm (x y : Q) : vC (Q.mul x y) = vC x * vC y := by
-    simp only [vC,Q.mul,Int.cast_mul,Nat.cast_mul,div_mul_div_comm]
-  have ha (x y : Q) : vC (Q.add x y) = vC x + vC y := by
-    simp only [vC,Q.add,Int.cast_add,Int.cast_mul,Int.cast_natCast,Nat.cast_mul]
+  have hm (x y : GateC.Q) : vC (GateC.Q.mul x y) = vC x * vC y := by
+    simp only [vC,GateC.Q.mul,Int.cast_mul,Nat.cast_mul,div_mul_div_comm]
+  have ha (x y : GateC.Q) : vC (GateC.Q.add x y) = vC x + vC y := by
+    simp only [vC,GateC.Q.add,Int.cast_add,Int.cast_mul,Int.cast_natCast,Nat.cast_mul]
     rw [div_add_div _ _ (by exact_mod_cast x.den_pos.ne') (by exact_mod_cast y.den_pos.ne')]
     ring
-  have hv (x : Q) : vC (pow11 x) = vC x ^ 11 := by
-    simp only [pow11,Q.sq,hm]
+  have hv (x : GateC.Q) : vC (pow11 x) = vC x ^ 11 := by
+    simp only [pow11,GateC.Q.sq,hm]
     ring
-  have hd : vC (Q.mkQ ((q-1 : ℕ) : ℤ) (max 1 q) (by omega)) = discount q := by
-    simp only [vC,discount,Q.mkQ,max_eq_right hq,Int.cast_natCast]
-  have hz : vC (Q.mul (Q.ofNat q) (pPosQ GateC.champM t)) = (q : ℚ)*marginal t := by
+  have hd : vC (GateC.Q.mkQ ((q-1 : ℕ) : ℤ) (max 1 q) (by omega)) = discount q := by
+    simp only [vC,discount,GateC.Q.mkQ,max_eq_right hq,Int.cast_natCast]
+  have hz : vC (GateC.Q.mul (GateC.Q.ofNat q) (pPosQ GateC.champM t)) = (q : ℚ)*marginal t := by
     rw [hm]
-    have he : vC (Q.ofNat q) = q := by simp [vC,Q.ofNat]
+    have he : vC (GateC.Q.ofNat q) = q := by simp [vC,GateC.Q.ofNat]
     rw [he]
     rfl
-  have ht : vC (Q.mkQ (66090*107) 1000) = 66090*107/1000 := by norm_num [vC,Q.mkQ]
-  have h1 : vC Q.one = 1 := by norm_num [vC,Q.one,Q.ofNat]
-  have h2 : vC (Q.mkQ 7 2) = 7/2 := by norm_num [vC,Q.mkQ]
-  have h3 : vC (Q.mkQ 40 9) = 40/9 := by norm_num [vC,Q.mkQ]
-  have h4 : vC (Q.ofNat q) = q := by simp [vC,Q.ofNat]
-  simp only [fullQ,hm,hd,ha,Q.sq,h1,h2,h3,ht,hv,h4,fullPrice,primary,tailPrice,tailFactor,
+  have ht : vC (GateC.Q.mkQ (66090*107) 1000) = 66090*107/1000 := by norm_num [vC,GateC.Q.mkQ]
+  have h1 : vC GateC.Q.one = 1 := by norm_num [vC,GateC.Q.one,GateC.Q.ofNat]
+  have h2 : vC (GateC.Q.mkQ 7 2) = 7/2 := by norm_num [vC,GateC.Q.mkQ]
+  have h3 : vC (GateC.Q.mkQ 40 9) = 40/9 := by norm_num [vC,GateC.Q.mkQ]
+  have h4 : vC (GateC.Q.ofNat q) = q := by simp [vC,GateC.Q.ofNat]
+  simp only [fullQ,hm,hd,ha,GateC.Q.sq,h1,h2,h3,ht,hv,h4,fullPrice,primary,tailPrice,tailFactor,
     tilted,tiltRatio]
   rw [hm,h4] at hz
   simp only [hz]
@@ -976,7 +979,7 @@ reconstruction from lower rows at endpoint probability one. -/
 theorem crec_sampled (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
     (ht : t < 39) (hv : v < RING_M) :
     Pr[fun a => extra (sampleSet p a) (10+t) v | draws q] ≤
-      qE (vC (CrecQ RING_M Q.one q (39-t))) := by
+      qE (vC (CrecQ RING_M GateC.Q.one q (39-t))) := by
   by_cases h : q = 1
   · subst q
     exact single_crec p t v ht
@@ -991,13 +994,13 @@ theorem crec_sampled (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
     exact last_crec p q v (by omega) hv
   have hs := full_prob p q t v hq hQ ht hv
   rw [← fullQ_price q t hq] at hs
-  exact hs.trans (qE_mono (vc_mono (Q.le_trans
+  exact hs.trans (qE_mono (vc_mono (GateC.Q.le_trans
     (full_check q (by omega) (by omega) t (by omega)) (bottom_bound q t (by omega)))))
 
 theorem cascade_all (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
     (ht : t < 39) (hv : v < RING_M) :
     Pr[fun a => extra (histAt (List.ofFn fun i => (p,a i)) p) (10+t) v | draws q] ≤
-      qE (vC (Q.mul (GateC.cascade q) (P1Q RING_M Q.one q t))) := by
+      qE (vC (GateC.Q.mul (GateC.cascade q) (P1Q RING_M GateC.Q.one q t))) := by
   simp only [sample_history]
   exact (crec_sampled p q t v hq hQ ht hv).trans
     (qE_mono (vc_mono (GateC.cascade_le q t hq hQ ht)))
@@ -1065,7 +1068,7 @@ theorem decoded_cascade (p : Pos) (q l v : ℕ) (t : Fin q → Pos → Carry)
     Pr[accepts t (fun _ => p) (fun a =>
         extra (histAt (List.ofFn fun i => (p,a i)) p) (10+l) v) | answers q] ≤
       (((routes * copies : ℕ) : ENNReal) / ((2^256 : ℕ) : ENNReal)) ^ q *
-        qE (vC (Q.mul (GateC.cascade q) (P1Q RING_M Q.one q l))) := by
+        qE (vC (GateC.Q.mul (GateC.cascade q) (P1Q RING_M GateC.Q.one q l))) := by
   rw [accepts_probability,position_mass]
   exact mul_le_mul' le_rfl (cascade_all p q l v hq hQ hl hv)
 
@@ -1218,10 +1221,157 @@ theorem tape_event (hA : A.Nonempty) (p : Pos) (n q : ℕ) (P : Set Route → Pr
 theorem tape_cascade (hA : A.Nonempty) (p : Pos) (n q l v : ℕ)
     (hq : 1 ≤ q) (hQ : q ≤ 80) (hl : l < 39) (hv : v < RING_M) :
     Pr[fun sd => load sd p = q ∧ extra (histAt sd p) (10+l) v | sampleList (liveDraw hA) n] ≤
-      loadMass A p n q * qE (vC (Q.mul (GateC.cascade q) (P1Q RING_M Q.one q l))) := by
+      loadMass A p n q * qE (vC (GateC.Q.mul (GateC.cascade q) (P1Q RING_M GateC.Q.one q l))) := by
   rw [tape_event hA p n q (fun S => extra S (10+l) v)]
   have e := cascade_all p q l v hq hQ hl hv
   simp only [sample_history] at e
   exact mul_le_mul' le_rfl e
+
+open Bgs4.Ext2899.EarlyTail
+open S2795.Cost (r97Cost r97Cost_le_r97 detFMHyp_r97)
+abbrev Counter := ZMod (2^97)
+
+def startCounter (a : Answer) : Counter :=
+  ((Contest.low (2^SALT_BITS) a.toNat).val : Counter)
+
+def counterNonce (x : Counter) : Nonce := splitSalt ⟨x.val,x.val_lt⟩
+
+theorem counter_number (x : Counter) : nonceNum (counterNonce x) = x.val :=
+  nonce_split _
+
+theorem counter_search (a : Answer) (i : Trial) :
+    counterNonce (startCounter a + i.val) =
+      trialNonce (Contest.low (2^SALT_BITS) a.toNat) i := by
+  apply nonce_inj
+  rw [counter_number,trial_number,startCounter,← Nat.cast_add,ZMod.val_natCast]
+  rfl
+
+theorem start_uniform (r : Counter) :
+    Pr[= r | startCounter <$> ($ᵗ Answer : ProbComp Answer)] = ((2 : ENNReal)^97)⁻¹ := by
+  rw [probOutput_map]
+  let s : Salt := ⟨r.val,r.val_lt⟩
+  rw [← Contest.Scan.salt_probability s]
+  have e : (fun a => startCounter a = r) =
+      (fun a : Answer => Contest.low (2^SALT_BITS) a.toNat = s) := by
+    funext a
+    apply propext
+    constructor
+    · intro h
+      have hv := congrArg ZMod.val h
+      rw [startCounter,ZMod.val_natCast,Nat.mod_eq_of_lt
+        (show (Contest.low (2^SALT_BITS) a.toNat).val < 2^97 from Fin.isLt _)] at hv
+      exact Fin.ext hv
+    · intro h
+      rw [startCounter,h]
+      exact ZMod.natCast_zmod_val r
+  rw [e]
+
+/-- Detached HMsg parameters at a fixed target table and live set.
+The separate cost for non-message queries is supplied by the caller. -/
+noncomputable def det (hA : A.Nonempty) (t : Pos → Carry) (other : ProbComp Bool) :
+    Prm Counter Digest := by
+  classical
+  exact { line := fun r i => r + i
+          T := 2^CAP_POW
+          r0Dist := startCounter <$> ($ᵗ Answer : ProbComp Answer)
+          acc := (fun a => decide (decodedLive A t (fun _ => True) a)) <$>
+            ($ᵗ Answer : ProbComp Answer)
+          dist := liveDraw hA
+          oth := other }
+
+variable (hA : A.Nonempty) (t : Pos → Carry) (other : ProbComp Bool)
+
+theorem det_line (a : Answer) (i : Trial) :
+    counterNonce ((det hA t other).line (startCounter a) i.val) =
+      trialNonce (Contest.low (2^SALT_BITS) a.toNat) i := counter_search a i
+
+theorem det_accept :
+    (det hA t other).accProb = Pr[decodedLive A t (fun _ => True) | $ᵗ Answer] := by
+  classical
+  simp only [Prm.accProb,det,probOutput_map,decide_eq_true_eq]
+
+theorem det_mass :
+    (det hA t other).accProb =
+      ((A.card * routes * copies : ℕ) : ENNReal) / ((2^256 : ℕ) : ENNReal) := by
+  classical
+  rw [det_accept,probEvent_uniformSample,live_card,Finset.filter_true,
+    Finset.card_univ,Fintype.card_prod,Fintype.card_coe,Fintype.card_fin,Fintype.card_bitVec]
+
+/-- No separate firewall term. All recursive disclosures are included
+in the same event as direct coverage under the real decoder. -/
+theorem det_Ycov (sd : List Digest) :
+    Ycov (det hA t other) covL sd = Pr[decodedLive A t (covL sd) | $ᵗ Answer] := by
+  rw [live_probability hA,← det_accept hA t other,probEvent_eq_ev_ind]
+  unfold Ycov Prm.accProb
+  rw [expectedValue_def,tsum_fintype,Fintype.sum_bool]
+  simp only [if_true,Bool.false_eq_true,if_false,mul_zero,add_zero]
+  rfl
+
+/-- The load parameter in the integer Poisson tables uses precisely
+the early cap for this 97-bit game. -/
+theorem det_length : ShrincsGolf.LIFETIME + S2795.EARLY_CAP = GateC.Renewal.lamM_num := by decide
+
+noncomputable def hitRate := (2 - (det hA t other).accProb) / (2 : ENNReal)^97
+
+theorem det_early (adv : Adv Counter Message Digest) (queries lifetime : ℕ)
+    (hc : queries ≤ 2^127) :
+    DetFMHyp (det hA t other) adv queries lifetime (hitRate hA t other) ∧
+      hitRate hA t other ≠ ⊤ ∧ hitRate hA t other ≤ ((2 : ENNReal)^96)⁻¹ ∧
+      (queries : ENNReal) * hitRate hA t other ≤ 2^31 :=
+  detFMHyp_r97 (det hA t other) (fun _ _ => rfl) start_uniform adv queries lifetime hc
+
+/-- Reduction to the two remaining coverage moments at the exact tape
+length. The obligations quantify only over independent digest samples. -/
+theorem det_cost (adv : Adv Counter Message Digest) (queries : ℕ)
+    (hc : queries ≤ 2^127) (cc B m₂ θ : ENNReal) (hθ : θ ≠ 0) (hT : θ ≠ ⊤)
+    (hm : expectedValue (sampleList (liveDraw hA) GateC.Renewal.lamM_num)
+      (fun sd => max cc (Pr[decodedLive A t (covL sd) | $ᵗ Answer])) ≤ B)
+    (hs : expectedValue (sampleList (liveDraw hA) GateC.Renewal.lamM_num)
+      (fun sd => Pr[covL sd | liveDraw hA] ^ 2) ≤ m₂) :
+    r97Cost (det hA t other) covL cc adv queries ShrincsGolf.LIFETIME ≤
+      (queries : ENNReal) * B + ENNReal.ofReal (Real.exp (-255)) +
+      (θ * ((queries : ENNReal) * hitRate hA t other +
+        ((queries : ENNReal) * hitRate hA t other)^2) + θ⁻¹ * m₂) := by
+  obtain ⟨hf,hq,_,hd⟩ := det_early hA t other adv queries ShrincsGolf.LIFETIME hc
+  refine r97Cost_le_r97 _ _ covL_mono _ _ _ ?_ hf hq hd ?_ θ hθ hT
+  · unfold MaxFormHyp
+    simp only [det_Ycov,det_length]
+    exact hm
+  · unfold Cov2Hyp cov
+    simp only [probEvent_eq_ev_ind] at hs
+    exact hs
+
+noncomputable def point (p : Pos) (S : Set Route) : ENNReal :=
+  Pr[fun r => covered S (Route.ofRank p r) | draws1]
+
+theorem coverage_live (sd : List Digest) :
+    Pr[covL sd | liveDraw hA] =
+      ∑ p, rate A p * point p (histAt sd p) := by
+  rw [probEvent_eq_ev_ind]
+  have h := (tape_law hA).draw (fun p a => ind (covL sd (p,a)))
+  simp only [Prod.mk.eta] at h
+  rw [h]
+  refine Finset.sum_congr rfl fun p _ => ?_
+  rw [point,probEvent_eq_ev_ind,draws1,expectedValue_def,tsum_fintype,mC,Finset.mul_sum]
+  simp only [probOutput_uniformSample]
+  rfl
+
+include hA in
+theorem coverage_decoded (sd : List Digest) :
+    Pr[decodedLive A t (covL sd) | $ᵗ Answer] =
+      ((A.card * routes * copies : ℕ) : ENNReal) / ((2^256 : ℕ) : ENNReal) *
+        ∑ p, rate A p * point p (histAt sd p) := by
+  rw [live_probability hA,← det_accept hA t (pure false),det_mass,coverage_live]
+
+theorem point_mass (sd : List Digest) (p : Pos) :
+    point p (histAt sd p) = ((∑ a : PathID, pathMass sd p a : ℕ) : ENNReal) / (routes : ENNReal) :=
+  coverage_probability sd p
+
+theorem point_pair (sd : List Digest) (p : Pos) :
+    point p (histAt sd p) ^ 2 =
+      Pr[fun xy => covL sd (p,xy.1) ∧ covL sd (p,xy.2) |
+        ($ᵗ (Fin routes × Fin routes) : ProbComp (Fin routes × Fin routes))] := by
+  rw [point_mass,pair_probability,div_eq_mul_inv,mul_pow,← Finset.sum_mul_sum,Nat.cast_mul,
+    div_eq_mul_inv,ENNReal.inv_pow,sq]
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
