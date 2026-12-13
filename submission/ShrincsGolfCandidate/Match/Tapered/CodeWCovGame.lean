@@ -2183,13 +2183,13 @@ theorem twice_step (l v : ℕ) : jump (l+1) (jump (l+1) v) = jump l v := by
     omega
   rw [h]
 
-theorem small_multiple_ne : ∀ l < 49, ∀ k < 6, 0 < k →
+theorem small_multiple_ne : ∀ l < 49, ∀ k < 13, 0 < k →
     (k * combRing.X (l+1)) % 2203 ≠ 0 := by
   decide +kernel
 
 def move (l v k : ℕ) := combRing.addM v (combRing.mulM k (combRing.X (l+1)))
 
-theorem move_ne (hl : l < 49) (hv : v < RING_M) (k : ℕ) (hk : k < 6) (hp : 0 < k) :
+theorem move_ne (hl : l < 49) (hv : v < RING_M) (k : ℕ) (hk : k < 13) (hp : 0 < k) :
     move l v k ≠ v := by
   have hh := small_multiple_ne l hl k hk hp
   have hb := Nat.mod_lt (k * combRing.X (l+1)) (by decide : 0 < 2203)
@@ -2284,27 +2284,28 @@ def shallow (S : Set Route) (l v : ℕ) :=
     (wideComb S (l+1) v l (jump l v) ∨ wideComb S (l+1) (jump l v) l (prev l v)) ∨
     wideComb S (l+1) (jump l v) (l+1) (prev (l+1) v)
 
-theorem shallow_of_children (hl : 10 ≤ l) (hu : l < 49) (he : extra S l v)
-    (hc : ∀ x, extra S (l+1) x → bothDirect S (l+1) x) : shallow S l v := by
+theorem shallow_from_children (hl : 10 ≤ l) (hu : l < 49) (he : extra S l v)
+    (hleft : extra S (l+1) v → bothDirect S (l+1) v)
+    (hright : extra S (l+1) (jump l v) → bothDirect S (l+1) (jump l v)) : shallow S l v := by
   have hv := known_lt he.1
   obtain ⟨hx,hy⟩ := extra_sources hl hu he
   rcases hx with hx | hx <;> rcases hy with hy | hy
   · exact Or.inl ⟨hx,hy⟩
   · obtain ⟨h,hh,hh'⟩ := hx
-    refine Or.inr (.inl (.inr ⟨hc _ hy,h,hh,hh',?_⟩))
+    refine Or.inr (.inl (.inr ⟨hright hy,h,hh,hh',?_⟩))
     rcases edge_step h hl with h1 | h1 <;> rw [h1,hh']
     · have hd := (jump_skip hu (prev_lt l v)).2
       rwa [jump_prev hv l] at hd
     · rw [jump_prev hv]
       exact (jump_skip hu hv).1
   · obtain ⟨h,hh,hh'⟩ := hy
-    refine Or.inr (.inl (.inl ⟨hc _ hx,h,hh,hh',fun hn => ?_⟩))
+    refine Or.inr (.inl (.inl ⟨hleft hx,h,hh,hh',fun hn => ?_⟩))
     have hh'' : near (l+1) v (h.index (l+1)) := Or.symm hn
     rcases edge_step h hl with h1 | h1 <;> rw [h1,hh'] at hh''
     · exact (jump_skip hu hv).1 hh''
     · exact (jump_skip hu hv).2 hh''
-  · obtain ⟨⟨h,hh,hh'⟩,_⟩ := hc _ hx
-    refine Or.inr (.inr ⟨hc _ hy,h,hh,hh',?_⟩)
+  · obtain ⟨⟨h,hh,hh'⟩,_⟩ := hleft hx
+    refine Or.inr (.inr ⟨hright hy,h,hh,hh',?_⟩)
     have hd := near_skip hu (prev_lt (l+1) v) 2 (by decide) (by decide)
     rw [← move_succ,← move_succ _ _ 1,← move_succ _ _ 0,move_zero _ (prev_lt ..),
       jump_prev hv,twice_step] at hd
@@ -2326,7 +2327,7 @@ theorem extra_two {a b : Route} (hs : ∀ h ∈ S, h = a ∨ h = b)
     have hw (i n y : ℕ) (hi : i < RING_M) : ¬wideComb S (j+1) i n y := by
       rintro ⟨hd,h,hh,_,hn⟩
       exact hn (only_two hs hi hd h hh)
-    rcases shallow_of_children hl hu he ih' with hx | (hx | hx) | hx
+    rcases shallow_from_children hl hu he (ih' _) (ih' _) with hx | (hx | hx) | hx
     · exact hx
     · exact (hw _ _ _ hv hx).elim
     · exact (hw _ _ _ (jump_lt ..) hx).elim
@@ -2680,12 +2681,211 @@ theorem penultimate_crec (p : Pos) (q v : ℕ) (hq : q ≤ 80) (hv : v < RING_M)
       qE (vC (CrecQ RING_M Q.one q 2)) := by
   refine le_trans ?_ (shallow_crec p q 37 v hq (by decide) hv)
   exact probEvent_mono fun _ _ he =>
-    shallow_of_children (by decide : 10 ≤ 47) (by decide) he (fun _ hx => last_direct hx)
+    shallow_from_children (by decide : 10 ≤ 47) (by decide) he last_direct last_direct
 
-/-- All q ≤ 80 on the last two ring rows, and all rows at q = 1, 2.
+theorem move_lt (l v k : ℕ) : move l v k < RING_M := combRing.addM_lt _ _
+
+theorem move_inj (hl : l < 49) {i j : ℕ} (hi : i ≤ 12) (hj : j ≤ 12)
+    (he : move l v i = move l v j) : i = j := by
+  have strict (a b : ℕ) (h : a < b) (hb : b ≤ 12) : move l v a ≠ move l v b := by
+    have hg : move l (move l v a) (b-a) = move l v b := by
+      unfold move
+      rw [combRing.addM_assoc,combRing.addM_mulM_X,show a+(b-a) = b by omega]
+    intro ha
+    exact move_ne hl (move_lt l v a) (b-a) (by omega) (by omega) (hg.trans ha.symm)
+  exact le_antisymm (le_of_not_gt fun h => strict _ _ h hi he.symm)
+    (le_of_not_gt fun h => strict _ _ h hj he)
+
+theorem move2 (l v k : ℕ) : jump l (move l v k) = move l v (k+2) := by
+  rw [← twice_step,move_succ,move_succ]
+
+theorem move4 (l v k : ℕ) : jump l (move (l+1) v k) = move (l+1) v (k+4) := by
+  rw [← twice_step,move2,move2]
+
+theorem prev1 (l v k : ℕ) (hk : 1 ≤ k) :
+    prev (l+1) (move l v k) = move l v (k-1) :=
+  jump_inj (prev_lt ..) (move_lt ..) (by rw [jump_prev (move_lt ..),move_succ,Nat.sub_add_cancel hk])
+
+theorem prev2 (l v k : ℕ) (hk : 2 ≤ k) :
+    prev l (move l v k) = move l v (k-2) :=
+  jump_inj (prev_lt ..) (move_lt ..) (by rw [jump_prev (move_lt ..),move2,Nat.sub_add_cancel hk])
+
+theorem source_pre {k : ℕ} (h : Route) (hl : 10 ≤ l) (hk : 2 ≤ k)
+    (he : h.index (l+1) = move l v k) :
+    h.index l = move l v k ∨ h.index l = move l v (k-2) := by
+  rcases edge_step h hl with hx | hx
+  · exact Or.inl (hx.symm.trans he)
+  · exact Or.inr (jump_inj (index_lt ..) (move_lt ..)
+      (by rw [← hx,he,move2,Nat.sub_add_cancel hk]))
+
+def small (S : Set Route) :=
+  ∀ x ∈ S, ∀ y ∈ S, ∀ z ∈ S, x ≠ y → x ≠ z → y ≠ z →
+    ∀ h ∈ S, h = x ∨ h = y ∨ h = z
+
+theorem small_three (p : Pos) (a : Donors 3) : small (sampleSet p a) := by
+  rintro _ ⟨i,rfl⟩ _ ⟨j,rfl⟩ _ ⟨k,rfl⟩ hij hik hjk _ ⟨n,rfl⟩
+  have hi : i ≠ j := fun h => hij (by rw [h])
+  have hj : i ≠ k := fun h => hik (by rw [h])
+  have hk : j ≠ k := fun h => hjk (by rw [h])
+  rcases (show n = i ∨ n = j ∨ n = k by omega) with h | h | h <;> simp [h]
+
+theorem wide_support (hs : small S) (hv : v < RING_M)
+    {j y : ℕ} (hw : wideComb S l v j y) :
+    ∀ h ∈ S, h.index l = prev l v ∨ h.index l = jump l v ∨ h.index j = y := by
+  obtain ⟨⟨⟨a,ha,ha'⟩,⟨b,hb,hb'⟩⟩,c,hc,hc',hn⟩ := hw
+  have hab : a ≠ b := by
+    rintro rfl
+    exact combRing.external_parents_ne _ hv (ha'.symm.trans hb')
+  have hac : a ≠ c := by
+    rintro rfl
+    exact hn (Or.inl (by rw [ha',jump_prev hv]))
+  have hbc : b ≠ c := by
+    rintro rfl
+    exact hn (Or.inr hb'.symm)
+  intro h hh
+  rcases hs a ha b hb c hc hab hac hbc h hh with rfl | rfl | rfl
+  · exact .inl ha'
+  · exact .inr (.inl hb')
+  · exact .inr (.inr hc')
+
+def inside (l v lo hi i : ℕ) := ∃ k, lo ≤ k ∧ k ≤ hi ∧ i = move l v k
+def allIn (S : Set Route) (l v lo hi : ℕ) := ∀ h ∈ S, inside l v lo hi (h.index l)
+def someIn (S : Set Route) (l v lo hi : ℕ) := ∃ h ∈ S, inside l v lo hi (h.index l)
+
+theorem inside_next (hl : 10 ≤ l) {k lo hi : ℕ} {h : Route}
+    (hlo : lo+2 ≤ k) (hhi : k ≤ hi) (he : h.index (l+1) = move l v k) :
+    inside l v lo hi (h.index l) := by
+  rcases source_pre h hl (by omega) he with hj | hj
+  · exact ⟨_,by omega,hhi,hj⟩
+  · exact ⟨k-2,by omega,by omega,hj⟩
+
+theorem wide_inside {k c j y : ℕ} (hl : 10 ≤ l) (hs : small S) (hk : 4 ≤ k)
+    (hc : c = k ∨ c = k+2)
+    (hw : wideComb S (l+1) (move l v c) j y)
+    (hy : ∀ h : Route, h.index j = y → inside l v (k-3) (k+3) (h.index l)) :
+    allIn S l v (k-3) (k+3) := by
+  intro h hh
+  rcases wide_support hs (move_lt ..) hw h hh with he | he | he
+  · rw [prev1 _ _ _ (by omega)] at he
+    exact inside_next hl (by omega) (by omega) he
+  · rw [move_succ] at he
+    exact inside_next hl (by omega) (by omega) he
+  · exact hy h he
+
+theorem shallow_inside (hl : 10 ≤ l) (hs : small S) {k : ℕ} (hk : 4 ≤ k)
+    (hx : shallow S l (move l v k)) :
+    bothDirect S l (move l v k) ∨ allIn S l v (k-3) (k+3) := by
+  rcases hx with hx | (hx | hx) | hx
+  · exact .inl hx
+  · rw [move2] at hx
+    exact .inr (wide_inside hl hs hk (.inl rfl) hx fun _ he => ⟨k+2,by omega,by omega,he⟩)
+  · rw [move2,prev2 _ _ _ (by omega)] at hx
+    exact .inr (wide_inside hl hs hk (.inr rfl) hx fun _ he => ⟨k-2,by omega,by omega,he⟩)
+  · rw [move2,prev1 _ _ _ (by omega)] at hx
+    exact .inr (wide_inside hl hs hk (.inr rfl) hx fun _ he => inside_next hl (by omega) (by omega) he)
+
+theorem shallow_ends (hl : 10 ≤ l) {k : ℕ} (hk : 4 ≤ k)
+    (hx : shallow S l (move l v k)) :
+    someIn S l v (k-3) (k-1) ∧ someIn S l v (k+1) (k+3) := by
+  rcases hx with ⟨⟨a,ha,ha'⟩,⟨b,hb,hb'⟩⟩ | (hx | hx) | hx
+  · rw [prev2 _ _ _ (by omega)] at ha'
+    rw [move2] at hb'
+    exact ⟨⟨a,ha,k-2,by omega,by omega,ha'⟩,⟨b,hb,k+2,by omega,by omega,hb'⟩⟩
+  · obtain ⟨⟨⟨a,ha,ha'⟩,_⟩,b,hb,hb',_⟩ := hx
+    rw [prev1 _ _ _ (by omega)] at ha'
+    rw [move2] at hb'
+    exact ⟨⟨a,ha,inside_next hl (by omega) (by omega) ha'⟩,⟨b,hb,k+2,by omega,by omega,hb'⟩⟩
+  · obtain ⟨⟨_,⟨b,hb,hb'⟩⟩,a,ha,ha',_⟩ := hx
+    rw [prev2 _ _ _ (by omega)] at ha'
+    rw [move2,move_succ] at hb'
+    exact ⟨⟨a,ha,k-2,by omega,by omega,ha'⟩,⟨b,hb,inside_next hl (by omega) (by omega) hb'⟩⟩
+  · obtain ⟨⟨_,⟨b,hb,hb'⟩⟩,a,ha,ha',_⟩ := hx
+    rw [prev1 _ _ _ (by omega)] at ha'
+    rw [move2,move_succ] at hb'
+    exact ⟨⟨a,ha,inside_next hl (by omega) (by omega) ha'⟩,
+      ⟨b,hb,inside_next hl (by omega) (by omega) hb'⟩⟩
+
+theorem span_meets (hl : l < 49) {a b c d : ℕ} (hb : b ≤ 12) (hd : d ≤ 12)
+    (ha : allIn S l v a b) (hc : someIn S l v c d) : a ≤ d ∧ c ≤ b := by
+  obtain ⟨h,hh,j,hj,hu,he⟩ := hc
+  obtain ⟨i,hi,hk,hx⟩ := ha h hh
+  have heq := move_inj hl (hk.trans hb) (hu.trans hd) (hx.symm.trans he)
+  omega
+
+/-- Use the left external parent as coordinate zero. The two children
+are at coordinates four and eight, in units of X at the grandchild row.
+A nested combination uses three distinct donors. Their support cannot
+reach the other child's far edge, even if a donor takes its other branch. -/
+theorem small_step (hs : small S) (hl : 10 ≤ l) (hu : l < 48) (he : extra S l v)
+    (ih : ∀ i, extra S (l+1) i → shallow S (l+1) i) : shallow S l v := by
+  let z := prev l v
+  have hz : z < RING_M := prev_lt ..
+  have hv := known_lt he.1
+  have h4 : v = move (l+1) z 4 := by
+    rw [← move4 l z 0,move_zero _ hz,jump_prev hv]
+  have h8 : jump l v = move (l+1) z 8 := by
+    rw [← move4 l z 4,← h4]
+  obtain ⟨hx,hy⟩ := extra_sources hl (by omega) he
+  have lo : someIn S (l+1) z 0 4 := by
+    rcases hx with ⟨h,hh,hh'⟩ | hx
+    · refine ⟨h,hh,?_⟩
+      rcases edge_step h hl with ha | ha
+      · exact ⟨0,by decide,by decide,ha.trans (hh'.trans (move_zero _ hz).symm)⟩
+      · exact ⟨4,by decide,le_rfl,by rw [ha,hh',jump_prev hv]; exact h4⟩
+    · have hh := ih _ hx
+      rw [h4] at hh
+      obtain ⟨h,hh',k,hk,hk',hr⟩ := (shallow_ends (by omega) (by decide) hh).1
+      exact ⟨h,hh',k,by omega,by omega,hr⟩
+  have hi : someIn S (l+1) z 8 12 := by
+    rcases hy with ⟨h,hh,hh'⟩ | hy
+    · refine ⟨h,hh,?_⟩
+      rcases edge_step h hl with ha | ha
+      · exact ⟨8,le_rfl,by decide,ha.trans (hh'.trans h8)⟩
+      · exact ⟨12,by decide,le_rfl,by rw [ha,hh',h8,move4]⟩
+    · have hh := ih _ hy
+      rw [h8] at hh
+      obtain ⟨h,hh',k,hk,hk',hr⟩ := (shallow_ends (by omega) (by decide) hh).2
+      exact ⟨h,hh',k,by omega,by omega,hr⟩
+  refine shallow_from_children hl (by omega) he ?_ ?_
+  · intro h
+    have hh := ih _ h
+    rw [h4] at hh ⊢
+    rcases shallow_inside (by omega) hs (by decide) hh with hd | ha
+    · exact hd
+    · have := span_meets (by omega) (by decide) le_rfl ha hi
+      omega
+  · intro h
+    have hh := ih _ h
+    rw [h8] at hh ⊢
+    rcases shallow_inside (by omega) hs (by decide) hh with hd | ha
+    · exact hd
+    · have := span_meets (by omega) (by decide) (by decide) ha lo
+      omega
+
+theorem small_shallow (hs : small S) (k : ℕ) (hk : k ≤ 38)
+    (he : extra S (48-k) v) : shallow S (48-k) v := by
+  induction k generalizing v with
+  | zero => exact Or.inl (last_direct he)
+  | succ k ih =>
+    refine small_step hs (by omega) (by omega) he ?_
+    rw [show 48-(k+1)+1 = 48-k by omega]
+    exact fun _ h => ih (by omega) h
+
+theorem three_extra_prob (p : Pos) (t v : ℕ) (ht : t < 39) (hv : v < RING_M) :
+    Pr[fun a => extra (sampleSet p a) (10+t) v | draws 3] ≤
+      qE (vC (CrecQ RING_M Q.one 3 (39-t))) := by
+  by_cases h : t = 38
+  · subst t
+    exact last_crec p 3 v (by decide) hv
+  refine le_trans ?_ (shallow_crec p 3 t v (by decide) (by omega) hv)
+  refine probEvent_mono fun a _ hx => ?_
+  rw [show 10+t = 48-(38-t) by omega] at hx ⊢
+  exact small_shallow (small_three p a) _ (by omega) hx
+
+/-- All q ≤ 80 on the last two ring rows, and all rows at q = 1, 2, 3.
 The deeper, larger histories require an additional recursive estimate. -/
 theorem cascade_sampled (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
-    (ht : t < 39) (hv : v < RING_M) (hdepth : q ≤ 2 ∨ 37 ≤ t) :
+    (ht : t < 39) (hv : v < RING_M) (hdepth : q ≤ 3 ∨ 37 ≤ t) :
     Pr[fun a => extra (histAt (List.ofFn fun i => (p,a i)) p) (10+t) v | draws q] ≤
       qE (vC (Q.mul (GateC.cascade q) (P1Q RING_M Q.one q t))) := by
   simp only [sample_history]
@@ -2696,6 +2896,9 @@ theorem cascade_sampled (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
   by_cases hh : q = 2
   · subst q
     exact two_extra_prob p t v ht hv
+  by_cases h3 : q = 3
+  · subst q
+    exact three_extra_prob p t v ht hv
   rcases (show t = 37 ∨ t = 38 by omega) with rfl | rfl
   · exact penultimate_crec p q v hQ hv
   · exact last_crec p q v (by omega) hv
