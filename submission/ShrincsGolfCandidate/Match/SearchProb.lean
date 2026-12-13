@@ -1,4 +1,7 @@
-import Mathlib
+import Mathlib.Tactic
+import Mathlib.Algebra.Order.BigOperators.Expect
+import Mathlib.Data.Nat.Choose.Cast
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 
 /-! Finite uniform probability, and lists of independent uniform values read from a random function. -/
 
@@ -129,6 +132,7 @@ section lists
 variable {V R γ : Type*} [Fintype V] [Fintype R] [Fintype γ] [DecidableEq R] [DecidableEq V]
   [DecidableEq γ]
 
+omit [DecidableEq V] in
 /-- Residues of a random function at distinct points are independent and uniform. -/
 lemma ex_pull [Nonempty V] (res : V → R) (hb : Bal res) {ι : Type*} [Fintype ι] [DecidableEq ι]
     (e : ι → γ) (he : Function.Injective e) (F : (ι → R) → ℝ) :

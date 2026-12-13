@@ -1,4 +1,7 @@
-import Mathlib
+import Mathlib.Tactic
+import Mathlib.Algebra.Order.BigOperators.Expect
+import Mathlib.Data.Nat.Choose.Cast
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 
 /-! Matched pairs between two lists of uniform residues: exponential-moment bound without Poisson loss. -/
 
