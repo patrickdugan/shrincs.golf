@@ -2807,3 +2807,515 @@ theorem secure_of_sites (hs : SiteBound) (hr : MeanTable)
   secure_of_comparison (compare_sites hs) hr hh hp
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
+
+namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open scoped ENNReal BigOperators
+open Contest
+open S2795 (skSeedOf skPrfOf)
+open S2795.Transfer (calls runFixed runFixed_bind runFixed_query runFixed_pure runFixed_liftM
+  interaction_dom signingOracle signingOracle_run fixed checkForgery interact)
+open S2795.Security.Proj (tab tab_absorb)
+open S2795.Red (gameSk)
+open Bgs4.Ext2899.R97 (Adv Core emptyCore)
+open S2795.Eager (TInv etouch_props esignLookup_props ehqLookup_props etouch ehqLookup esignLookup erun Grow IsSignedAt)
+set_option Elab.async false
+set_option maxRecDepth 100000
+set_option maxHeartbeats 650000
+set_option exponentiation.threshold 1000000
+set_option backward.isDefEq.respectTransparency false
+
+
+variable (h : Hash) (t : Contest.Top) (adv : Adversary sizes) (a : Message → Answer)
+  (f : Fibers) (v : Values) (seed : Seed) (P : Bgs4.Ext2899.R97.Prm Counter Digest)
+  (n : ℕ)
+attribute [local irreducible] ftsSignM ftsVerifyM HT.verifyPath HT.levelsM
+  attemptM layout encode decode reply tableSign base known available
+  Route.ofRank Route.unrank Route.blocks
+
+
+/-- The raw HMsg value for the forgery, before filtering for the top
+carry and the live set. All four verification levels are retained. -/
+def CheckedPath (b : Hash) (pk : PublicKey) (w : Forgery sizes) (x : ParsedSig)
+    (c : Carry) (d : Digest) : Prop :=
+  decode w.signature = some x ∧ decodeHMsg (b (messageAddr (lastPoint w))) = some (c,d) ∧
+    ∃ u, HT.joinTop x.2.2 c = some u ∧ HT.padOK d.1 x.2.2 = true ∧
+      evalWithAnswerFn b (HT.verifyPath ask pk x d.1 d.route u) = true
+
+theorem point_of (w : Forgery sizes) (x : ParsedSig) (hx : decode w.signature = some x) :
+    lastPoint w = (nonceCounter (x.1.1,x.1.2.1),w.message) := by
+  unfold lastPoint
+  rw [hx]
+
+theorem point_addr (r : Nonce) (m : Message) :
+    messageAddr (nonceCounter r,m) = asQuery (msgBlock r m) :=
+  congrArg (fun y => asQuery (msgBlock y m)) (nonce_back r)
+
+theorem read_check (pk : PublicKey) (w : Forgery sizes)
+    (he : (evalWithAnswerFn h (verifyF pk w)).isSome = true) :
+    evalWithAnswerFn h (verifyIdeal pk w.message w.signature) = true := by
+  rw [verifyF,idealProgram,map_eq_bind_pure_comp,evalWithAnswerFn_bind,
+    Function.comp_apply,evalWithAnswerFn_pure] at he
+  split at he
+  · assumption
+  · cases he
+
+theorem read_hmsg {M : Type → Type} [Monad M] {call : Block → M Answer}
+    (u : Run call) (pk : PublicKey) (m : Message) (sig : Sig)
+    (hv : u.out (HT.verifyIdeal call pk m sig) = true) :
+    ∃ x, decode sig = some x ∧ u.out (HT.verifyDigest call pk x
+      (u.out (call (msgBlock (x.1.1,x.1.2.1) m)))) = true := by
+  unfold HT.verifyIdeal at hv
+  cases hx : decode sig with
+  | none =>
+    rw [hx,u.out_pure] at hv
+    cases hv
+  | some x =>
+    rw [hx,u.out_bind] at hv
+    exact ⟨x,rfl,hv⟩
+
+theorem check_cases {M : Type → Type} [Monad M] {call : Block → M Answer}
+    (r : Run call) (raw : Option (Carry × Digest)) (join : Carry → Option ℕ)
+    (valid : Pos → Bool) (k : Digest → ℕ → M Bool)
+    (hv : r.out (HT.withDigest raw join valid k) = true) :
+    ∃ c d, raw = some (c,d) ∧ ∃ u, join c = some u ∧ valid d.1 = true ∧
+      r.out (k d u) = true := by
+  rcases raw with _|⟨c,d⟩
+  · rw [HT.withDigest,r.out_pure] at hv
+    cases hv
+  rw [HT.withDigest] at hv
+  cases hu : join c with
+  | none =>
+    rw [hu,r.out_pure] at hv
+    cases hv
+  | some u =>
+    simp only [hu] at hv
+    split at hv
+    · exact ⟨c,d,rfl,u,hu,by assumption,hv⟩
+    · rw [r.out_pure] at hv
+      cases hv
+
+theorem read_path {M : Type → Type} [Monad M] {call : Block → M Answer}
+    (r : Run call) (pk : PublicKey) (x : ParsedSig) (y : Answer)
+    (hv : r.out (HT.verifyDigest call pk x y) = true) :
+    ∃ c d, decodeHMsg y = some (c,d) ∧
+    ∃ u, HT.joinTop x.2.2 c = some u ∧ HT.padOK d.1 x.2.2 = true ∧
+      r.out (HT.verifyPath call pk x d.1 d.route u) = true := by
+  unfold HT.verifyDigest at hv
+  exact check_cases r _ _ _ _ hv
+
+theorem verified_path (pk : PublicKey) (w : Forgery sizes)
+    (he : (evalWithAnswerFn h (verifyF pk w)).isSome = true) :
+    ∃ x c d, CheckedPath h pk w x c d := by
+  obtain ⟨x,hx,hv⟩ := read_hmsg (Contest.run h) pk w.message w.signature (read_check h pk w he)
+  obtain ⟨c,d,hd,hu⟩ := read_path (Contest.run h) _ _ _ hv
+  refine ⟨x,c,d,hx,?_,hu⟩
+  rw [point_of w x hx,point_addr]
+  exact hd
+
+def Consistent (s : Signer) (l : Log) := ∀ e ∈ l, e.2 = s e.1
+
+theorem trace_consistent (s : Signer) (p : Script) (l : Log) (u : ℕ)
+    (hc : Consistent s l) : Consistent s (trace h s p l u).log := by
+  induction p generalizing l u with
+  | finish => exact hc
+  | hash q k ih => exact ih (h q) _ _ hc
+  | sign m k ih =>
+    rw [trace]
+    refine ih _ _ _ ?_
+    intro e he
+    rcases List.mem_append.mp he with hy | hy
+    · exact hc e hy
+    · obtain rfl := List.mem_singleton.mp hy
+      rfl
+
+theorem checked_script (pk : PublicKey) (p : Script)
+    (hp : p ∈ support (strategies adv pk)) (s : Signer) (w : Forgery sizes)
+    (ho : (trace h s p [] 0).out = some w) :
+    (evalWithAnswerFn h (verifyF pk w)).isSome = true := by
+  rw [strategies,support_map,Set.mem_image] at hp
+  obtain ⟨k,-,rfl⟩ := hp
+  rw [trace_append] at ho
+  dsimp only at ho
+  cases he : (trace h s k [] 0).out with
+  | none => rw [he,endCheck,trace] at ho; cases ho
+  | some w' =>
+    rw [he,endCheck,trace_check] at ho
+    dsimp only at ho
+    split at ho
+    · cases Option.some.inj ho
+      assumption
+    · cases ho
+
+
+def Authentic (w : Forgery sizes) (c : Carry) (d : Digest) : Prop :=
+  c = topTarget t d.1 ∧ reply h seed t (lastPoint w).1 d = some w.signature
+
+theorem auth_digest (w : Forgery sizes) (x : ParsedSig) (c : Carry) (d : Digest)
+    (hv : v ∈ support (valueDraw (pool h seed t) (topTarget t)))
+    (hf : f ∈ support (fiberDraw (pool h seed t) (topTarget t)))
+    (hk : CheckedPath (base h f v) (rootPK h t) w x c d)
+    (ha : Authentic h t seed w c d) : v (lastPoint w) = some d := by
+  have he := hk.2.1
+  rw [base_at] at he
+  rw [← restore_valid (topTarget t) hv hf,filter_some]
+  refine ⟨?_,(reply_live h seed t (lastPoint w).1 d).mp ?_⟩
+  · rw [decodeHMsgTarget,he]
+    change (if c = topTarget t d.1 then some d else none) = some d
+    rw [if_pos ha.1]
+  · rw [ha.2]; rfl
+
+theorem no_replay (z : History) (w : Forgery sizes) (c : Carry) (d : Digest)
+    (ho : z.out = some w) (hw : Succeeds n z)
+    (hc : Consistent (tableSign h t a v seed P) z.log) (ha : Authentic h t seed w c d) :
+    ∀ e ∈ z.log, e.1 = (lastPoint w).2 →
+      firstPair a v P (lastPoint w).2 ≠ some ((lastPoint w).1,d) := by
+  intro e he hm hp
+  have htrue := hw.1
+  rw [finalAnswer,ho] at htrue
+  have hn := of_decide_eq_true (Bool.and_eq_true_iff.mp htrue).2
+  refine hn ⟨e,he,hm.trans (last_message w),?_⟩
+  rw [hc e he,hm,tableSign,hp,reconstitute,Option.bind_some,reply_tree]
+  exact ha.2
+
+theorem genuine_fts (w : Forgery sizes) (x : ParsedSig) (c : Carry) (d : Digest)
+    (hx : decode w.signature = some x) (ha : Authentic h t seed w c d) :
+    x.2.1 = packFts (evalWithAnswerFn h (ftsSignM ask d.route seed)) := by
+  have hr := ha.2
+  unfold reply at hr
+  have ht := attempt_outcome h seed t (counterNonce (lastPoint w).1) d
+  generalize evalWithAnswerFn h (attemptM ..) = y at hr ht
+  cases y with
+  | inl => cases hr
+  | inr sig =>
+    cases Option.some.inj hr
+    obtain ⟨-,ctr,hts,hs⟩ := ht
+    rw [hs,decode_encode] at hx
+    cases Option.some.inj hx
+    rfl
+
+
+/-- The checked path contains a different carry or different opening
+from the one the real signer would return for this counter and digest.
+The latter includes acceptance at a dead position. -/
+def BindingEvent (p : Script) : Prop :=
+  let z := shadow h t a f v seed P p [] 0
+  Succeeds n z ∧ ∃ w x c d, z.out = some w ∧
+    CheckedPath (base h f v) (rootPK h t) w x c d ∧ ¬ Authentic h t seed w c d
+
+/-- The opening is the actual packed FTS proof, but one of the fifty
+required chain values was unavailable from the complete signing history. -/
+def MissingCut (p : Script) : Prop :=
+  let z := shadow h t a f v seed P p [] 0
+  Succeeds n z ∧ ∃ w x c d, z.out = some w ∧
+    CheckedPath (base h f v) (rootPK h t) w x c d ∧ Authentic h t seed w c d ∧
+    v (lastPoint w) = some d ∧
+    x.2.1 = packFts (evalWithAnswerFn h (ftsSignM ask d.route seed)) ∧
+    ∃ i < 50, ¬ available (histAt (digests a v P z.log) d.1) d.route i (d.route.depth i)
+
+theorem classify (p : Script) (hp : p ∈ support (strategies adv (rootPK h t)))
+    (hv : v ∈ support (valueDraw (pool h seed t) (topTarget t)))
+    (hf : f ∈ support (fiberDraw (pool h seed t) (topTarget t)))
+    (he : SiteEvent h t a f v seed P n p) :
+    BindingEvent h t a f v seed P n p ∨ MissingCut h t a f v seed P n p := by
+  classical
+  let z := shadow h t a f v seed P p [] 0
+  let s := tableSign h t a v seed P
+  have hw : Succeeds n z := he.1
+  have ho : z.out ≠ none := by
+    intro hx
+    have hh := hw.1
+    rw [finalAnswer,hx] at hh
+    cases hh
+  obtain ⟨w,hw'⟩ := Option.ne_none_iff_exists'.mp ho
+  have hchk := checked_script (base h f v) adv _ p hp s w hw'
+  obtain ⟨x,c,d,hk⟩ := verified_path _ _ _ hchk
+  by_cases ha : Authentic h t seed w c d
+  · have hval := auth_digest h t f v seed w x c d hv hf hk ha
+    have hc : Consistent s z.log :=
+      trace_consistent (base h f v) s p [] 0 (by simp [Consistent])
+    have hnew := no_replay h t a v seed P n z w c d hw' hw hc ha
+    refine Or.inr ⟨hw,w,x,c,d,hw',hk,ha,hval,genuine_fts h t seed _ _ _ _ hk.1 ha,?_⟩
+    by_contra! hg
+    exact he.2 ⟨w,d,hw',hval,covered_iff.mpr hg,hnew⟩
+  · exact Or.inl ⟨hw,w,x,c,d,hw',hk,ha⟩
+
+
+noncomputable def bindingCost : Factor := fun f p a v =>
+  unitCost (BindingEvent h t a f v seed P n p)
+noncomputable def missingCost : Factor := fun f p a v =>
+  unitCost (MissingCut h t a f v seed P n p)
+
+theorem classify_average :
+    average h t adv seed (siteCost h t seed P n) ≤
+      average h t adv seed (bindingCost h t seed P n) +
+        average h t adv seed (missingCost h t seed P n) := by
+  classical
+  rw [← average_add]
+  unfold average
+  apply expectedValue_mono_of_support
+  intro f hf
+  apply expectedValue_mono_of_support
+  intro p hp
+  apply expectedValue_mono_of_support
+  intro a _
+  apply expectedValue_mono_of_support
+  intro v hv
+  unfold siteCost bindingCost missingCost unitCost
+  dsimp only
+  split
+  · rename_i he
+    rcases classify h t adv a f v seed P n p hp hv hf he with hb | hc
+    · rw [if_pos hb]; exact le_self_add
+    · rw [if_pos hc]; exact le_add_self
+  · exact zero_le
+
+theorem classify_live :
+    live h adv seed n siteCost ≤ live h adv seed n bindingCost + live h adv seed n missingCost := by
+  classical
+  cases ht : evalWithAnswerFn h (makeTopM seed) with
+  | none =>
+    rw [live,ht,Option.elim_none]
+    exact zero_le
+  | some u =>
+    by_cases hp : (pool h seed u).Nonempty
+    · rw [live_eq h u adv seed n ht hp,live_eq h u adv seed n ht hp,live_eq h u adv seed n ht hp]
+      exact classify_average ..
+    · rw [live,ht,Option.elim_some,dif_neg hp]
+      exact zero_le
+
+variable (D : Finset Query)
+
+theorem classify_total :
+    total adv n D siteCost ≤ total adv n D bindingCost + total adv n D missingCost := by
+  unfold total
+  rw [← onKeys_add]
+  exact onKeys_mono D (fun h i => classify_live h adv i n)
+
+/-- A sufficient estimate involving only verified openings and the
+non-salt query budget. It does not quantify over reductions or simulators. -/
+def OpeningBound : Prop :=
+  ∀ (b : Adversary sizes) (q : ℕ), 381547 ≤ q → q ≤ 2^127 →
+    ∃ D, Covers b D ∧ Full D ∧
+      total b q D bindingCost + total b q D missingCost + ENNReal.ofReal (1 / (2 : ℝ)^160) ≤
+        total b q D unspent + ENNReal.ofReal ((q : ℝ) / (20000 * 2^127))
+
+theorem sites_of_openings (ho : OpeningBound) : SiteBound := by
+  intro b q hlo hhi
+  obtain ⟨D,hd,hf,he⟩ := ho b q hlo hhi
+  refine ⟨D,hd,hf,?_⟩
+  rw [add_assoc]
+  refine (add_le_add le_rfl ((add_le_add (classify_total b q D) le_rfl).trans he)).trans ?_
+  rw [add_left_comm,residual]
+  refine add_le_add le_rfl ?_
+  exact le_mul_of_one_le_left' (by rw [← ENNReal.ofReal_one]; exact ENNReal.ofReal_le_ofReal (by norm_num))
+
+theorem secure_of_openings (ho : OpeningBound) (hr : MeanTable)
+    (hh : PathRest 1 waterCut) (hp : PairRest 1 waterCut) :
+    S2795.Transfer.IdealSecure idealProgram :=
+  secure_of_sites (sites_of_openings ho) hr hh hp
+
+
+section Cuts
+variable {M : Type → Type} [Monad M] {call : Block → M Answer} (u : Run call) (r : Route)
+
+/-- The starting value on the terminal chain is a half of the
+position-specific PRF answer. Other starting values are node endpoints
+from the preceding row of the same ring. -/
+def terminalStart :=
+  let j := r.index 49
+  ((u.out (pairSeed call r seed (j/2))).extractLsb' (128*(j%2)) 128).setWidth 129
+
+def edgeStart (i : ℕ) :=
+  ((u.out (ftsRoundsM call r seed (48-i))).cells (r.sibling i)).endpoint
+
+def chainStart (i : ℕ) := if i = 49 then terminalStart seed u r else edgeStart seed u r i
+def chainSite (r : Route) (i : ℕ) :=
+  if i = 49 then terminal r (r.index 49) else incoming r (i+1) (r.sibling i)
+def chainValue (i : ℕ) :=
+  u.out (walk call (chainSite r i) (6 - (r.depth i).val) 0 (chainStart seed u r i))
+
+def fieldValue (x : FtsFields) (i : ℕ) :=
+  if i = 49 then x.opening.privateCut else x.opening.edge i
+
+theorem terminal_value (k : ℕ) :
+    (u.out (ftsRoundsM call r seed k)).proof.privateCut = chainValue seed u r 49 := by
+  induction k with
+  | zero =>
+    have hl : r.index 49 < RING_M := r.index_lt 49
+    have hi : r.index 49 / 2 < (RING_M+1)/2 := by omega
+    simp only [ftsRoundsM,u.out_bind,u.out_pure,u.table_at _ hl,bottomCell,
+      save,u.table_at _ hi,chainValue,chainStart,chainSite,if_true,terminalStart]
+  | succ k ih =>
+    rw [ftsRoundsM,u.out_bind,u.out_bind,u.out_bind,u.out_pure]
+    exact ih
+
+theorem edge_value (k i : ℕ) (hk : k ≤ 49) (hi : i < 49) (hr : 49-k ≤ i) :
+    (u.out (ftsRoundsM call r seed k)).proof.edge i = chainValue seed u r i := by
+  induction k with
+  | zero => omega
+  | succ k ih =>
+    rw [ftsRoundsM,u.out_bind,u.out_bind,u.out_bind,u.out_pure]
+    dsimp only
+    split
+    · rename_i he
+      subst i
+      rw [u.table_at _ (r.sibling_lt _)]
+      simp only [chainValue,chainStart,chainSite,edgeStart,if_neg (by omega : 48-k ≠ 49),
+        show 48-(48-k) = k by omega,save,u.out_bind,u.out_pure]
+    · exact ih (by omega) (by omega)
+
+theorem field_value (i : ℕ) (hi : i < 50) :
+    fieldValue (packFts (u.out (ftsSignM call r seed))) i = chainValue seed u r i := by
+  have node_eq (x : Node) : BitVec.ofNat 129 x.toNat = x := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt x.isLt]
+  rw [pack_fts_eq _ (u.sign_encodable r seed)]
+  by_cases he : i = 49
+  · subst i
+    simp only [fieldValue,if_true,FtsFields.opening,Signed.toFields,node_eq,
+      ftsSignM,u.out_bind,u.out_pure]
+    exact terminal_value seed u r 49
+  · have hl : i < 49 := by omega
+    simp only [fieldValue,if_neg he,FtsFields.opening,dif_pos hl,Signed.toFields,node_eq,
+      ftsSignM,u.out_bind,u.out_pure]
+    exact edge_value seed u r 49 i (by decide) hl (by omega)
+
+end Cuts
+
+
+theorem site_eq (r s : Route) (i j : ℕ) (he : chainSite r i = chainSite s j) :
+    i = j ∧ r.pos = s.pos ∧
+      (if i = 49 then r.index 49 = s.index 49 else r.sibling i = s.sibling i) := by
+  unfold chainSite at he
+  split at he <;> split at he
+  · rename_i hi hj
+    subst i j
+    exact ⟨rfl,congrArg Site.pos he,congrArg Site.idx he⟩
+  · cases congrArg Site.op he
+  · cases congrArg Site.op he
+  · rename_i hi _
+    have h : i+1 = j+1 := congrArg Site.layer he
+    obtain rfl := Nat.succ.inj h
+    rw [if_neg hi]
+    exact ⟨rfl,congrArg Site.pos he,congrArg Site.idx he⟩
+
+section Shared
+variable {M : Type → Type} [Monad M] {call : Block → M Answer} (u : Run call)
+
+theorem same_chain {r s : Route} {i j : ℕ} (hi : i < 50)
+    (he : chainSite r i = chainSite s j) :
+    chainStart seed u r i = chainStart seed u s j := by
+  obtain ⟨rfl,hp,hx⟩ := site_eq _ _ _ _ he
+  by_cases ht : i = 49
+  · rw [if_pos ht] at hx
+    simp only [chainStart,if_pos ht,terminalStart,pairSeed,seeds,hp,hx]
+  · rw [if_neg ht] at hx
+    simp only [chainStart,if_neg ht,edgeStart,hx]
+    exact u.same_row r s hp seed _ (by omega) _
+      (by rw [show 49 - (48-i) = i+1 by omega]; exact s.sibling_lt i)
+
+/-- A larger depth is an earlier point on the same six-step chain. -/
+theorem forward_chain {r s : Route} {i j : ℕ} (hi : i < 50)
+    (he : chainSite r i = chainSite s j) (hd : r.depth i ≤ s.depth j) :
+    u.out (walk call (chainSite r i) ((s.depth j).val - (r.depth i).val)
+        (6 - (s.depth j).val) (chainValue seed u s j)) = chainValue seed u r i := by
+  have hs := same_chain seed u hi he
+  unfold chainValue
+  rw [he,hs]
+  have hw := u.walk_split (chainSite s j) (6 - (s.depth j).val)
+    ((s.depth j).val - (r.depth i).val) 0 (chainStart seed u s j)
+  rw [Nat.zero_add,show 6 - (s.depth j).val + ((s.depth j).val - (r.depth i).val) =
+    6 - (r.depth i).val by omega] at hw
+  exact hw
+end Shared
+
+theorem route_position (d : Digest) : d.route.pos = d.1 := by
+  rw [Digest.route,Route.ofRank]
+
+theorem missing_depth {d g : Digest} {sd : List Digest} {i j : ℕ}
+    (hu : ¬ available (histAt sd d.1) d.route i (d.route.depth i))
+    (hg : g ∈ sd) (he : chainSite d.route i = chainSite g.route j) :
+    g.route.depth j < d.route.depth i := by
+  obtain ⟨rfl,hp,hx⟩ := site_eq _ _ _ _ he
+  rw [route_position,route_position] at hp
+  have hh : g.route ∈ histAt sd d.1 := by
+    rw [hp]
+    exact ⟨g.2,hg,rfl⟩
+  apply lt_of_not_ge
+  intro hd
+  apply hu
+  unfold available
+  split
+  · rename_i hi
+    rw [if_pos hi] at hx
+    subst i
+    exact ⟨g.route,hh,hx.symm,hd⟩
+  · rename_i hi
+    rw [if_neg hi] at hx
+    exact Or.inr ⟨g.route,hh,hx.symm,hd⟩
+
+
+/-- All successful entries, including repeated requests, expose precisely
+the packed chain values for a digest in the detached history. -/
+theorem signed_fields (l : Log) (hc : Consistent (tableSign h t a v seed P) l) :
+    ∀ e ∈ l, ∀ sig, e.2 = some sig →
+      ∃ g ∈ digests a v P l, ∃ x, decode sig = some x ∧
+        ∀ j < 50, fieldValue x.2.1 j = chainValue seed (Contest.run h) g.route j := by
+  intro e he sig hs
+  rw [hc e he,tableSign,reconstitute] at hs
+  cases hp : firstPair a v P e.1 with
+  | none =>
+    rw [hp,Option.bind_none] at hs
+    cases hs
+  | some pair =>
+    obtain ⟨r,g⟩ := pair
+    have hg : g ∈ digests a v P l := by
+      exact List.mem_filterMap.mpr ⟨e,he,by rw [hp]; rfl⟩
+    rw [hp,Option.bind_some,reply_tree,reply] at hs
+    have ht := attempt_outcome h seed t (counterNonce r) g
+    generalize evalWithAnswerFn h (attemptM ..) = y at hs ht
+    cases y with
+    | inl => cases hs
+    | inr s =>
+      cases Option.some.inj hs
+      obtain ⟨-,ctr,fields,hx⟩ := ht
+      rw [hx,decode_encode]
+      exact ⟨g,hg,_,rfl,fun j hj => field_value seed (Contest.run h) g.route j hj⟩
+
+/-- Each earlier disclosure on the same wire is strictly downstream
+of the forged field. The direction and step count refer to the actual
+walk in the signing program. -/
+def Downstream (l : Log) (r : Route) (i : ℕ) (value : Node) : Prop :=
+  ∀ e ∈ l, ∀ sig, e.2 = some sig →
+    ∃ g ∈ digests a v P l, ∃ x, decode sig = some x ∧ ∀ j < 50,
+      chainSite r i = chainSite g.route j →
+      g.route.depth j < r.depth i ∧
+      fieldValue x.2.1 j = evalWithAnswerFn h (walk ask (chainSite g.route j)
+        ((r.depth i).val - (g.route.depth j).val) (6 - (r.depth i).val) value)
+
+theorem strict_disclosure (p : Script) (he : MissingCut h t a f v seed P n p) :
+    let z := shadow h t a f v seed P p [] 0
+    ∃ w x c d, z.out = some w ∧ CheckedPath (base h f v) (rootPK h t) w x c d ∧
+      v (lastPoint w) = some d ∧ ∃ i < 50,
+        ¬ available (histAt (digests a v P z.log) d.1) d.route i (d.route.depth i) ∧
+        fieldValue x.2.1 i = chainValue seed (Contest.run h) d.route i ∧
+        Downstream h a v P z.log d.route i (fieldValue x.2.1 i) := by
+  let z := shadow h t a f v seed P p [] 0
+  obtain ⟨-,w,x,c,d,ho,hk,-,hv,hx,i,hi,hu⟩ := he
+  have hfield : fieldValue x.2.1 i = chainValue seed (Contest.run h) d.route i := by
+    rw [hx]
+    exact field_value seed (Contest.run h) d.route i hi
+  refine ⟨w,x,c,d,ho,hk,hv,i,hi,hu,hfield,?_⟩
+  have hc : Consistent (tableSign h t a v seed P) z.log :=
+    trace_consistent (base h f v) _ p [] 0 (by simp [Consistent])
+  intro e he sig hs
+  obtain ⟨g,hg,y,hy,hg'⟩ := signed_fields h t a v seed P z.log hc e he sig hs
+  refine ⟨g,hg,y,hy,?_⟩
+  intro j hj hsame
+  have hlt := missing_depth hu hg hsame
+  refine ⟨hlt,?_⟩
+  rw [hg' j hj,hfield]
+  exact (forward_chain seed (Contest.run h) hj hsame.symm hlt.le).symm
+
+end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
