@@ -1,6 +1,5 @@
-import ShrincsGolfCandidate.Match.SkelParams
+import ShrincsGolfCandidate.Match.NumParam
 import ShrincsGolfCandidate.S2795.Scheme
-import ShrincsGolfCandidate.Match.SearchShape
 
 /-!
 # The matched search (`SkelSearch.lean`)
@@ -22,6 +21,52 @@ namespace ShrincsGolfCandidate.S2769
 open ShrincsGolf OracleComp OracleSpec
 open ShrincsGolfCandidate.S2795.Scheme (hQuery)
 open ShrincsGolfCandidate.Match (disc)
+
+export ShrincsGolfCandidate.S2795 (Node SKIP_K)
+
+/-! Shared leaf groups and search parameters. The executable search is
+independent of the weighted digest and the probability model. -/
+def htN : Nat → Nat | 0 => 512 | 1 => 992 | 2 => 512 | _ => 412
+abbrev L_MAX : Nat := 22
+/-- Top pairs of a tree that the signer offers to the message hash of the leaf above. Tree `l` takes the place of the counter of layer `l + 1`: `CR (l + 1)` of the
+sheet plus 100 (`mT`), which leaves room for a tree that runs out of pairs. The few-time top (kind 4) takes the place of the counter of layer 0:
+`CR 0 + 100` (`mF`). Tree 3 still takes its first pair. -/
+def mTop : Nat → Nat | 0 => 908393 | 1 => 953929 | 2 => 1342794 | 3 => 1 | _ => 647341
+/-! ### Matched trees. Tree kinds 0 to 3: the layers; 4: the few-time top, whose lowest level (round-0 owner roots) depends on the route -/
+
+/-- Equal low bits of two siblings at depth 1, 2, ... Trees 0 to 2 and the few-time top match only 6, 6, 5 and 6 bits at depth 1: their top pairs are offered
+to the message hash above. Tree 4 also matches `mBitTip 4 = 7` bits at the bottom tip-join (`Skel.shape`). -/
+def mBits : Nat → List Nat
+  | 0 => [6, 8, 9, 7, 6, 5, 5] | 1 => [6, 8, 9, 7, 6, 5, 4, 4] | 2 => [6, 9, 9, 7, 6, 5, 5] | 3 => [19, 8, 7, 6, 4, 4, 4] | _ => [6, 9, 9, 4, 4]
+/-- Matched bits at the bottom tip-join (`m = 0` in `shape`): 7 on Tree 4 (few-time top), 0 on HT Trees 0..3. -/
+def mBitTip : Nat → Nat | 4 => 7 | _ => 0
+/-- List caps at depth 1, 2, ...; the few-time tops with 16 and 32 owners use the first caps. A search in trees 0 to 2 may fail, so their lists are short. -/
+def mCaps : Nat → List Nat
+  | 0 => [7668, 1473, 966, 404, 201, 112, 92] | 1 => [7860, 1495, 979, 411, 206, 116, 72, 63] | 2 => [9318, 2294, 1193, 450, 216, 120, 99] | 3 => [7183, 1492, 543, 274, 134, 115, 112] | _ => [6477, 1915, 1083, 156, 75]
+/-- Nonce ranges. The hypertree nonce sits in the 7-bit `step` field. Trees 0 to 2: the least `R` with `R * R` at least the tip-join caps (`jt_zero_tw`). -/
+def mNonce : Nat → Nat | 0 => 10 | 1 => 9 | 2 => 10 | 3 => 12 | _ => 422
+/-- Hypertree nonces stay below 128 (step field); the few-time top's below 512 (in `idx1`). -/
+theorem mNonce_lt : ∀ t < 4, mNonce t < 128 := by decide
+theorem mNonce_lt4 : mNonce 4 < 512 := by decide
+
+/-- Low bits that two siblings at depth `d` share, if they are not nonce nodes. -/
+def mBit (t d : Nat) : Nat := (mBits t).getD (d - 1) 0
+def mCap (t d : Nat) : Nat := (mCaps t).getD (d - 1) 1
+abbrev HI_A : Nat := 135
+def merkleNodeOf (ans : BitVec 256) : Node :=
+  BitVec.ofNat 129 ((ans.extractLsb' 0 120).toNat + ((ans.extractLsb' 128 64).toNat % HI_A) * 2 ^ 120)
+abbrev P_F : Nat := 135 * 2 ^ 121 - 7
+def grpLeaves (l g : Nat) : Nat := min 12 (htN l - 12 * g)
+def grpCalls (l g : Nat) : Nat := grpLeaves l g + 1
+def grpCoefs (l g : Nat) : Nat := 2 * grpLeaves l g + 1
+def nGrps (l : Nat) : Nat := (htN l + 11) / 12
+def coefsOf : Nat → Nat → List Nat
+  | 0, _ => []
+  | n + 1, X => X % P_F :: coefsOf n (X / P_F)
+def polyAt (x : Nat) : List Nat → Nat
+  | [] => 0
+  | c :: cs => (c + x * polyAt x cs) % P_F
+def startOf (coefs : List Nat) (lf ch : Nat) : Node := BitVec.ofNat 129 (polyAt (L_MAX * (lf % 12) + ch + 1) coefs)
 
 inductive Tr
   | tip (r : Nat)

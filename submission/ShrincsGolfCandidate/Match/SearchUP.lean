@@ -1,3 +1,5 @@
+import ShrincsGolfCandidate.Match.SkelParams
+import ShrincsGolfCandidate.Match.SearchShape
 import ShrincsGolfCandidate.Match.SkelSearch
 
 section E1SearchP

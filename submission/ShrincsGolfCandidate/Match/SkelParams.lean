@@ -1,3 +1,4 @@
+import ShrincsGolfCandidate.Match.SkelSearch
 import ShrincsGolfCandidate.S2795.Wire
 import ShrincsGolfCandidate.S2795.FracCodec
 import ShrincsGolfCandidate.Match.CodeWBase
@@ -5,15 +6,15 @@ import ShrincsGolfCandidate.Match.CodeWBase
 /-!
 # Parameters of S = 2,756: matched siblings, folded leaf, weighted middle words (255 ranks), no counter sent (`SkelParams.lean`)
 
-Every number of the design. Source: `Next60Num.lean`. `SkelNum.lean` and `CovLoad.lean` compare them with the sheet of `NumParam.lean`. Names are those of `S2795/Params.lean`, `Layers.lean` and `Starts.lean`, so that 2,790 proofs port by copying; the
+The grouped PRF, Merkle reduction and matched-tree parameters are shared in SkelSearch. Source: `Next60Num.lean`. `SkelNum.lean` and `CovLoad.lean` compare them with the sheet of `NumParam.lean`. Names are those of `S2795/Params.lean`, `Layers.lean` and `Starts.lean`, so that 2,790 proofs port by copying; the
 few-time codes are those of `CodeWBase.lean` (middle rounds: 255 ranks of weighted words), the query framing is that of `Wire.lean`. Nothing here is imported by a heavy table.
 -/
 
 namespace ShrincsGolfCandidate.S2769
 
 open ShrincsGolf
-export ShrincsGolfCandidate.S2795 (R_BITS RVal Node M_FTS REJ_CAP nodeLo0 nodeLo1 nodeHiBit seedNode rOfAns rAt skPrfOf skSeedOf
-  SKIP_K START_MAX WOTS_LEAF_BLOCKS TAG_CIRCUIT TAG_PRF TAG_PRF_MSG TAG_H_MSG TAG_H_WOTS KIND_H_HT KIND_BGS_NODE KIND_BGS_MERKLE LIFETIME EARLY_CAP)
+export ShrincsGolfCandidate.S2795 (R_BITS RVal M_FTS REJ_CAP nodeLo0 nodeLo1 nodeHiBit seedNode rOfAns rAt skPrfOf skSeedOf
+  START_MAX WOTS_LEAF_BLOCKS TAG_CIRCUIT TAG_PRF TAG_PRF_MSG TAG_H_MSG TAG_H_WOTS KIND_H_HT KIND_BGS_NODE KIND_BGS_MERKLE LIFETIME EARLY_CAP)
 -- The few-time code with weighted middle words: `Choice` has 255 ranks in rounds 2 to 13 (`CodeW.card_choice`).
 export ShrincsGolfCandidate.CodeW (ROUNDS roundL caps cap roundE roundN digitsOf nOwners child Choice owner Choice.leaf Choice.digits)
 
@@ -22,7 +23,6 @@ abbrev S_BYTES : Nat := 2756
 /-! ### Trees and one-time codes, layer 0 at the bottom -/
 
 /-- Leaves, deep leaves, height, first address bit. Four divides the deep and the shallow leaves. -/
-def htN : Nat → Nat | 0 => 512 | 1 => 992 | 2 => 512 | _ => 412
 def htDeep : Nat → Nat | 0 => 512 | 1 => 960 | 2 => 512 | _ => 312
 def htHeight : Nat → Nat | 1 => 10 | _ => 9
 def htBitOffset : Nat → Nat | 0 => 0 | 1 => 9 | 2 => 19 | _ => 28
@@ -31,7 +31,6 @@ def htBitOffset : Nat → Nat | 0 => 0 | 1 => 9 | 2 => 19 | _ => 28
 def htL : Nat → Nat | 0 => 21 | 1 => 22 | 2 => 21 | _ => 22
 def htW : Nat → Nat | 0 => 54 | 1 => 43 | 2 => 54 | _ => 43
 def htV : Nat → Nat | 0 => 441 | 1 => 397 | 2 => 441 | _ => 397
-abbrev L_MAX : Nat := 22
 def htLeft (l : Nat) : Nat := (htL l + 1) / 2
 def htRight (l : Nat) : Nat := htL l / 2
 
@@ -43,40 +42,14 @@ def htCarryT : Nat → Nat | 0 => 48784 | 1 => 56181 | 2 => 48784 | _ => 56181
 /-- Counter caps; a leaf has no hit with probability at most `2^-htB l`. **No layer sends a counter**: it is always 0, a digit of radix 1.
 The signer tries other top pairs of the tree below instead, at most `mTop` of them. -/
 def htMaxCtr : Nat → Nat | _ => 1
-/-- Top pairs of a tree that the signer offers to the message hash of the leaf above. Tree `l` takes the place of the counter of layer `l + 1`: `CR (l + 1)` of the
-sheet plus 100 (`mT`), which leaves room for a tree that runs out of pairs. The few-time top (kind 4) takes the place of the counter of layer 0:
-`CR 0 + 100` (`mF`). Tree 3 still takes its first pair. -/
-def mTop : Nat → Nat | 0 => 908393 | 1 => 953929 | 2 => 1342794 | 3 => 1 | _ => 647341
 def htB : Nat → Nat | 0 => 19 | 1 => 23 | 2 => 28 | _ => 34
 def failStrong : Nat → Nat | 0 => 614408 | 1 => 83 | 2 => 3 | _ => 1
 def failWeak : Nat → Nat | 0 => 614408 | 1 => 146 | 2 => 13 | _ => 6
 /-- `floor (2^24 / HI_A)`. -/
 abbrev K_HIT_144 : Nat := 124275
 
-/-! ### Matched trees. Tree kinds 0 to 3: the layers; 4: the few-time top, whose lowest level (round-0 owner roots) depends on the route -/
+/-! ### Node radices: chains `135*2^121`, guard step 1 `143*2^121`, Merkle nodes `135*2^120`. Nothing is hashed twice. -/
 
-/-- Equal low bits of two siblings at depth 1, 2, ... Trees 0 to 2 and the few-time top match only 6, 6, 5 and 6 bits at depth 1: their top pairs are offered
-to the message hash above. Tree 4 also matches `mBitTip 4 = 7` bits at the bottom tip-join (`Skel.shape`). -/
-def mBits : Nat → List Nat
-  | 0 => [6, 8, 9, 7, 6, 5, 5] | 1 => [6, 8, 9, 7, 6, 5, 4, 4] | 2 => [6, 9, 9, 7, 6, 5, 5] | 3 => [19, 8, 7, 6, 4, 4, 4] | _ => [6, 9, 9, 4, 4]
-/-- Matched bits at the bottom tip-join (`m = 0` in `shape`): 7 on Tree 4 (few-time top), 0 on HT Trees 0..3. -/
-def mBitTip : Nat → Nat | 4 => 7 | _ => 0
-/-- List caps at depth 1, 2, ...; the few-time tops with 16 and 32 owners use the first caps. A search in trees 0 to 2 may fail, so their lists are short. -/
-def mCaps : Nat → List Nat
-  | 0 => [7668, 1473, 966, 404, 201, 112, 92] | 1 => [7860, 1495, 979, 411, 206, 116, 72, 63] | 2 => [9318, 2294, 1193, 450, 216, 120, 99] | 3 => [7183, 1492, 543, 274, 134, 115, 112] | _ => [6477, 1915, 1083, 156, 75]
-/-- Nonce ranges. The hypertree nonce sits in the 7-bit `step` field. Trees 0 to 2: the least `R` with `R * R` at least the tip-join caps (`jt_zero_tw`). -/
-def mNonce : Nat → Nat | 0 => 10 | 1 => 9 | 2 => 10 | 3 => 12 | _ => 422
-/-- Hypertree nonces stay below 128 (step field); the few-time top's below 512 (in `idx1`). -/
-theorem mNonce_lt : ∀ t < 4, mNonce t < 128 := by decide
-theorem mNonce_lt4 : mNonce 4 < 512 := by decide
-
-/-- Low bits that two siblings at depth `d` share, if they are not nonce nodes. -/
-def mBit (t d : Nat) : Nat := (mBits t).getD (d - 1) 0
-def mCap (t d : Nat) : Nat := (mCaps t).getD (d - 1) 1
-
-/-! ### Node radices: chains `138*2^121`, guard step 1 `150*2^121`, Merkle nodes `138*2^120`. Nothing is hashed twice. -/
-
-abbrev HI_A : Nat := 135
 abbrev HI_1 : Nat := 143
 abbrev MERKLE_RADIX : Nat := HI_A * 2 ^ 120
 abbrev CHAIN_RADIX : Nat := HI_A * 2 ^ 121
@@ -92,9 +65,6 @@ def chainNodeOf (ans : BitVec 256) : Node :=
   BitVec.ofNat 129 ((ans.extractLsb' 0 121).toNat + ((ans.extractLsb' 128 64).toNat % HI_A) * 2 ^ 121)
 def step1NodeOf (ans : BitVec 256) : Node :=
   BitVec.ofNat 129 ((ans.extractLsb' 0 121).toNat + ((ans.extractLsb' 128 64).toNat % HI_1) * 2 ^ 121)
-def merkleNodeOf (ans : BitVec 256) : Node :=
-  BitVec.ofNat 129 ((ans.extractLsb' 0 120).toNat + ((ans.extractLsb' 128 64).toNat % HI_A) * 2 ^ 120)
-
 /-! ### Shared few-time merges (rounds 2 to 13)
 
 In the middle rounds a round-`(r + 1)` owner `t` (a *child*) has eight incoming edges: owner `t / 8 + 64 * j` of round `r`, leaf `t % 8`, for the
@@ -229,12 +199,6 @@ theorem inLeaf_leafNodeOf (l : Nat) (ans : BitVec 256) : InLeaf l (leafNodeOf l 
 
 /-! ### Chain starts: one polynomial over a prime field for up to twelve adjacent leaves. -/
 
-abbrev P_F : Nat := 135 * 2 ^ 121 - 7
-def grpLeaves (l g : Nat) : Nat := min 12 (htN l - 12 * g)
-def grpCalls (l g : Nat) : Nat := grpLeaves l g + 1
-def grpCoefs (l g : Nat) : Nat := 2 * grpLeaves l g + 1
-def nGrps (l : Nat) : Nat := (htN l + 11) / 12
-
 def prf (n : Nat) : Nat := n / 12 * 13 + if n % 12 = 0 then 0 else n % 12 + 1
 
 theorem prf_count : ∀ l < 4, (∑ g ∈ Finset.range (nGrps l), grpCalls l g) = prf (htN l) := by
@@ -246,14 +210,6 @@ theorem grp_bias (l g : Nat) :
     P_F ^ grpCoefs l g * 2 ^ 126 ≤ 2 ^ (256 * grpCalls l g) := by
   have h : ∀ m ≤ 12, P_F ^ (2 * m + 1) * 2 ^ 126 ≤ 2 ^ (256 * (m + 1)) := by decide +kernel
   exact h (grpLeaves l g) (Nat.min_le_left _ _)
-
-def coefsOf : Nat → Nat → List Nat
-  | 0, _ => []
-  | n + 1, X => X % P_F :: coefsOf n (X / P_F)
-def polyAt (x : Nat) : List Nat → Nat
-  | [] => 0
-  | c :: cs => (c + x * polyAt x cs) % P_F
-def startOf (coefs : List Nat) (lf ch : Nat) : Node := BitVec.ofNat 129 (polyAt (L_MAX * (lf % 12) + ch + 1) coefs)
 
 /-! ### Message digest: 81 raw bits and fields of 50, 62 and 63 bits (`CodeW.Dig.p60`); the second and the third hold six middle ranks below 255 each -/
 

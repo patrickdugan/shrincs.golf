@@ -39,6 +39,18 @@ def up (c : Ctx) (p : Pos) (l : Nat) : Ctx where
 def atLeaf (p : Pos) (l i : Nat) : Pos :=
   ⟨((HT.tree p l * N l + i) * HT.span l) % positions, Nat.mod_lt _ (by decide)⟩
 
+theorem atLeaf_spec (p : Pos) (l i : Nat) (hl : l < 4) (hi : i < N l) :
+    HT.leaf (atLeaf p l i) l = i ∧ HT.tree (atLeaf p l i) l = HT.tree p l := by
+  have hs := (HT.span_mul l hl).1
+  have hn := (HT.span_mul l hl).2.1
+  have hv : (atLeaf p l i).val / HT.span l = HT.tree p l * N l + i := by
+    simp only [atLeaf, Nat.mod_eq_of_lt (HT.span_bound p l i hl hi), Nat.mul_div_cancel _ hs]
+  constructor
+  · rw [HT.leaf, hv, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hi]
+  · conv => lhs; unfold HT.tree
+    rw [HT.span, ← Nat.div_div_eq_div_mul, hv, Nat.mul_comm, Nat.mul_add_div hn,
+      Nat.div_eq_of_lt hi, Nat.add_zero]
+
 def coeffsM (seed : Seed) (p : Pos) (l g : Nat) : OracleComp HashSpec (List Nat) := do
   let xs ← seqM (fun k => ask (HT.block 9 l (HT.tree p l) g k 0 0 (seed.setWidth 129) 0 0))
     (grpCalls l g) 0
@@ -269,5 +281,29 @@ def signIdeal (sk : SecretKey) (msg : Message) : OracleComp HashSpec (Option Sig
     let a ← ask (saltBlock (skPrfOf sk) msg)
     let r := low (2^SALT_BITS) a.toNat
     signLoopM seed msg t r (2^CAP_POW) REJ_CAP [] []
+
+
+/-! All three ideal programs use the contest input and output types. -/
+abbrev sizes : Sizes := ⟨SZ⟩
+
+def idealProgram : (p : Program) → Input sizes p → OracleComp HashSpec (Option (Output sizes p))
+  | .keygen, sk => some <$> keygenIdeal sk
+  | .sign, (sk,msg) => signIdeal sk msg
+  | .verify, (msg,pk,sig) => (fun ok => if ok then some () else none) <$> verifyIdeal pk msg sig
+
+open ShrincsGolfCandidate.S2795.Scheme (compBlocks compBlocks_bind compBlocks_pure)
+attribute [local irreducible] verifyIdeal keygenIdeal signIdeal
+
+private theorem map_cost (h : Hash) {α β : Type} (g : α → β) (x : OracleComp HashSpec α) :
+    compBlocks h (g <$> x) = compBlocks h x := by
+  rw [map_eq_bind_pure_comp, compBlocks_bind]
+  simp only [Function.comp_apply, compBlocks_pure, Nat.add_zero]
+
+theorem verify_comps_le_limit (h : Hash) (input : Input sizes .verify) :
+    VERIFICATION_COMPRESSIONS_PER_BYTE_DENOMINATOR * compBlocks h (idealProgram .verify input) ≤
+    VERIFICATION_COMPRESSIONS_PER_BYTE_NUMERATOR * sizes.signature := by
+  obtain ⟨msg,pk,sig⟩ := input
+  rw [idealProgram, map_cost]
+  exact verify_comps_limit h pk msg sig
 
 end ShrincsGolfCandidate.Match.Tapered.Contest

@@ -661,4 +661,67 @@ theorem verify_ideal_charge (pk : BitVec 128) (msg : BitVec 256) (s : Sig) :
     exact Nat.add_le_add_left (u.digest_charge _ _ _) _
 
 end Run
+
+namespace HT
+
+theorem span_top : span 4 = positions := by decide
+
+theorem tree_top (p : Pos) : tree p 3 = 0 := by
+  change p.val / span 4 = 0
+  rw [span_top, Nat.div_eq_of_lt p.isLt]
+
+theorem span_mul (l : Nat) (hl : l < 4) : 0 < span l ∧ 0 < N l ∧ span (l+1) ∣ positions := by
+  have h : ∀ i : Fin 4, 0 < span i.val ∧ 0 < N i.val ∧ span (i.val+1) ∣ positions := by
+    decide +kernel
+  exact h ⟨l,hl⟩
+
+theorem span_bound (p : Pos) (l i : Nat) (hl : l < 4) (hi : i < N l) :
+    (tree p l * N l + i) * span l < positions := by
+  obtain ⟨hs,hn,h⟩ := span_mul l hl
+  have ht : tree p l < positions / span (l+1) := by
+    apply Nat.div_lt_of_lt_mul
+    rw [Nat.mul_div_cancel' h]
+    exact p.isLt
+  have hu : tree p l * N l + i < positions / span (l+1) * N l := by
+    have h' := Nat.mul_le_mul_right (N l) ht
+    rw [Nat.succ_mul] at h'
+    omega
+  have hv := Nat.mul_lt_mul_of_pos_right hu hs
+  rw [Nat.mul_assoc, Nat.mul_comm (N l), show span l * N l = span (l+1) by rw [span], Nat.div_mul_cancel h] at hv
+  exact hv
+
+theorem auth0_capacity (l : Nat) (hl : l < 4) :
+    0 < CT l ∧ merkleRadix ≤ CT l * authRadix l := by
+  have h : ∀ i : Fin 4, 0 < CT i.val ∧ merkleRadix ≤ CT i.val * authRadix i.val := by
+    decide +kernel
+  exact h ⟨l,hl⟩
+
+theorem rem0_fits (l : Nat) (hl : l < 4) (x : Node) (hx : x.toNat < merkleRadix) :
+    x.toNat / CT l < authRadix l :=
+  Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le hx (auth0_capacity l hl).2)
+
+theorem rem0_restore (s : HTFields) (l : Nat) (x : Node) (hx : x.toNat < merkleRadix)
+    (hs : rem0 s l = x.toNat / CT l) :
+    joinLeaf s l (x.toNat % CT l) = some x := by
+  simp only [joinLeaf, hs, Nat.mul_comm (x.toNat / CT l), Nat.div_add_mod,
+    if_pos hx, node_roundtrip]
+
+theorem top_fits (x : Node) (hx : x.toNat < merkleRadix) :
+    x.toNat / 2^19 / HMSG_T < THI * 2^TLO := by
+  unfold merkleRadix A at hx
+  unfold HMSG_T THI TLO
+  omega
+
+theorem top_restore (x y : Node) (h : x.toNat % 2^19 = y.toNat % 2^19) :
+    topSibling (x.toNat / 2^19) y = x := by
+  rw [topSibling, ← h, Nat.mul_comm _ (2^19), Nat.div_add_mod, node_roundtrip]
+
+theorem top_join (s : HTFields) (x : Node) (c : Carry)
+    (hx : x.toNat < merkleRadix) (hs : s.2.2.1.val = x.toNat / 2^19 / HMSG_T)
+    (hc : c.val = x.toNat / 2^19 % HMSG_T) :
+    joinTop s c = some (x.toNat / 2^19) := by
+  have h := Nat.lt_of_le_of_lt (Nat.div_mul_le_self x.toNat (2^19)) hx
+  simp only [joinTop, hs, hc, Nat.mul_comm _ HMSG_T, Nat.div_add_mod, if_pos h]
+
+end HT
 end ShrincsGolfCandidate.Match.Tapered
