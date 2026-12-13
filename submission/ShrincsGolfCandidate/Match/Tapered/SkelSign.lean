@@ -224,24 +224,65 @@ def packHT (p : Pos) (a b c d : OpenLayer) : HTFields :=
    fun i => low A ((path.getD i.val 0).toNat / 2^120),
    low (2^streamBits) (streamOf p path) (Nat.two_pow_pos _))
 
+/-- The sibling and its PRF coefficients are needed before we have
+the word for this layer. Save both for the subsequent tree search. -/
+structure Saved where
+  co : List Nat
+  leaf : Leaf
+
+def sibIndex (p : Pos) (l : Nat) := HT.leaf p l ^^^ 1
+
+def saveM (seed : Seed) (p : Pos) (l : Nat) : OracleComp HashSpec Saved := do
+  let i := sibIndex p l
+  let co ← coeffsM seed p l (i / 12)
+  let x ← buildLeafM (atLeaf p l i) l co []
+  pure ⟨co,x⟩
+
+def remainingM (seed : Seed) (p : Pos) (l : Nat) (ds : List Nat) (s : Saved) :
+    OracleComp HashSpec (List Leaf) := do
+  let groups ← seqM (fun g => do
+    let co ← (if sibIndex p l / 12 = g then pure s.co else coeffsM seed p l g)
+    seqM (fun j => do
+      let i := 12*g+j
+      if sibIndex p l = i then pure s.leaf else
+        buildLeafM (atLeaf p l i) l co (if i = HT.leaf p l then ds else []))
+      (grpLeaves l g) 0) (nGrps l) 0
+  pure groups.flatten
+
+def cachedTreeM (seed : Seed) (p : Pos) (l : Nat) (s : Saved) (ds : List Nat) (above : Node) :
+    OracleComp HashSpec (Option (OpenLayer × List Nat)) := do
+  let leaves ← remainingM seed p l ds s
+  let ctx := context p l (leaves.map Leaf.node)
+  let t := above.toNat % CT (l+1)
+  let pair ← fullU (up ctx p l) (judge (l+1) t) (treeShape l) (ht l)
+  match pair with
+  | none => pure none
+  | some q =>
+    let ans ← ask (HT.wordBlock p (l+1) 0 (nodes q))
+    let i := HT.leaf p l
+    let path := topPath p l q
+    let o := OpenLayer.mk (leaves.getD (i ^^^ 1) default).node path.1 path.2
+      ((leaves.getD i default).chains.map Chain.cut)
+    pure (some (o,(hit (l+1) t ans).getD []))
+
 def attemptM (seed : Seed) (t : Top) (n : Nonce) (d : Digest) :
     OracleComp HashSpec (Nat ⊕ Sig) := do
   let p := d.1
-  let s0 ← siblingM seed t p 0
+  let s0 ← saveM seed p 0
   let f ← ftsSignM ask d.route seed
-  match ← counterM p s0 f.roots with
+  match ← counterM p s0.leaf.node f.roots with
   | none => pure (.inl 0)
   | some (ctr,ds) =>
-    let s1 ← siblingM seed t p 1
-    match ← signTreeM seed p 0 ds s1 with
+    let s1 ← saveM seed p 1
+    match ← cachedTreeM seed p 0 s0 ds s1.leaf.node with
     | none => pure (.inl 1)
     | some (a,u) =>
-      let s2 ← siblingM seed t p 2
-      match ← signTreeM seed p 1 u s2 with
+      let s2 ← saveM seed p 2
+      match ← cachedTreeM seed p 1 s1 u s2.leaf.node with
       | none => pure (.inl 2)
       | some (b,v) =>
         let s3 ← siblingM seed t p 3
-        match ← signTreeM seed p 2 v s3 with
+        match ← cachedTreeM seed p 2 s2 v s3 with
         | none => pure (.inl 3)
         | some (c,z) =>
           let o ← openTopM t p z
@@ -2198,10 +2239,57 @@ theorem verify_payload (t : Top) (msg : Message) (n : Nonce) (d : Digest)
 end VerifyFour
 
 
+section SavedLeaf
+open ShrincsGolfCandidate.S2795.Scheme (eval_seqM)
+variable (h : Hash) (seed : Seed) (p : Pos) (l : Nat)
+
+theorem saved_node (t : Top) (hl : l < 3) :
+    (evalWithAnswerFn h (saveM seed p l)).leaf.node = evalWithAnswerFn h (siblingM seed t p l) := by
+  simp only [saveM, siblingM, if_neg (Nat.ne_of_lt hl), sibIndex, evalWithAnswerFn_bind,
+    evalWithAnswerFn_pure]
+
+theorem remaining_eval (ds : List Nat) :
+    evalWithAnswerFn h (remainingM seed p l ds (evalWithAnswerFn h (saveM seed p l))) =
+    evalWithAnswerFn h (leavesM seed p l ds) := by
+  have hne : sibIndex p l ≠ HT.leaf p l := by
+    intro e
+    have e' : (HT.leaf p l ^^^ 1) % 2 = HT.leaf p l % 2 := congrArg (· % 2) e
+    have hm : (HT.leaf p l ^^^ 1) % 2 = (HT.leaf p l % 2) ^^^ 1 :=
+      Nat.xor_mod_two_pow (a := HT.leaf p l) (b := 1) (n := 1)
+    rw [hm] at e'
+    rcases Nat.mod_two_eq_zero_or_one (HT.leaf p l) with r | r <;> rw [r] at e' <;> contradiction
+  simp only [remainingM, leavesM, evalWithAnswerFn_bind, eval_seqM, evalWithAnswerFn_pure, ← List.range_eq_range']
+  congr 1
+  refine List.map_congr_left fun g _ => ?_
+  have hc : evalWithAnswerFn h (if sibIndex p l / 12 = g then
+      pure (evalWithAnswerFn h (saveM seed p l)).co else coeffsM seed p l g) =
+      evalWithAnswerFn h (coeffsM seed p l g) := by
+    split
+    · rename_i he
+      subst g
+      simp only [saveM, evalWithAnswerFn_bind, evalWithAnswerFn_pure]
+    · rfl
+  rw [hc]
+  refine List.map_congr_left fun j hj => ?_
+  have hj' := List.mem_range.mp hj
+  split
+  · rename_i hi
+    have hg : sibIndex p l / 12 = g := by unfold grpLeaves at hj'; omega
+    rw [← hi, if_neg hne]
+    simp only [saveM, evalWithAnswerFn_bind, evalWithAnswerFn_pure, hg]
+  · rfl
+
+theorem cached_eval (ds : List Nat) (above : Node) :
+    evalWithAnswerFn h (cachedTreeM seed p l (evalWithAnswerFn h (saveM seed p l)) ds above) =
+    evalWithAnswerFn h (signTreeM seed p l ds above) := by
+  simp only [cachedTreeM, signTreeM, evalWithAnswerFn_bind, remaining_eval]
+
+end SavedLeaf
+
 section Attempt
 open ShrincsGolfCandidate.S2795.Scheme (evalWithAnswerFn_hQuery)
 open HT (rootM)
-attribute [local irreducible] attemptM signTreeM ftsSignM openTopM counterM siblingM
+attribute [local irreducible] attemptM cachedTreeM saveM signTreeM ftsSignM openTopM counterM siblingM
   HT.rootM encode signLoopM
 variable (h : Hash) (seed : Seed) (msg : Message) (t : Top)
 
@@ -2212,6 +2300,7 @@ theorem attempt_verified (ht : TopOK h seed t) (n : Nonce) (d : Digest)
     (sig : Sig) (e : evalWithAnswerFn h (attemptM seed t n d) = .inr sig) :
     evalWithAnswerFn h (verifyIdeal (rootPK h t) msg sig) = true := by
   rw [attemptM, evalWithAnswerFn_bind, evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  rw [saved_node h seed d.1 0 t (by decide)] at e
   generalize hx : evalWithAnswerFn h (counterM ..) = x at e
   rcases x with _|⟨ctr,ds⟩
   · cases e
@@ -2221,18 +2310,21 @@ theorem attempt_verified (ht : TopOK h seed t) (n : Nonce) (d : Digest)
     ⟨hvalid,hword⟩
   dsimp only at e
   rw [evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  rw [cached_eval, saved_node h seed d.1 1 t (by decide)] at e
   generalize ha : evalWithAnswerFn h (signTreeM ..) = a at e
   rcases a with _|⟨a,u⟩
   · cases e
   obtain ⟨qa,wa,hb0⟩ := sign_step h seed d.1 ht (by decide) ctr hw ha
   dsimp only at e
   rw [evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  rw [cached_eval, saved_node h seed d.1 2 t (by decide)] at e
   generalize hb : evalWithAnswerFn h (signTreeM ..) = b at e
   rcases b with _|⟨b,v⟩
   · cases e
   obtain ⟨qb,wb,hc0⟩ := sign_step h seed d.1 ht (by decide) ctr hb0 hb
   dsimp only at e
   rw [evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  rw [cached_eval] at e
   generalize hc : evalWithAnswerFn h (signTreeM ..) = c at e
   rcases c with _|⟨c,z⟩
   · cases e

@@ -1118,3 +1118,164 @@ theorem counter_failure (p : Pos) (sib : Node) (roots : Node × Node)
     (CR 0) 0 SKIP_K (Nat.zero_add _).le ch (fun i _ hi => hfresh i hi)).trans (combined (by decide))
 
 end ShrincsGolfCandidate.Match.Tapered.Contest.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Contest
+open ShrincsGolf OracleComp
+open ShrincsGolfCandidate.S2795.Scheme (compBlocks compBlocks_bind compBlocks_pure compBlocks_seqM seqM)
+open ShrincsGolfCandidate.S2769 (grpCalls grpLeaves nGrps fullU)
+set_option Elab.async false
+set_option maxRecDepth 100000
+set_option maxHeartbeats 800000
+
+section SavedCosts
+open scoped BigOperators
+open ShrincsGolfCandidate.S2769.BudU (grp_sum)
+
+def leafBill (l : Nat) := L l * (w l - 1) + 1
+def savedBill (p : Pos) (l : Nat) := grpCalls l (sibIndex p l / 12) + leafBill l
+
+theorem saved_cost (h : Hash) (seed : Seed) (p : Pos) (l : Nat) :
+    compBlocks h (saveM seed p l) = savedBill p l := by
+  simp only [saveM, compBlocks_bind, coeffs_cost, buildLeaf_cost h _ _ _ _ (empty_digits _),
+    compBlocks_pure, Nat.add_zero, savedBill, leafBill]
+
+theorem saved_bound (p : Pos) (l : Nat) :
+    savedBill p l ≤ L l * (w l - 1) + 1 + 13 := by
+  unfold savedBill grpCalls grpLeaves leafBill
+  omega
+
+theorem sib_lt (p : Pos) {l : Nat} (hl : l < 4) : sibIndex p l < S2769.htN l := by
+  have h := Path.leaf_lt p l
+  have hN : N l = S2769.htN l ∧ N l % 2 = 0 := by interval_cases l <;> decide
+  have hxor : ∀ i n : ℕ, n % 2 = 0 → i < n → i ^^^ 1 < n := by
+    intro i n he hi
+    have hd : (i ^^^ 1) / 2 = i / 2 := by simpa using Nat.xor_div_two (a := i) (b := 1)
+    omega
+  rw [← hN.1]
+  exact hxor _ _ hN.2 h
+
+/-- Exact conservation of calls, even when the sibling lies in a short
+last group. Each coefficient block and each leaf is paid for once. -/
+theorem remaining_cost (h : Hash) (seed : Seed) (p : Pos) {l : Nat} (hl : l < 3)
+    (ds : List Nat) (hd : DigitsLt l ds) (s : Saved) :
+    compBlocks h (remainingM seed p l ds s) + savedBill p l =
+      N l * (L l * (w l - 1) + 1) + prfCalls (N l) := by
+  have hp := sib_lt p (l := l) (by omega)
+  have e : savedBill p l = ∑ g ∈ Finset.range (nGrps l),
+      if sibIndex p l / 12 = g then grpCalls l g + leafBill l else 0 := by
+    rw [Finset.sum_ite_eq, if_pos (Finset.mem_range.mpr (by unfold nGrps; omega))]
+    rfl
+  have hsum : (∑ g ∈ Finset.range (nGrps l), (grpCalls l g + grpLeaves l g * leafBill l)) =
+      N l * (L l * (w l - 1) + 1) + prfCalls (N l) := by
+    interval_cases l <;> decide +kernel
+  rw [← hsum, remainingM, compBlocks_bind, compBlocks_pure, compBlocks_seqM, Nat.add_zero, e,
+    ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun g _ => ?_
+  rw [Nat.zero_add, ← grp_sum (g := g) (C := leafBill l) hp]
+  have e2 (co : List Nat) :
+      compBlocks h (seqM (fun j =>
+        if sibIndex p l = 12*g+j then pure s.leaf else
+          buildLeafM (atLeaf p l (12*g+j)) l co (if 12*g+j = HT.leaf p l then ds else []))
+        (grpLeaves l g) 0) =
+      ∑ j ∈ Finset.range (grpLeaves l g), if sibIndex p l = 12*g+j then 0 else leafBill l := by
+    rw [compBlocks_seqM]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [Nat.zero_add]
+    split
+    · rfl
+    · apply buildLeaf_cost
+      split
+      · exact hd
+      · exact empty_digits _
+  rw [compBlocks_bind, e2]
+  split
+  · rw [compBlocks_pure]; omega
+  · rw [coeffs_cost]; omega
+
+end SavedCosts
+
+namespace Budget
+open ShrincsGolfCandidate.S2795.Budgets (OnlyQueries onlyQueries_bind onlyQueries_pure
+  zSign one_le_zSign V_map V_bind_le V_of_compBlocks_le roRun_preserves_fresh RCache)
+open ShrincsGolfCandidate.S2769.BudU (pl_seq)
+open ShrincsGolfCandidate.S2769.Bud (askU)
+open scoped ENNReal
+local notation "Moment" => ShrincsGolfCandidate.S2795.Budgets.V
+
+theorem save_plain (seed : Seed) (p : Pos) (l : Nat) :
+    OnlyQueries Plain (saveM seed p l) := by
+  rw [saveM]
+  exact onlyQueries_bind (coeffs_plain ..) fun _ =>
+    onlyQueries_bind (build_plain ..) fun _ => onlyQueries_pure _ _
+
+theorem remaining_plain (seed : Seed) (p : Pos) (l : Nat) (ds : List Nat) (s : Saved) :
+    OnlyQueries Plain (remainingM seed p l ds s) := by
+  rw [remainingM]
+  refine onlyQueries_bind (pl_seq (fun _ => ?_) _ _) (fun _ => onlyQueries_pure _ _)
+  refine onlyQueries_bind ?_ (fun _ => pl_seq (fun _ => ?_) _ _)
+  · split
+    · exact onlyQueries_pure _ _
+    · exact coeffs_plain ..
+  · dsimp only
+    split
+    · exact onlyQueries_pure _ _
+    · exact build_plain ..
+
+theorem cached_uses_ask60 (seed : Seed) (p : Pos) (l : ℕ) (s : Saved) (ds : List ℕ) (above : Node) :
+    cachedTreeM seed p l s ds above = (do
+      let leaves ← remainingM seed p l ds s
+      let ctx := context p l (leaves.map Leaf.node)
+      let target := above.toNat % CT (l + 1)
+      (fun
+        | none => none
+        | some (q, a) =>
+          let i := HT.leaf p l
+          let path := topPath p l q
+          let opening := OpenLayer.mk (leaves.getD (i ^^^ 1) default).node path.1 path.2
+            ((leaves.getD i default).chains.map Chain.cut)
+          some (opening, (hit (l + 1) target a).getD [])) <$>
+        askU fullU (up ctx p l) (judge (l + 1) target) (treeShape l) (ht l)) := by
+  unfold cachedTreeM
+  congr 1
+  funext leaves
+  simp only [map_eq_bind_pure_comp, askU, bind_assoc]
+  congr 1
+  funext pair
+  cases pair with
+  | none => simp
+  | some q =>
+    simp [up, ask, nodes, Function.comp_def]
+
+attribute [local irreducible] cachedTreeM remainingM treeShape
+
+/-- The cached attempt pays for one complete leaf set, including the
+sibling built before the word search and all its PRF coefficients. -/
+theorem cached_tree_moment (seed : Seed) (p : Pos) {l : Nat} (hl : l < 3)
+    (s : Saved) (ds : List Nat) (hd : DigitsLt l ds) (above : Node) (ch : RCache)
+    (hf : FreshLayer p l ch) :
+    zSign ^ savedBill p l * Moment zSign (cachedTreeM seed p l s ds above) ch ≤
+      ENNReal.ofReal (SrN (l+1) / 10^10) * zSign ^ (treeBase l + X_cheb4 l) := by
+  let rem := fixedLeaves l - savedBill p l
+  have cost (h : Hash) : compBlocks h (remainingM seed p l ds s) + savedBill p l = fixedLeaves l :=
+    remaining_cost h seed p hl ds hd s
+  have hnum : treeBase l + X_cheb4 l = savedBill p l + rem + Cost.signingCalls l := by
+    have hb : savedBill p l ≤ fixedLeaves l := (Nat.le_add_left _ _).trans (cost (fun _ => 0)).le
+    unfold rem treeBase Cost.signingCalls
+    unfold fixedLeaves at hb ⊢
+    omega
+  rw [cached_uses_ask60, hnum, pow_add, pow_add, ← mul_assoc,
+    mul_comm _ (zSign ^ savedBill p l * zSign ^ rem), mul_assoc, mul_assoc]
+  refine mul_le_mul' le_rfl ((V_bind_le zSign _ _ ch _ ?_).trans
+    (mul_le_mul' (V_of_compBlocks_le zSign one_le_zSign _ rem (fun h => ?_) ch) le_rfl))
+  · intro y hy
+    rw [V_map]
+    refine Cost.contest_ask60 hl p _ above y.2 ?_
+    intro k i n a b
+    exact roRun_preserves_fresh (remaining_plain seed p l ds s) (search_separate p l _ k i n a b)
+      ch (hf k i n a b) _ hy
+  · have := cost h
+    unfold rem
+    omega
+
+end Budget
+end ShrincsGolfCandidate.Match.Tapered.Contest
