@@ -221,10 +221,16 @@ def over80 (weak : Bool) : Nat :=
   if weak then 6822979835337959202443175619252495604712187132014315851534
   else 2527790492000431729954714884243608543264406143088563201758
 
-def priceTotal (weak : Bool) : Nat := if weak then 67565446326 else 61679289418
+/-- Use the load-11 ceiling for loads 9 and 10. This avoids using the
+150-state quotient as evidence for a tighter bound than it proves.
+The original standalone table and its replay above are unchanged. -/
+def activeCaps : List Nat :=
+  (K_uni_ub.set 8 (K_uni_ub.getD 10 0)).set 9 (K_uni_ub.getD 10 0)
+
+def priceTotal (weak : Bool) : Nat := if weak then 69105277350 else 63235009674
 
 def numerator80 (weak : Bool) := (List.range 80).foldl (fun acc i =>
-  acc + (massTable weak).getD i 0 * K_uni_ub.getD i 0) 0
+  acc + (massTable weak).getD i 0 * activeCaps.getD i 0) 0
 
 set_option maxHeartbeats 2500000 in
 theorem tier_arithmetic (weak : Bool) :
@@ -235,13 +241,13 @@ theorem tier_arithmetic (weak : Bool) :
   cases weak <;> decide +kernel
 
 def squareNumerator (b : Bool) := (List.range 80).foldl (fun acc i =>
-  acc + (massTable b).getD i 0 * ((i+1) * K_uni_ub.getD i 0)) 0
+  acc + (massTable b).getD i 0 * ((i+1) * activeCaps.getD i 0)) 0
 
 theorem square_arithmetic (b : Bool) :
     100000000001 ≤ poolSize b ∧
     (squareNumerator b + 2200 * over80 b) * 10^48 ≤
       31 * poolSize b * (2^180 * (2200 * 10^42)) ∧
-    priceTotal b * 10^34 ≤ 4 * (2^127*10^6) := by
+    priceTotal b * 10^35 ≤ 41 * (2^127*10^6) := by
   cases b <;> decide +kernel
 
 end ShrincsGolfCandidate.Match.Tapered.GateC.Renewal

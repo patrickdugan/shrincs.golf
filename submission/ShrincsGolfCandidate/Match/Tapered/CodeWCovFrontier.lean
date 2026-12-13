@@ -1383,7 +1383,7 @@ theorem point_pair (sd : List Digest) (p : Pos) :
   rw [point_mass,pair_probability,div_eq_mul_inv,mul_pow,← Finset.sum_mul_sum,Nat.cast_mul,
     div_eq_mul_inv,ENNReal.inv_pow,sq]
 
-open GateC.Renewal (lamM_num pwM_ub pwW_ub lamM_den lamW_den K_uni_ub expNegW_ub expNegM_ub
+open GateC.Renewal (lamM_num pwM_ub pwW_ub lamM_den lamW_den activeCaps expNegW_ub expNegM_ub
   poolSize expTop massTable expoArg lowerSeries factNat tier_arithmetic numerator80 over80
   priceTotal champ_poisson_weights_certified)
 open S2795.Cen (binom_le expsum_le)
@@ -1614,7 +1614,7 @@ theorem increasing_price (b : Bool) (ha : A.Nonempty) (p : Pos) (hc : poolSize b
   obtain ⟨B,hp,he,h⟩ := thin_threshold b ha p hc lamM_num f hm
   exact h.trans (tape_price b p hp he f hf hu)
 
-noncomputable def rowCap (i : ℕ) := tierFrac (K_uni_ub.getD i 0) (10^42)
+noncomputable def rowCap (i : ℕ) := tierFrac (activeCaps.getD i 0) (10^42)
 
 theorem frac_mult (a b d e : ℕ) :
     tierFrac a d * tierFrac b e = tierFrac (a*b) (d*e) := by
@@ -2125,7 +2125,7 @@ theorem heavy_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
 
 theorem light_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
     (hd : 0 < d) (hr : Rows A) :
-    expectedValue (Hist A ha) (mix A (thinLight d t)) ≤ tierFrac 363 (10^36) := by
+    expectedValue (Hist A ha) (mix A (thinLight d t)) ≤ tierFrac 372 (10^36) := by
   refine le_trans ?_ ((mean_price false ha hc hr).trans
     (frac_order (by positivity) (by positivity) (by decide +kernel)))
   exact expectedValue_mono _ fun sd => by rw [mix_split ha sd d t hd]; exact le_self_add
@@ -2153,7 +2153,7 @@ theorem inflate_light : inflate^(2*32) ≤ 1 + tierFrac 1 (10^6) := by
   apply ENNReal.ofReal_le_ofReal
   norm_num
 
-theorem light_variance {x : ENNReal} (hx : x ≤ tierFrac 363 (10^36)) :
+theorem light_variance {x : ENNReal} (hx : x ≤ tierFrac 372 (10^36)) :
     tierFrac 379 (10^70) + inflate^(2*32) * x^2 ≤ x^2 + tierFrac 38 (10^69) := by
   refine (add_le_add le_rfl (mul_le_mul' inflate_light le_rfl)).trans ?_
   rw [add_mul,one_mul,add_left_comm]
@@ -2214,8 +2214,8 @@ theorem max_price (ha : A.Nonempty) (hc : poolSize false ≤ A.card)
   have he := heavy_mix ha hc d t hr hh
   rw [← frac_real _ (by positivity)] at hl hv he ⊢
   have h := ev_max_le_centred_ofReal (Hist A ha) (cR := queryCharge)
-    (aR := 1/154000) (s := 0) (by norm_num) (by positivity)
-    (by unfold queryCharge; norm_num) (by positivity) (by positivity) le_rfl
+    (aR := 1/154000) (s := 1 / (50 * 2^127)) (by norm_num) (by positivity)
+    (by unfold queryCharge; norm_num) (by positivity) (by positivity) (by positivity)
     (fun sd => Pr[covL sd | liveDraw ha]) (mix A (thinLight d t)) (mix A (thinHeavy d t))
     (fun sd => (mix_split ha sd d t hd).le) hl hv he
   refine le_trans (expectedValue_mono _
@@ -2470,17 +2470,17 @@ theorem mean_of_larger (p : Pos) {i j : ℕ} (h : i ≤ j) (he : rowCap i = rowC
   exact hm.trans hj
 
 def lastLoad (q : ℕ) : ℕ :=
-  if q ≤ 4 then 4 else if q ≤ 8 then 8 else if q ≤ 10 then 10 else if q ≤ 32 then q
+  if q ≤ 4 then 4 else if q ≤ 8 then 8 else if q ≤ 11 then 11 else if q ≤ 32 then q
   else if q ≤ 34 then 34 else if q ≤ 36 then 36 else if q ≤ 40 then 40
   else if q ≤ 48 then 48 else if q ≤ 64 then 64 else 80
 
 def meanLoads : List ℕ :=
-  [4,8,10] ++ List.range' 11 22 ++ [34,36,40,48,64,80]
+  [4,8] ++ List.range' 11 22 ++ [34,36,40,48,64,80]
 
-open GateC.Renewal (K_uni_ub) in
+open GateC.Renewal (activeCaps) in
 theorem last_checked : ∀ i : Fin 80, i.val+1 ≤ lastLoad (i.val+1) ∧
     lastLoad (i.val+1) ∈ meanLoads ∧
-    K_uni_ub.getD i.val 0 = K_uni_ub.getD (lastLoad (i.val+1)-1) 0 := by
+    activeCaps.getD i.val 0 = activeCaps.getD (lastLoad (i.val+1)-1) 0 := by
   decide +kernel
 
 def MeanTable := ∀ q ∈ meanLoads, RowMean origin (q-1)
