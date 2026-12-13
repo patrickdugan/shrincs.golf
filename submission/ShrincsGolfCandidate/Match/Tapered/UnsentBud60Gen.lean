@@ -1279,3 +1279,456 @@ theorem cached_tree_moment (seed : Seed) (p : Pos) {l : Nat} (hl : l < 3)
 
 end Budget
 end ShrincsGolfCandidate.Match.Tapered.Contest
+
+set_option Elab.async false
+set_option maxHeartbeats 800000
+set_option maxRecDepth 100000
+namespace ShrincsGolfCandidate.Match.Tapered.Contest.Offers
+open Finset BigOperators ShrincsGolfCandidate.Match ShrincsGolfCandidate.Match.Shp
+open ShrincsGolfCandidate.Match.Cost
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open ShrincsGolfCandidate.S2769 ShrincsGolfCandidate.S2769.Scheme ShrincsGolfCandidate.S2769.Signer
+open ShrincsGolfCandidate.S2795.Red (asked asked_bind asked_hQuery)
+open ShrincsGolfCandidate.S2795.Scheme (hQuery compBlocks compBlocks_bind compBlocks_pure evalWithAnswerFn_hQuery)
+open ShrincsGolfCandidate.S2795.Budgets
+open scoped ENNReal BigOperators
+
+open ShrincsGolfCandidate.S2795 (SKIP_K)
+
+/-- Exhaust a list of offered inputs. A failed word costs a skip,
+while a miss consumes just one offer. -/
+def lost {ι : Type} (A : Judge) (f : ι → Ans) : List ι → Nat → Bool
+  | [], _ => true
+  | i :: is, j =>
+    if A (f i) then false else if A.stop j (f i) then true else lost A f is (A.left j (f i))
+
+section
+variable {ι : Type} [Fintype ι] [DecidableEq ι]
+private theorem ex_coord {V : Type} [Fintype V] [Nonempty V] (i : ι) (φ : V → ℝ) (H : (ι → V) → ℝ) (hH : ∀ f v, H (Function.update f i v) = H f) : 𝔼 f, φ (f i) * H f = (𝔼 v, φ v) * 𝔼 f, H f := by
+  obtain ⟨v0⟩ := ‹Nonempty V›
+  set e := (Equiv.funSplitAt i V).symm
+  have e1 : ∀ p, e p i = p.1 := fun p => by simp [e, Equiv.funSplitAt, Equiv.piSplitAt]
+  have e2 : ∀ p, H (e p) = H (e (v0, p.2)) := fun p => by
+    rw [← hH (e p) v0]
+    congr 1
+    funext j
+    by_cases h : j = i
+    · subst h; simp [e1]
+    · simp [e, Equiv.funSplitAt, Equiv.piSplitAt, h]
+  rw [← ex_equiv e, ← ex_equiv e H, ex_prod, ex_prod]
+  simp only [e1]
+  have : ∀ v, 𝔼 g, H (e (v, g)) = 𝔼 g, H (e (v0, g)) := fun v => expect_congr rfl fun g _ => e2 (v, g)
+  simp only [this, ← mul_expect, ← expect_mul, Fintype.expect_const]
+
+
+omit [Fintype ι] in
+private theorem lost_update (A : Judge) (f : ι → Ans) (i : ι) (a : Ans) :
+    ∀ I : List ι, i ∉ I → ∀ j, lost A (Function.update f i a) I j = lost A f I j
+  | [], _, _ => rfl
+  | x :: xs, hx, j => by
+    rw [List.mem_cons, not_or] at hx
+    rw [lost, lost, Function.update_of_ne (Ne.symm hx.1), lost_update A f i a xs hx.2]
+
+noncomputable def bit (b : Bool) : ℝ := if b then 1 else 0
+noncomputable def idle (A : Judge) (a : Ans) := bit (!A a && !A.bad a)
+noncomputable def declined (A : Judge) (a : Ans) := bit (!A a && A.bad a)
+noncomputable def atSkip (A : Judge) (f : ι → Ans) (I : List ι) : Nat → ℝ
+  | 0 => 1
+  | j+1 => bit (lost A f I j)
+
+theorem lost_bound (A : Judge) (m q : ℝ) (hm : 0 ≤ m) (hq : 0 ≤ q)
+    (h1 : (𝔼 a, idle A a) + (𝔼 a, declined A a) = m)
+    (h2 : (𝔼 a, idle A a) * q + (𝔼 a, declined A a) ≤ q) :
+    ∀ I : List ι, I.Nodup → ∀ j : ℕ, (𝔼 f : ι → Ans, bit (lost A f I j)) ≤ m ^ I.length + q ^ (j+1)
+  | [], _, _ => by
+    simp only [lost, bit, if_true, Fintype.expect_const, List.length_nil, pow_zero]
+    exact le_add_of_nonneg_right (by positivity)
+  | i :: I, hI, j => by
+    obtain ⟨hi, hn⟩ := List.nodup_cons.mp hI
+    have split (f : ι → Ans) : bit (lost A f (i :: I) j) =
+        idle A (f i) * bit (lost A f I j) + declined A (f i) * atSkip A f I j := by
+      cases j <;> cases h : A (f i) <;> cases e : A.bad (f i) <;>
+        simp [idle, declined, atSkip, lost, Judge.left, Judge.stop, h, e, bit]
+    have ex1 (f : ι → Ans) (a : Ans) : bit (lost A (Function.update f i a) I j) = bit (lost A f I j) := by
+      rw [lost_update _ _ _ _ _ hi]
+    have ex2 (f : ι → Ans) (a : Ans) : atSkip A (Function.update f i a) I j = atSkip A f I j := by
+      cases j with
+      | zero => rfl
+      | succ k => rw [atSkip, atSkip, lost_update _ _ _ _ _ hi]
+    have hskip : (𝔼 f : ι → Ans, atSkip A f I j) ≤ m ^ I.length + q ^ j := by
+      cases j with
+      | zero => simp only [atSkip, Fintype.expect_const, pow_zero]; exact le_add_of_nonneg_left (by positivity)
+      | succ k => exact lost_bound A m q hm hq h1 h2 I hn k
+    have i0 : 0 ≤ 𝔼 a, idle A a := Finset.expect_nonneg fun a _ => by unfold idle bit; split <;> norm_num
+    have d0 : 0 ≤ 𝔼 a, declined A a := Finset.expect_nonneg fun a _ => by unfold declined bit; split <;> norm_num
+    simp only [split, Finset.expect_add_distrib]
+    rw [ex_coord i _ _ ex1, ex_coord i _ _ ex2, List.length_cons]
+    refine (add_le_add (mul_le_mul_of_nonneg_left (lost_bound A m q hm hq h1 h2 I hn j) i0)
+      (mul_le_mul_of_nonneg_left hskip d0)).trans ?_
+    calc
+      _ = ((𝔼 a, idle A a) + (𝔼 a, declined A a)) * m ^ I.length +
+          ((𝔼 a, idle A a) * q + (𝔼 a, declined A a)) * q ^ j := by rw [pow_succ]; ring
+      _ ≤ _ := by
+        rw [h1, pow_succ' m, pow_succ' q]
+        exact add_le_add le_rfl (mul_le_mul_of_nonneg_right h2 (by positivity))
+end
+
+section
+variable (h : Hash) (c : Ctx)
+
+/-- A good tree feeds the lazy search exactly the prefix of the
+discovery list that the independent table model examines. -/
+private theorem try_lost (A : Judge) (rest : Nat → Half → OracleComp HashSpec (Option (VT × VT))) {b N : Nat} {tl tr : Tr} {k : Nat} (hw : WFt (.join b N tl tr))
+    (hg : Gd h c (.join b N tl tr) k 0) : ∀ (n j m : Nat) (H : Half), Flt h c b tl tr k 0 m (ta h c b tl tr k 0 m) H → m + n ≤ (D h c b tl tr k 0).length →
+    evalWithAnswerFn h (S2769.tryM c A rest b tl tr k n j H) = none →
+    lost A (fun p : Node × Node => h (c.ask k 0 0 p.1 p.2))
+      (((D h c b tl tr k 0).drop m).take n) j = true := by
+  intro n
+  induction n with
+  | zero =>
+    intro j m H e hm _
+    simp [lost]
+  | succ n ih =>
+    intro j m H e hm he
+    obtain ⟨-, p2⟩ := fill_spec h c (b := b) (next_spec h c tl (k - 1) (2 * 0)) (next_spec h c tr (k - 1) (2 * 0 + 1)) m (tl.cap + tr.cap) H _ e
+      (fun s' hs' => (((lt_tauH _ _ _ _ _).1 hs').2).le) (Nat.le_add_right _ _)
+    rw [S2769.tryM, evalWithAnswerFn_bind] at he
+    generalize evalWithAnswerFn h (fillM b (nextM c tl (k - 1) (2 * 0)) (nextM c tr (k - 1) (2 * 0 + 1)) (tl.cap + tr.cap) H) = y at p2 he
+    obtain ⟨ok, ⟨l', r', xs', ys', q'⟩⟩ := y
+    rcases p2 with ⟨_, o2, s, f1, f2⟩ | ⟨_, _, _, _, f3⟩
+    swap
+    · have := f3 hw.2.2.1 hw.2.2.2.1 hw.2.2.2.2 hg.1.1 hg.1.2 hg.2.1 hg.2.2.1
+      omega
+    dsimp only at o2 f1
+    obtain ⟨t1, t2, t3⟩ := fl_ta h c f1 o2 f2
+    obtain ⟨p, q', rfl⟩ := List.exists_cons_of_ne_nil o2
+    have hq := f1.q
+    rw [List.drop_eq_getElem_cons (by omega), List.map_cons] at hq
+    obtain ⟨hp, hq'⟩ := List.cons.inj hq
+    have hD : (D h c b tl tr k 0)[m]? = some (p.1.val, p.2.val) := by
+      have a : ((D h c b tl tr k 0).take (m + 1))[m]? = (D h c b tl tr k 0)[m]? := List.getElem?_take_of_lt (Nat.lt_succ_self m)
+      have tk : (D h c b tl tr k 0).take (m + 1) = (disc (agree b) (E h c tl (k - 1) (2 * 0)) (E h c tr (k - 1) (2 * 0 + 1)) s).take (m + 1) := take_disc _ _ _ t1 t2
+      rw [← a, tk, List.getElem?_take_of_lt (Nat.lt_succ_self m), List.getElem?_eq_getElem (by omega), ← hp]; rfl
+    obtain ⟨hm', eD⟩ := List.getElem?_eq_some_iff.1 hD
+    rw [List.drop_eq_getElem_cons hm', eD, List.take_succ_cons, lost]
+    have fl : Flt h c b tl tr k 0 (m + 1) (ta h c b tl tr k 0 (m + 1)) ⟨l', r', xs', ys', q'⟩ := by
+      rw [t3]
+      exact ⟨f1.l, f1.r, f1.xs, f1.ys, hq', f1.gx, f1.gy, fun p hp => f1.gq p (List.mem_cons_of_mem _ hp), f1.lx, f1.ly, t2⟩
+    dsimp only at he ⊢
+    rw [evalWithAnswerFn_bind, evalWithAnswerFn_hQuery] at he
+    split_ifs at he ⊢
+    · rw [evalWithAnswerFn_pure] at he
+      cases he
+    · rfl
+    · exact ih _ _ _ fl (by omega) he
+
+theorem full_lost (A : Judge) {b n : Nat} {tl tr : Tr} {k : Nat} (hw : WFt (.join b n tl tr))
+    (hg : Gd h c (.join b n tl tr) k 0)
+    (he : evalWithAnswerFn h (fullU c A (.join b n tl tr) k) = none) :
+    lost A (orcT h c (.join b n tl tr) k 0).2
+      (lst merkleNodeOf rsd (shp (.join b n tl tr)) (orcT h c (.join b n tl tr) k 0).1) SKIP_K = true := by
+  obtain ⟨_, _, _, _, i0⟩ := inv_init h c (.join b n tl tr) k 0
+  have eL : lst merkleNodeOf rsd (shp (.join b n tl tr)) (orcT h c (.join b n tl tr) k 0).1 = (D h c b tl tr k 0).take n := by
+    rw [D, E_eq h c tl, E_eq h c tr, agree_eq]; rfl
+  rw [eL]
+  rw [fullU, searchU] at he
+  exact try_lost h c A _ hw hg n SKIP_K 0 _ i0 (by have := hg.2.2.2; omega) he
+end
+
+section
+variable {α : Type} (c : Ctx)
+
+open Classical in
+/-- The functions below the root and the message function are uniform and independent. -/
+private theorem ev_orcU {t : Tr} {k : Nat} (hc : AskInjAt c t k 0) (hf : Fits t k) {c0 : RCache} (h0 : Fresh c t k c0) (h2 : ∀ x, c0 (iq c t k 0 x) = none) (Q : Finset Query)
+    (hQ : ∀ x, cq c t k 0 x ∈ Q) (hQ2 : ∀ x, iq c t k 0 x ∈ Q) (F : Orc Node Ans (shp t) × (Inp Node (shp t) → Ans) → ℝ) (hF : ∀ o, 0 ≤ F o) :
+    expectedValue (tableDraw Q) (fun g => ENNReal.ofReal (F (orcT (extend Q c0 g) c t k 0))) = ENNReal.ofReal (Finset.univ.expect F) := by
+  rw [ev_table Q (fun g => F (orcT (extend Q c0 g) c t k 0)) fun _ => hF _]
+  congr 1
+  let E := (Equiv.sumArrowEquivProdArrow (Cel (shp t)) (Inp Node (shp t)) Ans).trans ((ce (shp t)).prodCongr (Equiv.refl _))
+  have he : Function.Injective (Sum.elim (fun x => (⟨cq c t k 0 x, hQ x⟩ : Q)) fun x => ⟨iq c t k 0 x, hQ2 x⟩) := by
+    refine Function.Injective.sumElim (fun x y e => cq_inj c t k 0 hc hf (Subtype.ext_iff.1 e)) (fun x y e => iq_inj c t k 0 hc (Subtype.ext_iff.1 e)) fun x y e => ?_
+    obtain ⟨j, i', n, a, b, g, g', e1⟩ := cq_at c t k 0 hf x
+    obtain ⟨n', a', b', g2, e2⟩ := iq_at c t k 0 y
+    have e := Subtype.ext_iff.1 e
+    simp only [e1, e2] at e
+    have := (hc _ _ _ _ _ _ _ _ _ _ g' g2 e).1
+    omega
+  rw [← ex_equiv E F, ← ex_pull (V := Ans) id bal_id _ he fun f => F (E f)]
+  refine Finset.expect_congr rfl fun g _ => congrArg F ?_
+  rw [orcT_eq]
+  refine Prod.ext (congrArg (ce (shp t)) (funext fun x => ?_)) (funext fun x => ?_)
+  · simp [extend, h0 x, hQ x]
+  · simp [extend, h2 x, hQ2 x, E]
+
+end
+
+open Classical in
+theorem failure_from_table (A : Judge) (m q : ℝ) (hm : 0 ≤ m) (hq : 0 ≤ q)
+    (h1 : (𝔼 a, idle A a) + (𝔼 a, declined A a) = m)
+    (h2 : (𝔼 a, idle A a) * q + (𝔼 a, declined A a) ≤ q)
+    {α : Type} (p : OracleComp HashSpec (Option α)) {c : Ctx} {t : Tr} {k : ℕ}
+    (hc : AskInjAt c t k 0) (hf : Fits t k) (hw : WFt t) (hb : Bits t)
+    (hg : ∀ h : Hash, Gd h c t k 0 → evalWithAnswerFn h p = none →
+      lost A (orcT h c t k 0).2 (lst merkleNodeOf rsd (shp t) (orcT h c t k 0).1) SKIP_K = true)
+    {ch : RCache} (h0 : ∀ j i n a b, ch (c.ask j i n a b) = none) :
+    Pr[fun x => x.1 = none | roRun p ch] ≤ ENNReal.ofReal
+      (errG (1 / 2 ^ 126) (shp t) + (m ^ (shp t).cap + q ^ (SKIP_K + 1))) := by
+  let Q := footprint p ∪ (Finset.univ.image (cq c t k 0) ∪ Finset.univ.image (iq c t k 0))
+  let F : Orc Node Ans (shp t) × (Inp Node (shp t) → Ans) → ℝ := fun o =>
+    (if ¬ Goodn merkleNodeOf rsd (shp t) o.1 then 1 else 0) +
+    (if Goodn merkleNodeOf rsd (shp t) o.1 then bit (lost A o.2 (lst merkleNodeOf rsd (shp t) o.1) SKIP_K) else 0)
+  have ht : ∀ x, ch (iq c t k 0 x) = none := by cases t <;> intro x <;> exact h0 ..
+  rw [← expectedValue_ite_one, ev_run p Q Finset.subset_union_left ch (fun x => if x = none then 1 else 0)]
+  refine le_trans (expectedValue_mono _ fun g => ?_) ((ev_orcU c hc hf (fresh_of h0 _ _) ht Q
+    (fun x => Finset.mem_union_right _ (Finset.mem_union_left _ (Finset.mem_image_of_mem _ (Finset.mem_univ x))))
+    (fun x => Finset.mem_union_right _ (Finset.mem_union_right _ (Finset.mem_image_of_mem _ (Finset.mem_univ x))))
+    F (fun o => by simp only [F, bit]; split_ifs <;> norm_num)).le.trans (ENNReal.ofReal_le_ofReal ?_))
+  · by_cases he : evalWithAnswerFn (extend Q ch g) p = none
+    · have hgood := hg (extend Q ch g)
+      by_cases h : Goodn merkleNodeOf rsd (shp t) (orcT (extend Q ch g) c t k 0).1
+      · simp [he, F, h, bit, hgood ((Gd_iff _ c t k 0).2 h) he]
+      · simp [he, F, h]
+    · simp [he]
+  · simp only [F, Finset.expect_add_distrib]
+    refine add_le_add (le_trans (le_of_eq ?_) (good_fail merkleNodeOf rsd (1 / 2 ^ 126)
+      share_merkle (shp t) hw.shp hb.bal)) ?_
+    · rw [ShrincsGolfCandidate.Match.ex_prod, pr]
+      exact Finset.expect_congr rfl fun o _ => by by_cases g : Goodn merkleNodeOf rsd (shp t) o <;> simp [g]
+    · rw [ShrincsGolfCandidate.Match.ex_prod]
+      refine Finset.expect_le Finset.univ_nonempty ?_
+      · intro o _
+        by_cases h : Goodn merkleNodeOf rsd (shp t) o
+        · simp only [h, if_true]
+          have hx := lost_bound A m q hm hq h1 h2 _ (Goodn.nodup _ _ h) SKIP_K
+          rw [Goodn.len _ _ h] at hx
+          exact hx
+        · simp only [h, if_false, Fintype.expect_const]
+          positivity
+
+open ShrincsGolfCandidate.S2795.Budgets.SignV (card_low_carry qE qE_mono qE_pow)
+noncomputable def miss (l : ℕ) : ℝ := 1 - (Counter.share l : ℝ)
+noncomputable def raw (l : ℕ) : ℝ := ((KH * NX l : ℕ) : ℝ) / 2 ^ 144
+
+theorem miss_nn {l : ℕ} (hl : l < 4) : 0 ≤ miss l :=
+  sub_nonneg.mpr (by exact_mod_cast Counter.share_le hl)
+
+theorem raw_mean {l t : ℕ} (hl : l < 4) (ht : t < CT l) :
+    (𝔼 a : Ans, if (hit l t a).isSome then (1 : ℝ) else 0) = raw l := by
+  have hroom : KH * CT l * NX l ≤ 2 ^ 144 := by interval_cases l <;> decide
+  have hc := card_low_carry hroom ht (fun _ => True)
+  have hlo (a : Ans) : S2795.hWotsX a = a.toNat % 2 ^ 144 := by
+    rw [S2795.hWotsX, BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
+  simp only [hlo, and_true, Finset.filter_true, Finset.card_range] at hc
+  rw [Fintype.expect_eq_sum_div_card, Finset.sum_boole]
+  have e : (Finset.univ.filter fun a : Ans => (hit l t a).isSome = true) =
+      Finset.univ.filter fun a : Ans =>
+        a.toNat % 2 ^ 144 < KH * CT l * NX l ∧ a.toNat % 2 ^ 144 / NX l % CT l = t := by
+    apply Finset.filter_congr
+    intro a _
+    unfold hit
+    dsimp only
+    split_ifs with h <;> simp_all
+  rw [e, hc, Fintype.card_bitVec, raw]
+  push_cast
+  rw [div_eq_div_iff (by positivity) (by positivity)]
+  ring
+
+theorem means {l t : ℕ} (hl : l < 4) (hl0 : 0 < l) (ht : t < CT l) :
+    (𝔼 a, idle (judge l t) a) + (𝔼 a, declined (judge l t) a) = miss l ∧
+    (𝔼 a, idle (judge l t) a) * (1 / 60) + (𝔼 a, declined (judge l t) a) ≤ 1 / 60 := by
+  have hg : (𝔼 a : Ans, bit (judge l t a)) = (Counter.share l : ℝ) := by
+    rw [show (𝔼 a : Ans, bit (judge l t a)) = _ from Cost.judge_mean hl hl0 ht, Counter.share, Tt]
+    norm_num
+  have hi : (𝔼 a, idle (judge l t) a) + raw l = 1 := by
+    rw [← raw_mean hl ht, ← Finset.expect_add_distrib]
+    refine (Finset.expect_congr rfl (g := fun _ => (1 : ℝ)) ?_).trans (Fintype.expect_const _)
+    intro a _
+    have he (x : Option (List ℕ)) :
+        bit (!x.any (HT.validDigits l) && !x.any (fun ds => !HT.validDigits l ds)) +
+          (if x.isSome then (1 : ℝ) else 0) = 1 := by
+      cases x with
+      | none => simp [bit]
+      | some ds => cases h : HT.validDigits l ds <;> simp [bit, h]
+    exact he (hit l t a)
+  have hsum : (𝔼 a, idle (judge l t) a) + (𝔼 a, declined (judge l t) a) +
+      (Counter.share l : ℝ) = 1 := by
+    rw [← hg, ← Finset.expect_add_distrib, ← Finset.expect_add_distrib]
+    refine (Finset.expect_congr rfl (g := fun _ => (1 : ℝ)) ?_).trans (Fintype.expect_const _)
+    intro a _
+    unfold idle declined bit
+    cases h : (judge l t).ok a <;> cases hx : (judge l t).bad a <;> simp
+  have he : 59 * raw l ≤ 60 * (Counter.share l : ℝ) := by
+    have hn : 59 * (KH * NX l) ≤ 60 * (KH * NS l) := by interval_cases l <;> decide
+    unfold raw Counter.share
+    push_cast
+    rw [← mul_div_assoc, ← mul_div_assoc]
+    exact div_le_div_of_nonneg_right (by exact_mod_cast hn) (by positivity)
+  unfold miss
+  constructor <;> linarith
+
+theorem extra_tries {l : ℕ} (hl : l < 3) :
+    miss (l+1) ^ 100 ≤ 599 / 600 := by
+  have h1 : 2 ^ 144 ≤ KH * NS (l+1) * 57000 := by interval_cases l <;> decide
+  have h2 : (2 : ℝ) ^ 144 ≤ ((KH * NS (l+1) : ℕ) : ℝ) * 57000 := by exact_mod_cast h1
+  have hx : miss (l+1) ≤ 56999 / 57000 := by
+    unfold miss Counter.share
+    rw [Rat.cast_div, Rat.cast_natCast, Rat.cast_pow, Rat.cast_ofNat]
+    linarith
+  refine (pow_le_pow_left₀ (miss_nn (by omega)) hx 100).trans ?_
+  norm_num
+
+theorem err_budget {l : ℕ} (hl : l < 3) :
+    errG (1 / 2 ^ 126) (Cost.tr l) ≤ (1 / 2 ^ (B (l+1) + 10)) + 1 / 2 ^ 86 := by
+  have hs : (sqs (Cost.tr l) : ℝ) ≤ 2 ^ 40 := by exact_mod_cast Cost.sqs_le l (by omega)
+  refine (errG_le (by positivity) _).trans (add_le_add ?_ ?_)
+  · interval_cases l
+    · exact Cost.err0
+    · exact Cost.err1
+    · exact Cost.err2
+  · exact (mul_le_mul_of_nonneg_right hs (by positivity)).trans (by norm_num)
+
+theorem numeric {l : ℕ} (hl : l < 3) :
+    errG (1 / 2 ^ 126) (Cost.tr l) + (miss (l+1) ^ mT l + (1 / 60) ^ (SKIP_K + 1)) ≤
+      1 / 2 ^ B (l+1) := by
+  have hmiss : miss (l+1) ^ CR (l+1) ≤ 1 / 2 ^ B (l+1) := by
+    have he := Counter.miss_pow (l := l+1) (by omega)
+    unfold qE at he
+    rw [Rat.cast_sub, Rat.cast_one, Rat.cast_div, Rat.cast_one, Rat.cast_pow, Rat.cast_ofNat] at he
+    change ENNReal.ofReal (miss (l+1)) ^ CR (l+1) ≤ ENNReal.ofReal (1 / 2 ^ B (l+1)) at he
+    rw [← ENNReal.ofReal_pow (miss_nn (l := l+1) (by omega))] at he
+    exact (ENNReal.ofReal_le_ofReal_iff (by positivity)).mp he
+  rw [mT, pow_add]
+  refine (add_le_add (err_budget hl) (add_le_add (mul_le_mul hmiss (extra_tries hl)
+    (pow_nonneg (miss_nn (by omega)) _) (by positivity)) le_rfl)).trans ?_
+  interval_cases l <;> norm_num [B, SKIP_K]
+
+theorem search_failure {l : ℕ} (hl : l < 3) {t : Tr} {c : Ctx} {k : ℕ}
+    (ht : shp t = Cost.tr l) (hc : AskInjAt c t k 0) (hf : Fits t k) (hw : WFt t) (hb : Bits t)
+    {a : ℕ} (ha : a < CT (l+1)) (ch : RCache) (h0 : ∀ j i n x y, ch (c.ask j i n x y) = none) :
+    Pr[fun x => x.1 = none | roRun (fullU c (judge (l+1) a) t k) ch] ≤
+      ENNReal.ofReal (1 / 2 ^ B (l+1)) := by
+  obtain ⟨e1, e2⟩ := means (by omega) (by omega) ha
+  obtain ⟨b, left, right, hroot⟩ := Cost.offer_root l hl
+  refine (failure_from_table (judge (l+1) a) _ _ (miss_nn (by omega)) (by positivity)
+    e1 e2 _ hc hf hw hb ?_ h0).trans (ENNReal.ofReal_le_ofReal ?_)
+  · intro h hg he
+    cases t with
+    | tip r => cases ht.trans hroot
+    | join b' n tl tr => exact full_lost h c _ hw hg he
+  · rw [ht, show (Cost.tr l).cap = mT l by rw [hroot]; rfl]
+    exact numeric hl
+
+/-- This bound includes exhaustion of the offers, running out of skips,
+short lists and collisions. It holds for every carry and every leaf list. -/
+theorem full_failure (p : Pos) {l : ℕ} (hl : l < 3) (xs : List Node) (above : Node)
+    (ch : RCache) (hfresh : Budget.FreshLayer p l ch) :
+    Pr[fun x => x.1 = none | roRun (fullU (up (context p l xs) p l)
+      (judge (l+1) (above.toNat % CT (l+1))) (treeShape l) (ht l)) ch] ≤
+        ENNReal.ofReal (1 / 2 ^ B (l+1)) := by
+  obtain ⟨hf, hw, hb, -⟩ := okb_sound (Budget.wellformed l (by omega)).1
+  have hct : 0 < CT (l+1) := by interval_cases l <;> decide
+  exact search_failure hl (Cost.contest_shape l) (Budget.up_inj p l hl xs) hf hw hb
+    (Nat.mod_lt _ hct) ch hfresh
+
+theorem cached_failure (seed : Seed) (p : Pos) {l : ℕ} (hl : l < 3)
+    (s : Saved) (ds : List ℕ) (above : Node) (ch : RCache) (hf : Budget.FreshLayer p l ch) :
+    Pr[fun x => x.1 = none | roRun (cachedTreeM seed p l s ds above) ch] ≤
+        ENNReal.ofReal (1 / 2 ^ B (l+1)) := by
+  rw [cachedTreeM, roRun_bind]
+  refine probEvent_bind_le_of_forall_le fun y hy => ?_
+  have hf' : Budget.FreshLayer p l y.2 := fun k i n a b =>
+    roRun_preserves_fresh (Budget.remaining_plain seed p l ds s)
+      (Budget.search_separate p l [] k i n a b) ch (hf k i n a b) y hy
+  rw [roRun_bind]
+  refine (probEvent_bind_le_probEvent ?_).trans (full_failure p hl _ above y.2 hf')
+  rintro ⟨o,c⟩ _ ho
+  cases o with
+  | none => exact (ho rfl).elim
+  | some q =>
+    dsimp only
+    classical
+    rw [roRun_bind]
+    simp only [roRun_pure]
+    aesop
+
+private theorem blocks_map (h : Hash) {α β : Type} (g : α → β) (x : OracleComp HashSpec α) :
+    compBlocks h (g <$> x) = compBlocks h x := by
+  rw [map_eq_bind_pure_comp, compBlocks_bind]
+  simp only [Function.comp_apply, compBlocks_pure, Nat.add_zero]
+
+theorem cached_hard (h : Hash) (seed : Seed) (p : Pos) {l : ℕ} (hl : l < 3)
+    (s : Saved) (ds : List ℕ) (hd : DigitsLt l ds) (above : Node) :
+    compBlocks h (cachedTreeM seed p l s ds above) + savedBill p l ≤
+      treeBase l + HB l + mT l + 1 := by
+  rw [Budget.cached_uses_ask60, compBlocks_bind]
+  dsimp only
+  rw [blocks_map]
+  have ha := Cost.hardAsk60 hl (Cost.contest_shape l) (Budget.one_up p l
+    ((evalWithAnswerFn h (remainingM seed p l ds s)).map Leaf.node))
+    (judge (l+1) (above.toNat % CT (l+1))) (ht l) h
+  have hc := remaining_cost h seed p hl ds hd s
+  unfold Cost.offerCap at ha
+  unfold treeBase
+  omega
+
+section
+local notation "Weight" => S2795.Budgets.V
+theorem count_le {α : Type} {p : OracleComp HashSpec α} {c : RCache} {C : Nat} (hC : ∀ h : Hash, compBlocks h p ≤ C) {x : (α × Nat) × RCache}
+    (hx : x ∈ support (roRun (countBlocks p) c)) : x.1.2 ≤ C := by
+  obtain ⟨h, _, hh⟩ := (exists_agreesWithFn_evalWithAnswerFn_eq_iff_mem_support (countBlocks p) c x.1).mpr ⟨x.2, hx⟩
+  rw [← hh, evalWithAnswerFn_countBlocks]
+  exact hC h
+
+open Classical in
+theorem V_two {z : ℝ≥0∞} (hz : 1 ≤ z) {β γ : Type} (p : OracleComp HashSpec (Option β)) (K : Option β → OracleComp HashSpec γ) (c : RCache) {C : Nat} (hC : ∀ h : Hash, compBlocks h p ≤ C)
+    {f Bs Bf : ℝ≥0∞} (hf : Pr[fun x => x.1 = none | roRun p c] ≤ f) (hs : ∀ q, ∀ x ∈ support (roRun p c), x.1 = some q → Weight z (K (some q)) x.2 ≤ Bs)
+    (hn : ∀ x ∈ support (roRun p c), x.1 = none → Weight z (K none) x.2 ≤ Bf) : Weight z (p >>= K) c ≤ Weight z p c * Bs + z ^ C * f * Bf := by
+  have e1 : expectedValue (roRun (countBlocks p) c) (fun x => if x.1.1 = none then (1 : ℝ≥0∞) else 0) ≤ f := by
+    refine le_trans (le_of_eq ?_) hf
+    set Q := footprint (countBlocks p) ∪ footprint p
+    rw [ev_run (countBlocks p) Q Finset.subset_union_left c fun r => if r.1 = none then 1 else 0]
+    simp only [evalWithAnswerFn_countBlocks]
+    rw [← ev_run p Q Finset.subset_union_right c fun r => if r = none then 1 else 0, probEvent_eq_tsum_ite]
+    unfold expectedValue
+    exact tsum_congr fun x => by by_cases hx : x.1 = none <;> simp only [hx, if_true, if_false, mul_one, mul_zero]
+  rw [V_bind_eq]
+  refine (expectedValue_mono_of_support (h := fun x : (Option β × Nat) × RCache => z ^ x.1.2 * Bs + z ^ C * Bf * if x.1.1 = none then 1 else 0) fun x hx => ?_).trans ?_
+  · have hm : (x.1.1, x.2) ∈ support (roRun p c) := mem_support_roRun_of_count _ p c x hx
+    have hc : x.1.2 ≤ C := count_le hC hx
+    rcases h : x.1.1 with _ | q
+    · rw [if_pos rfl, mul_one]
+      exact (mul_le_mul' (pow_le_pow_right₀ hz hc) (hn _ hm h)).trans le_add_self
+    · exact (mul_le_mul' le_rfl (hs q _ hm h)).trans le_self_add
+  · rw [expectedValue_add, expectedValue_mul_const, ev_const_mul]
+    refine add_le_add le_rfl ?_
+    rw [mul_right_comm (z ^ C) f]
+    exact mul_le_mul' le_rfl e1
+
+end
+
+/-- Extend the exact cached moment through a continuation, separately
+charging a retry only when this layer actually fails. -/
+theorem cached_split {γ : Type} (seed : Seed) (p : Pos) {l : ℕ} (hl : l < 3)
+    (s : Saved) (ds : List ℕ) (hd : DigitsLt l ds) (above : Node)
+    (ch : RCache) (hfresh : Budget.FreshLayer p l ch)
+    (K : Option (OpenLayer × List ℕ) → OracleComp HashSpec γ) (X Y : ENNReal)
+    (hs : ∀ a, ∀ x ∈ support (roRun (cachedTreeM seed p l s ds above) ch),
+      x.1 = some a → S2795.Budgets.V zSign (K (some a)) x.2 ≤ X)
+    (hn : ∀ x ∈ support (roRun (cachedTreeM seed p l s ds above) ch),
+      x.1 = none → S2795.Budgets.V zSign (K none) x.2 ≤ Y) :
+    zSign ^ savedBill p l * S2795.Budgets.V zSign (cachedTreeM seed p l s ds above >>= K) ch ≤
+      ENNReal.ofReal (SrN (l+1) / 10^10) * zSign ^ (treeBase l + X_cheb4 l) * X +
+      zSign ^ (treeBase l + HB l + mT l + 1) * ENNReal.ofReal (1 / 2 ^ B (l+1)) * Y := by
+  let C := treeBase l + HB l + mT l + 1
+  have hc (h : Hash) := cached_hard h seed p hl s ds hd above
+  have hb : savedBill p l ≤ C := (Nat.le_add_left ..).trans (hc (fun _ => 0))
+  have ht (h : Hash) : compBlocks h (cachedTreeM seed p l s ds above) ≤ C - savedBill p l :=
+    Nat.le_sub_of_add_le (hc h)
+  refine (mul_le_mul' le_rfl (V_two one_le_zSign _ K ch ht
+    (cached_failure seed p hl s ds above ch hfresh) hs hn)).trans ?_
+  rw [mul_add, ← mul_assoc, ← mul_assoc _ _ Y, ← mul_assoc _ _ (ENNReal.ofReal _), ← pow_add,
+    Nat.add_sub_of_le hb]
+  exact add_le_add (mul_le_mul' (Budget.cached_tree_moment seed p hl s ds hd above ch hfresh) le_rfl) le_rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Contest.Offers
