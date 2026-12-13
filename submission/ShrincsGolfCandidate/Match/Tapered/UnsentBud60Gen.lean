@@ -140,58 +140,17 @@ theorem one_up (p : Pos) (l : Nat) (xs : List Node) :
   simp only [up]
   split <;> rfl
 
-theorem index_range {k j i n : Nat} {t : Tr}
-    (hk : k ≤ 10) (hf : Fits t k) (g : At t k 0 j i n) (hj : 1 ≤ j) :
-    j ≤ 10 ∧ i < 1024 := by
-  obtain ⟨a,b⟩ := g.anc hf
-  refine ⟨by omega, ((Nat.div_eq_zero_iff_lt (by positivity)).1 b).trans_le ?_⟩
-  exact (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : k - j ≤ 10)).trans (by decide)
-
-theorem root_args {k j i n : Nat} {t : Tr}
-    (hf : Fits t k) (g : At t k 0 j i n) (hj : j = k) : i = 0 := by
-  have e := (g.anc hf).2
-  simpa only [hj,Nat.sub_self,pow_zero,Nat.div_one] using e
-
 /-- Transferred independently of the unrelated leaf encodings of the old scheme. -/
 theorem wellformed : ∀ l < 4, okb 1 2 (treeShape l) (ht l) = true ∧
     0 < (treeShape l).hard ∧ 2 < ht l ∧ ht l ≤ 10 := by decide +kernel
 
-theorem input_range {l j i n : Nat} (hl : l < 4) (g : At (treeShape l) (ht l) 0 j i n) :
-    (1 ≤ j ∧ j ≤ 10) ∧ i < 1024 ∧ n < 128 ∧ (j = ht l → i = 0 ∧ n = 0) := by
-  obtain ⟨ho,_,hm,hk⟩ := wellformed l hl
-  obtain ⟨hf,_,_,ha⟩ := okb_sound ho
-  obtain ⟨hj,hn,hz⟩ := ha _ _ _ _ g
-  obtain ⟨hb,hi⟩ := index_range hk hf g hj
-  exact ⟨⟨hj,hb⟩,hi,hn,fun eq => ⟨root_args hf g eq,hz (eq.symm ▸ hm)⟩⟩
-
 theorem context_inj (p : Pos) (l : Nat) (hl : l < 4) (xs : List Node) :
-    AskInjAt (context p l xs) (treeShape l) (ht l) 0 := by
-  intro k k' i i' n n' a a' b b' g g' e
-  obtain ⟨hk,hi,hn,_⟩ := input_range hl g
-  obtain ⟨hk',hi',hn',_⟩ := input_range hl g'
-  exact Address.parent_injective p hl hk hk' hi hi' hn hn' e
+    AskInjAt (context p l xs) (treeShape l) (ht l) 0 :=
+  Cost.context_inj p l hl xs
 
 theorem up_inj (p : Pos) (l : Nat) (hl : l < 3) (xs : List Node) :
-    AskInjAt (up (context p l xs) p l) (treeShape l) (ht l) 0 := by
-  intro k k' i i' n n' a a' b b' g g' e
-  have h : l < 4 := by omega
-  obtain ⟨_,_,_,hk⟩ := input_range h g
-  obtain ⟨_,_,_,hk'⟩ := input_range h g'
-  simp only [up] at e
-  split_ifs at e with r r' r'
-  · obtain ⟨_,ea,eb⟩ := Address.word_injective p (by omega : l+1 < 4)
-      (by decide : 0 < 2^24) (by decide : 0 < 2^24) e
-    exact ⟨r.trans r'.symm,(hk r).1.trans (hk' r').1.symm,
-      (hk r).2.trans (hk' r').2.symm,ea,eb⟩
-  · apply False.elim
-    apply parent_fresh p l xs k' i' n' a' b'
-    rw [← e,Plain,HT.wordBlock,tag _ _ _ _ _ _ _ _ _ _ (by decide)]
-    decide
-  · apply False.elim
-    apply parent_fresh p l xs k i n a b
-    rw [e,Plain,HT.wordBlock,tag _ _ _ _ _ _ _ _ _ _ (by decide)]
-    decide
-  · exact context_inj p l h xs _ _ _ _ _ _ _ _ _ _ g g' e
+    AskInjAt (up (context p l xs) p l) (treeShape l) (ht l) 0 :=
+  Cost.up_inj p l hl xs
 
 theorem top_error :
     ShrincsGolfCandidate.Match.errF (1 / 2 ^ 126) (shp (treeShape 3)) ≤ 1 / 2 ^ 132 := by
@@ -224,6 +183,72 @@ theorem completeness_of_retries (sk : SecretKey)
     ENNReal.ofReal_pow (by norm_num), ENNReal.ofReal_ofNat] at e
   rw [FAILURE,one_div ((2 : ENNReal)^128)]
   exact e
+
+/-- Instantiate the certified tables at the actual keygen and signing rates. -/
+theorem keygen_search : TopBound keyRate XK_cheb4 :=
+  fun xs => Cost.contest_key60 ⟨0,by decide⟩ xs
+
+theorem top_search : TopBound zSign (X_cheb4 3) :=
+  fun xs => Cost.contest_top60 ⟨0,by decide⟩ xs
+
+theorem signing_top (seed : Seed) :
+    ShrincsGolfCandidate.S2795.Budgets.V zSign (makeTopM seed) ∅ ≤ zSign ^ 394293 :=
+  sign_top_of_search top_search seed
+
+end Budget
+
+/-- The keygen compression moment at the contest rate for every secret key. -/
+theorem V_keygen (sk : SecretKey) :
+    ShrincsGolfCandidate.S2795.Budgets.V Budget.keyRate (keygenIdeal sk) ∅ ≤ 2^16 :=
+  Budget.keygen_of_search Budget.keygen_search sk
+
+theorem V_keygen_program (sk : SecretKey) :
+    ShrincsGolfCandidate.S2795.Budgets.V Budget.keyRate (idealProgram .keygen sk) ∅ ≤ 2^16 := by
+  change ShrincsGolfCandidate.S2795.Budgets.V Budget.keyRate (some <$> keygenIdeal sk) ∅ ≤ _
+  rw [ShrincsGolfCandidate.S2795.Budgets.V_map]
+  exact V_keygen sk
+
+namespace Budget
+open ShrincsGolfCandidate.S2795.Budgets (zSign one_le_zSign V_map V_bind_le V_of_compBlocks_le
+  roRun_preserves_fresh RCache)
+open scoped ENNReal
+local notation "Moment" => ShrincsGolfCandidate.S2795.Budgets.V
+attribute [local irreducible] leavesM signTreeM treeShape
+
+def FreshLayer (p : Pos) (l : Nat) (ch : RCache) : Prop :=
+  ∀ k i n a b, ch ((up (context p l []) p l).ask k i n a b) = none
+
+theorem search_separate (p : Pos) (l : Nat) (xs : List Node)
+    (k i n : Nat) (a b : Node) :
+    ¬ Plain ((up (context p l xs) p l).ask k i n a b) := by
+  simp only [up]
+  split
+  · unfold Plain
+    simp only [HT.wordBlock,tag 8 _ _ _ _ _ _ _ _ _ (by decide)]
+    decide
+  · exact parent_fresh _ _ _ _ _ _ _ _
+
+/-- Pay for a complete signing layer, including its repeated word query.
+The earlier leaf calls leave every search input fresh. -/
+theorem sign_tree_moment (seed : Seed) (p : Pos) {l : Nat} (hl : l < 3)
+    (ds : List Nat) (hd : DigitsLt l ds) (above : Node) (ch : RCache)
+    (hf : FreshLayer p l ch) :
+    Moment zSign (signTreeM seed p l ds above) ch ≤
+      ENNReal.ofReal (SrN (l+1) / 10^10) * zSign ^ (treeBase l + X_cheb4 l) := by
+  rw [Cost.signTreeM_uses_ask60]
+  have hnum : treeBase l + X_cheb4 l = fixedLeaves l + Cost.signingCalls l := by
+    unfold treeBase fixedLeaves Cost.signingCalls
+    omega
+  rw [hnum,pow_add,← mul_assoc,mul_comm _ (zSign ^ fixedLeaves l),mul_assoc]
+  refine (V_bind_le zSign _ _ ch _ ?_).trans
+    (mul_le_mul' (V_of_compBlocks_le zSign one_le_zSign _ (fixedLeaves l)
+      (fun h => (leaves_cost h seed p l ds (by omega) hd).le) ch) le_rfl)
+  intro y hy
+  rw [V_map]
+  refine Cost.contest_ask60 hl p _ above y.2 ?_
+  intro k i n a b
+  exact roRun_preserves_fresh (leaves_plain seed p l ds) (search_separate p l _ k i n a b)
+    ch (hf k i n a b) _ hy
 
 end Budget
 
@@ -429,5 +454,227 @@ theorem miss_table (m : Message) (r : Salt) (t : Pos → Carry)
     rw [← ENNReal.ofReal_pow (sub_nonneg.mpr rate_range.2.le)]
     exact ENNReal.ofReal_le_ofReal miss_power
 end Scan
+
+namespace Budget
+open OracleSpec OracleComp.EvalDist
+open ShrincsGolfCandidate.S2795 (skPrfOf REJ_CAP)
+open ShrincsGolfCandidate.S2795.Scheme (compBlocks_hQuery evalWithAnswerFn_hQuery)
+open ShrincsGolfCandidate.S2795.Budgets (zSign one_le_zSign V_bind_le V_pure V_of_compBlocks_le
+  RCache roRun roRun_bind roRun_pure roRun_map withRandomOracle_ext)
+open scoped ENNReal
+local notation "Moment" => ShrincsGolfCandidate.S2795.Budgets.V
+attribute [local irreducible] makeTopM signIdeal signLoopM
+
+/-- Budget for the loop, after the top search and salt query. -/
+theorem loop_payment : zSign ^ 394293 * (zSign * 20121) ≤ (2 : ENNReal)^16 := by
+  rw [← mul_assoc,← pow_succ]
+  let z : ℝ := (2:ℝ)^((COMPRESSION_TAIL_PARAMETER:ℝ)/ShrincsGolf.BUDGET_SIGN)
+  have hz : 0 < z := by unfold z; positivity
+  have h : z ^ 394294 * 20121 ≤ (2:ℝ)^16 := by
+    apply le_of_pow_le_pow_left₀ (by decide : 16 ≠ 0) (by positivity)
+    rw [mul_pow,← pow_mul,← pow_mul]
+    have hw : z ^ (394294 * 16) ≤ (2:ℝ)^27 := by
+      unfold z
+      rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num),
+        ← Real.rpow_natCast]
+      apply Real.rpow_le_rpow_of_exponent_le (by norm_num)
+      norm_num [COMPRESSION_TAIL_PARAMETER,ShrincsGolf.BUDGET_SIGN]
+    refine (mul_le_mul_of_nonneg_right hw (by positivity)).trans ?_
+    norm_num
+  have e := ENNReal.ofReal_le_ofReal h
+  rw [ENNReal.ofReal_mul (by positivity),ENNReal.ofReal_pow hz.le,ENNReal.ofReal_pow (by norm_num),
+    ENNReal.ofReal_ofNat,ENNReal.ofReal_ofNat] at e
+  have ez : ENNReal.ofReal z = zSign := by
+    unfold z zSign
+    rw [← ENNReal.ofReal_rpow_of_pos (by norm_num),ENNReal.ofReal_ofNat]
+  rwa [ez] at e
+
+/-- Cache states reached at the start of the nonce loop. -/
+def Start (sk : SecretKey) (m : Message) (t : Top) (r : Salt) (c : RCache) : Prop :=
+  ∃ (ch : RCache) (a : Answer), (some t,ch) ∈ support (roRun (makeTopM (skSeedOf sk)) ∅) ∧
+    (a,c) ∈ support (roRun (ask (saltBlock (skPrfOf sk) m)) ch) ∧ r = low (2^SALT_BITS) a.toNat
+
+theorem sign_from_loop (sk : SecretKey) (m : Message)
+    (hs : ∀ t r c, Start sk m t r c →
+      Moment zSign (signLoopM (skSeedOf sk) m t r (2^CAP_POW) REJ_CAP [] []) c ≤ 20121) :
+    Moment zSign (signIdeal sk m) ∅ ≤ 2^16 := by
+  rw [signIdeal]
+  refine (V_bind_le zSign _ _ ∅ (zSign * 20121) ?_).trans
+    ((mul_le_mul' (signing_top _) le_rfl).trans loop_payment)
+  rintro ⟨_|t,ch⟩ ht'
+  · dsimp only
+    rw [V_pure]
+    exact one_le_mul_of_one_le_of_one_le one_le_zSign (by norm_num)
+  · dsimp only
+    refine (V_bind_le zSign _ _ ch 20121 ?_).trans (mul_le_mul' ?_ le_rfl)
+    · intro y hy
+      exact hs t (low (2^SALT_BITS) y.1.toNat) y.2 ⟨ch,y.1,ht',hy,rfl⟩
+    refine (V_of_compBlocks_le _ one_le_zSign _ 1 (fun h => ?_) _).trans (pow_one _).le
+    rw [ask,compBlocks_hQuery]
+    exact le_rfl
+
+
+/-! All message trials are untouched in any cache reached at loop entry. -/
+section FreshScan
+set_option exponentiation.threshold 1024
+attribute [local irreducible] ShrincsGolfCandidate.S2769.searchM treeShape leavesM
+open ShrincsGolfCandidate.S2795.Budgets (OnlyQueries onlyQueries_mono onlyQueries_pure
+  onlyQueries_bind onlyQueries_hQuery roRun_preserves_fresh)
+open ShrincsGolfCandidate.S2769.BudU (only_search)
+
+theorem top_tags (seed : Seed) :
+    OnlyQueries (fun q => 5 ≤ q.2.toNat % 256) (makeTopM seed) := by
+  rw [makeTopM]
+  refine onlyQueries_bind (onlyQueries_mono (fun _ h => h.1) (leaves_plain ..)) fun ys => ?_
+  refine onlyQueries_bind ?_ (fun _ => onlyQueries_pure _ _)
+  apply only_search
+  intro k i n a b
+  simp only [context, HT.parent, tag 7 _ _ _ _ _ _ _ _ _ (by decide)]
+  decide
+
+theorem msg_tag (r : Nonce) (m : Message) : (asQuery (msgBlock r m)).2.toNat % 256 = 3 := by
+  change (msgBlock r m).toNat % 256 = 3
+  rw [msgBlock_exact]
+  omega
+
+theorem salt_tag (s : Seed) (m : Message) : (asQuery (saltBlock s m)).2.toNat % 256 = 2 := by
+  change (saltBlock s m).toNat % 256 = 2
+  rw [saltBlock,BitVec.toNat_ofNat,Nat.mod_mod_of_dvd _ (show 256 ∣ 2^512 by decide)]
+  omega
+
+theorem Start.fresh {sk : SecretKey} {m : Message} {t : Top} {r : Salt} {ch : RCache}
+    (hs : Start sk m t r ch) (n : Nonce) : ch (asQuery (msgBlock n m)) = none := by
+  obtain ⟨c,a,hc,ha,_⟩ := hs
+  have htop : c (asQuery (msgBlock n m)) = none :=
+    roRun_preserves_fresh (top_tags _) (q := asQuery (msgBlock n m))
+      (by rw [msg_tag]; decide) ∅ rfl _ hc
+  have hsalt : OnlyQueries (fun q => q.2.toNat % 256 = 2) (ask (saltBlock (skPrfOf sk) m)) :=
+    (onlyQueries_hQuery _ _).mpr (salt_tag _ _)
+  exact roRun_preserves_fresh hsalt (q := asQuery (msgBlock n m))
+    (by rw [msg_tag]; decide) c htop _ ha
+
+end FreshScan
+
+/-- Replay the post-top experiment with a single top search. In the original
+definition the second search is identical for every fixed hash function. -/
+def post (sk : SecretKey) (m : Message) : OracleComp HashSpec Bool := do
+  match ← makeTopM (skSeedOf sk) with
+  | none => pure true
+  | some t =>
+    let a ← ask (saltBlock (skPrfOf sk) m)
+    Option.isSome <$> signLoopM (skSeedOf sk) m t (low (2^SALT_BITS) a.toNat) (2^CAP_POW) REJ_CAP [] []
+
+theorem after_eq (h : Hash) (sk : SecretKey) (m : Message) :
+    evalWithAnswerFn h (Completeness.afterTop sk m) = evalWithAnswerFn h (post sk m) := by
+  rw [Completeness.afterTop,post,evalWithAnswerFn_bind,evalWithAnswerFn_bind]
+  cases ht : evalWithAnswerFn h (makeTopM (skSeedOf sk)) with
+  | none => rfl
+  | some t =>
+    dsimp only
+    rw [evalWithAnswerFn_map,signIdeal,evalWithAnswerFn_bind,ht]
+    dsimp only
+    rw [evalWithAnswerFn_bind,evalWithAnswerFn_bind,evalWithAnswerFn_map]
+
+theorem after_bound (sk : SecretKey) (m : Message) {q : ENNReal}
+    (hs : ∀ t r c, Start sk m t r c →
+      Pr[fun x => x.1 = none |
+        roRun (signLoopM (skSeedOf sk) m t r (2^CAP_POW) REJ_CAP [] []) c] ≤ q) :
+    Pr[= false | withRandomOracle (Completeness.afterTop sk m)] ≤ q := by
+  have e : Pr[= false | withRandomOracle (Completeness.afterTop sk m)] =
+      Pr[= false | withRandomOracle (post sk m)] := by
+    rw [probOutput_def,probOutput_def,withRandomOracle_ext _ _ (fun h => after_eq h sk m)]
+  rw [e,← probEvent_eq_eq_probOutput,withRandomOracle,StateT.run'_eq,probEvent_map]
+  change Pr[fun x => x.1 = false | roRun (post sk m) ∅] ≤ q
+  rw [post,roRun_bind]
+  refine probEvent_bind_le_of_forall_le ?_
+  rintro ⟨_|t,ch⟩ ht'
+  · dsimp only
+    rw [roRun_pure]
+    simp
+  · dsimp only
+    rw [roRun_bind]
+    refine probEvent_bind_le_of_forall_le fun y hy => ?_
+    rw [roRun_map,probEvent_map]
+    refine le_trans ?_ (hs t (low (2^SALT_BITS) y.1.toNat) y.2 ⟨ch,y.1,ht',hy,rfl⟩)
+    exact probEvent_mono fun x _ hx => by simpa using hx
+
+end Budget
+
+namespace Budget
+open ShrincsGolfCandidate.S2795 (REJ_CAP)
+open ShrincsGolfCandidate.S2795.Budgets (roRun tableDraw hashEager footprint RCache extend)
+open OracleSpec OracleComp.EvalDist
+open scoped ENNReal
+
+def loop (sk : SecretKey) (m : Message) (t : Top) (r : Salt) :=
+  signLoopM (skSeedOf sk) m t r (2^CAP_POW) REJ_CAP [] []
+
+noncomputable def cells (sk : SecretKey) (m : Message) (t : Top) (r : Salt) : Finset ShrincsGolf.Query :=
+  footprint (loop sk m t r) ∪ Finset.univ.image (Scan.scanQuery m r)
+
+attribute [local irreducible] loop cells
+
+theorem in_cells (sk : SecretKey) (m : Message) (t : Top) (r : Salt) (i : Trial) :
+    Scan.scanQuery m r i ∈ cells sk m t r := by
+  unfold cells
+  apply Finset.mem_union_right
+  exact Finset.mem_image_of_mem (Scan.scanQuery m r) (Finset.mem_univ i)
+
+/-- A failed signing loop in which a usable message digest occurred.
+The hash, target and retry state are shared by the entire experiment. -/
+def retryFailure (sk : SecretKey) (m : Message) (t : Top) (r : Salt) (c : RCache)
+    (g : cells sk m t r → Answer) : Prop :=
+  let h := extend (cells sk m t r) c g
+  evalWithAnswerFn h (loop sk m t r) = none ∧
+    ∃ i, Scan.usable (topTarget t) [] [] (h (Scan.scanQuery m r i)) = true
+
+theorem split_misses (sk : SecretKey) (m : Message) (t : Top) (r : Salt) (c : RCache)
+    (hf : ∀ i, c (Scan.scanQuery m r i) = none) :
+    Pr[fun x => x.1 = none | roRun (loop sk m t r) c] ≤
+      ENNReal.ofReal (1 / 2^584) +
+        Pr[retryFailure sk m t r c | tableDraw (cells sk m t r)] := by
+  let D := cells sk m t r
+  let P := fun g : D → Answer => evalWithAnswerFn (extend D c g) (loop sk m t r) = none
+  have hd : footprint (loop sk m t r) ⊆ D := by
+    unfold D cells
+    exact Finset.subset_union_left
+  have e : Pr[fun x => x.1 = none | roRun (loop sk m t r) c] = Pr[P | tableDraw D] := by
+    have h := hashEager _ _ hd c
+    rw [StateT.run'_eq] at h
+    have a : Pr[fun x => x = none | Prod.fst <$> roRun (loop sk m t r) c] =
+        Pr[fun x => x = none | (fun g => evalWithAnswerFn (extend D c g) (loop sk m t r)) <$> tableDraw D] :=
+      probEvent_congr' (fun _ _ => Iff.rfl) (h.trans (by rw [map_eq_bind_pure_comp]; rfl))
+    rw [probEvent_map,probEvent_map] at a
+    exact a
+  rw [e]
+  let missed := fun g : D → Answer =>
+    ∀ i, ¬ Scan.usable (topTarget t) [] [] (g ⟨Scan.scanQuery m r i,in_cells sk m t r i⟩) = true
+  refine le_trans ?_ ((probEvent_or_le _ missed (retryFailure sk m t r c)).trans
+    (add_le_add (Scan.miss_table _ _ _ _ _ (by decide) _ (in_cells sk m t r)) le_rfl))
+  refine probEvent_mono fun g _ h => ?_
+  by_cases a : missed g
+  · exact Or.inl a
+  · unfold missed at a
+    push Not at a
+    obtain ⟨i,hi⟩ := a
+    refine Or.inr ⟨h,i,?_⟩
+    simp only [extend,hf,dif_pos (in_cells sk m t r i),Option.getD_none]
+    exact hi
+
+set_option exponentiation.threshold 1024 in
+theorem completeness_of_retry_failure (sk : SecretKey)
+    (hr : ∀ m t r c, Start sk m t r c →
+      Pr[retryFailure sk m t r c | tableDraw (cells sk m t r)] ≤ ENNReal.ofReal (1 / 2^403)) :
+    1 - FAILURE ≤ Pr[= true | withRandomOracle (Completeness.allOf (Completeness.honest sk))] := by
+  refine completeness_of_retries sk fun m => after_bound sk m ?_
+  intro t r c hs
+  have h := split_misses sk m t r c (fun i => hs.fresh _)
+  rw [loop] at h
+  refine h.trans
+    ((add_le_add le_rfl (hr m t r c hs)).trans ?_)
+  rw [← ENNReal.ofReal_add (by positivity) (by positivity)]
+  apply ENNReal.ofReal_le_ofReal
+  norm_num
+end Budget
 
 end ShrincsGolfCandidate.Match.Tapered.Contest

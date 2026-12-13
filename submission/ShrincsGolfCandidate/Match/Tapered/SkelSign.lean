@@ -2303,7 +2303,7 @@ open ShrincsGolfCandidate.S2795.Scheme (seqM compBlocks)
 open ShrincsGolfCandidate.S2769 (searchM)
 open scoped ENNReal
 
-def Plain (q : Query) : Prop := q.2.toNat % 256 ≠ 7
+def Plain (q : Query) : Prop := 5 ≤ q.2.toNat % 256 ∧ q.2.toNat % 256 ≠ 7 ∧ q.2.toNat % 256 ≠ 8
 
 theorem tag (tag l tr idx c st ctr : Nat) (a b d : Node) (ht : tag < 256) :
     (asQuery (HT.block tag l tr idx c st ctr a b d)).2.toNat % 256 = tag := by
@@ -2314,7 +2314,7 @@ theorem tag (tag l tr idx c st ctr : Nat) (a b d : Node) (ht : tag < 256) :
 theorem parent_fresh (p : Pos) (l : Nat) (xs : List Node) (k i n : Nat) (x y : Node) :
     ¬ Plain ((context p l xs).ask k i n x y) := by
   unfold Plain
-  exact fun h => h (tag 7 _ _ _ _ _ _ _ _ _ (by decide))
+  exact fun h => h.2.1 (tag 7 _ _ _ _ _ _ _ _ _ (by decide))
 
 private theorem seq_plain {α : Type} (f : Nat → OracleComp HashSpec α) (hf : ∀ i, OnlyQueries Plain (f i))
     (n i : Nat) : OnlyQueries Plain (seqM f n i) := by
@@ -2325,8 +2325,8 @@ private theorem seq_plain {α : Type} (f : Nat → OracleComp HashSpec α) (hf :
     exact onlyQueries_bind (hf i) fun _ => onlyQueries_bind (ih _) fun _ => onlyQueries_pure _ _
 
 private theorem ask_plain {b : Block} {n : Nat}
-    (he : (asQuery b).2.toNat % 256 = n) (hn : n ≠ 7) : OnlyQueries Plain (ask b) :=
-  (onlyQueries_hQuery _ _).mpr fun h => hn (he.symm.trans h)
+    (he : (asQuery b).2.toNat % 256 = n) (hn : 5 ≤ n ∧ n ≠ 7 ∧ n ≠ 8) : OnlyQueries Plain (ask b) :=
+  (onlyQueries_hQuery _ _).mpr (by unfold Plain; rw [he]; exact hn)
 
 theorem coeffs_plain (seed : Seed) (p : Pos) (l g : Nat) :
     OnlyQueries Plain (coeffsM seed p l g) := by
