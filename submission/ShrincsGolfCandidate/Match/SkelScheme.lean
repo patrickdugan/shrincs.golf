@@ -541,27 +541,40 @@ def verifyLayerM (p : HTPos) (sg : ParsedSig) (pkSum authTop l : Nat) (msg : Nod
         pure (some ((0, 0), root))
       else pure (some (t, 0))
 
-def verifyIdeal (pk : PublicKey) (msg : Message) (sig : Sig) : OracleComp HashSpec Bool := do
-  match decodeSig sig with
+def verifyBody
+    (dec : Option ParsedSig)
+    (qMsg : ParsedSig → Query)
+    (decH : BitVec 256 → Option (GoodDigest × Nat))
+    (join : ParsedSig → Nat → Option Nat)
+    (pad : GoodDigest → ParsedSig → Bool)
+    (fts : GoodDigest → ParsedSig → OracleComp HashSpec (Node × Node))
+    (lay : GoodDigest → ParsedSig → Nat → Nat → Node × Node → OracleComp HashSpec (Option ((Node × Node) × PublicKey)))
+    (pk : PublicKey) : OracleComp HashSpec Bool := do
+  match dec with
   | none => pure false
   | some sg => do
-    let a ← hQuery (wireHMsg (widen sg.r) msg)
-    match decodeHMsg a with
+    let a ← hQuery (qMsg sg)
+    match decH a with
     | none => pure false
-    | some (gd, carry) => match authTopJoin sg.authTopRem carry with
+    | some (gd, carry) => match join sg carry with
       | none => pure false
       | some authTop =>
-        if !padOK gd.pos sg then pure false
+        if !pad gd sg then pure false
         else do
-          let m0 ← ftsVerifyM gd sg
-          match ← verifyLayerM gd.pos sg (pkUnpackSum pk) authTop 0 m0 with
+          let m0 ← fts gd sg
+          match ← lay gd sg authTop 0 m0 with
           | none => pure false
-          | some (m1, _) => match ← verifyLayerM gd.pos sg (pkUnpackSum pk) authTop 1 m1 with
+          | some (m1, _) => match ← lay gd sg authTop 1 m1 with
             | none => pure false
-            | some (m2, _) => match ← verifyLayerM gd.pos sg (pkUnpackSum pk) authTop 2 m2 with
+            | some (m2, _) => match ← lay gd sg authTop 2 m2 with
               | none => pure false
-              | some (m3, _) => match ← verifyLayerM gd.pos sg (pkUnpackSum pk) authTop 3 m3 with
+              | some (m3, _) => match ← lay gd sg authTop 3 m3 with
                 | none => pure false
                 | some (_, pk') => pure (pk' == pk)
+
+def verifyIdeal (pk : PublicKey) (msg : Message) (sig : Sig) : OracleComp HashSpec Bool :=
+  verifyBody (decodeSig sig) (fun sg => wireHMsg (widen sg.r) msg) decodeHMsg
+    (fun sg c => authTopJoin sg.authTopRem c) (fun gd sg => padOK gd.pos sg)
+    ftsVerifyM (fun gd sg authTop l m => verifyLayerM gd.pos sg (pkUnpackSum pk) authTop l m) pk
 
 end ShrincsGolfCandidate.S2769.Scheme

@@ -1,6 +1,8 @@
 import ShrincsGolfCandidate.Match.BudCount
 import ShrincsGolfCandidate.S2795.BudVSkip
 
+set_option Elab.async false
+
 /-!
 # Counter answers at 2,769 (`BudCode.lean`)
 
@@ -125,10 +127,24 @@ theorem foldRow_eq {m u : Nat} (hu : 0 < u) (V k : Nat) :
     omega
   rw [badCnt_zero this, Nat.zero_mul]
 
+private theorem check_skip_rows_0 : N_SKIP 0 + ∑ j ∈ Finset.range 3, (Fold.foldA 0).choose j * foldRow (Fold.foldM 0) (htW 0 - 1) (htV 0 - j * (htW 0 - 1)) (Fold.foldA 0 - j) =
+    ∑ j ∈ Finset.range 3, (htL 0).choose j * (cntRow (htW 0 - 1) (htV 0) (htL 0 - j)).getD (htV 0 - j * (htW 0 - 1)) 0 := by decide +kernel
+private theorem check_skip_rows_1 : N_SKIP 1 + ∑ j ∈ Finset.range 3, (Fold.foldA 1).choose j * foldRow (Fold.foldM 1) (htW 1 - 1) (htV 1 - j * (htW 1 - 1)) (Fold.foldA 1 - j) =
+    ∑ j ∈ Finset.range 3, (htL 1).choose j * (cntRow (htW 1 - 1) (htV 1) (htL 1 - j)).getD (htV 1 - j * (htW 1 - 1)) 0 := by decide +kernel
+private theorem check_skip_rows_2 : N_SKIP 2 + ∑ j ∈ Finset.range 3, (Fold.foldA 2).choose j * foldRow (Fold.foldM 2) (htW 2 - 1) (htV 2 - j * (htW 2 - 1)) (Fold.foldA 2 - j) =
+    ∑ j ∈ Finset.range 3, (htL 2).choose j * (cntRow (htW 2 - 1) (htV 2) (htL 2 - j)).getD (htV 2 - j * (htW 2 - 1)) 0 := by decide +kernel
+private theorem check_skip_rows_3 : N_SKIP 3 + ∑ j ∈ Finset.range 3, (Fold.foldA 3).choose j * foldRow (Fold.foldM 3) (htW 3 - 1) (htV 3 - j * (htW 3 - 1)) (Fold.foldA 3 - j) =
+    ∑ j ∈ Finset.range 3, (htL 3).choose j * (cntRow (htW 3 - 1) (htV 3) (htL 3 - j)).getD (htV 3 - j * (htW 3 - 1)) 0 := by decide +kernel
+
 /-- The sheet's numbers, from rows of `cntW`. -/
 theorem skip_rows : ∀ l < 4, N_SKIP l + ∑ j ∈ Finset.range 3, (Fold.foldA l).choose j * foldRow (Fold.foldM l) (htW l - 1) (htV l - j * (htW l - 1)) (Fold.foldA l - j) =
     ∑ j ∈ Finset.range 3, (htL l).choose j * (cntRow (htW l - 1) (htV l) (htL l - j)).getD (htV l - j * (htW l - 1)) 0 := by
-  decide +kernel
+  intro l h
+  interval_cases l
+  · exact check_skip_rows_0
+  · exact check_skip_rows_1
+  · exact check_skip_rows_2
+  · exact check_skip_rows_3
 
 /-- Words of `k + 3` digits with `j` largest digits `u` and the last 3 digits failing `FoldOK`. -/
 theorem card_bad {m u : Nat} (hm6 : 6 ≤ m) (hm : m ≤ u) (j k V : Nat) :

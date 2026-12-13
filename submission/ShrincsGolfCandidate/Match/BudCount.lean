@@ -308,103 +308,67 @@ theorem cost_layer (h : Hash) (p : HTPos) (sg : ParsedSig) (pkSum authTop : Nat)
 
 theorem layers_total : lyCost 0 + lyCost 1 + lyCost 2 + lyCost 3 = 1720 + (dblN 0 + dblN 1 + dblN 2 + dblN 3) := by decide
 
--- Keep the verifier's match motives independent of the concrete decoders and layer programs.
-private def verifyBody (decoded : Option ParsedSig) (query : RVal → Message → Query) (msg : Message)
-    (digest : BitVec 256 → Option (GoodDigest × Nat)) (join : Nat → Nat → Option Nat)
-    (pad : HTPos → ParsedSig → Bool)
+private theorem compBlocks_verifyBody_le (h : Hash)
+    (dec : Option ParsedSig) (qMsg : ParsedSig → Query)
+    (decH : BitVec 256 → Option (GoodDigest × Nat)) (join : ParsedSig → Nat → Option Nat)
+    (pad : GoodDigest → ParsedSig → Bool)
     (fts : GoodDigest → ParsedSig → OracleComp HashSpec (Node × Node))
-    (ps : Nat) (lay : HTPos → ParsedSig → Nat → Nat → Nat → Node × Node →
-      OracleComp HashSpec (Option ((Node × Node) × PublicKey))) (pk : PublicKey) : OracleComp HashSpec Bool := do
-  match decoded with
-  | none => pure false
-  | some sg => do
-    let a ← hQuery (query (widen sg.r) msg)
-    match digest a with
-    | none => pure false
-    | some (gd, carry) => match join sg.authTopRem carry with
-      | none => pure false
-      | some authTop =>
-        if !pad gd.pos sg then pure false
-        else do
-          let m0 ← fts gd sg
-          match ← lay gd.pos sg ps authTop 0 m0 with
-          | none => pure false
-          | some (m1, _) => match ← lay gd.pos sg ps authTop 1 m1 with
-            | none => pure false
-            | some (m2, _) => match ← lay gd.pos sg ps authTop 2 m2 with
-              | none => pure false
-              | some (m3, _) => match ← lay gd.pos sg ps authTop 3 m3 with
-                | none => pure false
-                | some (_, pk') => pure (pk' == pk)
-
-private theorem verifyBody_eq (pk : PublicKey) (msg : Message) (sig : Sig) :
-    verifyIdeal pk msg sig =
-    verifyBody (decodeSig sig) wireHMsg msg decodeHMsg authTopJoin padOK ftsVerifyM
-      (pkUnpackSum pk) verifyLayerM pk := by
-  unfold verifyIdeal verifyBody
-  generalize decodeSig sig = decoded, decodeHMsg = digest, authTopJoin = join
-  as_aux_lemma => rfl
-
-private theorem compBlocks_verifyBody_le (h : Hash) (decoded : Option ParsedSig) (query : RVal → Message → Query) (msg : Message)
-    (digest : BitVec 256 → Option (GoodDigest × Nat)) (join : Nat → Nat → Option Nat)
-    (pad : HTPos → ParsedSig → Bool)
-    (fts : GoodDigest → ParsedSig → OracleComp HashSpec (Node × Node))
-    (ps : Nat) (lay : HTPos → ParsedSig → Nat → Nat → Nat → Node × Node →
-      OracleComp HashSpec (Option ((Node × Node) × PublicKey))) (pk : PublicKey)
-    (hquery : ∀ r m, (query r m).blocks = 1)
-    (hfts : ∀ gd sg, compBlocks h (fts gd sg) = 529 + gd.pos.sh +
-      ((List.range 15).filter fun r => smExtra r (gd.owner r) (gd.ch.leaf r)).length)
-    (hlay : ∀ p sg t {l : Nat}, l < 4 → ∀ m,
-      compBlocks h (lay p sg ps t l m) + shallow l (p.leafAt l) ≤ lyCost l) :
-    compBlocks h (verifyBody decoded query msg digest join pad fts ps lay pk) ≤ VERIFY_COMPS + 2 := by
-  have T := layers_total
+    (lay : GoodDigest → ParsedSig → Nat → Nat → Node × Node → OracleComp HashSpec (Option ((Node × Node) × PublicKey)))
+    (pk : PublicKey) (B : Nat)
+    (hq : ∀ sg, compBlocks h (hQuery (qMsg sg)) ≤ B)
+    (hsum : ∀ sg gd authTop m0 m1 m2 m3,
+      compBlocks h (hQuery (qMsg sg)) + compBlocks h (fts gd sg) +
+      compBlocks h (lay gd sg authTop 0 m0) + compBlocks h (lay gd sg authTop 1 m1) +
+      compBlocks h (lay gd sg authTop 2 m2) + compBlocks h (lay gd sg authTop 3 m3) ≤ B) :
+    compBlocks h (verifyBody dec qMsg decH join pad fts lay pk) ≤ B := by
   unfold verifyBody
-  rcases decoded with _ | sg
+  rcases dec with _ | sg
   · simp only [compBlocks_pure]; omega
-  simp only [compBlocks_bind, compBlocks_hQuery, hquery, VERIFY_COMPS]
-  generalize evalWithAnswerFn h (hQuery _) = a
-  rcases digest a with _ | ⟨gd, carry⟩
-  · simp only [compBlocks_pure]; omega
-  dsimp only
-  rcases join sg.authTopRem carry with _ | authTop
+  simp only [compBlocks_bind]
+  have hq' := hq sg
+  rcases decH (evalWithAnswerFn h (hQuery (qMsg sg))) with _ | ⟨gd, carry⟩
   · simp only [compBlocks_pure]; omega
   dsimp only
-  by_cases hpad : (!pad gd.pos sg) = true
+  rcases join sg carry with _ | authTop
+  · simp only [compBlocks_pure]; omega
+  dsimp only
+  by_cases hpad : (!pad gd sg) = true
   · rw [if_pos hpad]; simp only [compBlocks_pure]; omega
   rw [if_neg hpad]
-  simp only [compBlocks_bind, hfts]
-  have hextra := smExtra_path gd.pos.U gd.ch
-  unfold GoodDigest.owner
-  have c0 := fun m => hlay gd.pos sg authTop (l := 0) (by decide) m
-  have c1 := fun m => hlay gd.pos sg authTop (l := 1) (by decide) m
-  have c2 := fun m => hlay gd.pos sg authTop (l := 2) (by decide) m
-  have c3 := fun m => hlay gd.pos sg authTop (l := 3) (by decide) m
-  have d1 := c1 0
-  have d3 := c3 0
-  have hsh : gd.pos.sh = shallow 1 (gd.pos.leafAt 1) + shallow 3 (gd.pos.leafAt 3) := rfl
+  simp only [compBlocks_bind]
   generalize evalWithAnswerFn h (fts gd sg) = m0
-  replace c0 := c0 m0
-  rcases evalWithAnswerFn h (lay gd.pos sg ps authTop 0 m0) with _ | ⟨m1, _⟩
-  · simp only [compBlocks_pure]; omega
+  have hb := fun m1 m2 m3 => hsum sg gd authTop m0 m1 m2 m3
+  rcases evalWithAnswerFn h (lay gd sg authTop 0 m0) with _ | ⟨m1, _⟩
+  · simp only [compBlocks_pure]; have := hb 0 0 0; omega
   simp only [compBlocks_bind]
-  replace c1 := c1 m1
-  rcases evalWithAnswerFn h (lay gd.pos sg ps authTop 1 m1) with _ | ⟨m2, _⟩
-  · simp only [compBlocks_pure]; omega
+  rcases evalWithAnswerFn h (lay gd sg authTop 1 m1) with _ | ⟨m2, _⟩
+  · simp only [compBlocks_pure]; have := hb m1 0 0; omega
   simp only [compBlocks_bind]
-  replace c2 := c2 m2
-  rcases evalWithAnswerFn h (lay gd.pos sg ps authTop 2 m2) with _ | ⟨m3, _⟩
-  · simp only [compBlocks_pure]; omega
+  rcases evalWithAnswerFn h (lay gd sg authTop 2 m2) with _ | ⟨m3, _⟩
+  · simp only [compBlocks_pure]; have := hb m1 m2 0; omega
   simp only [compBlocks_bind]
-  replace c3 := c3 m3
-  rcases evalWithAnswerFn h (lay gd.pos sg ps authTop 3 m3) with _ | ⟨_, raw⟩
-  · simp only [compBlocks_pure]; omega
-  simp only [compBlocks_pure]; omega
+  rcases evalWithAnswerFn h (lay gd sg authTop 3 m3) with _ | ⟨_, _⟩
+  · simp only [compBlocks_pure]; have := hb m1 m2 m3; omega
+  simp only [compBlocks_pure]; have := hb m1 m2 m3; omega
 
 /-- On every route; a rejected signature may cost less. -/
 theorem compBlocks_verifyIdeal_le (h : Hash) (pk : PublicKey) (msg : Message) (sig : Sig) :
     compBlocks h (verifyIdeal pk msg sig) ≤ VERIFY_COMPS + 2 := by
-  rw [verifyBody_eq]
-  exact compBlocks_verifyBody_le h _ _ _ _ _ _ _ _ _ _ blocks_wireHMsg (cost_ftsVerify h)
-    (fun p sg t => cost_layer h p sg (pkUnpackSum pk) t)
+  have T := layers_total
+  refine compBlocks_verifyBody_le h (decodeSig sig) (fun sg => wireHMsg (widen sg.r) msg) decodeHMsg
+    (fun sg c => authTopJoin sg.authTopRem c) (fun gd sg => padOK gd.pos sg)
+    ftsVerifyM (fun gd sg authTop l m => verifyLayerM gd.pos sg (pkUnpackSum pk) authTop l m) pk
+    (VERIFY_COMPS + 2)
+    (fun sg => by simp only [compBlocks_hQuery, blocks_wireHMsg, VERIFY_COMPS]; omega)
+    (fun sg gd authTop m0 m1 m2 m3 => by
+      simp only [compBlocks_hQuery, blocks_wireHMsg, cost_ftsVerify, VERIFY_COMPS]
+      have hextra := smExtra_path gd.pos.U gd.ch
+      unfold GoodDigest.owner
+      have c0 := cost_layer h gd.pos sg (pkUnpackSum pk) authTop (l := 0) (by decide) m0
+      have c1 := cost_layer h gd.pos sg (pkUnpackSum pk) authTop (l := 1) (by decide) m1
+      have c2 := cost_layer h gd.pos sg (pkUnpackSum pk) authTop (l := 2) (by decide) m2
+      have c3 := cost_layer h gd.pos sg (pkUnpackSum pk) authTop (l := 3) (by decide) m3
+      have hsh : gd.pos.sh = shallow 1 (gd.pos.leafAt 1) + shallow 3 (gd.pos.leafAt 3) := rfl
+      omega)
 
 end ShrincsGolfCandidate.S2769.Bud

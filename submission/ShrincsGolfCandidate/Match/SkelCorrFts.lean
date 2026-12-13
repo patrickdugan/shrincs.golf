@@ -6,6 +6,8 @@ import ShrincsGolfCandidate.Match.Bind2Fts
 import ShrincsGolfCandidate.S2795.RedDiscFts
 import Mathlib.Data.List.GetD
 
+set_option Elab.async false
+
 section E1SkelCorrTree
 
 /-! # The verifier climbs to the matched pair that the signer chose (`SkelCorrTree.lean`): `tree_fwd` -/
@@ -213,10 +215,108 @@ namespace ShrincsGolfCandidate.S2769.Corr
 
 open ShrincsGolfCandidate.S2769 ShrincsGolfCandidate.S2769.Scheme
 
+private theorem routeBits0_0 : ∀ lf < 128, bitsOn (htShape 0) (leafRoute 0 lf) = some (mNonce 0, (List.range (pathLen 0 lf - 1)).map fun j => layBits 0 lf (j + 1)) := by decide +kernel
+private theorem routeBits0_128 : ∀ lf < 128, bitsOn (htShape 0) (leafRoute 0 (lf + 128)) = some (mNonce 0, (List.range (pathLen 0 (lf + 128) - 1)).map fun j => layBits 0 (lf + 128) (j + 1)) := by decide +kernel
+private theorem routeBits0_256 : ∀ lf < 128, bitsOn (htShape 0) (leafRoute 0 (lf + 256)) = some (mNonce 0, (List.range (pathLen 0 (lf + 256) - 1)).map fun j => layBits 0 (lf + 256) (j + 1)) := by decide +kernel
+private theorem routeBits0_384 : ∀ lf < 128, bitsOn (htShape 0) (leafRoute 0 (lf + 384)) = some (mNonce 0, (List.range (pathLen 0 (lf + 384) - 1)).map fun j => layBits 0 (lf + 384) (j + 1)) := by decide +kernel
+private theorem check_bits_ht_0 : ∀ lf < htN 0, bitsOn (htShape 0) (leafRoute 0 lf) = some (mNonce 0, (List.range (pathLen 0 lf - 1)).map fun j => layBits 0 lf (j + 1)) := by
+  intro lf hl
+  change lf < 512 at hl
+  by_cases hx0 : lf < 128
+  · exact routeBits0_0 lf hx0
+  by_cases hx128 : lf < 256
+  · have hh := routeBits0_128 (lf - 128) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 128 ≤ lf)] at hh
+  by_cases hx256 : lf < 384
+  · have hh := routeBits0_256 (lf - 256) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 256 ≤ lf)] at hh
+  have hh := routeBits0_384 (lf - 384) (by omega)
+  rwa [Nat.sub_add_cancel (by omega : 384 ≤ lf)] at hh
+private theorem routeBits1_0 : ∀ lf < 128, bitsOn (htShape 1) (leafRoute 1 lf) = some (mNonce 1, (List.range (pathLen 1 lf - 1)).map fun j => layBits 1 lf (j + 1)) := by decide +kernel
+private theorem routeBits1_128 : ∀ lf < 128, bitsOn (htShape 1) (leafRoute 1 (lf + 128)) = some (mNonce 1, (List.range (pathLen 1 (lf + 128) - 1)).map fun j => layBits 1 (lf + 128) (j + 1)) := by decide +kernel
+private theorem routeBits1_256 : ∀ lf < 128, bitsOn (htShape 1) (leafRoute 1 (lf + 256)) = some (mNonce 1, (List.range (pathLen 1 (lf + 256) - 1)).map fun j => layBits 1 (lf + 256) (j + 1)) := by decide +kernel
+private theorem routeBits1_384 : ∀ lf < 128, bitsOn (htShape 1) (leafRoute 1 (lf + 384)) = some (mNonce 1, (List.range (pathLen 1 (lf + 384) - 1)).map fun j => layBits 1 (lf + 384) (j + 1)) := by decide +kernel
+private theorem routeBits1_512 : ∀ lf < 128, bitsOn (htShape 1) (leafRoute 1 (lf + 512)) = some (mNonce 1, (List.range (pathLen 1 (lf + 512) - 1)).map fun j => layBits 1 (lf + 512) (j + 1)) := by decide +kernel
+private theorem routeBits1_640 : ∀ lf < 128, bitsOn (htShape 1) (leafRoute 1 (lf + 640)) = some (mNonce 1, (List.range (pathLen 1 (lf + 640) - 1)).map fun j => layBits 1 (lf + 640) (j + 1)) := by decide +kernel
+private theorem routeBits1_768 : ∀ lf < 128, bitsOn (htShape 1) (leafRoute 1 (lf + 768)) = some (mNonce 1, (List.range (pathLen 1 (lf + 768) - 1)).map fun j => layBits 1 (lf + 768) (j + 1)) := by decide +kernel
+private theorem routeBits1_896 : ∀ lf < 96, bitsOn (htShape 1) (leafRoute 1 (lf + 896)) = some (mNonce 1, (List.range (pathLen 1 (lf + 896) - 1)).map fun j => layBits 1 (lf + 896) (j + 1)) := by decide +kernel
+private theorem check_bits_ht_1 : ∀ lf < htN 1, bitsOn (htShape 1) (leafRoute 1 lf) = some (mNonce 1, (List.range (pathLen 1 lf - 1)).map fun j => layBits 1 lf (j + 1)) := by
+  intro lf hl
+  change lf < 992 at hl
+  by_cases hx0 : lf < 128
+  · exact routeBits1_0 lf hx0
+  by_cases hx128 : lf < 256
+  · have hh := routeBits1_128 (lf - 128) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 128 ≤ lf)] at hh
+  by_cases hx256 : lf < 384
+  · have hh := routeBits1_256 (lf - 256) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 256 ≤ lf)] at hh
+  by_cases hx384 : lf < 512
+  · have hh := routeBits1_384 (lf - 384) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 384 ≤ lf)] at hh
+  by_cases hx512 : lf < 640
+  · have hh := routeBits1_512 (lf - 512) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 512 ≤ lf)] at hh
+  by_cases hx640 : lf < 768
+  · have hh := routeBits1_640 (lf - 640) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 640 ≤ lf)] at hh
+  by_cases hx768 : lf < 896
+  · have hh := routeBits1_768 (lf - 768) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 768 ≤ lf)] at hh
+  have hh := routeBits1_896 (lf - 896) (by omega)
+  rwa [Nat.sub_add_cancel (by omega : 896 ≤ lf)] at hh
+private theorem routeBits2_0 : ∀ lf < 128, bitsOn (htShape 2) (leafRoute 2 lf) = some (mNonce 2, (List.range (pathLen 2 lf - 1)).map fun j => layBits 2 lf (j + 1)) := by decide +kernel
+private theorem routeBits2_128 : ∀ lf < 128, bitsOn (htShape 2) (leafRoute 2 (lf + 128)) = some (mNonce 2, (List.range (pathLen 2 (lf + 128) - 1)).map fun j => layBits 2 (lf + 128) (j + 1)) := by decide +kernel
+private theorem routeBits2_256 : ∀ lf < 128, bitsOn (htShape 2) (leafRoute 2 (lf + 256)) = some (mNonce 2, (List.range (pathLen 2 (lf + 256) - 1)).map fun j => layBits 2 (lf + 256) (j + 1)) := by decide +kernel
+private theorem routeBits2_384 : ∀ lf < 128, bitsOn (htShape 2) (leafRoute 2 (lf + 384)) = some (mNonce 2, (List.range (pathLen 2 (lf + 384) - 1)).map fun j => layBits 2 (lf + 384) (j + 1)) := by decide +kernel
+private theorem check_bits_ht_2 : ∀ lf < htN 2, bitsOn (htShape 2) (leafRoute 2 lf) = some (mNonce 2, (List.range (pathLen 2 lf - 1)).map fun j => layBits 2 lf (j + 1)) := by
+  intro lf hl
+  change lf < 512 at hl
+  by_cases hx0 : lf < 128
+  · exact routeBits2_0 lf hx0
+  by_cases hx128 : lf < 256
+  · have hh := routeBits2_128 (lf - 128) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 128 ≤ lf)] at hh
+  by_cases hx256 : lf < 384
+  · have hh := routeBits2_256 (lf - 256) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 256 ≤ lf)] at hh
+  have hh := routeBits2_384 (lf - 384) (by omega)
+  rwa [Nat.sub_add_cancel (by omega : 384 ≤ lf)] at hh
+private theorem routeBits3_0 : ∀ lf < 128, bitsOn (htShape 3) (leafRoute 3 lf) = some (mNonce 3, (List.range (pathLen 3 lf - 1)).map fun j => layBits 3 lf (j + 1)) := by decide +kernel
+private theorem routeBits3_128 : ∀ lf < 128, bitsOn (htShape 3) (leafRoute 3 (lf + 128)) = some (mNonce 3, (List.range (pathLen 3 (lf + 128) - 1)).map fun j => layBits 3 (lf + 128) (j + 1)) := by decide +kernel
+private theorem routeBits3_256 : ∀ lf < 128, bitsOn (htShape 3) (leafRoute 3 (lf + 256)) = some (mNonce 3, (List.range (pathLen 3 (lf + 256) - 1)).map fun j => layBits 3 (lf + 256) (j + 1)) := by decide +kernel
+private theorem routeBits3_384 : ∀ lf < 28, bitsOn (htShape 3) (leafRoute 3 (lf + 384)) = some (mNonce 3, (List.range (pathLen 3 (lf + 384) - 1)).map fun j => layBits 3 (lf + 384) (j + 1)) := by decide +kernel
+private theorem check_bits_ht_3 : ∀ lf < htN 3, bitsOn (htShape 3) (leafRoute 3 lf) = some (mNonce 3, (List.range (pathLen 3 lf - 1)).map fun j => layBits 3 lf (j + 1)) := by
+  intro lf hl
+  change lf < 412 at hl
+  by_cases hx0 : lf < 128
+  · exact routeBits3_0 lf hx0
+  by_cases hx128 : lf < 256
+  · have hh := routeBits3_128 (lf - 128) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 128 ≤ lf)] at hh
+  by_cases hx256 : lf < 384
+  · have hh := routeBits3_256 (lf - 256) (by omega)
+    rwa [Nat.sub_add_cancel (by omega : 256 ≤ lf)] at hh
+  have hh := routeBits3_384 (lf - 384) (by omega)
+  rwa [Nat.sub_add_cancel (by omega : 384 ≤ lf)] at hh
+
 theorem bits_ht : ∀ l < 4, ∀ lf < htN l, bitsOn (htShape l) (leafRoute l lf) = some (mNonce l, (List.range (pathLen l lf - 1)).map fun j => layBits l lf (j + 1)) := by
-  decide +kernel
+  intro l h
+  interval_cases l
+  · exact check_bits_ht_0
+  · exact check_bits_ht_1
+  · exact check_bits_ht_2
+  · exact check_bits_ht_3
+private theorem check_bits_fts_0 : ∀ o < 2 ^ (4 + 0), bitsOn (ftsShape (4 + 0)) (route (4 + 0) o) = some (mNonce 4, (List.range (4 + 0)).map (ftsBits (4 + 0))) := by decide +kernel
+private theorem check_bits_fts_1 : ∀ o < 2 ^ (4 + 1), bitsOn (ftsShape (4 + 1)) (route (4 + 1) o) = some (mNonce 4, (List.range (4 + 1)).map (ftsBits (4 + 1))) := by decide +kernel
+private theorem check_bits_fts_2 : ∀ o < 2 ^ (4 + 2), bitsOn (ftsShape (4 + 2)) (route (4 + 2) o) = some (mNonce 4, (List.range (4 + 2)).map (ftsBits (4 + 2))) := by decide +kernel
+
 theorem bits_fts : ∀ s < 3, ∀ o < 2 ^ (4 + s), bitsOn (ftsShape (4 + s)) (route (4 + s) o) = some (mNonce 4, (List.range (4 + s)).map (ftsBits (4 + s))) := by
-  decide +kernel
+  intro s h
+  interval_cases s
+  · exact check_bits_fts_0
+  · exact check_bits_fts_1
+  · exact check_bits_fts_2
 
 end ShrincsGolfCandidate.S2769.Corr
 
