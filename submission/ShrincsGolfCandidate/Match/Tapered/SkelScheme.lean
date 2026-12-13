@@ -1,0 +1,178 @@
+import ShrincsGolfCandidate.Match.Tapered.Bind2Wire
+
+/-! Tapered Ring signing and verification over one-block queries. The table at
+height i contains the endpoints of *incoming* chains of layer i. Each chain
+is evaluated once, including when both parents request the same endpoint. -/
+namespace ShrincsGolfCandidate.Match.Tapered
+set_option autoImplicit false
+set_option Elab.async false
+
+/-- Coordinate of the right child relative to the left one. The prefix row
+indices are dense. Their coordinates in the common ring have a larger stride. -/
+def X (l : Nat) : Nat :=
+  if l < 10 then 2^(9-l) else 1102^(l-9) % RING_M
+
+def width (l : Nat) : Nat := if l ≤ 10 then 2^(l+1) else RING_M
+def coord (l i : Nat) : Nat := i * 2^(10-l)
+def child (l i : Nat) (b : Bool) : Nat :=
+  if l < 10 then 2*i + b.toNat else (i + b.toNat * X l) % RING_M
+
+theorem child_lt {l i : Nat} (hi : i < width l) (b : Bool) :
+    child l i b < width (l+1) := by
+  unfold child
+  split
+  · rename_i h
+    rw [width, if_pos (by omega), Nat.pow_succ]
+    rw [width, if_pos (by omega)] at hi
+    cases b <;> simp <;> omega
+  · rw [width, if_neg (by omega)]
+    exact Nat.mod_lt _ (by decide)
+
+theorem seam : width 10 = 2048 ∧ width 11 = 2203 ∧ X 9 = 1 ∧ X 10 = 1102 ∧
+    (List.range 48).all (fun i => 2 * X (i+1) % RING_M == X i) = true := by decide +kernel
+
+theorem coord_step (l i : Nat) (b : Bool) :
+    coord (l+1) (child l i b) % RING_M = (coord l i + b.toNat * X l) % RING_M := by
+  by_cases hl : l < 10
+  · simp only [child, coord, X, if_pos hl]
+    rw [show 10 - (l+1) = 9-l by omega, show 10-l = 9-l+1 by omega,
+      Nat.pow_succ, Nat.add_mul, Nat.mul_assoc 2, Nat.mul_comm 2, Nat.mul_assoc,
+      Nat.mul_comm (2^(9-l))]
+  · simp [child, coord, hl, show 10-l = 0 by omega, show 10-(l+1) = 0 by omega]
+
+/-- The digest decoder must establish the ten block sums. The total is the
+only property needed for the verification compression count. -/
+def depthSum (d : Nat → Fin 7) : Nat → Nat
+  | 0 => (d 49).val
+  | n+1 => depthSum d n + (d (48-n)).val
+
+structure Route where
+  pos : Pos
+  root : Bool
+  branch : Nat → Bool
+  depth : Nat → Fin 7
+  total : depthSum depth 49 = 120
+
+def Route.index (r : Route) : Nat → Nat
+  | 0 => r.root.toNat
+  | l+1 => child l (r.index l) (r.branch l)
+
+theorem Route.index_lt (r : Route) : ∀ l, r.index l < width l
+  | 0 => by rw [Route.index]; cases r.root <;> decide
+  | l+1 => by rw [Route.index]; exact child_lt (r.index_lt l) _
+
+def Route.sibling (r : Route) (l : Nat) : Nat := child l (r.index l) (!r.branch l)
+
+theorem Route.sibling_lt (r : Route) (l : Nat) : r.sibling l < width (l+1) :=
+  child_lt (r.index_lt l) _
+
+/-- Reply reduction in the chain and Merkle alphabets. -/
+def reduce (radix : Nat) (x : Answer) : Node := BitVec.ofNat 129 (x.toNat % radix)
+def chainStep (site : Site) (st : Nat) (x : Node) : Block :=
+  wire {site with step := st} x 0
+
+def terminal (r : Route) (i : Nat) : Site := ⟨r.pos,49,i,2,0⟩
+def incoming (r : Route) (l i : Nat) : Site := ⟨r.pos,l,i,1,0⟩
+def merge (r : Route) (l i : Nat) : Site := ⟨r.pos,l,i,0,0⟩
+def bottom (r : Route) (i : Nat) : Site := ⟨r.pos,49,i,3,0⟩
+def seeds (r : Route) (j : Nat) : Site := ⟨r.pos,49,j,4,0⟩
+
+/-- The cut is the value sent if this is an off-path child. -/
+structure Saved where
+  endpoint : Node
+  cut : Node
+  deriving Inhabited
+
+structure Opening where
+  privateCut : Node
+  edge : Nat → Node
+
+structure Row where
+  cells : Nat → Saved
+  proof : Opening
+
+structure Signed where
+  roots : Node × Node
+  other : Node
+  proof : Opening
+
+def orient (b : Bool) (x y : Node) : Node × Node := if b then (y,x) else (x,y)
+
+variable {M : Type → Type} [Monad M] (ask : Block → M Answer)
+
+/-- Materialize each table entry exactly once. The default is never used at
+a reachable address. -/
+def table {α : Type} [Inhabited α] (f : Nat → M α) : Nat → M (Nat → α)
+  | 0 => pure (fun _ => default)
+  | k+1 => do
+    let t ← table f k
+    let x ← f k
+    pure (fun j => if j = k then x else t j)
+
+def walk (s : Site) : Nat → Nat → Node → M Node
+  | 0, _, x => pure x
+  | n+1, st, x => do
+    let y ← ask (chainStep s st x)
+    let radix := if s.op = 2 ∧ st = 0 then guardRadix else chainRadix
+    walk s n (st+1) (reduce radix y)
+
+def save (s : Site) (e : Fin 7) (x : Node) : M Saved := do
+  let cut ← walk ask s (6-e.val) 0 x
+  let last ← walk ask s e.val (6-e.val) cut
+  pure ⟨last, cut⟩
+
+def pairSeed (r : Route) (seed : Seed) (j : Nat) : M Answer :=
+  ask (wire (seeds r j) (seed.setWidth 129) 0)
+
+def bottomCell (r : Route) (prf : Nat → Answer) (i : Nat) : M Saved := do
+  let val := ((prf (i/2)).extractLsb' (128*(i%2)) 128).setWidth 129
+  let c ← save ask (terminal r i) (r.depth 49) val
+  let h ← ask (wire (bottom r i) c.endpoint 0)
+  pure ⟨reduce chainRadix h, c.cut⟩
+
+def parentCell (r : Route) (l : Nat) (below : Nat → Saved) (i : Nat) : M Saved := do
+  let a := below (child l i false)
+  let b := below (child l i true)
+  let h ← ask (wire (merge r l i) a.endpoint b.endpoint)
+  pure ⟨reduce (if l = 0 then merkleRadix else chainRadix) h, 0⟩
+
+/-- Each row first has its unchained node values. Then the parent row
+computes the shared incoming endpoints and uses them for all merges. -/
+def ftsRoundsM (r : Route) (seed : Seed) : Nat → M Row
+  | 0 => do
+    let prf ← table (pairSeed ask r seed) ((RING_M+1)/2)
+    let bot ← table (bottomCell ask r prf) RING_M
+    pure ⟨bot, ⟨(bot (r.index 49)).cut, fun _ => 0⟩⟩
+  | n+1 => do
+    let l := 48-n
+    let row ← ftsRoundsM r seed n
+    let ends ← table (fun i => save ask (incoming r (l+1) i) (r.depth l)
+      (row.cells i).endpoint) (width (l+1))
+    let above ← table (parentCell ask r l ends) (width l)
+    pure ⟨above, ⟨row.proof.privateCut, fun j =>
+      if j = l then (ends (r.sibling l)).cut else row.proof.edge j⟩⟩
+
+def ftsSignM (r : Route) (seed : Seed) : M Signed := do
+  let row ← ftsRoundsM ask r seed 49
+  pure ⟨((row.cells 0).endpoint, (row.cells 1).endpoint),
+    (row.cells (!r.root).toNat).endpoint, row.proof⟩
+
+def ftsVerifyRoundsM (r : Route) (o : Opening) : Nat → M Node
+  | 0 => do
+    let x ← walk ask (terminal r (r.index 49)) (r.depth 49).val (6-(r.depth 49).val) o.privateCut
+    let h ← ask (wire (bottom r (r.index 49)) x 0)
+    pure (reduce chainRadix h)
+  | n+1 => do
+    let l := 48-n
+    let x ← ftsVerifyRoundsM r o n
+    let a ← walk ask (incoming r (l+1) (r.index (l+1))) 6 0 x
+    let b ← walk ask (incoming r (l+1) (r.sibling l)) (r.depth l).val (6-(r.depth l).val) (o.edge l)
+    let p := orient (r.branch l) a b
+    let h ← ask (wire (merge r l (r.index l)) p.1 p.2)
+    pure (reduce (if l = 0 then merkleRadix else chainRadix) h)
+
+def ftsVerifyM (r : Route) (o : Opening) (other : Node) : M (Node × Node) := do
+  let x ← ftsVerifyRoundsM ask r o 49
+  pure (orient r.root x other)
+
+end ShrincsGolfCandidate.Match.Tapered
