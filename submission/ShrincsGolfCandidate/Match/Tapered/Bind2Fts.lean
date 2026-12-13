@@ -26,17 +26,30 @@ theorem wire_injective {s t : Site} {a b c d : Node} (hs : s.Valid) (ht : t.Vali
   apply wire_inj hs ht
   exact eq_of_heq (Sigma.mk.inj e).2
 
+private theorem out_eq (h : Hash) {α : Type} (x : OracleComp HashSpec α) :
+    (run h).out x = evalWithAnswerFn h x := rfl
+
+private theorem charge_eq (h : Hash) {α : Type} (x : OracleComp HashSpec α) :
+    (run h).charge x = compBlocks h x := rfl
+
+attribute [local irreducible] ftsSignM ftsVerifyM
+
 theorem verify_sign (h : Hash) (r : Route) (seed : Seed) :
     let sg := evalWithAnswerFn h (ftsSignM ask r seed)
-    evalWithAnswerFn h (ftsVerifyM ask r sg.proof sg.other) = sg.roots :=
-  (run h).verify_sign r seed
+    evalWithAnswerFn h (ftsVerifyM ask r sg.proof sg.other) = sg.roots := by
+  simpa only [out_eq] using (run h).verify_sign r seed
+
+theorem roots_eq (h : Hash) (r t : Route) (hp : r.pos = t.pos) (seed : Seed) :
+    (evalWithAnswerFn h (ftsSignM ask r seed)).roots =
+    (evalWithAnswerFn h (ftsSignM ask t seed)).roots := by
+  simpa only [out_eq] using (run h).same_roots r t hp seed
 
 theorem sign_compressions (h : Hash) (r : Route) (seed : Seed) :
-    compBlocks h (ftsSignM ask r seed) = 644385 :=
-  (run h).sign_charge r seed
+    compBlocks h (ftsSignM ask r seed) = 644385 := by
+  simpa only [charge_eq, FTS_BUILD] using (run h).sign_charge r seed
 
 theorem verify_compressions (h : Hash) (r : Route) (o : Opening) (other : Node) :
-    compBlocks h (ftsVerifyM ask r o other) = 464 :=
-  (run h).verify_charge r o other
+    compBlocks h (ftsVerifyM ask r o other) = 464 := by
+  simpa only [charge_eq, FTS_VERIFY] using (run h).verify_charge r o other
 
 end ShrincsGolfCandidate.Match.Tapered.Contest

@@ -176,3 +176,100 @@ def ftsVerifyM (r : Route) (o : Opening) (other : Node) : M (Node × Node) := do
   pure (orient r.root x other)
 
 end ShrincsGolfCandidate.Match.Tapered
+
+namespace ShrincsGolfCandidate.Match.Tapered
+namespace Route
+
+/-- Lexicographic order, with the leftmost coordinate compared first. -/
+def words : Nat → Nat → List (List (Fin 7))
+  | 0, t => if t = 0 then [[]] else []
+  | n+1, t => (List.finRange 7).flatMap fun d =>
+    if d.val ≤ t then (words n (t-d.val)).map (d :: ·) else []
+
+theorem word_spec {n t : Nat} {w : List (Fin 7)} :
+    w ∈ words n t ↔ w.length = n ∧ (w.map Fin.val).sum = t := by
+  induction n generalizing t w with
+  | zero =>
+    rw [words]
+    cases w <;> split <;> simp_all <;> omega
+  | succ n ih =>
+    rw [words, List.mem_flatMap]
+    constructor
+    · rintro ⟨d, _, h⟩
+      split at h
+      · obtain ⟨tail, ht, rfl⟩ := List.mem_map.mp h
+        obtain ⟨hl,hs⟩ := ih.mp ht
+        simp only [List.length_cons, List.map_cons, List.sum_cons]
+        omega
+      · contradiction
+    · cases w with
+      | nil => simp
+      | cons d tail =>
+        simp only [List.length_cons, List.map_cons, List.sum_cons]
+        rintro ⟨hl,hs⟩
+        refine ⟨d, List.mem_finRange d, ?_⟩
+        rw [if_pos (by omega)]
+        exact List.mem_map.mpr ⟨tail, ih.mpr ⟨by omega, by omega⟩, rfl⟩
+
+set_option maxRecDepth 10000 in
+theorem word_count : (words 5 12).length = rankCount := by decide +kernel
+
+def unrank (k : Fin rankCount) : List (Fin 7) :=
+  (words 5 12)[k.val]'(by rw [word_count]; exact k.isLt)
+
+theorem unrank_spec (k : Fin rankCount) :
+    (unrank k).length = 5 ∧ ((unrank k).map Fin.val).sum = 12 :=
+  word_spec.mp (List.getElem_mem _)
+
+/-- Least significant base-1190 digit selects the first five layers. -/
+def blocks : Nat → Nat → List (Fin 7)
+  | 0, _ => []
+  | n+1, z => unrank ⟨z % rankCount, Nat.mod_lt _ (by decide)⟩ ++ blocks n (z/rankCount)
+
+theorem blocks_spec (n z : Nat) : (blocks n z).length = 5*n ∧
+    ((blocks n z).map Fin.val).sum = 12*n := by
+  induction n generalizing z with
+  | zero => simp [blocks]
+  | succ n ih =>
+    simp only [blocks, List.length_append, List.map_append, List.sum_append,
+      (unrank_spec _).1, (unrank_spec _).2, (ih _).1, (ih _).2]
+    omega
+
+private def segment (d : Nat → Fin 7) (i : Nat) : Nat → Nat
+  | 0 => 0
+  | n+1 => segment d (i+1) n + (d i).val
+
+private theorem segment_list (xs : List (Fin 7)) (d : Nat → Fin 7) (i : Nat)
+    (h : ∀ j, d (i+j) = xs.getD j 0) :
+    segment d i xs.length = (xs.map Fin.val).sum := by
+  induction xs generalizing i with
+  | nil => rfl
+  | cons a xs ih =>
+    have hh : d i = a := by simpa using h 0
+    rw [List.length_cons, segment, ih (i+1), hh, List.map_cons, List.sum_cons, Nat.add_comm]
+    intro j
+    rw [show i+1+j = i+(j+1) by omega, h, List.getD_cons_succ]
+
+private theorem depthSum_eq (d : Nat → Fin 7) (n : Nat) (hn : n ≤ 49) :
+    depthSum d n = segment d (49-n) (n+1) := by
+  induction n with
+  | zero => simp only [depthSum, segment, Nat.zero_add, Nat.sub_zero]
+  | succ n ih =>
+    rw [depthSum, segment, ih (by omega),
+      show 49-(n+1)+1 = 49-n by omega, show 49-(n+1) = 48-n by omega]
+
+def ofRank (p : Pos) (x : Fin routes) : Route where
+  pos := p
+  root := x.val.testBit 0
+  branch i := (decide (i < 49) && x.val.testBit (i+1))
+  depth i := (blocks 10 (x.val / 2^50)).getD i 0
+  total := by
+    let xs := blocks 10 (x.val / 2^50)
+    rw [depthSum_eq _ _ (by decide)]
+    change segment (fun i => xs.getD i 0) 0 50 = 120
+    have hl : xs.length = 50 := (blocks_spec _ _).1
+    rw [← hl, segment_list xs _ _ (by simp)]
+    exact (blocks_spec _ _).2
+
+end Route
+end ShrincsGolfCandidate.Match.Tapered

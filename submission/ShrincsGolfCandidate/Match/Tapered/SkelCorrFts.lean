@@ -173,5 +173,40 @@ theorem verify_sign (r : Route) (seed : Seed) :
   rw [show 49-49 = 0 by decide, Route.index]
   cases r.root <;> rfl
 
+/-- The salt search can change all route bits and depths. Only the position
+and secret seed determine the commitments. -/
+theorem same_row (r t : Route) (hp : r.pos = t.pos) (seed : Seed) (n : Nat)
+    (hn : n ≤ 49) (i : Nat) (hi : i < width (49-n)) :
+    ((u.out (ftsRoundsM ask r seed n)).cells i).endpoint =
+      ((u.out (ftsRoundsM ask t seed n)).cells i).endpoint := by
+  induction n generalizing i with
+  | zero =>
+    have hi' : i < RING_M := hi
+    have hseed : pairSeed ask r seed = pairSeed ask t seed := by
+      funext j; simp only [pairSeed, seeds, hp]
+    simp only [ftsRoundsM, u.out_bind, u.out_pure, u.table_at _ hi', bottomCell,
+      u.endpoint, terminal, bottom, hseed, hp]
+  | succ n ih =>
+    have e : 49-(n+1) = 48-n := by omega
+    rw [e] at hi
+    have he : ∀ j, j < width (48-n+1) →
+        (u.out (save ask (incoming r (48-n+1) j) (r.depth (48-n))
+          ((u.out (ftsRoundsM ask r seed n)).cells j).endpoint)).endpoint =
+        (u.out (save ask (incoming t (48-n+1) j) (t.depth (48-n))
+          ((u.out (ftsRoundsM ask t seed n)).cells j).endpoint)).endpoint := by
+      intro j hj
+      rw [show 48-n+1 = 49-n by omega] at hj
+      rw [u.endpoint, u.endpoint, ih (by omega) _ hj]
+      simp only [incoming, hp]
+    simp only [ftsRoundsM, u.out_bind, u.out_pure, u.table_at _ hi, parentCell,
+      u.table_at _ (child_lt hi false), u.table_at _ (child_lt hi true),
+      he _ (child_lt hi false), he _ (child_lt hi true), merge, hp]
+
+theorem same_roots (r t : Route) (hp : r.pos = t.pos) (seed : Seed) :
+    (u.out (ftsSignM ask r seed)).roots = (u.out (ftsSignM ask t seed)).roots := by
+  simp only [ftsSignM, u.out_bind, u.out_pure]
+  rw [u.same_row r t hp seed 49 (by decide) 0 (by decide),
+      u.same_row r t hp seed 49 (by decide) 1 (by decide)]
+
 end Run
 end ShrincsGolfCandidate.Match.Tapered
