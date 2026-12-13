@@ -5,6 +5,8 @@ import ShrincsGolfCandidate.S2795.CenBound
 import ShrincsGolfCandidate.S2795.Tail
 import ShrincsGolfCandidate.S2795.Closing
 
+import ShrincsGolfCandidate.S2795.Transfer
+
 import ShrincsGolfCandidate.S2795.CenLoad
 
 import ShrincsGolfCandidate.S2795.CenThin
@@ -2682,5 +2684,104 @@ theorem average_expense (σ : ProbComp Env) (F : Env → Set KeyLeaf) (P : Env �
     obtain ⟨w,o,he⟩ := hk e ha
     rw [he]
     exact (weak_from_table ha h w o (a e) n hlo hhi hr).trans (to_allowance n hlo).2
+
+open S2795.Transfer (calls calls_bind calls_pure calls_hQuery calls_map experiment IdealSecure)
+open S2795.Scheme (seqM)
+open S2769 (nGrps grpCalls grpLeaves)
+open Contest (ask chainM buildLeafM leavesM keygenIdeal makeTopM idealProgram sizes)
+
+theorem seq_calls (h : Hash) {α : Type} (f : ℕ → OracleComp HashSpec α) :
+    ∀ n i, calls h (seqM f n i) = ∑ j ∈ Finset.range n, calls h (f (i+j))
+  | 0,_ => rfl
+  | n+1,i => by
+    rw [seqM,calls_bind,calls_bind,calls_pure,seq_calls h f n (i+1),Finset.sum_range_succ']
+    simp only [Nat.add_zero,Nat.zero_add,Nat.add_comm,Nat.add_left_comm]
+
+theorem walk_calls (h : Hash) (p : Pos) (c : ℕ) (xs : List Node) :
+    ∀ k j a, calls h (HT.walkM ask p 3 c xs k j a) = k
+  | 0,_,_ => rfl
+  | k+1,j,a => by
+    rw [HT.walkM,calls_bind,ask,calls_hQuery,walk_calls h p c xs k,Nat.add_comm]
+
+theorem chain_calls (h : Hash) (p : Pos) (co ds : List ℕ) (xs : List Node) (c : ℕ) :
+    calls h (chainM p 3 co ds xs c) = 42 := by
+  simp only [chainM,if_true,Contest.sparseM,calls_bind,walk_calls,calls_pure]
+
+theorem leaf_calls (h : Hash) (p : Pos) (co ds : List ℕ) :
+    calls h (buildLeafM p 3 co ds) = 925 := by
+  simp only [buildLeafM,calls_bind,seq_calls,chain_calls,ask,calls_hQuery,calls_pure,
+    Finset.sum_const,Finset.card_range,smul_eq_mul]
+  rfl
+
+theorem top_calls (h : Hash) (seed : Seed) (p : Pos) :
+    calls h (leavesM seed p 3 []) = 381547 := by
+  simp only [leavesM,Contest.coeffsM,calls_bind,seq_calls,leaf_calls,ask,calls_hQuery,
+    calls_pure,Finset.sum_const,Finset.card_range,smul_eq_mul,Nat.zero_add,Nat.add_zero,Nat.mul_one]
+  have hr (f : ℕ → ℕ) (n : ℕ) :
+      (∑ j ∈ Finset.range n, f j) = ((List.range n).map f).sum := by
+    induction n with
+    | zero => simp
+    | succ n ih => rw [Finset.sum_range_succ,List.range_succ,ih]; simp
+  rw [hr]
+  decide +kernel
+
+theorem key_floor (h : Hash) (sk : SecretKey) : 381547 ≤ calls h (idealProgram .keygen sk) := by
+  change 381547 ≤ calls h (some <$> keygenIdeal sk)
+  rw [calls_map,keygenIdeal,calls_bind,makeTopM,calls_bind,top_calls]
+  exact (Nat.le_add_right _ _).trans (Nat.le_add_right _ _)
+
+theorem below_floor (adv : Adversary sizes) (n : ℕ) (hn : n < 381547) :
+    Pr[fun r => r.1 = true ∧ r.2 ≤ n | experiment idealProgram adv] = 0 :=
+  S2795.Transfer.security_below_keygen_of idealProgram 381547 key_floor adv n hn
+
+/-- The reduction can spend an extra 10⁻⁴ per query in units of 2⁻¹²⁷
+on the remaining root and site charges, in addition to the bias and cap. -/
+noncomputable def reductionPrice (n : ℕ) (v : ENNReal) :=
+  ENNReal.ofReal (1 + 1 / 2^80) *
+    (v + ENNReal.ofReal ((n : ℝ) / (10000 * 2^127))) + ENNReal.ofReal (1 / 2^145)
+
+theorem reduction_total (n : ℕ) (hn : 380688 ≤ n) :
+    reductionPrice n ((1 + 2 * ENNReal.ofReal (1 / 2^24)) * allowance n +
+      2 * ENNReal.ofReal (1 / 2^160)) ≤ (n : ENNReal) / 2^SECURITY_BITS := by
+  have hl : (380688 : ℝ) ≤ n := by exact_mod_cast hn
+  have h : ENNReal.ofReal ((n : ℝ) / 2^127) = (n : ENNReal) / 2^SECURITY_BITS := by
+    rw [ENNReal.ofReal_div_of_pos (by positivity),ENNReal.ofReal_natCast,
+      ENNReal.ofReal_pow (by positivity),ENNReal.ofReal_ofNat,SECURITY_BITS]
+  rw [← h,reductionPrice,allowance,← ENNReal.ofReal_one,← ENNReal.ofReal_ofNat 2,
+    ← ENNReal.ofReal_mul (by positivity),← ENNReal.ofReal_add (by positivity) (by positivity),
+    ← ENNReal.ofReal_mul (by positivity),← ENNReal.ofReal_mul (by positivity),
+    ← ENNReal.ofReal_add (by positivity) (by positivity),
+    ← ENNReal.ofReal_add (by positivity) (by positivity),← ENNReal.ofReal_mul (by positivity),
+    ← ENNReal.ofReal_add (by positivity) (by positivity)]
+  exact ENNReal.ofReal_le_ofReal (by linarith)
+
+/-- The remaining middle-budget simulation obligation, separate from the
+three numerical certificates. The adversary can depend on the full planted
+environment. The joint failure estimate is required for that same law. -/
+def PlantedReduction : Prop :=
+  ∀ (adv : Adversary sizes) (n : ℕ), 381547 ≤ n → n ≤ 2^127 →
+    ∃ (Ω : Type) (σ : ProbComp Ω) (F : Ω → Set KeyLeaf) (P : Ω → Prm Counter Digest)
+      (a : Ω → Adv Counter Message Digest),
+      FailureLaw σ F ∧ (∀ e, LiveKey (F e) (P e)) ∧
+      Pr[fun r => r.1 = true ∧ r.2 ≤ n | experiment idealProgram adv] ≤
+        reductionPrice n (expectedValue σ (fun e => keyExpense (P e) (a e) n))
+
+/-- Conditional assembly only. All four hypotheses require independent proofs. -/
+theorem secure_of_reduction (hs : PlantedReduction) (d t : ℕ) (hd : 0 < d)
+    (hr : MeanTable) (hh : PathTable d t) (hp : PairTable d t) : IdealSecure idealProgram := by
+  intro adv n _
+  by_cases hlo : n < 381547
+  · rw [below_floor adv n hlo]
+    exact zero_le
+  by_cases hhi : n ≤ 2^127
+  · obtain ⟨Ω,σ,F,P,a,hf,hk,h⟩ := hs adv n (Nat.le_of_not_lt hlo) hhi
+    have hn : 380688 ≤ n := by omega
+    have e := average_expense σ F P a hf hk n hn hhi d t hd hr hh hp
+    refine h.trans (le_trans ?_ (reduction_total n hn))
+    exact add_le_add (mul_le_mul' le_rfl (add_le_add e le_rfl)) le_rfl
+  · refine probEvent_le_one.trans ?_
+    rw [show SECURITY_BITS = 127 from rfl,
+      ENNReal.le_div_iff_mul_le (Or.inl (by positivity)) (Or.inl (by simp)),one_mul]
+    exact_mod_cast (Nat.lt_of_not_le hhi).le
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
