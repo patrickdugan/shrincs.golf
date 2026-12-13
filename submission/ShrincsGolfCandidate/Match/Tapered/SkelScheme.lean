@@ -271,5 +271,72 @@ def ofRank (p : Pos) (x : Fin routes) : Route where
     rw [← hl, segment_list xs _ _ (by simp)]
     exact (blocks_spec _ _).2
 
+theorem words_nodup (n t : Nat) : (words n t).Nodup := by
+  induction n generalizing t with
+  | zero => rw [words]; split <;> simp
+  | succ n ih =>
+    rw [words, List.Nodup, List.pairwise_flatMap]
+    constructor
+    · intro d _
+      split
+      · rw [List.pairwise_map]
+        apply List.Pairwise.imp _ (ih _)
+        intro a b h e
+        exact h (List.cons.inj e).2
+      · exact .nil
+    · apply List.Pairwise.imp _ (List.nodup_finRange 7)
+      intro d f h x hx y hy e
+      split at hx <;> try contradiction
+      split at hy <;> try contradiction
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp hy
+      exact h (List.cons.inj e).1
+
+theorem unrank_inj {a b : Fin rankCount} (h : unrank a = unrank b) : a = b :=
+  Fin.ext ((List.getElem_inj (words_nodup 5 12)).mp h)
+
+theorem blocks_inj (n : Nat) {a b : Nat} (ha : a < rankCount^n) (hb : b < rankCount^n)
+    (e : blocks n a = blocks n b) : a = b := by
+  induction n generalizing a b with
+  | zero => rw [Nat.pow_zero] at ha hb; omega
+  | succ n ih =>
+    rw [blocks, blocks] at e
+    obtain ⟨he, hq⟩ := List.append_inj e (by rw [(unrank_spec _).1, (unrank_spec _).1])
+    have hr := congrArg Fin.val (unrank_inj he)
+    rw [Nat.pow_succ'] at ha hb
+    have h := ih (Nat.div_lt_of_lt_mul ha) (Nat.div_lt_of_lt_mul hb) hq
+    change a % rankCount = b % rankCount at hr
+    calc
+      a = a % rankCount + rankCount * (a / rankCount) := (Nat.mod_add_div _ _).symm
+      _ = b := by rw [hr, h, Nat.mod_add_div]
+
+/-- Even when routes reconverge at a ring node, the root bit, all 49
+branch bits and the 50 depths recover the entire rank. -/
+theorem ofRank_inj {p q : Pos} {a b : Fin routes} (e : ofRank p a = ofRank q b) :
+    p = q ∧ a = b := by
+  refine ⟨congrArg Route.pos e, Fin.ext ?_⟩
+  have lo : a.val % 2^50 = b.val % 2^50 := by
+    apply Nat.eq_of_testBit_eq
+    intro i
+    rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow]
+    cases i with
+    | zero => exact congrArg Route.root e
+    | succ i =>
+      have eb := congrArg (fun r => r.branch i) e
+      simp only [ofRank] at eb
+      by_cases h : i < 49
+      · simpa only [decide_eq_true h, decide_eq_true (by omega : i+1 < 50)] using eb
+      · simp only [decide_eq_false (by omega : ¬i+1 < 50), Bool.false_and]
+  have hi : a.val / 2^50 = b.val / 2^50 := by
+    apply blocks_inj 10 (Nat.div_lt_of_lt_mul a.isLt) (Nat.div_lt_of_lt_mul b.isLt)
+    apply List.ext_getElem (by rw [(blocks_spec _ _).1, (blocks_spec _ _).1])
+    intro i h k
+    have hd := congrArg (fun r => r.depth i) e
+    simpa only [ofRank, List.getD, List.getElem?_eq_getElem h,
+      List.getElem?_eq_getElem k, Option.getD_some] using hd
+  calc
+    a.val = a.val % 2^50 + 2^50 * (a.val / 2^50) := (Nat.mod_add_div _ _).symm
+    _ = b.val := by rw [lo, hi, Nat.mod_add_div]
+
 end Route
 end ShrincsGolfCandidate.Match.Tapered

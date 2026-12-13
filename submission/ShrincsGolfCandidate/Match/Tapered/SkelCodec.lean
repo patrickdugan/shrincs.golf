@@ -243,4 +243,188 @@ theorem verify_fts_bytes_charge (r : Route) (s : Sig) :
     simp only [verifyParsed, u.charge_bind, u.verify_charge, u.charge_pure, Nat.add_zero, Nat.le_refl]
 
 end Run
+
+/-! Uniform digest decoding. Only full copies of the product space are
+accepted. A fixed carry gives the same number of answers for every position
+and every route rank. -/
+abbrev Carry := Fin HMSG_T
+abbrev Digest := Pos × Fin routes
+def Digest.route (d : Digest) := Route.ofRank d.1 d.2
+def digestLayout : Radix (Carry × Digest × Fin copies) :=
+  digit HMSG_T ×ᵣ (digit positions ×ᵣ digit routes) ×ᵣ digit copies
+
+theorem digest_layout_size :
+    digestLayout.size = copies * digestSpace ∧ digestLayout.size ≤ 2^256 := by decide +kernel
+
+def answerOf (c : Carry) (d : Digest) (i : Fin copies) : Answer :=
+  digestLayout.toBits digest_layout_size.2 (c, d, i)
+
+def decodeHMsg (a : Answer) : Option (Carry × Digest) :=
+  (digestLayout.fromBits a).map fun x => (x.1, x.2.1)
+
+def decodeHMsgTarget (target : Pos → Carry) (a : Answer) : Option Digest := do
+  let (c, d) ← decodeHMsg a
+  if c = target d.1 then some d else none
+
+theorem answer_spec (a : Answer) (c : Carry) (d : Digest) :
+    decodeHMsg a = some (c,d) ↔ ∃ i, answerOf c d i = a := by
+  constructor
+  · unfold decodeHMsg
+    cases h : digestLayout.fromBits a with
+    | none => simp
+    | some x =>
+      rcases x with ⟨c', d', i⟩
+      intro e
+      cases e
+      exact ⟨i, digestLayout.unique digest_layout_size.2 h⟩
+  · rintro ⟨i, rfl⟩
+    rw [decodeHMsg, answerOf, Radix.roundtrip]
+    rfl
+
+theorem answer_inj {c c' : Carry} {d d' : Digest} {i i' : Fin copies}
+    (e : answerOf c d i = answerOf c' d' i') : c = c' ∧ d = d' ∧ i = i' := by
+  have h := congrArg (fun z : Answer => digestLayout.fromBits z) e
+  simp only [answerOf, Radix.roundtrip, Option.some.injEq, Prod.mk.injEq] at h
+  exact h
+
+theorem target_spec (t : Pos → Carry) (a : Answer) (d : Digest) :
+    decodeHMsgTarget t a = some d ↔ ∃ i, answerOf (t d.1) d i = a := by
+  rw [← answer_spec]
+  unfold decodeHMsgTarget
+  cases hd : decodeHMsg a with
+  | none => simp
+  | some x =>
+    rcases x with ⟨c, e⟩
+    simp only [Option.bind_eq_bind, Option.bind_some]
+    by_cases h : c = t e.1
+    · rw [if_pos h]
+      simp [h]
+      rintro rfl
+      rfl
+    · rw [if_neg h]
+      simp
+      rintro _ rfl
+      contradiction
+
+/-- Exact finite preimage of a position-dependent carry test, with both
+inverse laws. Counting this product does not require any independence
+assumptions about the coordinates of the position. -/
+def targetAnswer (t : Pos → Carry) (x : Digest × Fin copies) : Answer :=
+  answerOf (t x.1.1) x.1 x.2
+
+theorem target_bijection (t : Pos → Carry) :
+    (∀ x y, targetAnswer t x = targetAnswer t y → x = y) ∧
+    (∀ a, (∃ d, decodeHMsgTarget t a = some d) ↔ ∃ x, targetAnswer t x = a) := by
+  constructor
+  · intro x y e
+    obtain ⟨_, hd, hi⟩ := answer_inj e
+    exact Prod.ext hd hi
+  · intro a
+    constructor
+    · rintro ⟨d,h⟩
+      obtain ⟨i,hi⟩ := (target_spec _ _ _).mp h
+      exact ⟨(d,i), hi⟩
+    · rintro ⟨⟨d,i⟩,rfl⟩
+      exact ⟨d,(target_spec _ _ _).mpr ⟨i,rfl⟩⟩
+
+
+namespace HT
+
+def span : Nat → Nat
+  | 0 => 1
+  | l+1 => span l * N l
+
+def leaf (p : Pos) (l : Nat) : Nat := p.val / span l % N l
+def tree (p : Pos) (l : Nat) : Nat := p.val / span (l+1)
+def shallow (p : Pos) (l : Nat) : Nat := if deep l ≤ leaf p l then 1 else 0
+def index (p : Pos) (l : Nat) : Nat :=
+  if deep l ≤ leaf p l then deep l / 2 + (leaf p l - deep l) else leaf p l
+def pathLen (p : Pos) (l : Nat) := ht l - shallow p l
+
+def slotCount (p : Pos) (l : Nat) := pathLen p l - 1 - if l = 3 then 1 else 0
+def startSlot (p : Pos) : Nat → Nat
+  | 0 => 0
+  | l+1 => startSlot p l + slotCount p l
+
+/-- Slot 0 of each tree is adjacent to its nonce node. A shallow leaf
+omits the deepest matched level. The last sibling of tree 3 travels separately. -/
+def skip (p : Pos) (l j : Nat) : Nat :=
+  if j = 0 then 0 else (mb.getD l []).getD (pathLen p l - j - 2) 0
+def slotBits (p : Pos) : List Nat :=
+  (List.range 4).flatMap fun l => (List.range (slotCount p l)).map (skip p l)
+def streamOff (p : Pos) (k : Nat) := (((slotBits p).take k).map (120 - ·)).sum
+
+def nonce (s : HTFields) : Nat → Nat
+  | 0 => s.1.1.val | 1 => s.1.2.1.val | 2 => s.1.2.2.1.val | _ => s.1.2.2.2.val
+def rem0 (s : HTFields) : Nat → Nat
+  | 0 => s.2.1.1.val | 1 => s.2.1.2.1.val | 2 => s.2.1.2.2.1.val | _ => s.2.1.2.2.2.val
+def chainOff : Nat → Nat | 0 => 0 | l+1 => chainOff l + L l
+def cut (s : HTFields) (l c : Nat) : Node :=
+  if h : chainOff l + c < htChains then
+    BitVec.ofNat 129 (s.2.2.2.1 ⟨chainOff l + c,h⟩).val else 0
+def hi (s : HTFields) (k : Nat) : Nat :=
+  if h : k < authSlots then (s.2.2.2.2.1 ⟨k,h⟩).val else 0
+def stream (s : HTFields) := s.2.2.2.2.2.val
+
+def padOK (p : Pos) (s : HTFields) : Bool :=
+  decide ((slotBits p).length ≤ authSlots) &&
+  decide (streamOff p authSlots ≤ streamBits) &&
+  decide (stream s < 2^(streamOff p authSlots)) &&
+  (List.range authSlots).all (fun k => k < (slotBits p).length || hi s k == 0)
+
+def sibling (p : Pos) (s : HTFields) (l j : Nat) (cur : Node) : Node :=
+  let k := startSlot p l + j
+  let b := skip p l j
+  let middle := stream s / 2^(streamOff p k) % 2^(120-b)
+  BitVec.ofNat 129 (hi s k * 2^120 + middle * 2^b + cur.toNat % 2^b)
+
+def joinLeaf (s : HTFields) (l c : Nat) : Option Node :=
+  let x := rem0 s l * CT l + c
+  if x < merkleRadix then some (BitVec.ofNat 129 x) else none
+
+def joinTop (s : HTFields) (c : Carry) : Option Nat :=
+  let x := s.2.2.1.val * HMSG_T + c.val
+  if x * 2^19 < merkleRadix then some x else none
+
+def topSibling (x : Nat) (cur : Node) : Node :=
+  BitVec.ofNat 129 (x * 2^19 + cur.toNat % 2^19)
+
+/-- Lexicographic WOTS+C unranking. Each possible leading digit has
+exactly one suffix coefficient. Leave the residual rank for that suffix. -/
+def selectDigit (w n t : Nat) : Nat → Nat → Nat → Nat × Nat
+  | 0, d, r => (d,r)
+  | k+1, d, r =>
+    let size := coef w n (t-d)
+    if r < size then (d,r) else selectDigit w n t k (d+1) (r-size)
+
+def unrank (w : Nat) : Nat → Nat → Nat → List Nat
+  | 0, _, _ => []
+  | n+1, t, r =>
+    let (d,q) := selectDigit w n t (min (w-1) t) 0 r
+    d :: unrank w n (t-d) q
+
+def validDigits (l : Nat) (ds : List Nat) : Bool :=
+  let a := L l - 3
+  ds.length == L l && ds.sum == V l && ds.all (fun d => d < w l) &&
+  decide (ds.count (w l - 1) ≤ 2) &&
+  !foldBad (fM l) (ds.getD a 0) (ds.getD (a+1) 0) (ds.getD (a+2) 0)
+
+def decodeWord (l : Nat) (a : Answer) : Option (List Nat × Nat) :=
+  let x := a.toNat % 2^144
+  if x < KH * CT l * NX l then
+    let ds := unrank (w l) (L l) (V l) (x % NX l)
+    if validDigits l ds then some (ds, x / NX l % CT l) else none
+  else none
+
+theorem decode_sum {l : Nat} {a : Answer} {ds : List Nat} {c : Nat}
+    (e : decodeWord l a = some (ds,c)) : ds.sum = V l := by
+  simp only [decodeWord] at e
+  split at e <;> try contradiction
+  split at e <;> try contradiction
+  rename_i hv
+  cases e
+  simp only [validDigits, Bool.and_eq_true, beq_iff_eq] at hv
+  exact hv.1.1.1.2
+
+end HT
 end ShrincsGolfCandidate.Match.Tapered

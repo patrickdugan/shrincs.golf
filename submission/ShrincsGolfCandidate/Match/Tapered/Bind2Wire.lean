@@ -97,4 +97,63 @@ theorem wire_inj {s t : Site} {a b c d : Node} (hs : s.Valid) (ht : t.Valid)
   exact ⟨addr_inj hs ht (by omega), BitVec.eq_of_toNat_eq (by omega),
     BitVec.eq_of_toNat_eq (by omega)⟩
 
+
+abbrev Salt := Fin (2^SALT_BITS)
+abbrev Scan := Fin (2^SCAN_BITS)
+abbrev Trial := Fin (2^CAP_POW)
+abbrev Nonce := Salt × Scan
+
+/-- Four scans of distinct consecutive salts, with an authenticated
+scan index in the 97-bit field of the one-block message query. -/
+def trialNonce (r : Salt) (i : Trial) : Nonce :=
+  (⟨(r.val + i.val % 2^24) % 2^SALT_BITS, Nat.mod_lt _ (by decide)⟩,
+   ⟨i.val / 2^24, Nat.div_lt_of_lt_mul (by exact i.isLt)⟩)
+
+theorem trialNonce_inj (r : Salt) {i j : Trial} (h : trialNonce r i = trialNonce r j) : i = j := by
+  have e1 := congrArg (fun x => x.1.val) h
+  have e2 := congrArg (fun x => x.2.val) h
+  simp only [trialNonce, SALT_BITS] at e1 e2
+  have hr := r.isLt
+  unfold SALT_BITS at hr
+  apply Fin.ext
+  omega
+
+def nonceNum (r : Nonce) : Nat := r.1.val + 2^SALT_BITS * r.2.val
+
+theorem nonce_lt (r : Nonce) : nonceNum r < 2^97 := by
+  have h := r.1.isLt
+  have h' := r.2.isLt
+  simp only [nonceNum, SALT_BITS, SCAN_BITS] at *
+  omega
+
+def msgBlock (r : Nonce) (msg : BitVec 256) : Block :=
+  BitVec.ofNat 512 (3 + 2^64 * (nonceNum r + 2^128 * msg.toNat))
+
+theorem msgBlock_exact (r : Nonce) (m : BitVec 256) :
+    (msgBlock r m).toNat = 3 + 2^64 * (nonceNum r + 2^128 * m.toNat) := by
+  rw [msgBlock, BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
+  have := nonce_lt r
+  have := m.isLt
+  omega
+
+theorem msgBlock_inj {r s : Nonce} {m n : BitVec 256} (h : msgBlock r m = msgBlock s n) :
+    r = s ∧ m = n := by
+  have e := congrArg BitVec.toNat h
+  rw [msgBlock_exact, msgBlock_exact] at e
+  have hr := nonce_lt r
+  have hs := nonce_lt s
+  have eq : nonceNum r = nonceNum s := by omega
+  refine ⟨?_, BitVec.eq_of_toNat_eq (by omega)⟩
+  have ha := r.1.isLt
+  have hb := s.1.isLt
+  simp only [nonceNum, SALT_BITS] at eq ha hb
+  apply Prod.ext <;> apply Fin.ext <;> omega
+
+theorem msgBlock_disjoint (r : Nonce) (m : BitVec 256) (s : Site) (a b : Node) :
+    msgBlock r m ≠ wire s a b := by
+  intro h
+  have hw := wire_tag s a b
+  rw [← h, msgBlock_exact] at hw
+  omega
+
 end ShrincsGolfCandidate.Match.Tapered
