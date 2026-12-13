@@ -209,4 +209,81 @@ theorem same_roots (r t : Route) (hp : r.pos = t.pos) (seed : Seed) :
       u.same_row r t hp seed 49 (by decide) 1 (by decide)]
 
 end Run
+
+/-- The private cut permits the guard alphabet. Every other cut fits
+the ordinary chain alphabet, even for depth zero or six. -/
+def Signed.Encodable (s : Signed) : Prop :=
+  s.other.toNat < merkleRadix ∧ s.proof.privateCut.toNat < guardRadix ∧
+    ∀ j, j < 49 → (s.proof.edge j).toNat < chainRadix
+
+theorem reduce_lt {k : Nat} (hk : 0 < k) (x : Answer) : (reduce k x).toNat < k := by
+  rw [reduce, BitVec.toNat_ofNat]
+  exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (Nat.mod_lt _ hk)
+
+namespace Run
+variable (u : Run ask)
+
+theorem cut_lt {k : Nat} (s : Site) (h1 : chainRadix ≤ k)
+    (h2 : s.op = 2 → guardRadix ≤ k) (e : Fin 7) (x : Node) (hx : x.toNat < k) :
+    (u.out (save ask s e x)).cut.toNat < k := by
+  simp only [save, u.out_bind, u.out_pure]
+  generalize (6-e.val) = n
+  generalize 0 = st
+  induction n generalizing st x with
+  | zero => simpa only [walk, u.out_pure] using hx
+  | succ n ih =>
+    rw [walk, u.out_bind]
+    apply ih
+    split
+    · rename_i h
+      exact Nat.lt_of_lt_of_le (reduce_lt (by decide : 0 < guardRadix) _) (h2 h.1)
+    · exact Nat.lt_of_lt_of_le (reduce_lt (by decide : 0 < chainRadix) _) h1
+
+def Row.Fits (row : Row) (n : Nat) : Prop :=
+  (∀ i, i < width (49-n) → (row.cells i).endpoint.toNat <
+    (if n = 49 then merkleRadix else chainRadix)) ∧
+  row.proof.privateCut.toNat < guardRadix ∧
+  ∀ j, (row.proof.edge j).toNat < chainRadix
+
+theorem row_fits (r : Route) (seed : Seed) (n : Nat) (hn : n ≤ 49) :
+    Row.Fits (u.out (ftsRoundsM ask r seed n)) n := by
+  induction n with
+  | zero =>
+    have hi : r.index 49 < RING_M := r.index_lt 49
+    simp only [Row.Fits, ftsRoundsM, u.out_bind, u.out_pure, u.table_at _ hi, bottomCell]
+    refine ⟨?_, ?_, fun _ => by decide⟩
+    · intro i h
+      have hl : i < RING_M := h
+      simp only [u.table_at _ hl, bottomCell, u.out_bind, u.out_pure]
+      exact reduce_lt (by decide : 0 < chainRadix) _
+    · refine u.cut_lt _ (by decide) (fun _ => Nat.le_refl _) _ _ ?_
+      rw [BitVec.toNat_setWidth]
+      exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (Nat.lt_of_lt_of_le
+        (BitVec.isLt _) (by decide : 2^128 ≤ guardRadix))
+  | succ n ih =>
+    obtain ⟨hi, hp, he⟩ := ih (by omega)
+    have eq : 49-(n+1) = 48-n := by omega
+    simp only [Row.Fits, ftsRoundsM, u.out_bind, u.out_pure, eq]
+    refine ⟨?_, hp, ?_⟩
+    · intro i h
+      simp only [u.table_at _ h, parentCell, u.out_bind, u.out_pure]
+      simp only [show 48-n = 0 ↔ n+1 = 49 by omega]
+      apply reduce_lt
+      split <;> decide
+    · intro j
+      split
+      · rw [u.table_at _ (r.sibling_lt _)]
+        apply u.cut_lt _ (Nat.le_refl _) (by simp [incoming])
+        have h := r.sibling_lt (48-n)
+        rw [show 48-n+1 = 49-n by omega] at h
+        simpa only [if_neg (by omega : n ≠ 49)] using hi _ h
+      · exact he _
+
+theorem sign_encodable (r : Route) (seed : Seed) :
+    (u.out (ftsSignM ask r seed)).Encodable := by
+  obtain ⟨hi, hp, he⟩ := u.row_fits r seed 49 (by decide)
+  simp only [ftsSignM, u.out_bind, u.out_pure, Signed.Encodable]
+  exact ⟨hi _ (by cases r.root <;> decide), hp, fun j _ => he j⟩
+
+end Run
 end ShrincsGolfCandidate.Match.Tapered
