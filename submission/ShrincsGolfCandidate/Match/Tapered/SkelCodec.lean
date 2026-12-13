@@ -1,4 +1,4 @@
-import ShrincsGolfCandidate.Match.Tapered.SkelCorrFts
+import ShrincsGolfCandidate.Match.Tapered.SkelScheme
 
 /-! Canonical mixed-radix encoding for the single-hash leaf parameters.
 The first field of a pair is always least significant. -/
