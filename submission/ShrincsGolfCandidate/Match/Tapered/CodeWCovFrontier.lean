@@ -2784,4 +2784,245 @@ theorem secure_of_reduction (hs : PlantedReduction) (d t : ℕ) (hd : 0 < d)
       ENNReal.le_div_iff_mul_le (Or.inl (by positivity)) (Or.inl (by simp)),one_mul]
     exact_mod_cast (Nat.lt_of_not_le hhi).le
 
+open Contest.Retry (FreshAt Own)
+open S2795.Budgets (RCache roRun roRun_preserves_fresh)
+open Contest (counterM cachedTreeM Saved)
+
+/-- A sweep uses one representative per leaf. The inputs may depend
+on all previously sampled answers. The output retains the oracle cache. -/
+inductive LeafWork
+  | bottom (p : Pos) (args : RCache → Node × (Node × Node))
+  | upper (p : Pos) (l : ℕ) (hl : l < 3)
+      (args : RCache → Seed × Contest.Saved × List ℕ × Node)
+
+def workPos : LeafWork → Pos
+  | .bottom p _ | .upper p _ _ _ => p
+
+def workLevel : LeafWork → Fin 4
+  | .bottom .. => 0
+  | .upper _ l hl _ => ⟨l+1,by omega⟩
+
+def workKey (j : LeafWork) := owner (workLevel j) (workPos j)
+def unused (j : LeafWork) := FreshAt (workPos j) (workLevel j).val
+
+def failing {α : Type} (x : Option α × RCache) := (x.1.isNone,x.2)
+
+noncomputable def workDraw (j : LeafWork) (c : RCache) : ProbComp (Bool × RCache) :=
+  match j with
+  | .bottom p a => failing <$> roRun (counterM p (a c).1 (a c).2) c
+  | .upper p l _ a =>
+    failing <$> roRun (cachedTreeM (a c).1 p l (a c).2.1 (a c).2.2.1 (a c).2.2.2) c
+
+theorem work_failure (j : LeafWork) (c : RCache) (h : unused j c) :
+    Pr[fun x => x.1 = true | workDraw j c] ≤ ENNReal.ofReal (failureRate (workKey j).1) := by
+  cases j with
+  | bottom p a =>
+    simp only [workDraw,probEvent_map,Function.comp_def,failing,Option.isNone_iff_eq_none]
+    rw [show (workKey (.bottom p a)).1 = 0 from rfl,rate_bottom]
+    exact Contest.Counter.counter_failure p _ _ c
+      (fun _ _ => h _ (Own.word 0 _ _ _ (by decide)))
+  | upper p l hl a =>
+    simp only [workDraw,probEvent_map,Function.comp_def,failing,Option.isNone_iff_eq_none]
+    rw [rate_upper _ (show 0 < l+1 by omega)]
+    exact Contest.Offers.cached_failure _ p hl _ _ _ c (Contest.Retry.FreshAt.layer hl h)
+
+theorem disjoint_work {j k : LeafWork} (hne : workKey j ≠ workKey k) {q : Query}
+    (hj : Own (workPos j) (workLevel j).val q) (hk : Own (workPos k) (workLevel k).val q) :
+    False :=
+  hne (Prod.ext (Fin.ext (hj.unique hk).1) (hj.unique hk).2)
+
+theorem work_unused {j k : LeafWork} (hne : workKey j ≠ workKey k) {c : RCache}
+    (h : unused k c) (x : Bool × RCache) (hx : x ∈ support (workDraw j c)) : unused k x.2 := by
+  intro q hq
+  cases j with
+  | bottom p a =>
+    rw [workDraw,support_map,Set.mem_image] at hx
+    obtain ⟨y,hy,rfl⟩ := hx
+    exact roRun_preserves_fresh (Contest.Retry.counter_only ..)
+      (fun hj => disjoint_work hne hj hq) c (h q hq) y hy
+  | upper p l hl a =>
+    rw [workDraw,support_map,Set.mem_image] at hx
+    obtain ⟨y,hy,rfl⟩ := hx
+    exact roRun_preserves_fresh (Contest.Retry.cached_only _ p hl _ _ _)
+      (fun hj => hj.elim hq.not_plain (fun hv => disjoint_work hne hv hq)) c (h q hq) y hy
+
+abbrev SweepState := Set KeyLeaf × RCache
+
+def recordWork (k : KeyLeaf) (x : Bool × RCache) (y : SweepState) : SweepState :=
+  ({i | if i = k then x.1 = true else i ∈ y.1},y.2)
+
+noncomputable def sweep : List LeafWork → RCache → ProbComp SweepState
+  | [],c => pure (∅,c)
+  | j :: js,c => workDraw j c >>= fun x => recordWork (workKey j) x <$> sweep js x.2
+
+def Ready (js : List LeafWork) (c : RCache) :=
+  (js.map workKey).Nodup ∧ ∀ j ∈ js, unused j c
+
+theorem rest_ready {j : LeafWork} {js : List LeafWork} {c : RCache}
+    (h : Ready (j :: js) c) {x : Bool × RCache} (hx : x ∈ support (workDraw j c)) :
+    Ready js x.2 := by
+  obtain ⟨hn,ha⟩ := List.nodup_cons.mp h.1
+  refine ⟨ha,fun k hk => work_unused (fun he => hn ?_) (h.2 k (List.mem_cons_of_mem _ hk)) x hx⟩
+  exact List.mem_map.mpr ⟨k,hk,he.symm⟩
+
+/-- A sweep of actual signing searches, all using a single lazy oracle.
+Every subset of failures pays the product of its own rates, even when
+the partial tree inputs are chosen after the preceding searches. -/
+theorem sweep_law (js : List LeafWork) (c : RCache) (h : Ready js c) :
+    FailureLaw (sweep js c) Prod.fst := by
+  induction js generalizing c with
+  | nil =>
+    intro s
+    by_cases he : s = ∅
+    · rw [he,Finset.prod_empty]
+      exact probEvent_le_one
+    obtain ⟨k,hk⟩ := Finset.nonempty_iff_ne_empty.mpr he
+    rw [sweep]
+    refine (probEvent_eq_zero ?_).le.trans zero_le
+    rintro x hx hf
+    rw [support_pure,Set.mem_singleton_iff] at hx
+    subst x
+    exact hf k hk
+  | cons j js ih =>
+    intro s
+    rw [sweep]
+    have tail (x : Bool × RCache) (hx : x ∈ support (workDraw j c)) :
+        Pr[fun y => ∀ k ∈ s, k ∈ y.1 | recordWork (workKey j) x <$> sweep js x.2] ≤
+          ∏ k ∈ s.erase (workKey j), ENNReal.ofReal (failureRate k.1) := by
+      rw [probEvent_map]
+      refine (probEvent_mono ?_).trans (ih _ (rest_ready h hx) (s.erase (workKey j)))
+      intro y _ hy k hk
+      obtain ⟨hne,hm⟩ := Finset.mem_erase.mp hk
+      exact (if_neg hne : (if k = workKey j then x.1 = true else k ∈ y.1) = _).mp (hy k hm)
+    by_cases hj : workKey j ∈ s
+    · rw [← Finset.mul_prod_erase s _ hj]
+      refine (probEvent_bind_le_probEvent_mul (fun x hx _ => tail x hx) ?_).trans
+        (mul_le_mul' (work_failure j c (h.2 j List.mem_cons_self)) le_rfl)
+      intro x _ hx
+      rw [probEvent_map]
+      refine probEvent_eq_zero fun y _ hy => hx ?_
+      have hm : if workKey j = workKey j then x.1 = true else workKey j ∈ y.1 := hy _ hj
+      rwa [if_pos rfl] at hm
+    · simp only [Finset.erase_eq_of_notMem hj] at tail
+      exact probEvent_bind_le_of_forall_le tail
+
+theorem extend_failures {Ω Env : Type} {σ : ProbComp Ω} {τ : Ω → ProbComp Env}
+    {F : Ω → Set KeyLeaf} {G : Env → Set KeyLeaf}
+    (h : FailureLaw σ F) (hg : ∀ w, ∀ e ∈ support (τ w), G e ⊆ F w) :
+    FailureLaw (σ >>= τ) G :=
+  fun s => (probEvent_bind_le_probEvent fun w _ hw =>
+    probEvent_eq_zero fun e he ha => hw fun k hk => hg w e he (ha k hk)).trans (h s)
+
+abbrev LeafIndex := (l : Fin 4) × Fin (leavesAt l)
+
+def positionAt (x : LeafIndex) : Pos :=
+  ⟨x.2.val * HT.span x.1.val,by
+    have h : 0 < HT.span x.1.val := (HT.span_mul _ x.1.isLt).1
+    exact (Nat.mul_lt_mul_of_pos_right x.2.isLt h).trans_le (Nat.div_mul_le_self _ _)⟩
+
+structure LeafInputs where
+  bottom : Pos → RCache → Node × (Node × Node)
+  upper : Pos → ℕ → RCache → Seed × Contest.Saved × List ℕ × Node
+
+def workAt (a : LeafInputs) (x : LeafIndex) : LeafWork :=
+  match h : x.1.val with
+  | 0 => .bottom (positionAt x) (a.bottom (positionAt x))
+  | l+1 => .upper (positionAt x) l (by have := x.1.isLt; omega) (a.upper (positionAt x) l)
+
+def suffix (x : LeafIndex) : KeyLeaf := (x.1,x.2.val)
+
+theorem suffix_injective : Function.Injective suffix := by
+  rintro ⟨l,i⟩ ⟨k,j⟩ h
+  simp only [suffix,Prod.mk.injEq] at h
+  obtain ⟨rfl,e⟩ := h
+  rw [Fin.ext e]
+
+theorem workAt_key (a : LeafInputs) (x : LeafIndex) : workKey (workAt a x) = suffix x := by
+  have hp : workPos (workAt a x) = positionAt x := by unfold workAt; split <;> rfl
+  have hl : workLevel (workAt a x) = x.1 := by
+    unfold workAt
+    split <;> apply Fin.ext <;> simp only [workLevel] <;> omega
+  rw [workKey,hp,hl]
+  exact Prod.ext rfl (Nat.mul_div_cancel _ (HT.span_mul _ x.1.isLt).1)
+
+noncomputable def allWork (a : LeafInputs) : List LeafWork :=
+  (Finset.univ : Finset LeafIndex).toList.map (workAt a)
+
+theorem distinct_work (a : LeafInputs) : ((allWork a).map workKey).Nodup := by
+  rw [allWork,List.map_map,show workKey ∘ workAt a = suffix from funext (workAt_key a)]
+  exact Finset.nodup_toList _ |>.map suffix_injective
+
+theorem every_owner (a : LeafInputs) (p : Pos) (l : Fin 4) :
+    owner l p ∈ (allWork a).map workKey := by
+  have he : positions = leavesAt l * HT.span l.val := by revert l; decide +kernel
+  let i : Fin (leavesAt l) := ⟨Contest.Retry.key p l.val,by
+    rw [Contest.Retry.key,Nat.div_lt_iff_lt_mul (HT.span_mul _ l.isLt).1,← he]
+    exact p.isLt⟩
+  rw [allWork,List.map_map]
+  exact List.mem_map.mpr ⟨⟨l,i⟩,Finset.mem_toList.mpr (Finset.mem_univ _),workAt_key _ _⟩
+
+abbrev Starts := Seed → Option Contest.Top → LeafInputs
+abbrev TreeState := Seed × Option Contest.Top × SweepState
+
+noncomputable def treeDraw (seeds : ProbComp Seed) (args : Starts) : ProbComp TreeState := do
+  let seed ← seeds
+  let y ← roRun (makeTopM seed) ∅
+  let z ← sweep (allWork (args seed y.1)) y.2
+  pure (seed,y.1,z)
+
+def treeFailures (u : TreeState) := u.2.2.1
+
+theorem after_top (seed : Seed) (a : LeafInputs) {y : Option Contest.Top × RCache}
+    (hy : y ∈ support (roRun (makeTopM seed) ∅)) : Ready (allWork a) y.2 := by
+  refine ⟨distinct_work a,fun j _ q hq => ?_⟩
+  exact roRun_preserves_fresh
+    (Contest.Retry.from_top seed _ _ (workLevel j).isLt hq) (fun h => h rfl) ∅ rfl y hy
+
+/-- All four levels of the actual leaf searches can share the lazy oracle
+left by keygen's top tree. This includes both outcomes of the top search. -/
+theorem tree_law (seeds : ProbComp Seed) (args : Starts) :
+    FailureLaw (treeDraw seeds args) treeFailures := by
+  intro s
+  rw [treeDraw]
+  refine probEvent_bind_le_of_forall_le fun seed _ => ?_
+  refine probEvent_bind_le_of_forall_le fun y hy => ?_
+  exact extend_failures (τ := fun z => pure (seed,y.1,z)) (G := treeFailures)
+    (sweep_law _ _ (after_top seed (args seed y.1) hy))
+    (by intro z u hu; rw [support_pure,Set.mem_singleton_iff] at hu; subst u; exact Set.Subset.rfl) s
+
+/-- On a key with no usable leaf the detached game may be arbitrary.
+The unconditional cap already accounts for the whole weak tail. -/
+noncomputable def forKey (F : Set KeyLeaf) (t : Pos → Carry) (other : ProbComp Bool) :
+    Prm Counter Digest := by
+  classical
+  exact if ha : (usable F).Nonempty then det ha t other
+    else det (A := {origin}) (Finset.singleton_nonempty _) t other
+
+theorem forKey_live (F : Set KeyLeaf) (t : Pos → Carry) (other : ProbComp Bool) :
+    LiveKey F (forKey F t other) := by
+  intro ha
+  exact ⟨t,other,dif_pos ha⟩
+
+/-- A sufficient simulation bound with no separate key-law hypothesis.
+Further draws may retain the set of failed suffixes or shrink it. -/
+def TreeSimulation : Prop :=
+  ∀ (adv : Adversary sizes) (n : ℕ), 381547 ≤ n → n ≤ 2^127 →
+    ∃ (seeds : ProbComp Seed) (args : Starts) (Ω : Type) (next : TreeState → ProbComp Ω)
+      (F : Ω → Set KeyLeaf) (t : Ω → Pos → Carry) (other : Ω → ProbComp Bool)
+      (a : Ω → Adv Counter Message Digest),
+      (∀ w, ∀ e ∈ support (next w), F e ⊆ treeFailures w) ∧
+      Pr[fun r => r.1 = true ∧ r.2 ≤ n | experiment idealProgram adv] ≤
+        reductionPrice n (expectedValue (treeDraw seeds args >>= next)
+          (fun e => keyExpense (forKey (F e) (t e) (other e)) (a e) n))
+
+theorem planted_of_tree (h : TreeSimulation) : PlantedReduction := by
+  intro adv n hlo hhi
+  obtain ⟨seeds,args,Ω,next,F,t,other,a,hf,hp⟩ := h adv n hlo hhi
+  exact ⟨Ω,treeDraw seeds args >>= next,F,fun e => forKey (F e) (t e) (other e),a,
+    extend_failures (tree_law seeds args) hf,fun e => forKey_live (F e) (t e) (other e),hp⟩
+
+theorem secure_of_tree (hs : TreeSimulation) (d t : ℕ) (hd : 0 < d)
+    (hr : MeanTable) (hh : PathTable d t) (hp : PairTable d t) : IdealSecure idealProgram :=
+  secure_of_reduction (planted_of_tree hs) d t hd hr hh hp
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
