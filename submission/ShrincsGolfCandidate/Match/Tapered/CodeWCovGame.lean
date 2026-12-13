@@ -1,6 +1,6 @@
 import ShrincsGolfCandidate.Match.Tapered.SkelSign
 import ShrincsGolfCandidate.Match.Tapered.CooldownGeometry
-import ShrincsGolfCandidate.Match.Tapered.FirewallAndComposition
+import ShrincsGolfCandidate.Match.Tapered.CodeWQShallow
 import ShrincsGolfCandidate.Match.Tapered.CodeWQ10
 import ShrincsGolfCandidate.S2795.BudVNum
 
@@ -2276,26 +2276,35 @@ theorem only_two {a b : Route} (hs : ∀ h ∈ S, h = a ∨ h = b)
   · exact Or.inl (hl ▸ jump_prev hv l)
   · exact Or.inr hr.symm
 
-theorem separated_sources (hl : 10 ≤ l) (hu : l < 49) (hv : v < RING_M) :
-    (onPath S l (jump l v) → ∃ h ∈ S, ¬near (l+1) (h.index (l+1)) v) ∧
-    (onPath S l (prev l v) → ∃ h ∈ S, ¬near (l+1) (h.index (l+1)) (jump l v)) ∧
-    (bothDirect S (l+1) v → ∃ h ∈ S, ¬near (l+1) (h.index (l+1)) (jump l v)) := by
-  refine ⟨?_,?_,?_⟩
-  · rintro ⟨h,hh,hh'⟩
-    refine ⟨h,hh,fun hn => ?_⟩
-    have hx : near (l+1) v (h.index (l+1)) := Or.symm hn
-    rcases edge_step h hl with h1 | h1 <;> rw [h1,hh'] at hx
-    · exact (jump_skip hu hv).1 hx
-    · exact (jump_skip hu hv).2 hx
-  · rintro ⟨h,hh,hh'⟩
-    refine ⟨h,hh,?_⟩
+def wideComb (S : Set Route) (l v j y : ℕ) :=
+  bothDirect S l v ∧ ∃ h ∈ S, h.index j = y ∧ ¬near l (h.index l) v
+
+def shallow (S : Set Route) (l v : ℕ) :=
+  bothDirect S l v ∨
+    (wideComb S (l+1) v l (jump l v) ∨ wideComb S (l+1) (jump l v) l (prev l v)) ∨
+    wideComb S (l+1) (jump l v) (l+1) (prev (l+1) v)
+
+theorem shallow_of_children (hl : 10 ≤ l) (hu : l < 49) (he : extra S l v)
+    (hc : ∀ x, extra S (l+1) x → bothDirect S (l+1) x) : shallow S l v := by
+  have hv := known_lt he.1
+  obtain ⟨hx,hy⟩ := extra_sources hl hu he
+  rcases hx with hx | hx <;> rcases hy with hy | hy
+  · exact Or.inl ⟨hx,hy⟩
+  · obtain ⟨h,hh,hh'⟩ := hx
+    refine Or.inr (.inl (.inr ⟨hc _ hy,h,hh,hh',?_⟩))
     rcases edge_step h hl with h1 | h1 <;> rw [h1,hh']
     · have hd := (jump_skip hu (prev_lt l v)).2
       rwa [jump_prev hv l] at hd
     · rw [jump_prev hv]
       exact (jump_skip hu hv).1
-  · rintro ⟨⟨h,hh,hh'⟩,_⟩
-    refine ⟨h,hh,?_⟩
+  · obtain ⟨h,hh,hh'⟩ := hy
+    refine Or.inr (.inl (.inl ⟨hc _ hx,h,hh,hh',fun hn => ?_⟩))
+    have hh'' : near (l+1) v (h.index (l+1)) := Or.symm hn
+    rcases edge_step h hl with h1 | h1 <;> rw [h1,hh'] at hh''
+    · exact (jump_skip hu hv).1 hh''
+    · exact (jump_skip hu hv).2 hh''
+  · obtain ⟨⟨h,hh,hh'⟩,_⟩ := hc _ hx
+    refine Or.inr (.inr ⟨hc _ hy,h,hh,hh',?_⟩)
     have hd := near_skip hu (prev_lt (l+1) v) 2 (by decide) (by decide)
     rw [← move_succ,← move_succ _ _ 1,← move_succ _ _ 0,move_zero _ (prev_lt ..),
       jump_prev hv,twice_step] at hd
@@ -2314,16 +2323,14 @@ theorem extra_two {a b : Route} (hs : ∀ h ∈ S, h = a ∨ h = b)
     have ih' (i : ℕ) (h : extra S (j+1) i) : bothDirect S (j+1) i := by
       rw [show j+1 = 49-k by unfold j; omega] at *
       exact ih (by omega) h
-    obtain ⟨ha,hb,hc⟩ := separated_sources (S := S) hl hu hv
-    obtain ⟨hx,hy⟩ := extra_sources hl hu he
-    rcases hx with hx | hx <;> rcases hy with hy | hy
-    · exact ⟨hx,hy⟩
-    · obtain ⟨h,hh,hn⟩ := hb hx
-      exact (hn (only_two hs (jump_lt ..) (ih' _ hy) h hh)).elim
-    · obtain ⟨h,hh,hn⟩ := ha hy
-      exact (hn (only_two hs hv (ih' _ hx) h hh)).elim
-    · obtain ⟨h,hh,hn⟩ := hc (ih' _ hx)
-      exact (hn (only_two hs (jump_lt ..) (ih' _ hy) h hh)).elim
+    have hw (i n y : ℕ) (hi : i < RING_M) : ¬wideComb S (j+1) i n y := by
+      rintro ⟨hd,h,hh,_,hn⟩
+      exact hn (only_two hs hi hd h hh)
+    rcases shallow_of_children hl hu he ih' with hx | (hx | hx) | hx
+    · exact hx
+    · exact (hw _ _ _ hv hx).elim
+    · exact (hw _ _ _ (jump_lt ..) hx).elim
+    · exact (hw _ _ _ (jump_lt ..) hx).elim
 
 abbrev Donors (q : ℕ) := Fin q → Fin routes
 
@@ -2525,5 +2532,172 @@ theorem single_crec (p : Pos) (t v : ℕ) (ht : t < 39) :
     rw [hs]
     exact fun he => he.2 ⟨_,Set.mem_singleton _,one_path _ (by omega) he.1⟩
   simp [hn]
+
+theorem donors_three {q : ℕ} (i j k : Fin q) (hij : i ≠ j) (hik : i ≠ k) (hjk : j ≠ k)
+    (P Q R : Fin routes → Prop) :
+    Pr[fun a => P (a i) ∧ Q (a j) ∧ R (a k) | draws q] =
+      Pr[P | draws1] * (Pr[Q | draws1] * Pr[R | draws1]) := by
+  let E := fun h x => (h = i → P x) ∧ (h = j → Q x) ∧ (h = k → R x)
+  have hs (a : Donors q) : (P (a i) ∧ Q (a j) ∧ R (a k)) ↔ ∀ h, E h (a h) := by
+    refine ⟨fun hp h => ⟨fun he => he.symm ▸ hp.1,fun he => he.symm ▸ hp.2.1,
+      fun he => he.symm ▸ hp.2.2⟩,?_⟩
+    exact fun hp => ⟨(hp i).1 rfl,(hp j).2.1 rfl,(hp k).2.2 rfl⟩
+  have hp (h : Fin q) : Pr[E h | draws1] = (if h = i then Pr[P | draws1] else 1) *
+      ((if h = j then Pr[Q | draws1] else 1) * (if h = k then Pr[R | draws1] else 1)) := by
+    by_cases hi : h = i
+    · subst h
+      simp [E,hij,hik]
+    by_cases hj : h = j
+    · subst h
+      simp [E,hi,hjk]
+    by_cases hk : h = k
+    · subst h
+      simp [E,hi,hj]
+    simp [E,hi,hj,hk,draws1]
+  simp only [hs,donors_product q E,hp,Finset.prod_mul_distrib,Finset.prod_ite_eq',
+    Finset.mem_univ,if_true]
+
+def distinct3 (q : ℕ) := Finset.univ.filter fun x : Fin q × Fin q × Fin q =>
+  x.1 ≠ x.2.1 ∧ x.1 ≠ x.2.2 ∧ x.2.1 ≠ x.2.2
+
+theorem card_three (q : ℕ) : (distinct3 q).card = q * (q-1) * (q-2) := by
+  have hr : q * (q-1) * (q-2) = ∑ _ ∈ unequal (Fin q), (q-2) := by
+    rw [Finset.sum_const,smul_eq_mul,unequal_card]
+  rw [distinct3,Finset.card_filter,Fintype.sum_prod_type_right,hr]
+  rw [unequal,Finset.sum_filter]
+  refine Finset.sum_congr rfl fun jk _ => ?_
+  by_cases hn : jk.1 ≠ jk.2
+  · rw [← Finset.card_filter,if_pos hn]
+    have he : (Finset.univ.filter fun i : Fin q => i ≠ jk.1 ∧ i ≠ jk.2 ∧ jk.1 ≠ jk.2) =
+        (Finset.univ.erase jk.1).erase jk.2 := by ext; simp [hn,and_comm]
+    rw [he,Finset.card_erase_of_mem (by simp [Ne.symm hn]),
+      Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ,Fintype.card_fin]
+    omega
+  · simp [hn]
+
+noncomputable def posMass (t : ℕ) := qE (vC (pPosQ RING_M t))
+noncomputable def tripleMass (q t t' : ℕ) : ENNReal :=
+  ((q * (q-1) * (q-2) : ℕ) : ENNReal) * (posMass t' * posMass t ^ 2)
+
+theorem wide_prob (p : Pos) (q t t' v y : ℕ) (ht : t < 39) (ht' : t' < 39) (hv : v < RING_M) :
+    Pr[fun a => wideComb (sampleSet p a) (10+t) v (10+t') y | draws q] ≤
+      tripleMass q t t' := by
+  let E := fun (l j : ℕ) (x : Fin routes) => (Route.ofRank p x).index l = j
+  let P := fun (ijk : Fin q × Fin q × Fin q) (a : Donors q) =>
+    E (10+t') y (a ijk.1) ∧ E (10+t) (prev (10+t) v) (a ijk.2.1) ∧
+      E (10+t) (jump (10+t) v) (a ijk.2.2)
+  have hb (ijk : Fin q × Fin q × Fin q) (hh : ijk ∈ distinct3 q) :
+      Pr[P ijk | draws q] ≤ posMass t' * posMass t ^ 2 := by
+    obtain ⟨h1,h2,h3⟩ := (Finset.mem_filter.mp hh).2
+    dsimp only [P]
+    rw [donors_three _ _ _ h1 h2 h3,sq]
+    exact mul_le_mul' (pos_le p _ _ ht'.le) (mul_le_mul' (pos_le p _ _ ht.le) (pos_le p _ _ ht.le))
+  have h := donors_union _ _ _ hb
+  rw [card_three] at h
+  refine le_trans ?_ h
+  refine probEvent_mono fun a _ ha => ?_
+  obtain ⟨⟨⟨_,⟨j,rfl⟩,hj⟩,⟨_,⟨k,rfl⟩,hk⟩⟩,_,⟨i,rfl⟩,hi,hn⟩ := ha
+  have hjk : j ≠ k := by
+    rintro rfl
+    exact combRing.external_parents_ne _ hv (hj.symm.trans hk)
+  have hij : i ≠ j := by
+    rintro rfl
+    exact hn (Or.inl (by rw [hj,jump_prev hv]))
+  have hik : i ≠ k := by
+    rintro rfl
+    exact hn (Or.inr hk.symm)
+  exact ⟨(i,j,k),Finset.mem_filter.mpr ⟨Finset.mem_univ _,hij,hik,hjk⟩,hi,hj,hk⟩
+
+theorem vC_nn {x : Q} (h : Q.le Q.zero x) : 0 ≤ vC x := by
+  have hh := vc_mono h
+  simpa [vC,Q.zero,Q.ofNat] using hh
+
+theorem vC_add {a b : Q} (ha : Q.le Q.zero a) (hb : Q.le Q.zero b) :
+    qE (vC (Q.add a b)) = qE (vC a) + qE (vC b) := by
+  rw [← qE_add (vC_nn ha) (vC_nn hb)]
+  congr 1
+  simp only [vC,Q.add,Int.cast_add,Int.cast_mul,Int.cast_natCast,Nat.cast_mul]
+  rw [div_add_div _ _ (by exact_mod_cast a.den_pos.ne') (by exact_mod_cast b.den_pos.ne')]
+  ring
+
+theorem triple_nn (q t t' : ℕ) : Q.le Q.zero (triplePrice q t t') :=
+  Q_mul_nonneg (Q_ofNat_nonneg _) (Q_mul_nonneg (pPosQ_nonneg ..) (Q.nonneg_sq _))
+
+theorem triple_price (q t t' : ℕ) : qE (vC (triplePrice q t t')) = tripleMass q t t' := by
+  have hm (a b : Q) : vC (Q.mul a b) = vC a * vC b := by
+    simp only [vC,Q.mul,Int.cast_mul,Nat.cast_mul,div_mul_div_comm]
+  have hn (n : ℕ) : vC (Q.ofNat n) = n := by simp [vC,Q.ofNat]
+  rw [triplePrice,Q.sq,hm,hm,hm,hn,qE_mul (Nat.cast_nonneg _) _,
+    qE_mul (vC_nn (pPosQ_nonneg ..)) _,qE_mul (vC_nn (pPosQ_nonneg ..)) _,
+    S2795.Budgets.SignV.qE_nat,tripleMass,sq]
+  rfl
+
+theorem shallow_prob (p : Pos) (q t v : ℕ) (ht : t < 38) (hv : v < RING_M) :
+    Pr[fun a => shallow (sampleSet p a) (10+t) v | draws q] ≤
+      qE (vC (shallowPrice q t)) := by
+  rw [shallowPrice,vC_add (P1Q_nonneg ..) (Q_add_nonneg
+    (Q_add_nonneg (triple_nn ..) (triple_nn ..)) (triple_nn ..)),
+    vC_add (Q_add_nonneg (triple_nn ..) (triple_nn ..)) (triple_nn ..),
+    vC_add (triple_nn ..) (triple_nn ..),triple_price,triple_price]
+  unfold shallow
+  refine le_trans (probEvent_or_le _ _ _) (add_le_add (direct_prob p q t v (by omega) hv) ?_)
+  refine le_trans (probEvent_or_le _ _ _) (add_le_add ?_ (wide_prob p q (t+1) (t+1) _ _
+    (by omega) (by omega) (jump_lt ..)))
+  exact (probEvent_or_le _ _ _).trans (add_le_add (wide_prob p q (t+1) t _ _ (by omega) (by omega) hv)
+    (wide_prob p q (t+1) t _ _ (by omega) (by omega) (jump_lt ..)))
+
+theorem shallow_le_crec (q t : ℕ) (hq : q ≤ 80) (ht : t < 38) :
+    Q.le (shallowPrice q t) (CrecQ RING_M Q.one q (39-t)) := by
+  refine Q.le_trans (shallow_check q (by omega) t ht) ?_
+  have hp := Q_zero_le_one
+  have hz : Q.le Q.zero Q.zero := Q.le_refl _
+  have h0 := (CrecQ_bounds RING_M Q.one hp q (37-t)).1
+  have h1 : Q.le Q.zero (crecStepQ RING_M Q.one q (t+1) Q.zero) := by
+    unfold crecStepQ
+    split
+    · exact hz
+    split
+    · exact le_minQ_iff.mpr ⟨hp,P1Q_nonneg ..⟩
+    have ha := Q_mul_nonneg hp (pPosQ_nonneg RING_M t.succ)
+    have hb := Q_mul_nonneg hp (pPosQ_nonneg RING_M (t.succ+1))
+    exact le_minQ_iff.mpr ⟨hp,Q_add_nonneg
+      (Q_add_nonneg (P1Q_nonneg ..) (Q_mul_nonneg (Q_mul_nonneg (Q_ofNat_nonneg _) ha) hz))
+      (Q_add_nonneg (Q_mul_nonneg (Q_ofNat_nonneg _) (Q_mul_nonneg hb (Q.nonneg_sq _)))
+        (Q_mul_nonneg (Q_ofNat_nonneg _) (Q_mul_nonneg hz
+          (le_minQ_iff.mpr ⟨hp,Q_add_nonneg (Q_mul_nonneg (Q_ofNat_nonneg _) hb) hz⟩))))⟩
+  rw [show 39-t = (37-t)+1+1 by omega,CrecQ,CrecQ,show 38-(37-t+1) = t by omega,
+    show 38-(37-t) = t+1 by omega]
+  exact GateC.crecStepQ_mono RING_M Q.one hp q t h1
+    (GateC.crecStepQ_mono RING_M Q.one hp q (t+1) hz h0)
+
+theorem shallow_crec (p : Pos) (q t v : ℕ) (hq : q ≤ 80) (ht : t < 38) (hv : v < RING_M) :
+    Pr[fun a => shallow (sampleSet p a) (10+t) v | draws q] ≤
+      qE (vC (CrecQ RING_M Q.one q (39-t))) :=
+  (shallow_prob p q t v ht hv).trans (qE_mono (vc_mono (shallow_le_crec q t hq ht)))
+
+theorem penultimate_crec (p : Pos) (q v : ℕ) (hq : q ≤ 80) (hv : v < RING_M) :
+    Pr[fun a => extra (sampleSet p a) 47 v | draws q] ≤
+      qE (vC (CrecQ RING_M Q.one q 2)) := by
+  refine le_trans ?_ (shallow_crec p q 37 v hq (by decide) hv)
+  exact probEvent_mono fun _ _ he =>
+    shallow_of_children (by decide : 10 ≤ 47) (by decide) he (fun _ hx => last_direct hx)
+
+/-- All q ≤ 80 on the last two ring rows, and all rows at q = 1, 2.
+The deeper, larger histories require an additional recursive estimate. -/
+theorem cascade_sampled (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
+    (ht : t < 39) (hv : v < RING_M) (hdepth : q ≤ 2 ∨ 37 ≤ t) :
+    Pr[fun a => extra (histAt (List.ofFn fun i => (p,a i)) p) (10+t) v | draws q] ≤
+      qE (vC (Q.mul (GateC.cascade q) (P1Q RING_M Q.one q t))) := by
+  simp only [sample_history]
+  refine le_trans ?_ (qE_mono (vc_mono (GateC.cascade_le q t hq hQ ht)))
+  by_cases h : q = 1
+  · subst q
+    exact single_crec p t v ht
+  by_cases hh : q = 2
+  · subst q
+    exact two_extra_prob p t v ht hv
+  rcases (show t = 37 ∨ t = 38 by omega) with rfl | rfl
+  · exact penultimate_crec p q v hQ hv
+  · exact last_crec p q v (by omega) hv
 
 end ShrincsGolfCandidate.Match.Tapered.Closure
