@@ -2547,3 +2547,474 @@ theorem ideal_completeness (sk : SecretKey) :
     (by simp) (by rw [Nat.sub_self]; exact h)).trans Retry.final_tail
 
 end ShrincsGolfCandidate.Match.Tapered.Contest
+
+namespace ShrincsGolfCandidate.Match.Tapered.Contest.Retry
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open ShrincsGolfCandidate.S2795.Budgets (RCache roRun roRun_bind roRun_pure roRun_hQuery OnlyQueries
+  onlyQueries_bind onlyQueries_pure onlyQueries_hQuery onlyQueries_mono roRun_preserves_fresh
+  mem_support_ro zSign one_le_zSign V_bind_le V_pure V_of_compBlocks_le)
+open ShrincsGolfCandidate.S2795.Scheme (searchSkipM seqM compBlocks)
+open ShrincsGolfCandidate.S2769 (searchM fullU)
+open scoped ENNReal BigOperators
+set_option Elab.async false
+set_option exponentiation.threshold 1024
+set_option maxRecDepth 100000
+set_option maxHeartbeats 800000
+local notation "Weight" => S2795.Budgets.V
+open Budget (Plain)
+open ShrincsGolfCandidate.S2795.Budgets.SignV (qE qE_mono)
+open ShrincsGolfCandidate.S2795 (REJ_CAP)
+attribute [local irreducible] OnlyQueries ftsSignM cachedTreeM counterM treeShape saveM remainingM
+  attemptM openTopM siblingM signLoopM decodeHMsgTarget
+variable {p : Pos} {j : ℕ} {start c : RCache} {msg : Message} {r : Salt}
+  {b3 : List ℕ} {b2 : List (ℕ × ℕ)} {old : List ℕ}
+
+set_option exponentiation.threshold 100000000
+open ShrincsGolfCandidate.S2795.Budgets.SignV (qE_mul qE_add qE_one pow_grid zSign_le)
+open ShrincsGolfCandidate.S2795.Budgets (V_bind_eq mem_support_roRun_of_count ev_const_mul V_query)
+
+def z (i : ℕ) : ℚ :=
+  let x := ws.getD i (0,0,0,0)
+  (x.2.2.2 : ℚ) / 10^12 * 2^x.2.1
+
+def U (j : ℕ) : ℚ := (UNum.getD j 0 : ℚ) / 10^6
+
+theorem row_le {i n : ℕ} (hi : i < 13) (hn : (ws.map (·.1)).getD i 0 = n) :
+    zSign ^ n ≤ qE (z i) := by
+  have hl : i < ws.length := hi
+  have h := List.all_eq_true.mp ws_ok (ws.getD i (0, 0, 0, 0)) (by
+    rw [← List.getElem_eq_getD (h := hl)]; exact List.getElem_mem hl)
+  have hn' : (ws.getD i (0, 0, 0, 0)).1 = n := by
+    have k : ∀ i < 13, (ws.getD i (0, 0, 0, 0)).1 = (ws.map (·.1)).getD i 0 := by decide +kernel
+    exact (k i hi).trans hn
+  simp only [Bool.and_eq_true,decide_eq_true_eq] at h
+  have key := pow_grid (2 ^ 14) _ _ _ _ (10 ^ 12) (by norm_num) (by norm_num) h.1 h.2
+  rw [hn'] at key
+  refine key.trans (le_of_eq ?_)
+  rw [qE, z]
+  norm_num
+
+theorem z_nn (i : ℕ) : 0 ≤ z i := by unfold z; dsimp; positivity
+theorem U_nn (j : ℕ) : 0 ≤ U j := by unfold U; positivity
+
+def hot (j d : ℕ) : ℚ := ((j * HT.span d * mult : ℕ) : ℚ) / 2^256
+def staleAt (stale : Bool) (d : ℕ) := stale && decide (d < 2)
+def good (stale : Bool) (d : ℕ) : ℚ :=
+  if staleAt stale d then z (6+d) else
+    Counter.succFactor d * (if d = 0 then 1 else z (d+1))
+def bad (stale : Bool) (d : ℕ) : ℚ :=
+  z (6+d) * (if staleAt stale d then 1 else if d = 0 then Counter.failFactor 0 else 1/2^B d)
+def sibling (d : ℕ) := if d = 3 then (1 : ℚ) else z (10+d)
+def layer (stale : Bool) (d : ℕ) (S X : ℚ) : ℚ :=
+  good stale d * S + bad stale d * (sibling d * X)
+def runCost (stale : Bool) (X : ℚ) : ℚ :=
+  z 1 * layer stale 0 (layer stale 1 (layer stale 2 (layer stale 3 (z 5) X) X) X) X
+
+def scanCost (j : ℕ) : ℚ :=
+  (1-acc)*U j + (hot j 3 * U j + (acc * runCost false (U (j+1)) +
+    hot j 1 * runCost true (U (j+1))))
+
+theorem recurrence : ∀ j < 26, S2795.Sheet.ZR * scanCost j ≤ U j := by decide +kernel
+theorem base_U : ∀ j < 27, 1 ≤ U j := by decide +kernel
+
+theorem good_nn (stale : Bool) (d : ℕ) : 0 ≤ good stale d := by
+  unfold good Counter.succFactor
+  split
+  · exact z_nn _
+  exact mul_nonneg (by positivity) (by split <;> [exact zero_le_one; exact z_nn _])
+
+theorem bad_nn (stale : Bool) (d : ℕ) : 0 ≤ bad stale d := by
+  unfold bad
+  apply mul_nonneg (z_nn _)
+  split_ifs
+  · exact zero_le_one
+  · decide +kernel
+  · positivity
+
+theorem sibling_nn (d : ℕ) : 0 ≤ sibling d := by
+  unfold sibling
+  split
+  · exact zero_le_one
+  · exact z_nn _
+
+theorem layer_nn {stale : Bool} {d : ℕ} {S X : ℚ} (hs : 0 ≤ S) (hx : 0 ≤ X) :
+    0 ≤ layer stale d S X :=
+  add_nonneg (mul_nonneg (good_nn ..) hs)
+    (mul_nonneg (bad_nn ..) (mul_nonneg (sibling_nn _) hx))
+
+theorem run_nn (stale : Bool) (j : ℕ) : 0 ≤ runCost stale (U j) :=
+  mul_nonneg (z_nn _) (layer_nn (layer_nn (layer_nn (layer_nn (z_nn _) (U_nn _))
+    (U_nn _)) (U_nn _)) (U_nn _))
+
+def pre (p : Pos) (d : ℕ) := if d = 3 then 0 else savedBill p d
+
+theorem pre_le (p : Pos) {d : ℕ} (hd : d < 4) : zSign ^ pre p d ≤ qE (sibling d) := by
+  unfold pre sibling
+  split
+  · rw [pow_zero, qE_one]
+  · rename_i hne
+    have hd' : d < 3 := by omega
+    refine (pow_le_pow_right₀ one_le_zSign (saved_bound p d)).trans (row_le (by omega) ?_)
+    interval_cases d <;> first | omega | decide +kernel
+
+theorem divide_pre {n : ℕ} {X Y : ENNReal} (h : zSign ^ n * X ≤ Y) :
+    X ≤ Y / zSign ^ n := by
+  have hp : 0 < zSign := lt_of_lt_of_le zero_lt_one one_le_zSign
+  have ht : zSign ≠ ∞ := by rw [S2795.Budgets.zSign_eq_ofReal]; exact ENNReal.ofReal_ne_top
+  rw [ENNReal.le_div_iff_mul_le (.inl (pow_ne_zero n hp.ne')) (.inl (ENNReal.pow_ne_top ht)), mul_comm]
+  exact h
+
+/-- A saved sibling is part of the next tree on success. On failure it
+has already been paid, so only this branch keeps the extra factor. -/
+theorem pay (p : Pos) {d : ℕ} (hd : d < 4) {stale : Bool} {S X : ℚ}
+    (hs : 0 ≤ S) (hx : 0 ≤ X) {W : ENNReal}
+    (h : W ≤ qE (good stale d) * (qE S / zSign ^ pre p d) + qE (bad stale d) * qE X) :
+    zSign ^ pre p d * W ≤ qE (layer stale d S X) := by
+  refine (mul_le_mul' le_rfl h).trans ?_
+  rw [layer, qE_add (mul_nonneg (good_nn ..) hs)
+    (mul_nonneg (bad_nn ..) (mul_nonneg (sibling_nn _) hx)),
+    qE_mul (good_nn ..), qE_mul (bad_nn ..), qE_mul (sibling_nn _), mul_add, mul_left_comm,
+    mul_left_comm _ (qE (bad ..))]
+  exact add_le_add (mul_le_mul' le_rfl ENNReal.mul_div_le)
+    (mul_le_mul' le_rfl (mul_le_mul' (pre_le p hd) le_rfl))
+
+theorem V_pre {α β : Type} (oa : OracleComp HashSpec α) (g : α → OracleComp HashSpec β)
+    (c : RCache) (prior : ENNReal) {n : ℕ} (hc : ∀ h, compBlocks h oa ≤ n) {B : ENNReal}
+    (hs : ∀ x ∈ support (roRun oa c), zSign ^ n * (prior * Weight zSign (g x.1) x.2) ≤ B) :
+    prior * Weight zSign (oa >>= g) c ≤ B := by
+  rw [V_bind_eq, ← ev_const_mul]
+  refine expectedValue_le_of_support fun x hx => ?_
+  have hn : x.1.2 ≤ n := Offers.count_le (p := oa) (c := c) hc hx
+  have hm : (x.1.1, x.2) ∈ support (roRun oa c) := mem_support_roRun_of_count Query.blocks oa c x hx
+  rw [mul_left_comm prior]
+  exact (mul_le_mul' (pow_le_pow_right₀ one_le_zSign hn) (le_refl
+    (prior * Weight zSign (g x.1.1) x.2))).trans (hs (x.1.1,x.2) hm)
+
+theorem tree_stage {γ : Type} (seed : Seed) (p : Pos) {l : ℕ} (hl : l < 3)
+    (s : Saved) (ds : List ℕ) (hd : HT.validDigits l ds = true) (above : Node)
+    (hc : Keep p (l+1) start c) (stale : Bool)
+    (hf : staleAt stale (l+1) ≠ true → FreshAt p (l+1) start)
+    (K : Option (OpenLayer × List ℕ) → OracleComp HashSpec γ) {S X : ℚ}
+    (hs : 0 ≤ S) (hx : 0 ≤ X)
+    (hsuc : ∀ o ys c', Keep p (l+2) start c' → HT.validDigits (l+1) ys = true →
+      zSign ^ pre p (l+1) * Weight zSign (K (some (o,ys))) c' ≤ qE S)
+    (hn : ∀ c', Keep p (l+2) start c' → Weight zSign (K none) c' ≤ qE X) :
+    zSign ^ pre p (l+1) * (zSign ^ savedBill p l *
+      Weight zSign (cachedTreeM seed p l s ds above >>= K) c) ≤ qE (layer stale (l+1) S X) := by
+  refine pay p (by omega) hs hx ?_
+  let Z := qE S / zSign ^ pre p (l+1)
+  have ko := cached_only seed p hl s ds above
+  have yes : ∀ a, ∀ x ∈ support (roRun (cachedTreeM seed p l s ds above) c),
+      x.1 = some a → Weight zSign (K (some a)) x.2 ≤ Z := by
+    rintro ⟨o,ys⟩ x h e
+    exact divide_pre (hsuc _ _ _ (hc.step ko x h) (cached_valid seed p l s ds above h o ys e))
+  have no : ∀ x ∈ support (roRun (cachedTreeM seed p l s ds above) c), x.1 = none →
+      Weight zSign (K none) x.2 ≤ qE X := fun x h _ => hn _ (hc.step ko x h)
+  let C := treeBase l + HB l + mT l + 1
+  have cap : zSign ^ C ≤ qE (z (6+(l+1))) := by
+    apply row_le (by omega)
+    unfold C
+    interval_cases l <;> decide +kernel
+  by_cases he : staleAt stale (l+1) = true
+  · simp only [good, bad, he, if_true, mul_one]
+    have hard (h : Hash) := Offers.cached_hard h seed p hl s ds (valid_digits_lt hd) above
+    have hb : savedBill p l ≤ C := (Nat.le_add_left ..).trans (hard (fun _ => 0))
+    have ht (h : Hash) : compBlocks h (cachedTreeM seed p l s ds above) ≤ C - savedBill p l :=
+      Nat.le_sub_of_add_le (hard h)
+    refine (mul_le_mul' le_rfl (V_bind_le zSign _ _ c (Z + qE X) ?_)).trans ?_
+    · intro x h
+      cases e : x.1 with
+      | none => exact (no x h e).trans le_add_self
+      | some a => exact (yes a x h e).trans le_self_add
+    rw [← mul_assoc, ← mul_add]
+    refine mul_le_mul' ((mul_le_mul' le_rfl (V_of_compBlocks_le _ one_le_zSign _ _ ht _)).trans ?_) le_rfl
+    rw [← pow_add, Nat.add_sub_of_le hb]
+    exact cap
+  · have hT : zSign ^ (treeBase l + X_cheb4 l) ≤ qE (z (l+1+1)) := by
+      apply row_le (by omega)
+      interval_cases l <;> decide +kernel
+    have hr : 0 ≤ Counter.succFactor (l+1) := by unfold Counter.succFactor; positivity
+    simp only [good, bad, if_neg he, if_false, Nat.succ_ne_zero, qE_mul hr, qE_mul (z_nn _)]
+    have ha : qE (Counter.succFactor (l+1)) = ENNReal.ofReal (SrN (l+1) / 10^10) := by
+      norm_num [qE, Counter.succFactor]
+    have hb : qE (1 / 2 ^ B (l+1)) = ENNReal.ofReal (1 / 2 ^ B (l+1)) := by norm_num [qE]
+    rw [ha, hb]
+    refine (Offers.cached_split seed p hl s ds (valid_digits_lt hd) above c
+      (FreshAt.layer hl (hc.next (hf he))) K Z (qE X) yes no).trans ?_
+    exact add_le_add (mul_le_mul' (mul_le_mul' le_rfl hT) le_rfl)
+      (mul_le_mul' (mul_le_mul' cap le_rfl) le_rfl)
+
+theorem counter_stage {γ : Type} (p : Pos) (sib : Node) (roots : Node × Node)
+    (hc : Keep p 0 start c) (stale : Bool) (hf : staleAt stale 0 ≠ true → FreshAt p 0 start)
+    (K : Option (ℕ × List ℕ) → OracleComp HashSpec γ) {S X : ℚ}
+    (hs : 0 ≤ S) (hx : 0 ≤ X)
+    (hsuc : ∀ ctr ds c', Keep p 1 start c' → HT.validDigits 0 ds = true →
+      zSign ^ savedBill p 0 * Weight zSign (K (some (ctr,ds))) c' ≤ qE S)
+    (hn : ∀ c', Keep p 1 start c' → Weight zSign (K none) c' ≤ qE X) :
+    zSign ^ savedBill p 0 * Weight zSign (counterM p sib roots >>= K) c ≤
+      qE (layer stale 0 S X) := by
+  refine pay p (d := 0) (by decide) hs hx ?_
+  let Z := qE S / zSign ^ pre p 0
+  have cap : zSign ^ CR 0 ≤ qE (z (6+0)) :=
+    (pow_le_pow_right₀ one_le_zSign (Nat.le_succ (CR 0))).trans (row_le (by decide) (by decide +kernel))
+  have yes : ∀ c ctr ds, Keep p 1 start c → HT.validDigits 0 ds = true →
+      Weight zSign (K (some (ctr,ds))) c ≤ Z := fun c ctr ds h hv => divide_pre (hsuc ctr ds c h hv)
+  have hw : ∀ c i u, i < CR 0 → Keep p 1 start c →
+      Keep p 1 start (c.cacheQuery (Counter.input p roots i) u) :=
+    fun _ _ _ _ h => h.write (Own.word _ _ _ _ (by decide)) _
+  by_cases he : staleAt stale 0 = true
+  · simp only [good, bad, he, if_true, mul_one]
+    rw [counterM]
+    refine (S2795.Budgets.SignV.V_search_crude zSign one_le_zSign (Counter.input p roots)
+      (hit 0 (sib.toNat % CT 0)) (HT.validDigits 0) (CR 0) (fun _ _ => rfl)
+      K (Z + qE X) (Keep p 1 start) hw (fun c ctr ds _ h _ hv => (yes c ctr ds h hv).trans le_self_add)
+      (fun c h => (hn c h).trans le_add_self) _ _ _ (Nat.zero_add _).le c (hc.mono (by decide))).trans ?_
+    rw [← mul_add]
+    exact mul_le_mul' cap le_rfl
+  · have hp : ∀ i, i < CR 0 → c (Counter.input p roots i) = none :=
+      fun _ _ => hc.next (hf he) _ (Own.word _ _ _ _ (by decide))
+    simp only [good, bad, if_neg he, if_true, mul_one, qE_mul (z_nn _)]
+    refine (Counter.counter_moment p sib roots c hp K Z (qE X) (Keep p 1 start)
+      (hc.mono (by decide)) hw yes hn).trans ?_
+    exact add_le_add le_rfl (mul_le_mul' (mul_le_mul' cap le_rfl) le_rfl)
+
+theorem V_attempt {γ : Type} (seed : Seed) (t : Top) (n : Nonce) (d : Digest)
+    (stale : Bool) (hf : ∀ i < 4, staleAt stale i ≠ true → FreshAt d.1 i start)
+    (K : (ℕ ⊕ Sig) → OracleComp HashSpec γ) (X : ℚ) (hx : 0 ≤ X)
+    (hs : ∀ sig c', Weight zSign (K (.inr sig)) c' ≤ 1)
+    (hn : ∀ l, l ≤ 3 → ∀ c', Keep d.1 (l+1) start c' →
+      Weight zSign (K (.inl l)) c' ≤ qE X) :
+    Weight zSign (attemptM seed t n d >>= K) start ≤ qE (runCost stale X) := by
+  rw [attemptM, bind_assoc, ← one_mul (Weight zSign _ start)]
+  refine V_pre _ _ _ _ (fun h => (saved_cost h seed d.1 0).le) ?_
+  intro y hy
+  have h0 := (Keep.refl d.1 start).plain (Budget.save_plain ..) y hy
+  rw [one_mul, bind_assoc]
+  refine V_pre _ _ _ _ (fun h => (sign_compressions h d.route seed).le.trans (Nat.le_succ _)) ?_
+  intro u hu
+  have h0' := h0.plain (fts_plain ..) u hu
+  rw [bind_assoc, runCost, qE_mul (z_nn _)]
+  refine mul_le_mul' (row_le (by decide) (by decide +kernel)) ?_
+  refine counter_stage d.1 _ _ h0' stale (hf 0 (by decide)) _
+    (layer_nn (layer_nn (layer_nn (z_nn _) hx) hx) hx) hx ?_ ?_
+  · intro ctr ds c0 h1 hd
+    dsimp only
+    rw [bind_assoc]
+    refine V_pre _ _ _ _ (fun h => (saved_cost h seed d.1 1).le) ?_
+    intro v hv
+    have h1' := h1.plain (Budget.save_plain ..) v hv
+    rw [bind_assoc]
+    refine tree_stage seed d.1 (l := 0) (by decide) _ ds hd _ h1' stale (hf 1 (by decide)) _
+      (layer_nn (layer_nn (z_nn _) hx) hx) hx ?_ ?_
+    · intro a xs c1 h2 ha
+      dsimp only
+      rw [bind_assoc]
+      refine V_pre _ _ _ _ (fun h => (saved_cost h seed d.1 2).le) ?_
+      intro w hw
+      have h2' := h2.plain (Budget.save_plain ..) w hw
+      rw [bind_assoc]
+      refine tree_stage seed d.1 (l := 1) (by decide) _ xs ha _ h2' stale (hf 2 (by decide)) _
+        (layer_nn (z_nn _) hx) hx ?_ ?_
+      · intro b ys c2 h3 hb
+        dsimp only
+        rw [siblingM, if_pos rfl, pure_bind, bind_assoc, ← one_mul (zSign ^ pre d.1 (1+1) * Weight zSign _ c2),
+          ← show zSign ^ pre d.1 (2+1) = 1 from pow_zero zSign]
+        refine tree_stage seed d.1 (l := 2) (by decide) _ ys hb _ h3 stale (hf 3 (by decide)) _
+          (z_nn _) hx ?_ ?_
+        · intro o zs c3 _ _
+          dsimp only
+          rw [show pre d.1 (2+1) = 0 from rfl, pow_zero, one_mul, bind_assoc]
+          refine (V_bind_le zSign _ _ c3 1 ?_).trans ?_
+          · intro a _
+            rw [pure_bind]
+            exact hs _ _
+          rw [mul_one]
+          exact (V_of_compBlocks_le zSign one_le_zSign _ 154
+            (fun h => openTop_cost h t d.1 zs) _).trans (row_le (by decide) (by decide +kernel))
+        · intro c3 hc3
+          rw [pure_bind]
+          exact hn 3 (by decide) c3 hc3
+      · intro c2 hc2
+        rw [pure_bind]
+        exact hn 2 (by decide) c2 hc2
+    · intro c1 hc1
+      rw [pure_bind]
+      exact hn 1 (by decide) c1 hc1
+  · intro c0 hc0
+    rw [pure_bind]
+    exact hn 0 (by decide) c0 hc0
+
+theorem hot_le (t : Pos → Carry) (d : ℕ) (ks : List ℕ) (h : ks.length ≤ j) :
+    Pr[inGroup t d ks | ($ᵗ Answer : ProbComp Answer)] ≤ qE (hot j d) := by
+  refine (group_probability t d ks).trans ?_
+  have he := S2795.Budgets.SignV.qE_div (j * HT.span d * mult) (b := 2^256) (by positivity)
+  simp only [Nat.cast_pow, Nat.cast_ofNat] at he
+  rw [show qE (hot j d) = _ from he]
+  exact ENNReal.div_le_div_right (Nat.cast_le.mpr (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ h))) _
+
+theorem miss_probability (t : Pos → Carry) :
+    Pr[fun a => ¬ decoded t a | ($ᵗ Answer : ProbComp Answer)] = qE (1-acc) := by
+  classical
+  rw [S2795.Budgets.probEvent_not_uniform, decoded_probability]
+  refine (ENNReal.eq_sub_of_add_eq (by unfold qE; exact ENNReal.ofReal_ne_top) ?_).symm
+  rw [← qE_add (by decide +kernel) (by decide +kernel), sub_add_cancel, qE_one]
+
+theorem in_blocked (t : Pos → Carry) (a : Answer) (d : Digest)
+    (e : decodeHMsgTarget t a = some d) (hu : ¬ usablePos b3 b2 d.1) :
+    inGroup t 3 (b3 ++ b2.map Prod.fst) a := by
+  have hz : key d.1 (3+1) = 0 := Nat.div_eq_of_lt d.1.isLt
+  refine ⟨d,e,?_⟩
+  rw [key_here, hz, Nat.mul_zero, Nat.add_zero, List.mem_append]
+  by_cases h : HT.leaf d.1 3 ∈ b3
+  · exact Or.inl h
+  · exact Or.inr (List.mem_map_of_mem (f := Prod.fst) (show (HT.leaf d.1 3,HT.leaf d.1 2) ∈ b2 from
+      by_contra fun h2 => hu ⟨h,h2⟩))
+
+theorem pay_scan (j : ℕ) (hj : j < 26) :
+    zSign * (qE (1-acc) * qE (U j) + (qE (hot j 3) * qE (U j) +
+      (qE acc * qE (runCost false (U (j+1))) +
+        qE (hot j 1) * qE (runCost true (U (j+1)))))) ≤ qE (U j) := by
+  have h0 : 0 ≤ 1-acc := by decide +kernel
+  have ha : 0 ≤ acc := by decide +kernel
+  have hh (d : ℕ) : 0 ≤ hot j d := div_nonneg (Nat.cast_nonneg _) (by positivity)
+  have h1 := mul_nonneg h0 (U_nn j)
+  have h2 := mul_nonneg (hh 3) (U_nn j)
+  have h3 := mul_nonneg ha (run_nn false (j+1))
+  have h4 := mul_nonneg (hh 1) (run_nn true (j+1))
+  refine (mul_le_mul' zSign_le le_rfl).trans (le_trans ?_ (qE_mono (recurrence j hj)))
+  rw [qE_mul (by decide +kernel : 0 ≤ S2795.Sheet.ZR), scanCost,
+    qE_add h1 (add_nonneg h2 (add_nonneg h3 h4)), qE_add h2 (add_nonneg h3 h4), qE_add h3 h4,
+    qE_mul h0, qE_mul (hh 3), qE_mul ha, qE_mul (hh 1)]
+
+theorem V_average (t : Pos → Carry) (hb : b3.length + b2.length ≤ old.length)
+    (ho : old.length < 26) (g : Answer → ENNReal)
+    (hm : ∀ a, Scan.usable t b3 b2 a ≠ true → g a ≤ qE (U old.length))
+    (hs : ∀ a d, decodeHMsgTarget t a = some d → usablePos b3 b2 d.1 →
+      g a ≤ qE (runCost (decide (key d.1 1 ∈ old)) (U (old.length+1)))) :
+    zSign * expectedValue ($ᵗ Answer : ProbComp Answer) g ≤ qE (U old.length) := by
+  classical
+  let ks := b3 ++ b2.map Prod.fst
+  let T := qE (U old.length)
+  let L := fun stale => qE (runCost stale (U (old.length+1)))
+  have h (a : Answer) : g a ≤ (if ¬ decoded t a then 1 else 0) * T +
+      ((if inGroup t 3 ks a then 1 else 0) * T +
+      ((if decoded t a then 1 else 0) * L false + (if inGroup t 1 old a then 1 else 0) * L true)) := by
+    cases e : decodeHMsgTarget t a with
+    | none =>
+      have hn : ¬ decoded t a := by simp [decoded, e]
+      rw [if_pos hn,one_mul]
+      exact (hm a (by simp [Scan.usable,e])).trans le_self_add
+    | some d =>
+      refine le_trans ?_ le_add_self
+      by_cases hu : usablePos b3 b2 d.1
+      · refine le_trans ?_ le_add_self
+        refine (hs a d e hu).trans ?_
+        by_cases hk : key d.1 1 ∈ old
+        · rw [decide_eq_true hk, if_pos (show inGroup t 1 old a from ⟨d,e,hk⟩), one_mul]
+          exact le_add_self
+        · rw [decide_eq_false hk, if_pos (show decoded t a from ⟨d,e⟩), one_mul]
+          exact le_self_add
+      · rw [if_pos (in_blocked t a d e hu), one_mul]
+        exact (hm a (by simpa [Scan.usable,e,usablePos] using hu)).trans le_self_add
+  refine (mul_le_mul' le_rfl (expectedValue_mono _ h)).trans (le_trans ?_ (pay_scan _ ho))
+  simp only [expectedValue_add, expectedValue_mul_const, expectedValue_ite_one,
+    miss_probability, decoded_probability]
+  have hk : ks.length ≤ old.length := by simpa only [ks,List.length_append,List.length_map] using hb
+  exact mul_le_mul' le_rfl (add_le_add le_rfl (add_le_add (mul_le_mul' (hot_le t 3 ks hk) le_rfl)
+    (add_le_add le_rfl (mul_le_mul' (hot_le t 1 old le_rfl) le_rfl))))
+
+open S2795.Budgets (expectedValue_ro_fresh)
+
+theorem one_U (hj : j < 27) : 1 ≤ qE (U j) := qE_one ▸ qE_mono (base_U j hj)
+
+theorem V_loop (seed : Seed) (t : Top) (msg : Message) (r : Salt) :
+    ∀ fuel left b3 b2 old c, fuel ≤ 2^CAP_POW → left + old.length = REJ_CAP →
+      b3.length + b2.length ≤ old.length →
+      Inv msg r (2^CAP_POW - fuel) b3 b2 old c →
+      Weight zSign (signLoopM seed msg t r fuel left b3 b2) c ≤ qE (U old.length) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro left b3 b2 old c _ he _ _
+    rw [signLoopM, V_pure]
+    exact one_U (by unfold REJ_CAP at he; omega)
+  | succ fuel ih =>
+    intro left b3 b2 old c hf he hb h
+    have ho : old.length < 26 := by unfold REJ_CAP at he; omega
+    have hmatch : (step fuel).val = 2 ^ CAP_POW - (fuel+1) := by
+      have := next_step fuel hf
+      omega
+    rw [← hmatch] at h
+    have ha (a : Answer) : Inv msg r (2^CAP_POW - fuel) b3 b2 old
+        (c.cacheQuery (Scan.scanQuery msg r (step fuel)) a) := by
+      rw [← next_step fuel hf]
+      exact h.advance a
+    rw [signLoopM, ask, V_query]
+    erw [expectedValue_ro_fresh _ _ (h.future (step fuel) le_rfl)]
+    erw [show (asQuery (msgBlock (trialNonce r (step fuel)) msg)).blocks = 1 from rfl, pow_one]
+    refine V_average (topTarget t) hb ho _ ?_ ?_
+    · intro a hm
+      dsimp only
+      unfold Scan.usable at hm
+      cases e : decodeHMsgTarget (topTarget t) a with
+      | none => exact ih left b3 b2 old _ (by omega) he hb (ha a)
+      | some d =>
+        dsimp only
+        split
+        · exact ih left b3 b2 old _ (by omega) he hb (ha a)
+        · rename_i hh
+          simp [e] at hm
+          simp at hh
+          exact (hh.2 (hm hh.1)).elim
+    · intro a d hd hu
+      have hno : ¬ (b3.contains (HT.leaf d.1 3) || b2.contains (HT.leaf d.1 3,HT.leaf d.1 2)) = true := by
+        simpa [usablePos] using hu
+      dsimp only
+      rw [hd]
+      dsimp only
+      rw [if_neg hno]
+      refine V_attempt _ _ _ _ _ ?_ _ _ (U_nn _) ?_ ?_
+      · intro i hi hst
+        by_cases hl : i < 2
+        · have hk : key d.1 1 ∉ old := by simpa [staleAt,hl] using hst
+          exact (ha a).lower _ hk _ hl
+        have : i = 2 ∨ i = 3 := by omega
+        rcases this with rfl | rfl
+        · exact (ha a).second _ hu
+        · exact (ha a).third _ hu.1
+      · intro sig c'
+        exact (V_pure ..).le
+      · intro l hl c' hk
+        dsimp only
+        cases left with
+        | zero =>
+          rw [if_pos rfl, V_pure]
+          exact one_U (by omega)
+        | succ k =>
+          rw [if_neg (Nat.succ_ne_zero k)]
+          exact ih k _ _ (key d.1 1 :: old) c' (by omega) (by simp only [List.length_cons]; omega)
+            (by split_ifs <;> simp only [List.length_cons] <;> omega) ((ha a).reject hl hk)
+
+end ShrincsGolfCandidate.Match.Tapered.Contest.Retry
+
+namespace ShrincsGolfCandidate.Match.Tapered.Contest
+open ShrincsGolf OracleComp
+open S2795 (skSeedOf)
+open S2795.Budgets (zSign)
+open S2795.Budgets.SignV (qE qE_mono)
+
+/-- The signing budget includes the top tree, salt, every scan query,
+revisited subtrees, and the final rejected attempt when fuel expires. -/
+theorem V_sign (sk : SecretKey) (m : Message) : S2795.Budgets.V zSign (signIdeal sk m) ∅ ≤ 2^16 := by
+  refine Budget.sign_from_loop sk m ?_
+  intro t r c hs
+  have h := Retry.initial hs
+  refine (Retry.V_loop (skSeedOf sk) t m r _ _ _ _ [] c le_rfl (by simp)
+    (by simp) (by rw [Nat.sub_self]; exact h)).trans ?_
+  refine (qE_mono (show Retry.U 0 ≤ 20121 from by decide +kernel)).trans ?_
+  norm_num [qE]
+
+theorem V_sign_program (sk : SecretKey) (m : Message) :
+    S2795.Budgets.V zSign (idealProgram .sign (sk,m)) ∅ ≤ 2^16 := V_sign sk m
+
+end ShrincsGolfCandidate.Match.Tapered.Contest
