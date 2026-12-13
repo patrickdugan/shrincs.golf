@@ -1673,4 +1673,255 @@ theorem mean_price (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card)
   · exact mul_le_mul' le_rfl (point_price b ha p hc (hr p hp))
   · simp [rate,hp]
 
+open GateC.Renewal (square_arithmetic squareNumerator)
+
+theorem terminal_share (p : Pos) (u : ℕ) :
+    Pr[fun a => (Route.ofRank p a).index 49 = u | draws1] ≤ tierFrac 1 2200 := by
+  refine (position_bound p 39 u (by decide)).trans ?_
+  have h := frac_order (a := (2^50+RING_M-1)/RING_M) (b := 1)
+    (d := 2^50) (e := 2200) (by decide) (by decide) (by decide)
+  rw [tierFrac,Nat.cast_pow,Nat.cast_ofNat] at h
+  exact h
+
+/-- Every covered target must reach one of the donors' private
+terminals. This necessary condition holds at every combination depth. -/
+theorem terminal_cap (p : Pos) {q : ℕ} (a : Donors q) :
+    point p (sampleSet p a) ≤ tierFrac q 2200 := by
+  let P := fun i x => (Route.ofRank p x).index 49 = (Route.ofRank p (a i)).index 49
+  have h (s : Finset (Fin q)) :
+      Pr[fun x => ∃ i ∈ s, P i x | draws1] ≤ s.card * tierFrac 1 2200 := by
+    induction s using Finset.induction_on with
+    | empty => simp
+    | @insert i s hi ih =>
+      simp only [Finset.exists_mem_insert,Finset.card_insert_of_notMem hi,Nat.cast_add,
+        Nat.cast_one,add_mul,one_mul,add_comm _ (tierFrac 1 2200)]
+      exact (probEvent_or_le draws1 _ _).trans (add_le_add (terminal_share p _) ih)
+  have hh := h Finset.univ
+  rw [Finset.card_univ,Fintype.card_fin,tierFrac,Nat.cast_one,← mul_div_assoc,mul_one] at hh
+  refine le_trans ?_ hh
+  refine probEvent_mono fun x _ hc => ?_
+  obtain ⟨r,⟨i,rfl⟩,e,_⟩ := hc.2
+  exact ⟨i,Finset.mem_univ _,e.symm⟩
+
+theorem row_square (p : Pos) (i : ℕ) (h : RowMean p i) :
+    expectedValue (draws (i+1)) (fun a => point p (sampleSet p a) ^ 2) ≤
+      tierFrac (i+1) 2200 * rowCap i := by
+  refine (expectedValue_mono _ (h := fun a => tierFrac (i+1) 2200 * point p (sampleSet p a))
+    (fun a => ?_)).trans ?_
+  · rw [sq]
+    exact mul_le_mul' (terminal_cap _ _) le_rfl
+  · rw [S2795.Cen.ev_mul]
+    exact mul_le_mul' le_rfl h
+
+noncomputable def inflate : ENNReal := ENNReal.ofReal (1 + 1 / 10^11)
+
+theorem inflate_ge : 1 ≤ inflate := by
+  unfold inflate
+  rw [← ENNReal.ofReal_one]
+  exact ENNReal.ofReal_le_ofReal (by norm_num)
+
+theorem inflate_other (ha : A.Nonempty) (hc : 100000000001 ≤ A.card) (p : Pos) :
+    1 ≤ inflate * oth (rate A) p := by
+  have h := (tape_law ha).add_oth p
+  by_cases hp : p ∈ A
+  · have hr : rate A p = ENNReal.ofReal (1 / (A.card : ℝ)) := by
+      rw [rate,if_pos hp,ENNReal.ofReal_div_of_pos (by positivity),
+        ENNReal.ofReal_one,ENNReal.ofReal_natCast,one_div]
+    have hn : (100000000001 : ℝ) ≤ (A.card : ℝ) := by exact_mod_cast hc
+    have hu : 1 / (A.card : ℝ) ≤ 1 / 100000000001 :=
+      one_div_le_one_div_of_le (by norm_num) hn
+    have ho : oth (rate A) p = ENNReal.ofReal (1 - 1 / (A.card : ℝ)) := by
+      apply (ENNReal.add_right_inj (by rw [hr]; exact ENNReal.ofReal_ne_top : rate A p ≠ ⊤)).mp
+      rw [h,hr,← ENNReal.ofReal_add (by positivity) (by linarith),add_sub_cancel,ENNReal.ofReal_one]
+    rw [ho,inflate,← ENNReal.ofReal_mul (by positivity),← ENNReal.ofReal_one]
+    exact ENNReal.ofReal_le_ofReal (by linarith)
+  · rw [rate,if_neg hp,zero_add] at h
+    rw [h,mul_one]
+    exact inflate_ge
+
+theorem inflate_pow : inflate^(2*lamM_num) ≤ (3 : ENNReal)^23 := by
+  have h (n : ℕ) (hn : n ≤ 23*10^11) : (1 + 1 / 10^11 : ℝ)^n ≤ (3 : ℝ)^23 := by
+    calc
+      _ ≤ Real.exp (1/10^11)^n :=
+        pow_le_pow_left₀ (by positivity) (by rw [add_comm]; exact Real.add_one_le_exp _) _
+      _ = Real.exp ((n : ℝ) * (1/10^11)) := by rw [Real.exp_nat_mul]
+      _ ≤ Real.exp ((23 : ℕ) * (1 : ℝ)) := by
+        have hh : (n : ℝ) ≤ 23*10^11 := by exact_mod_cast hn
+        exact Real.exp_le_exp.mpr (by norm_num; linarith)
+      _ ≤ _ := by
+        rw [Real.exp_nat_mul]
+        exact pow_le_pow_left₀ (Real.exp_pos _).le (by linarith [Real.exp_one_lt_d9]) _
+  unfold inflate
+  have he := ENNReal.ofReal_le_ofReal (h (2*lamM_num) (by decide))
+  rwa [ENNReal.ofReal_pow (by positivity),ENNReal.ofReal_pow (by norm_num),ENNReal.ofReal_ofNat] at he
+
+theorem row_sum_square (b : Bool) :
+    (∑ i ∈ Finset.range 80, rowWeight b i * (tierFrac (i+1) 2200 * rowCap i)) +
+      tierFrac (over80 b) (2^180*10^42) ≤ tierFrac (31 * poolSize b) (10^48) := by
+  have hg (g : ℕ → ℕ) (n : ℕ) :
+      (List.range n).foldl (fun a i => a + g i) 0 = ∑ i ∈ Finset.range n, g i := by
+    induction n with
+    | zero => simp
+    | succ n ih => rw [List.range_succ,List.foldl_append,Finset.sum_range_succ,ih]; rfl
+  have ht : tierFrac (over80 b) (2^180*10^42) ≤
+      tierFrac (2200 * over80 b) (2^180*(2200*10^42)) :=
+    frac_order (by positivity) (by positivity) (le_of_eq (by ac_rfl))
+  refine le_trans (add_le_add le_rfl ht) ?_
+  refine le_trans (le_of_eq ?_) (frac_order (by positivity) (by positivity)
+    (square_arithmetic b).2.1)
+  simp only [rowWeight,rowCap,frac_mult]
+  rw [squareNumerator,hg]
+  simp only [tierFrac,Nat.cast_add,Nat.cast_sum,div_eq_mul_inv,Finset.sum_mul,add_mul]
+
+theorem point_square (b : Bool) (ha : A.Nonempty) (p : Pos) (hc : poolSize b ≤ A.card)
+    (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    expectedValue (sampleList (liveDraw ha) lamM_num)
+      (fun sd => point p (histAt sd p) ^ 2) ≤ tierFrac (31 * poolSize b) (10^48) := by
+  refine (increasing_price b ha p hc (fun S => point p S ^ 2) (by rw [point_null]; simp)
+    (fun _ => pow_le_one₀ zero_le probEvent_le_one)
+    (fun _ _ h => pow_le_pow_left₀ zero_le (point_mono p h) 2)).trans ?_
+  refine le_trans (add_le_add (Finset.sum_le_sum fun i hi => mul_le_mul' le_rfl
+    (row_square p i ?_)) le_rfl) (row_sum_square b)
+  cases i with
+  | zero => exact row_one p
+  | succ i => exact hr _ (Nat.succ_pos _) (Finset.mem_range.mp hi)
+
+theorem diag_square (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card)
+    (hr : ∀ p ∈ A, ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    (∑ p, rate A p ^ 2 * expectedValue (sampleList (liveDraw ha) lamM_num)
+      (fun sd => point p (histAt sd p) ^ 2)) ≤ tierFrac 31 (10^48) := by
+  conv_rhs => rw [← one_mul (tierFrac _ _),← rate_one ha,Finset.sum_mul]
+  refine Finset.sum_le_sum fun p _ => ?_
+  by_cases hp : p ∈ A
+  · rw [sq,mul_assoc]
+    refine mul_le_mul' le_rfl ((mul_le_mul' le_rfl (point_square b ha p hc (hr p hp))).trans ?_)
+    have he : rate A p = tierFrac 1 A.card := by
+      rw [rate,if_pos hp,tierFrac,Nat.cast_one,one_div]
+    rw [he,frac_mult]
+    refine frac_order (Nat.mul_pos (Finset.card_pos.mpr ha) (by positivity)) (by positivity) ?_
+    rw [one_mul,← Nat.mul_assoc]
+    exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ hc)
+  · simp [rate,hp]
+
+/-- Apply the two-position tape law at its full length. No contribution
+from a rare, unusually long local list is dropped. -/
+theorem tape_second (ha : A.Nonempty) (hc : 100000000001 ≤ A.card) (n : ℕ) :
+    expectedValue (sampleList (liveDraw ha) n) (fun sd => Pr[covL sd | liveDraw ha] ^ 2) ≤
+      (∑ p, rate A p ^ 2 * expectedValue (sampleList (liveDraw ha) n)
+        (fun sd => point p (histAt sd p) ^ 2)) +
+        inflate^(2*n) * expectedValue (sampleList (liveDraw ha) n)
+          (fun sd => Pr[covL sd | liveDraw ha]) ^ 2 := by
+  let f := fun p (l : List (Fin routes)) => if l.length ≤ n then point p (atSet p l) else 0
+  have hk (p : Pos) (l : List (Fin routes)) (h : n < l.length) : f p l = 0 :=
+    if_neg h.not_ge
+  have hv (p : Pos) (sd) (hm : sd ∈ support (sampleList (liveDraw ha) n)) :
+      f p (at1 Prod.fst Prod.snd p sd) = point p (histAt sd p) := by
+    have hl : (at1 Prod.fst Prod.snd p sd).length ≤ n :=
+      (List.length_filterMap_le _ _).trans (sampleList_length_of_mem _ _ _ hm).le
+    unfold f
+    rw [if_pos hl,atSet_history]
+  have he sd (hm : sd ∈ support (sampleList (liveDraw ha) n)) :
+      (∑ p, rate A p * f p (at1 Prod.fst Prod.snd p sd)) = Pr[covL sd | liveDraw ha] := by
+    rw [coverage_live]
+    exact Finset.sum_congr rfl fun p _ => congrArg _ (hv p sd hm)
+  refine le_trans (expectedValue_mono_of_support ?_)
+    (((tape_law ha).second inflate_ge (inflate_other ha hc) n n f hk).trans ?_)
+  · intro sd hm
+    rw [he sd hm]
+  · refine add_le_add (Finset.sum_le_sum fun p _ =>
+      mul_le_mul' le_rfl (expectedValue_mono_of_support ?_))
+      (mul_le_mul' le_rfl (pow_le_pow_left₀ zero_le (expectedValue_mono_of_support ?_) _))
+    · intro sd hm
+      rw [hv p sd hm]
+    · intro sd hm
+      rw [he sd hm]
+
+theorem cross_square (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card)
+    (hr : ∀ p ∈ A, ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    inflate^(2*lamM_num) * expectedValue (sampleList (liveDraw ha) lamM_num)
+      (fun sd => Pr[covL sd | liveDraw ha]) ^ 2 ≤ tierFrac 1 (10^48) := by
+  have hm := (mean_price b ha hc hr).trans (frac_order (by positivity) (by positivity)
+    (square_arithmetic b).2.2)
+  refine (mul_le_mul' inflate_pow (pow_le_pow_left₀ zero_le hm 2)).trans ?_
+  have he : (3 : ENNReal)^23 = tierFrac (3^23) 1 := by
+    rw [tierFrac,Nat.cast_pow,Nat.cast_ofNat,Nat.cast_one,div_one]
+  rw [he,sq,frac_mult,frac_mult]
+  exact frac_order (by positivity) (by positivity) (by decide +kernel)
+
+/-- Full second moment in the detached game, using the terminal constraint
+for the diagonal in positions. No assumption of independent target paths. -/
+theorem second_price (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card)
+    (hr : ∀ p ∈ A, ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    expectedValue (sampleList (liveDraw ha) lamM_num) (fun sd => Pr[covL sd | liveDraw ha] ^ 2) ≤
+      tierFrac 32 (10^48) := by
+  refine (tape_second ha ((square_arithmetic b).1.trans hc) lamM_num).trans
+    ((add_le_add (diag_square b ha hc hr) (cross_square b ha hc hr)).trans ?_)
+  simp only [tierFrac,div_eq_mul_inv,← add_mul,← Nat.cast_add]
+  exact le_rfl
+
+/-- AM–GM parameters for the two budgets of the early-hit estimate. -/
+noncomputable def balance (n : ℕ) : ℝ :=
+  if n ≤ 2^65 then 1/2^39 else 1/2^72
+
+theorem balance_pos (n : ℕ) : 0 < balance n := by
+  unfold balance
+  split <;> positivity
+
+theorem early_real (n : ℕ) (hn : 380688 ≤ n) (x : ℝ) (hx : 0 ≤ x)
+    (hr : x ≤ n * ((2 : ℝ)^96)⁻¹) (hu : x ≤ 2^31) :
+    balance n * (x + x^2) + (balance n)⁻¹ * (32 / 10^48) ≤
+    (n : ℝ) * (12 / (1000 * 2^127)) := by
+  have hn' : (380688 : ℝ) ≤ n := by exact_mod_cast hn
+  unfold balance
+  split
+  · rename_i h
+    have hh : (n : ℝ) ≤ 2^65 := by exact_mod_cast h
+    have hw : x ≤ 1/2^31 := by linarith
+    have hx2 : x^2 ≤ x*(1/2^31) := by rw [sq]; exact mul_le_mul_of_nonneg_left hw hx
+    linarith
+  · rename_i h
+    have hh : (2 : ℝ)^65 < n := by exact_mod_cast lt_of_not_ge h
+    have hx2 : x^2 ≤ x * (2^31) := by rw [sq]; exact mul_le_mul_of_nonneg_left hu hx
+    linarith
+
+theorem early_price (n : ℕ) (hn : 380688 ≤ n) (x : ENNReal)
+    (hr : x ≤ n * ((2 : ENNReal)^96)⁻¹) (hu : x ≤ 2^31) :
+    ENNReal.ofReal (balance n) * (x + x^2) +
+      (ENNReal.ofReal (balance n))⁻¹ * tierFrac 32 (10^48) ≤
+    (n : ENNReal) * tierFrac 12 (1000 * 2^127) := by
+  have ht : x ≠ ⊤ := ne_top_of_le_ne_top (by finiteness) hu
+  have hr' : x.toReal ≤ n * ((2 : ℝ)^96)⁻¹ := by
+    have h := ENNReal.toReal_mono (by finiteness) hr
+    simpa only [ENNReal.toReal_mul,ENNReal.toReal_natCast,ENNReal.toReal_inv,ENNReal.toReal_pow,
+      ENNReal.toReal_ofNat] using h
+  have hu' : x.toReal ≤ 2^31 := by
+    have h := ENNReal.toReal_mono (by finiteness) hu
+    simpa only [ENNReal.toReal_pow,ENNReal.toReal_ofNat] using h
+  have h := ENNReal.ofReal_le_ofReal (early_real n hn x.toReal ENNReal.toReal_nonneg hr' hu')
+  have hv := balance_pos n
+  rw [ENNReal.ofReal_add (by positivity) (by positivity),ENNReal.ofReal_mul hv.le,
+    ENNReal.ofReal_add ENNReal.toReal_nonneg (by positivity),ENNReal.ofReal_pow ENNReal.toReal_nonneg,
+    ENNReal.ofReal_toReal ht,ENNReal.ofReal_mul (inv_nonneg.mpr hv.le),ENNReal.ofReal_inv_of_pos hv,
+    ENNReal.ofReal_mul (Nat.cast_nonneg _),ENNReal.ofReal_natCast] at h
+  rw [← frac_real 32 (by positivity),← frac_real 12 (by positivity)]
+  simp only [Nat.cast_pow,Nat.cast_mul,Nat.cast_ofNat]
+  exact h
+
+/-- The early-hit second moment now uses only the one-path rows.
+The centred maximum still needs the shared-history fractional estimate. -/
+theorem det_bound (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card)
+    (targets : Pos → Carry) (othDraw : ProbComp Bool)
+    (adv : Adv Counter Message Digest) (n : ℕ) (hlo : 380688 ≤ n) (hhi : n ≤ 2^127)
+    (cc B : ENNReal) (hr : ∀ p ∈ A, ∀ i, 1 ≤ i → i < 80 → RowMean p i)
+    (hm : expectedValue (sampleList (liveDraw ha) lamM_num)
+      (fun sd => max cc (Pr[decodedLive A targets (covL sd) | $ᵗ Answer])) ≤ B) :
+    r97Cost (det ha targets othDraw) covL cc adv n ShrincsGolf.LIFETIME ≤
+      (n : ENNReal) * B + ENNReal.ofReal (Real.exp (-255)) +
+      (n : ENNReal) * tierFrac 12 (1000 * 2^127) := by
+  have he := det_early ha targets othDraw adv n ShrincsGolf.LIFETIME hhi
+  refine (det_cost ha targets othDraw adv n hhi cc B _ (ENNReal.ofReal (balance n))
+    (ENNReal.ofReal_pos.mpr (balance_pos n)).ne' ENNReal.ofReal_ne_top hm
+    (second_price b ha hc hr)).trans ?_
+  exact add_le_add le_rfl (early_price n hlo _ (mul_le_mul' le_rfl he.2.2.1) he.2.2.2)
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier

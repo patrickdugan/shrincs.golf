@@ -234,4 +234,14 @@ theorem tier_arithmetic (weak : Bool) :
     (numerator80 weak + over80 weak) * (2^127 * 10^6) ≤ priceTotal weak * (2^180 * 10^42) := by
   cases weak <;> decide +kernel
 
+def squareNumerator (b : Bool) := (List.range 80).foldl (fun acc i =>
+  acc + (massTable b).getD i 0 * ((i+1) * K_uni_ub.getD i 0)) 0
+
+theorem square_arithmetic (b : Bool) :
+    100000000001 ≤ poolSize b ∧
+    (squareNumerator b + 2200 * over80 b) * 10^48 ≤
+      31 * poolSize b * (2^180 * (2200 * 10^42)) ∧
+    priceTotal b * 10^34 ≤ 4 * (2^127*10^6) := by
+  cases b <;> decide +kernel
+
 end ShrincsGolfCandidate.Match.Tapered.GateC.Renewal
