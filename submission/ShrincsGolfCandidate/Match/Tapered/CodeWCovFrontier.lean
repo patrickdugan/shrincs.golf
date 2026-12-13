@@ -3003,6 +3003,128 @@ theorem forKey_live (F : Set KeyLeaf) (t : Pos → Carry) (other : ProbComp Bool
   intro ha
   exact ⟨t,other,dif_pos ha⟩
 
+/-- At zero or one donor there is no loss in either histogram. -/
+theorem short_count (p : Pos) (l : List (Fin routes)) (hl : l.length ≤ 1) :
+    ∑ a, pathMass (localTape p l) p a = l.length := by
+  classical
+  rw [← coverage_count]
+  cases l with
+  | nil => simp [localTape,covL,covered,histAt]
+  | cons a l =>
+    have he : l = [] := List.eq_nil_of_length_eq_zero (by simpa using hl)
+    subst l
+    simp [localTape,singleton_coverage]
+    have he : (Finset.univ.filter fun x => a = x) = {a} := by ext; simp [eq_comm]
+    rw [he,Finset.card_singleton]
+
+theorem unit_edge (sd : List Digest) (p : Pos) (a : PathID) (h : pathMass sd p a = 1) :
+    pathEdge (pathCell sd p a) = 1 := by
+  have hp : 0 < pathMass sd p a := h.symm ▸ Nat.zero_lt_one
+  have he : (rankCount^10)^32 < 2^(pathCell sd p a+10) * pathMass sd p a ^ 32 :=
+    (path_bin_spec _ 10 hp (by decide)).2
+  rw [h,one_pow,mul_one,pow_add] at he
+  have hu : 2^pathCell sd p a * pathEdge (pathCell sd p a)^32 ≤ (rankCount^10)^32 :=
+    (edge_spec (by decide : 0 < 32)).1
+  have hl := (pathCell_spec sd p hp).2
+  by_contra hn
+  have ht : 2 ≤ pathEdge (pathCell sd p a) := by omega
+  exact (hu.trans_lt he).not_ge (Nat.mul_le_mul_left _
+    ((by decide : (2:ℕ)^10 ≤ 2^32).trans (Nat.pow_le_pow_left ht _)))
+
+theorem short_bins (sd : List Digest) (p : Pos) (h : ∑ a, pathMass sd p a ≤ 1)
+    (f : ℕ → ℕ) (hz : f 0 = 0) :
+    binSum sd p f = ∑ a, f (pathMass sd p a) ∧
+    (∑ a, f (pathMass sd p a)) = f 1 * ∑ a, pathMass sd p a := by
+  have hm (a : PathID) : pathMass sd p a ≤ 1 :=
+    le_trans (Finset.single_le_sum (f := pathMass sd p) (fun _ _ => Nat.zero_le _)
+      (Finset.mem_univ a)) h
+  rw [binSum,hist_exact sd p (fun k => f (pathEdge k)),Finset.mul_sum]
+  constructor <;> refine Finset.sum_congr rfl fun a _ => ?_
+  · rcases Nat.le_one_iff_eq_zero_or_eq_one.mp (hm a) with ha|ha
+    · simp [ha,hz]
+    · simp [ha,unit_edge sd p a ha]
+  · rcases Nat.le_one_iff_eq_zero_or_eq_one.mp (hm a) with ha|ha <;> simp [ha,hz]
+
+theorem short_late (sd : List Digest) (p : Pos) (h : ∑ a, pathMass sd p a ≤ 1)
+    (d t : ℕ) : clippedBins sd p d t = 0 := by
+  have hb := (short_bins sd p h (fun n => n^2) (by decide)).2
+  have hc := split_pairs (pathMass sd p)
+  have hw : latePair (pathMass sd p) = 0 := by
+    simp only [one_pow,one_mul] at hb
+    have ht : (∑ a, pathMass sd p a)^2 ≤ ∑ a, pathMass sd p a := by
+      rw [sq]; exact (Nat.mul_le_mul_right _ h).trans (Nat.one_mul _).le
+    omega
+  apply Finset.sum_eq_zero
+  intro a ha
+  rw [hist9_exact sd p a (fun k => min (d^2*(pre9 sd p a^2 * pairEdge k)) (t^2))]
+  refine Finset.sum_eq_zero fun bc hbc => ?_
+  split
+  · rename_i hp
+    have he : pathMass sd p (path9 a bc.1) * pathMass sd p (path9 a bc.2) ≤ 0 := by
+      rw [← hw,latePair]
+      exact le_trans (Finset.single_le_sum (f := fun x : End9 × End9 =>
+          pathMass sd p (path9 a x.1) * pathMass sd p (path9 a x.2)) (fun _ _ => Nat.zero_le _) hbc)
+        (Finset.single_le_sum (f := fun i => ∑ x ∈ off9,
+          pathMass sd p (path9 i x.1) * pathMass sd p (path9 i x.2)) (fun _ _ => Nat.zero_le _) ha)
+    rw [pair_mass9] at he
+    have hz : pre9 sd p a ^ 2 = 0 :=
+      Nat.eq_zero_of_le_zero (le_trans (Nat.le_mul_of_pos_right _ hp) he)
+    simp [hz]
+  · rfl
+
+theorem short_upper (d t : ℕ) (p : Pos) (l : List (Fin routes)) (hl : l.length ≤ 1) :
+    pathUpper d t p l = tierFrac (heavy d t 1 * l.length) (d*routes) ∧
+    pairUpper d t p l = tierFrac (diag d t 1 * l.length) ((d*routes)^2) := by
+  let sd := localTape p l
+  have he := short_count p l hl
+  have h := he.le.trans hl
+  have hd := short_bins sd p h (diag d t) (by simp [diag,light])
+  have hf := short_bins sd p h (heavy d t) (by simp [heavy])
+  have hc : ∑ a, clipped sd p d t a = light d t 1 * l.length :=
+    (short_bins sd p h (light d t) (by simp [light])).2.trans (congrArg _ he)
+  have hp := split_pairs (clipped sd p d t)
+  have hx : ∑ a, clipped sd p d t a ^ 2 = diag d t 1 * l.length := hd.2.trans (congrArg _ he)
+  rw [hc,hx,mul_pow,show l.length^2 = l.length by
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hl with h|h <;> simp [h]] at hp
+  have hz : earlyPair (clipped sd p d t) = 0 := by unfold diag at hp; omega
+  have hh : l.length ≤ 32 := by omega
+  refine ⟨?_,?_⟩
+  · rw [pathUpper,if_pos hh,hf.1,hf.2,he]
+  · simp only [pairUpper,if_pos hh,short_late sd p h,hz,hd.1,hd.2,he,add_zero,sd]
+
+theorem short_row (d t q : ℕ) (hq : q ≤ 1) :
+    pathRow origin d t q = tierFrac (heavy d t 1 * q) (d*routes) ∧
+    rowAvg origin q (pairUpper d t) = tierFrac (diag d t 1 * q) ((d*routes)^2) := by
+  have he (a : Donors q) := short_upper d t origin (List.ofFn a)
+    (by rwa [List.length_ofFn])
+  rw [pathRow,if_pos (by omega : q ≤ 32)]
+  simp only [List.length_ofFn] at he
+  simp only [rowAvg,fun a => (he a).1,fun a => (he a).2,S2795.Cen.ev_const,and_self]
+
+def PathRest (d t : ℕ) :=
+  maxLoad 1 * tierFrac (heavy d t 1) (d*routes) +
+    (∑ q ∈ Finset.Ico 2 81, maxLoad q * pathRow origin d t q) +
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 164 (10^37)
+
+def PairRest (d t : ℕ) :=
+  maxLoad 1 * tierFrac (diag d t 1) ((d*routes)^2) +
+    (∑ q ∈ Finset.Ico 2 33, maxLoad q * rowAvg origin q (pairUpper d t)) ≤
+      tierFrac 405 (10^59)
+
+theorem extend_path {d t : ℕ} (h : PathRest d t) : PathTable d t := by
+  rw [PathTable,← Finset.sum_range_add_sum_Ico _ (by decide : 2 ≤ 81),
+    Finset.sum_range_succ,Finset.sum_range_one,(short_row d t 0 (by decide)).1,
+    (short_row d t 1 le_rfl).1,Nat.mul_zero,Nat.mul_one,
+    show tierFrac 0 (d*routes) = 0 by simp [tierFrac],mul_zero,zero_add]
+  exact h
+
+theorem extend_pair {d t : ℕ} (h : PairRest d t) : PairTable d t := by
+  rw [PairTable,← Finset.sum_range_add_sum_Ico _ (by decide : 2 ≤ 33),
+    Finset.sum_range_succ,Finset.sum_range_one,(short_row d t 0 (by decide)).2,
+    (short_row d t 1 le_rfl).2,Nat.mul_zero,Nat.mul_one,
+    show tierFrac 0 ((d*routes)^2) = 0 by simp [tierFrac],mul_zero,zero_add]
+  exact h
+
 /-- A sufficient simulation bound with no separate key-law hypothesis.
 Further draws may retain the set of failed suffixes or shrink it. -/
 def TreeSimulation : Prop :=
@@ -3022,7 +3144,7 @@ theorem planted_of_tree (h : TreeSimulation) : PlantedReduction := by
     extend_failures (tree_law seeds args) hf,fun e => forKey_live (F e) (t e) (other e),hp⟩
 
 theorem secure_of_tree (hs : TreeSimulation) (d t : ℕ) (hd : 0 < d)
-    (hr : MeanTable) (hh : PathTable d t) (hp : PairTable d t) : IdealSecure idealProgram :=
-  secure_of_reduction (planted_of_tree hs) d t hd hr hh hp
+    (hr : MeanTable) (hh : PathRest d t) (hp : PairRest d t) : IdealSecure idealProgram :=
+  secure_of_reduction (planted_of_tree hs) d t hd hr (extend_path hh) (extend_pair hp)
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
