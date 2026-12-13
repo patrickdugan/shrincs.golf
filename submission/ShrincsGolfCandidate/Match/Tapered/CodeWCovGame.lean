@@ -1,0 +1,1018 @@
+import ShrincsGolfCandidate.Match.Tapered.SkelSign
+import ShrincsGolfCandidate.Match.Tapered.CooldownGeometry
+import ShrincsGolfCandidate.Match.Tapered.FirewallAndComposition
+import ShrincsGolfCandidate.Match.Tapered.CodeWQ10
+import ShrincsGolfCandidate.S2795.BudVNum
+
+/-! Histories of actual decoded ranks, shared incoming chains, and
+the exact ring coordinates used by the cooldown and combination lemmas. -/
+
+namespace ShrincsGolfCandidate.Match.Tapered.Closure
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open scoped ENNReal
+set_option Elab.async false
+set_option maxRecDepth 100000
+set_option maxHeartbeats 500000
+set_option exponentiation.threshold 1000000
+abbrev geom := GateA.ring2203
+abbrev combRing := GateC.ring2203
+variable {S T : Set Route} {l i : ℕ} {r : Route}
+
+def histAt (sd : List Digest) (p : Pos) : Set Route :=
+  { r | ∃ c : Fin routes, (p,c) ∈ sd ∧ Route.ofRank p c = r }
+
+def onPath (S : Set Route) (l i : ℕ) := ∃ r ∈ S, r.index l = i
+
+/-- The wire identifies an incoming chain by its child. A disclosed cut
+at depth e suffices for any remaining depth at most e. -/
+def cut (S : Set Route) (l i : ℕ) (e : Fin 7) :=
+  ∃ r ∈ S, r.sibling l = i ∧ e ≤ r.depth l
+
+def knownRev (S : Set Route) : ℕ → ℕ → Prop
+  | 0, i => onPath S 49 i
+  | k+1, i => onPath S (48-k) i ∨
+    (i < width (48-k) ∧ ∀ b, knownRev S k (child (48-k) i b) ∨ cut S (48-k) (child (48-k) i b) 0)
+
+def known (S : Set Route) (l i : ℕ) := knownRev S (49-l) i
+
+def covered (S : Set Route) (r : Route) : Prop :=
+  (∀ l < 49, known S (l+1) (r.sibling l) ∨ cut S l (r.sibling l) (r.depth l)) ∧
+  ∃ h ∈ S, h.index 49 = r.index 49 ∧ r.depth 49 ≤ h.depth 49
+
+def covL (sd : List Digest) (d : Digest) := covered (histAt sd d.1) d.route
+
+theorem histAt_mono {a b : List Digest} (h : ∀ d ∈ a, d ∈ b) (p : Pos) :
+    histAt a p ⊆ histAt b p := by
+  rintro r ⟨c,hc,rfl⟩
+  exact ⟨c,h _ hc,rfl⟩
+
+theorem cut_mono (h : S ⊆ T) {e : Fin 7} : cut S l i e → cut T l i e := by
+  rintro ⟨r,hr,hc,he⟩
+  exact ⟨r,h hr,hc,he⟩
+
+theorem path_mono (h : S ⊆ T) : onPath S l i → onPath T l i := by
+  rintro ⟨r,hr,hc⟩
+  exact ⟨r,h hr,hc⟩
+
+theorem knownRev_mono (h : S ⊆ T) : ∀ k i, knownRev S k i → knownRev T k i
+  | 0, _, hp => path_mono h hp
+  | _+1, _, .inl hp => .inl (path_mono h hp)
+  | k+1, _, .inr ⟨hi,hb⟩ =>
+    .inr ⟨hi,fun b => (hb b).imp (knownRev_mono h k _) (cut_mono h)⟩
+
+theorem covered_mono (h : S ⊆ T) : covered S r → covered T r := by
+  rintro ⟨ha,t,ht,hi,hd⟩
+  exact ⟨fun l hl => (ha l hl).imp (knownRev_mono h _ _) (cut_mono h),t,h ht,hi,hd⟩
+
+theorem covL_mono (a b : List Digest) (d : Digest) (h : ∀ y ∈ a, y ∈ b) :
+    covL a d → covL b d := covered_mono (histAt_mono h _)
+
+theorem covered_self (h : r ∈ S) : covered S r :=
+  ⟨fun _ _ => .inr ⟨r,h,rfl,le_rfl⟩, r,h,rfl,le_rfl⟩
+
+theorem covL_self (sd : List Digest) {d : Digest} (h : d ∈ sd) : covL sd d :=
+  covered_self ⟨d.2,h,rfl⟩
+
+theorem known_step (hl : l < 49) :
+    known S l i ↔ onPath S l i ∨
+      (i < width l ∧ ∀ b, known S (l+1) (child l i b) ∨ cut S l (child l i b) 0) := by
+  unfold known
+  rw [show 49-l = (49-(l+1))+1 by omega, knownRev, show 48-(49-(l+1)) = l by omega]
+
+/-- The endpoint is available with probability one for every depth, including zero.
+The two positions of a shared chain are addressed identically by the actual oracle. -/
+theorem endpoint (h : Hash) (s : Site) (e : Fin 7) (x : Node) :
+    (Contest.run h).out (walk Contest.ask s e.val (6-e.val)
+        ((Contest.run h).out (save Contest.ask s e x)).cut) =
+      (Contest.run h).out (walk Contest.ask s 6 0 x) :=
+  ((Contest.run h).resume s e x).trans ((Contest.run h).endpoint s e x)
+
+theorem shared_address (r t : Route) (hl : r.pos = t.pos) (l : ℕ)
+    (he : r.sibling l = t.sibling l) :
+    incoming r (l+1) (r.sibling l) = incoming t (l+1) (t.sibling l) := by
+  simp only [incoming,hl,he]
+
+theorem width_le (l : ℕ) : width l ≤ RING_M := by
+  unfold width
+  split
+  · exact (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : l+1 ≤ 11)).trans (by decide)
+  · exact le_rfl
+
+theorem index_lt (r : Route) (l : ℕ) : r.index l < RING_M :=
+  lt_of_lt_of_le (r.index_lt l) (width_le l)
+
+theorem known_lt (h : known S l i) : i < RING_M := by
+  have aux : ∀ k i, knownRev S k i → i < RING_M := by
+    intro k j hj
+    cases k with
+    | zero =>
+      obtain ⟨r,_,rfl⟩ := (show onPath S 49 j from hj)
+      exact index_lt ..
+    | succ k =>
+      rw [knownRev] at hj
+      rcases hj with ⟨r,_,rfl⟩ | ⟨h',_⟩
+      · exact index_lt ..
+      · exact lt_of_lt_of_le h' (width_le _)
+  exact aux _ _ h
+
+theorem prefix_parent (hl : l < 10) (r : Route) (b : Bool) :
+    child l (r.index l) b / 2 = r.index l := by
+  rw [child,if_pos hl]
+  cases b <;> simp
+  omega
+
+theorem prefix_known
+    (base : ∀ j, known S 10 j → onPath S 10 j) :
+    ∀ l ≤ 10, ∀ i, known S l i → onPath S l i := by
+  refine GateC.PrimeRing3.prefix_comb_implies_ring_comb (onPath S) (known S) ?_ ?_ base
+  · rintro l hl i ⟨r,hr,e⟩
+    refine ⟨r,hr,?_⟩
+    rw [Route.index] at e
+    have h := prefix_parent hl r (r.branch l)
+    rw [e] at h
+    omega
+  · intro l hl i h
+    rw [known_step (by omega)] at h
+    by_cases hn : onPath S l i
+    · exact .inl hn
+    have hc (b : Bool) : known S (l+1) (child l i b) := by
+      rcases (h.resolve_left hn).2 b with hk | ⟨r,hr,he,_⟩
+      · exact hk
+      have hh := prefix_parent hl r (!r.branch l)
+      unfold Route.sibling at he
+      rw [he,child,if_pos hl] at hh
+      exact (hn ⟨r,hr,by cases b <;> simp at hh <;> omega⟩).elim
+    exact .inr ⟨by simpa [child,hl] using hc false, by simpa [child,hl] using hc true⟩
+
+theorem xA (l : ℕ) : geom.X l = X l := by
+  unfold GateA.PrimeRing.X X
+  simp only [GateA.PrimeRing.powM_mod]
+  by_cases hl : l ≤ 9
+  · rw [if_pos hl, if_pos (by omega), Nat.mod_eq_of_lt]
+    exact (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 9-l ≤ 9)).trans_lt (by decide)
+  · rw [if_neg hl, if_neg (by omega)]; rfl
+
+theorem xC (l : ℕ) : combRing.X l = X l := by
+  have eq (a n : ℕ) : combRing.powM a n = geom.powM a n := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [GateC.PrimeRing3.powM, GateC.PrimeRing3.mulM, GateA.PrimeRing.powM, ih, Nat.mul_comm]
+      rfl
+  rw [← xA, GateC.PrimeRing3.X, GateA.PrimeRing.X, eq, eq]
+  rfl
+
+theorem child_ring (hl : 10 ≤ l) (hi : i < RING_M) :
+    child l i false = i ∧ child l i true = combRing.addM i (combRing.X l) := by
+  rw [xC]
+  simp only [child, if_neg (Nat.not_lt.mpr hl), Bool.toNat_false, Bool.toNat_true,
+    zero_mul, one_mul, add_zero, Nat.mod_eq_of_lt hi]
+  exact ⟨trivial,rfl⟩
+
+theorem direct (hl : 10 ≤ l) (r : Route) (b : Bool) :
+    combRing.DirectCoversChild l (r.index l) (child l (r.index l) b) := by
+  have h := child_ring hl (index_lt r l)
+  cases b
+  · exact .inl h.1
+  · exact .inr h.2
+
+/-- A genuine recursive combination, even if first detected in the prefix,
+forces two distinct donors at distance 2X in a ring row. -/
+theorem combined {q : ℕ} (rs : Fin q → Route) (hs : S = Set.range rs)
+    (h : ∃ l ≤ 48, ∃ i, known S l i ∧ ¬ onPath S l i) :
+    ∃ l, 10 ≤ l ∧ l ≤ 48 ∧ ∃ v, v < combRing.M ∧ (∀ a, (rs a).index l ≠ v) ∧
+      ∃ a b, a ≠ b ∧ (rs a).index l = combRing.subM v (combRing.X l) ∧
+        (rs b).index l = combRing.addM v (combRing.X l) ∧
+        combRing.subM ((rs b).index l) ((rs a).index l) = combRing.mulM 2 (combRing.X l) := by
+  subst S
+  have on (l i : ℕ) : onPath (Set.range rs) l i ↔ ∃ a, (rs a).index l = i := by
+    simp only [onPath,Set.exists_range_iff]
+  refine combRing.deepest_combination_dist_2X (fun a => (rs a).index) (fun a l => index_lt _ _)
+    (known (Set.range rs)) (fun _ _ hk => known_lt hk) ?_ ?_ ?_ ?_
+  · intro i hi
+    obtain ⟨a,rfl⟩ := (on 49 i).mp hi
+    exact ⟨a,direct (l := 48) (by decide) (rs a) _⟩
+  · intro l hl hu i hi
+    rcases (known_step (by omega)).mp hi with ho | ⟨hi,hb⟩
+    · exact .inl ((on l i).mp ho)
+    have hc (b : Bool) : known (Set.range rs) (l+1) (child l i b) ∨
+        ∃ a, combRing.DirectCoversChild l ((rs a).index l) (child l i b) := by
+      rcases hb b with hk | ⟨r,⟨a,rfl⟩,he,_⟩
+      · exact .inl hk
+      · exact .inr ⟨a,he ▸ direct hl (rs a) (!(rs a).branch l)⟩
+    have he := child_ring hl (lt_of_lt_of_le hi (width_le _))
+    exact .inr ⟨he.1 ▸ hc false,he.2 ▸ hc true⟩
+  · exact fun l hl _ a => direct hl (rs a) _
+  · obtain ⟨l,hu,i,hi,hn⟩ := h
+    by_cases hl : 10 ≤ l
+    · exact ⟨l,hl,hu,i,hi,fun a ha => hn ((on _ _).mpr ⟨a,ha⟩)⟩
+    by_contra! hnone
+    refine hn (prefix_known ?_ l (by omega) i hi)
+    intro v hv
+    obtain ⟨a,ha⟩ := hnone 10 le_rfl (by decide) v hv
+    exact (on _ _).mpr ⟨a,ha⟩
+
+def bit (b : Bool) : Fin 2 := ⟨b.toNat,by cases b <;> decide⟩
+def bits (r : Route) (l : ℕ) := bit (r.branch l)
+def ringWalk (r : Route) (l : ℕ) := geom.walkPosInt (bit r.root) (bits r) l
+def delta (h r : Route) (l : ℕ) := geom.relU (bit h.root) (bit r.root) (bits h) (bits r) l
+
+theorem walk_mod (r : Route) (l : ℕ) :
+    ringWalk r l ≡ (coord l (r.index l) : ℤ) [ZMOD (RING_M : ℤ)] := by
+  induction l with
+  | zero =>
+    change (r.root.toNat : ℤ) * (2 * (geom.X 0 : ℤ)) ≡ (coord 0 r.root.toNat : ℤ) [ZMOD _]
+    cases r.root <;> decide
+  | succ l ih =>
+    rw [ringWalk, GateA.PrimeRing.walkPosInt, xA, Route.index]
+    have h : ((coord (l+1) (child l (r.index l) (r.branch l))) : ℤ) ≡
+        ((coord l (r.index l) + (r.branch l).toNat * X l : ℕ) : ℤ) [ZMOD (RING_M : ℤ)] := by
+      unfold Int.ModEq
+      rw [← Int.natCast_emod, ← Int.natCast_emod, coord_step]
+    push_cast at h
+    exact (ih.add (Int.ModEq.refl _)).trans h.symm
+
+theorem delta_step (h r : Route) (l : ℕ) :
+    delta h r (l+1) = geom.stepU (delta h r l) (bits h l) (bits r l) :=
+  geom.relU_step ..
+
+theorem delta_pos (h r : Route) (l : ℕ) :
+    delta h r l =
+      (((coord l (h.index l) : ℤ) - coord l (r.index l)) * geom.Xinv l) % (RING_M : ℤ) :=
+  ((walk_mod h l).sub (walk_mod r l)).mul_right _
+
+theorem coord_lt (r : Route) (l : ℕ) : coord l (r.index l) < RING_M := by
+  by_cases hl : l ≤ 10
+  · have hi : r.index l < 2^(l+1) := by simpa only [width,if_pos hl] using r.index_lt l
+    refine (Nat.mul_lt_mul_of_pos_right hi (Nat.two_pow_pos (10-l))).trans_le ?_
+    rw [← pow_add, show l+1+(10-l) = 11 by omega]
+    decide
+  · simpa only [coord, show 10-l = 0 by omega, pow_zero,mul_one] using index_lt r l
+
+theorem delta_zero (h r : Route) (l : ℕ) : delta h r l = 0 ↔ h.index l = r.index l := by
+  rw [delta_pos]
+  constructor
+  · intro he
+    let a : ℤ := coord l (h.index l)
+    let b : ℤ := coord l (r.index l)
+    have hh : (a-b) * (geom.Xinv l : ℤ) ≡ 0 [ZMOD (RING_M : ℤ)] := he.trans (Int.zero_emod _).symm
+    have hi : (geom.Xinv l : ℤ) * geom.X l ≡ 1 [ZMOD (RING_M : ℤ)] := by
+      unfold Int.ModEq
+      rw [mul_comm, ← Int.natCast_mul, ← Int.natCast_emod,
+        show RING_M = geom.M from rfl, geom.X_mul_Xinv]
+      decide
+    have hv := hh.mul_right (geom.X l : ℤ)
+    rw [zero_mul, mul_assoc] at hv
+    have hw := (hi.mul_left (a-b)).symm.trans hv
+    rw [mul_one] at hw
+    have ha : a ≡ b [ZMOD (RING_M : ℤ)] := by
+      simpa only [sub_add_cancel,zero_add] using hw.add (Int.ModEq.refl b)
+    unfold Int.ModEq a b at ha
+    rw [← Int.natCast_emod, ← Int.natCast_emod, Nat.mod_eq_of_lt (coord_lt h l),
+      Nat.mod_eq_of_lt (coord_lt r l)] at ha
+    exact Nat.eq_of_mul_eq_mul_right (Nat.two_pow_pos _) (Int.ofNat_inj.mp ha)
+  · intro e
+    rw [e,sub_self,zero_mul,Int.zero_emod]
+
+theorem rejoin (h r : Route) (l : ℕ) (hne : h.index l ≠ r.index l)
+    (he : h.index (l+1) = r.index (l+1)) :
+    delta h r l = GateA.PrimeRing.pJoin (bits r l) % (RING_M : ℤ) ∧ h.branch l ≠ r.branch l := by
+  have hz : delta h r l % (geom.M : ℤ) = delta h r l := by
+    rw [delta_pos]
+    exact Int.emod_emod _ _
+  have h0 := (delta_zero h r (l+1)).mpr he
+  rw [delta_step] at h0
+  have ha := geom.rejoin_only_via_pJoin _ _ _ (by rw [hz]; exact mt (delta_zero h r l).mp hne) h0
+  exact ⟨hz.symm.trans ha.1,fun e => ha.2 (congrArg bit e)⟩
+
+/-- The rank stores the root and the successive branch choices in low-bit
+order. The residue count reads the same bits in time order, first bit high. -/
+def pathBit (r : Route) : ℕ → Fin 2
+  | 0 => bit r.root
+  | j+1 => bits r j
+
+theorem pathBit_rank (p : Pos) (a : Fin routes) {i : ℕ} (hi : i < 50) :
+    pathBit (Route.ofRank p a) i = bit (a.val.testBit i) := by
+  cases i with
+  | zero => rfl
+  | succ i => simp only [pathBit,bits,Route.ofRank,decide_eq_true (by omega : i < 49), Bool.true_and]
+
+def window (n d : ℕ) (r : Route) : Fin d → Fin 2 := fun i => pathBit r (n+i.val)
+def code (n d : ℕ) (r : Route) : Fin (2^d) :=
+  ⟨GateA.PrimeRing.bitsVal d (window n d r),GateA.PrimeRing.bitsVal_lt d _⟩
+
+theorem bits_inj (d : ℕ) : Function.Injective (GateA.PrimeRing.bitsVal d) := by
+  induction d with
+  | zero => exact fun a b _ => funext fun i => Fin.elim0 i
+  | succ d ih =>
+    intro a b e
+    simp only [GateA.PrimeRing.bitsVal] at e
+    have h := ih (a₁ := fun i => a i.castSucc) (a₂ := fun i => b i.castSucc) (by omega)
+    funext i
+    refine Fin.lastCases ?_ (fun j => congrFun h j) i
+    omega
+
+def rest (n d : ℕ) := 2^(50-(n+d)) * rankCount^10
+
+theorem routes_split {n d : ℕ} (h : n+d ≤ 50) : routes = rest n d * 2^(n+d) := by
+  rw [routes, rest, mul_right_comm, ← pow_add, Nat.sub_add_cancel h]
+
+abbrev Outside (n d : ℕ) := Fin (2^n) × Fin (rest n d)
+
+def splitRank (p : Pos) (n d : ℕ) (h : n+d ≤ 50) (a : Fin routes) :
+    Fin (2^d) × Outside n d :=
+  (code n d (Route.ofRank p a),
+    ⟨a.val % 2^n,Nat.mod_lt _ (Nat.two_pow_pos _)⟩,
+    ⟨a.val / 2^(n+d),(Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
+      (a.isLt.trans_eq (routes_split h))⟩)
+
+theorem outside_mul {n d : ℕ} (h : n+d ≤ 50) :
+    routes = 2^d * Fintype.card (Outside n d) := by
+  rw [routes_split h, Fintype.card_prod, Fintype.card_fin, Fintype.card_fin, pow_add]
+  ac_rfl
+
+theorem split_bijective (p : Pos) {n d : ℕ} (h : n+d ≤ 50) :
+    Function.Bijective (splitRank p n d h) := by
+  rw [Fintype.bijective_iff_injective_and_card, Fintype.card_prod, Fintype.card_fin,
+    Fintype.card_fin]
+  refine ⟨?_,outside_mul h⟩
+  intro a b e
+  have lo : a.val % 2^n = b.val % 2^n := congrArg (fun x => x.2.1.val) e
+  have hi : a.val / 2^(n+d) = b.val / 2^(n+d) := congrArg (fun x => x.2.2.val) e
+  have mid : window n d (Route.ofRank p a) = window n d (Route.ofRank p b) :=
+    bits_inj d (congrArg (fun x => x.1.val) e)
+  have hm : a.val / 2^n % 2^d = b.val / 2^n % 2^d := by
+    apply Nat.eq_of_testBit_eq
+    intro i
+    rw [Nat.testBit_mod_two_pow,Nat.testBit_mod_two_pow,Nat.testBit_div_two_pow,
+      Nat.testBit_div_two_pow, Nat.add_comm i n]
+    by_cases hi : i < d
+    · have he := congrFun mid ⟨i,hi⟩
+      unfold window at he
+      dsimp only at he
+      rw [pathBit_rank _ _ (by omega),pathBit_rank _ _ (by omega)] at he
+      cases ha : a.val.testBit (n+i) <;> cases hb : b.val.testBit (n+i) <;>
+        simp [ha,hb,bit] at he ⊢
+    · simp [hi]
+  have e' : a.val / 2^n = b.val / 2^n := by
+    have ht := Nat.mod_add_div (a.val / 2^n) (2^d)
+    rw [hm,Nat.div_div_eq_div_mul,← pow_add,hi,pow_add,← Nat.div_div_eq_div_mul,
+      Nat.mod_add_div] at ht
+    exact ht.symm
+  apply Fin.ext
+  have ht := Nat.mod_add_div a.val (2^n)
+  rw [lo,e',Nat.mod_add_div] at ht
+  exact ht.symm
+
+instance : NeZero routes := ⟨by decide +kernel⟩
+
+theorem count_window (p : Pos) {n d : ℕ} (h : n+d ≤ 50)
+    (P : ℕ → Bool) (E : Finset (Outside n d)) :
+    (Finset.univ.filter fun a : Fin routes =>
+      P (code n d (Route.ofRank p a)).val = true ∧ (splitRank p n d h a).2 ∈ E).card =
+      ((List.range (2^d)).filter P).length * E.card := by
+  let A := ((List.range (2^d)).filter P).toFinset
+  have hx : A.card = ((List.range (2^d)).filter P).length :=
+    List.toFinset_card_of_nodup (List.nodup_range.filter _)
+  rw [← hx, ← Finset.card_product]
+  refine Finset.card_bij (fun a _ => ((splitRank p n d h a).1.val,(splitRank p n d h a).2)) ?_ ?_ ?_
+  · intro a ha
+    obtain ⟨_,hP,hE⟩ := Finset.mem_filter.mp ha
+    exact Finset.mem_product.mpr ⟨List.mem_toFinset.mpr (List.mem_filter.mpr
+      ⟨List.mem_range.mpr (splitRank p n d h a).1.isLt,hP⟩),hE⟩
+  · intro a _ b _ he
+    obtain ⟨h₁,h₂⟩ := Prod.mk.inj he
+    exact (split_bijective p h).1 (Prod.ext (Fin.ext h₁) h₂)
+  · rintro ⟨i,e⟩ hi
+    obtain ⟨hi,he⟩ := Finset.mem_product.mp hi
+    obtain ⟨hr,hp⟩ := List.mem_filter.mp (List.mem_toFinset.mp hi)
+    obtain ⟨a,ha⟩ := (split_bijective p h).2 (⟨i,List.mem_range.mp hr⟩,e)
+    refine ⟨a,Finset.mem_filter.mpr ⟨Finset.mem_univ _,?_⟩,?_⟩
+    · change P (splitRank p n d h a).1.val = true ∧ _
+      rw [ha]
+      exact ⟨hp,he⟩
+    · rw [ha]
+
+theorem pr_window (p : Pos) {n d : ℕ} (h : n+d ≤ 50) (P : ℕ → Bool) :
+    Pr[fun a => P (code n d (Route.ofRank p a)).val = true | ($ᵗ (Fin routes) : ProbComp (Fin routes))] =
+      (((List.range (2^d)).filter P).length : ENNReal) / 2^d := by
+  have hc := count_window p h P Finset.univ
+  simp only [Finset.mem_univ, and_true, Finset.card_univ] at hc
+  have hn : Fintype.card (Outside n d) ≠ 0 := by
+    intro he
+    have hz := outside_mul h
+    rw [he, mul_zero] at hz
+    exact NeZero.ne routes hz
+  rw [probEvent_uniformSample,hc,Fintype.card_fin, outside_mul h, Nat.cast_mul,Nat.cast_mul,
+    Nat.cast_pow,Nat.cast_ofNat, ENNReal.mul_div_mul_right _ _ (Nat.cast_ne_zero.mpr hn)
+      (ENNReal.natCast_ne_top _)]
+
+theorem code_next (r : Route) (n d : ℕ) :
+    (code n (d+1) r).val = 2 * (code n d r).val + (pathBit r (n+d)).val := rfl
+
+theorem code_prefix (r : Route) (l : ℕ) (hl : l ≤ 10) :
+    (code 0 (l+1) r).val = r.index l := by
+  induction l with
+  | zero =>
+    rw [code_next]
+    exact Nat.zero_add _
+  | succ l ih =>
+    rw [code_next, ih (by omega), Route.index, child, if_pos (by omega), zero_add]
+    rfl
+
+theorem scale_x (t : ℕ) : 2^(t+1) * X (10+t) ≡ 1 [MOD RING_M] := by
+  have h := geom.X_mul_Xinv (10+t)
+  rw [xA, GateA.PrimeRing.Xinv, if_neg (by omega), GateA.PrimeRing.powM_mod,
+    show 10+t-9 = t+1 by omega, Nat.mul_mod_mod, Nat.mul_comm] at h
+  exact h.trans (by decide : 1 = 1 % RING_M)
+
+theorem code_pos (r : Route) (t : ℕ) :
+    (code 0 (11+t) r).val ≡ 2^t * r.index (10+t) [MOD RING_M] := by
+  induction t with
+  | zero => rw [pow_zero,one_mul,code_prefix r 10 le_rfl]
+  | succ t ih =>
+    rw [← Nat.add_assoc, code_next, zero_add, show 11+t = (10+t)+1 by omega, pathBit,
+      show 10+(t+1) = 10+t+1 by omega, Route.index, child, if_neg (by omega)]
+    rw [show 11+t = (10+t)+1 by omega] at ih
+    let b := (r.branch (10+t)).toNat
+    have h₁ := ih.mul_left 2
+    have h₂ := (scale_x t).symm.mul_left b
+    rw [mul_one] at h₂
+    refine (h₁.add h₂).trans ?_
+    rw [← mul_assoc 2, ← pow_succ', mul_left_comm b, ← mul_add]
+    exact (Nat.mod_modEq _ _).symm.mul_left _
+
+/-- Probability of a fixed actual ring vertex, before conditioning on history.
+The marginal depends on the number of path bits, independent of the depth ranks. -/
+theorem position_bound (p : Pos) (t u : ℕ) (ht : t ≤ 39) :
+    Pr[fun a => (Route.ofRank p a).index (10+t) = u | ($ᵗ (Fin routes) : ProbComp (Fin routes))] ≤
+      (((2^(11+t)+RING_M-1)/RING_M : ℕ) : ENNReal) / 2^(11+t) := by
+  have h := pr_window p (n := 0) (d := 11+t) (by omega) (geom.posPred t u)
+  refine le_trans ?_ (le_trans h.le (ENNReal.div_le_div_right
+    (Nat.cast_le.mpr (geom.layer_marginal_pos_bound t u)) _))
+  refine probEvent_mono fun a _ he => ?_
+  exact decide_eq_true (by rw [← he]; exact code_pos (Route.ofRank p a) t)
+
+def advance (l d : ℕ) (u : ℤ) (h r : Route) :=
+  geom.iterU u d (window (l+1) d h) (window (l+1) d r)
+
+theorem advance_eq (h r : Route) (l d : ℕ) :
+    advance l d (delta h r l) h r = delta h r (l+d) := by
+  induction d with
+  | zero =>
+    rw [Nat.add_zero, advance, GateA.PrimeRing.iterU, delta_pos]
+    exact Int.emod_emod _ _
+  | succ d ih =>
+    rw [advance, GateA.PrimeRing.iterU]
+    change geom.stepU (advance l d (delta h r l) h r)
+      (pathBit h (l+1+d)) (pathBit r (l+1+d)) = _
+    rw [ih, show l+1+d = (l+d)+1 by omega, pathBit, pathBit, ← delta_step, Nat.add_assoc]
+
+theorem advance_hit (h r : Route) (l d : ℕ) (u y : ℤ) :
+    advance l d u h r = y % (RING_M : ℤ) ↔
+      geom.hitPred d u (code (l+1) d r).val y (code (l+1) d h).val = true := by
+  rw [advance, GateA.PrimeRing.iterU_closed, GateA.PrimeRing.hitPred, decide_eq_true_eq]
+  rw [← Int.dvd_iff_emod_eq_zero, ← Int.modEq_iff_dvd]
+  exact eq_comm
+
+theorem advance_probability (p : Pos) (r : Route) (l d : ℕ) (hl : l+d ≤ 49) (u y : ℤ) :
+    Pr[fun a => advance l d u (Route.ofRank p a) r = y % (RING_M : ℤ) |
+      ($ᵗ (Fin routes) : ProbComp (Fin routes))] =
+      (geom.hitCount d u (code (l+1) d r).val y : ENNReal) / 2^d := by
+  simp only [advance_hit]
+  exact pr_window p (n := l+1) (d := d) (by omega) _
+
+theorem advance_mod (h r : Route) (l d : ℕ) (u : ℤ) :
+    advance l d (u % (RING_M : ℤ)) h r = advance l d u h r := by
+  unfold advance
+  rw [GateA.PrimeRing.iterU_closed, GateA.PrimeRing.iterU_closed]
+  exact ((Int.mod_modEq _ _).mul_left _).add (Int.ModEq.refl _)
+
+/-- Exact joint law on a fixed class of histories outside the next d
+random bits. This permits conditioning without resampling the past. -/
+theorem joint_hit (p : Pos) (r : Route) {l d : ℕ} (hl : l+1+d ≤ 50)
+    (E : Finset (Outside (l+1) d)) (u y : ℤ)
+    (hu : ∀ a, (splitRank p (l+1) d hl a).2 ∈ E →
+      delta (Route.ofRank p a) r l = u % (RING_M : ℤ)) :
+    Pr[fun a => delta (Route.ofRank p a) r (l+d) = y % (RING_M : ℤ) ∧
+        (splitRank p (l+1) d hl a).2 ∈ E | ($ᵗ (Fin routes) : ProbComp (Fin routes))] =
+      (geom.hitCount d u (code (l+1) d r).val y : ENNReal) * E.card / (routes : ENNReal) := by
+  let P := geom.hitPred d u (code (l+1) d r).val y
+  have he (a : Fin routes) :
+      (delta (Route.ofRank p a) r (l+d) = y % (RING_M : ℤ) ∧ (splitRank p (l+1) d hl a).2 ∈ E) ↔
+      (P (code (l+1) d (Route.ofRank p a)).val = true ∧ (splitRank p (l+1) d hl a).2 ∈ E) := by
+    by_cases ha : (splitRank p (l+1) d hl a).2 ∈ E
+    · rw [← advance_eq, hu a ha, advance_mod, advance_hit]
+    · simp [ha]
+  simp only [he]
+  rw [probEvent_uniformSample, count_window p hl P E, Nat.cast_mul, Fintype.card_fin]
+  rfl
+
+theorem walk_sandwich (p : Pos) (r : Route) (l d : ℕ) (hl : l+d ≤ 49) (u y : ℤ) :
+    let H := Pr[fun a => advance l d u (Route.ofRank p a) r = y % (RING_M : ℤ) |
+      ($ᵗ (Fin routes) : ProbComp (Fin routes))]
+    (((2^d / RING_M : ℕ) : ENNReal) / 2^d ≤ H) ∧
+      H ≤ (((2^d+RING_M-1)/RING_M : ℕ) : ENNReal) / 2^d := by
+  dsimp only
+  rw [advance_probability p r l d hl]
+  exact ⟨ENNReal.div_le_div_right (Nat.cast_le.mpr (geom.exact_tail_lower_bound ..)) _,
+    ENNReal.div_le_div_right (Nat.cast_le.mpr (geom.exact_tail_bound ..)) _⟩
+
+theorem cooldown (h r : Route) (l d : ℕ) (hd : d ≤ 9)
+    (u : ℤ) (hu : u = 2 ∨ u = -2) (hs : delta h r l = u % (RING_M : ℤ))
+    (y : ℤ) (hy : y = -3 ∨ y = -1 ∨ y = 0 ∨ y = 1 ∨ y = 3) :
+    delta h r (l+d) ≠ y % (RING_M : ℤ) := by
+  rw [← advance_eq,hs,advance_mod]
+  intro he
+  have hz := geom.zero_cooldown_pm2_and_outer d hd u hu _ (code (l+1) d r).isLt y hy
+  rw [GateA.PrimeRing.hitCount, List.length_eq_zero_iff, List.filter_eq_nil_iff] at hz
+  exact hz _ (List.mem_range.mpr (code (l+1) d h).isLt) ((advance_hit h r l d u y).mp he)
+
+theorem covered_path (hc : covered S r) : ∀ l ≤ 49, known S l (r.index l) := by
+  have h : ∀ k ≤ 49, known S (49-k) (r.index (49-k)) := by
+    intro k
+    induction k with
+    | zero =>
+      intro _
+      obtain ⟨h,hh,he,_⟩ := hc.2
+      exact (show onPath S 49 (r.index 49) from ⟨h,hh,he⟩)
+    | succ k ih =>
+      intro hk
+      set m := 49-(k+1)
+      have hm : m < 49 := by omega
+      refine (known_step hm).mpr (.inr ⟨r.index_lt m,?_⟩)
+      intro b
+      by_cases hb : b = r.branch m
+      · rw [hb,← Route.index,show m+1 = 49-k by omega,show m.succ = 49-k by omega]
+        exact .inl (ih (by omega))
+      have he : b = !r.branch m := by cases b <;> cases ht : r.branch m <;> simp [ht] at hb ⊢
+      rw [he]
+      exact (hc.1 m hm).imp_right (fun ⟨t,ht,e,_⟩ => ⟨t,ht,e,Fin.zero_le _⟩)
+  intro j hj
+  simpa only [Nat.sub_sub_self hj] using h (49-j) (by omega)
+
+theorem one_path (t : Route) (hl : l ≤ 49) (hk : known {t} l i) : t.index l = i := by
+  by_cases he : onPath {t} l i
+  · obtain ⟨r,hr,e⟩ := he
+    exact (show r = t from hr) ▸ e
+  have hu : l ≤ 48 := by
+    by_contra! hn
+    have : l = 49 := by omega
+    subst l
+    exact he hk
+  have hs : ({t} : Set Route) = Set.range (fun _ : Fin 1 => t) := by simp
+  obtain ⟨_,_,_,_,_,_,a,b,hab,_⟩ := combined _ hs ⟨l,hu,i,hk,he⟩
+  exact (hab (Subsingleton.elim a b)).elim
+
+theorem child_inj (r : Route) (l : ℕ) : Function.Injective (child l (r.index l)) := by
+  have h : child l (r.index l) true ≠ child l (r.index l) false := by
+    by_cases hl : l < 10
+    · simp [child,hl]
+    have ha := child_ring (Nat.le_of_not_lt hl) (index_lt r l)
+    rw [ha.2,ha.1]
+    have hn := combRing.addM_kX_ne l 1 (by decide) (by decide) (index_lt r l)
+    rwa [GateC.PrimeRing3.one_mulM,Nat.mod_eq_of_lt (combRing.X_lt l)] at hn
+  intro a b e
+  cases a <;> cases b
+  · rfl
+  · exact (h e.symm).elim
+  · exact (h e).elim
+  · rfl
+
+theorem sibling_ne (r : Route) (l : ℕ) : r.index (l+1) ≠ r.sibling l := by
+  intro h
+  have he : r.branch l = !r.branch l := child_inj r l h
+  cases hh : r.branch l <;> simp [hh] at he
+
+theorem depth_unique (a b : ℕ → Fin 7) (h : ∀ i ≤ 49, a i ≤ b i)
+    (n : ℕ) (hn : n ≤ 49) :
+    depthSum a n ≤ depthSum b n ∧
+      (depthSum a n = depthSum b n → ∀ i, 49-n ≤ i → i ≤ 49 → a i = b i) := by
+  induction n with
+  | zero =>
+    simp only [depthSum]
+    refine ⟨h 49 le_rfl,?_⟩
+    intro e i hi hj
+    rw [show i = 49 by omega]
+    exact Fin.ext e
+  | succ n ih =>
+    obtain ⟨h₁,h₂⟩ := ih (by omega)
+    have hv : (a (48-n)).val ≤ (b (48-n)).val := h _ (by omega)
+    simp only [depthSum]
+    refine ⟨by omega,?_⟩
+    intro he i hi hj
+    by_cases ht : i = 48-n
+    · rw [ht]; exact Fin.ext (by omega)
+    · exact h₂ (by omega) i (by omega) hj
+
+theorem covered_one (r t : Route) (hp : r.pos = t.pos)
+    (hb : ∀ i, 49 ≤ i → r.branch i = t.branch i)
+    (hd : ∀ i, 50 ≤ i → r.depth i = t.depth i) (hc : covered {t} r) : r = t := by
+  have he (l : ℕ) (hl : l ≤ 49) : t.index l = r.index l := one_path t hl (covered_path hc l hl)
+  have hroot : r.root = t.root := by
+    have ht : t.root.toNat = r.root.toNat := he 0 (by decide)
+    cases hh : t.root <;> cases hl : r.root <;> simp [hh,hl] at ht ⊢
+  have hbranch : r.branch = t.branch := by
+    funext i
+    by_cases hi : i < 49
+    · have h := he (i+1) hi
+      rw [Route.index,Route.index,he i (by omega)] at h
+      exact child_inj r i h.symm
+    · exact hb i (by omega)
+  have hle (i : ℕ) (hi : i ≤ 49) : r.depth i ≤ t.depth i := by
+    by_cases h : i < 49
+    · rcases hc.1 i h with hk | ⟨u,hu,_,hh⟩
+      · have hf := one_path t h hk
+        rw [he _ h] at hf
+        exact (sibling_ne r i hf).elim
+      · exact (show u = t from hu) ▸ hh
+    · rw [show i = 49 by omega]
+      obtain ⟨u,hu,_,hh⟩ := hc.2
+      exact (show u = t from hu) ▸ hh
+  have hdepth : r.depth = t.depth := by
+    funext i
+    by_cases hi : i ≤ 49
+    · exact (depth_unique _ _ hle 49 le_rfl).2 (r.total.trans t.total.symm) i (by omega) hi
+    · exact hd i (by omega)
+  cases r; cases t
+  simp only [Route.mk.injEq]
+  exact ⟨hp,hroot,hbranch,hdepth⟩
+
+theorem singleton_coverage (a b : Digest) : covL [a] b ↔ a = b := by
+  refine ⟨fun hc => ?_,fun e => covL_self _ (by simp [e])⟩
+  have hs : histAt [a] b.1 ⊆ {a.route} := by
+    rintro r ⟨c,hc,rfl⟩
+    obtain rfl := List.mem_singleton.mp hc
+    rfl
+  have hp : b.1 = a.1 := by
+    obtain ⟨_,⟨c,h,_⟩,_⟩ := hc.2
+    have hy : (b.1,c) = a := List.mem_singleton.mp h
+    have hz := congrArg Prod.fst hy
+    exact hz
+  have he : b.route = a.route := by
+    refine covered_one _ _ hp ?_ ?_ (covered_mono hs hc)
+    · intro i hi
+      simp [Digest.route,Route.ofRank,Nat.not_lt.mpr hi]
+    · intro i hi
+      simp only [Digest.route,Route.ofRank]
+      rw [List.getD_eq_default _ _ (by rw [(Route.blocks_spec _ _).1]; omega),
+        List.getD_eq_default _ _ (by rw [(Route.blocks_spec _ _).1]; omega)]
+  exact Prod.ext hp.symm (Route.ofRank_inj he).2.symm
+
+/-- With one history entry there is precisely one covered rank at its position. -/
+theorem one_probability (p : Pos) (c : Fin routes) :
+    Pr[fun a => covL [(p,c)] (p,a) | ($ᵗ (Fin routes) : ProbComp (Fin routes))] =
+      1 / (routes : ENNReal) := by
+  classical
+  simp only [singleton_coverage,Prod.mk.injEq,true_and]
+  rw [probEvent_uniformSample, Fintype.card_fin]
+  have ht : (Finset.univ.filter fun a => c = a) = {c} := by
+    ext y
+    rw [Finset.mem_filter, Finset.mem_singleton, and_iff_right (Finset.mem_univ _),eq_comm]
+  rw [ht,Finset.card_singleton,Nat.cast_one]
+
+open GateC.Renewal
+open S2795.Budgets.SignV (qE qE_div qE_add qE_mul qE_mono qE_one)
+
+def rate (x : GateC.Renewal.Q) : ℚ := x.num / (x.den : ℚ)
+def reset (wide : Bool) (u : ℤ) : Prop :=
+  if wide then (u = 3 ∨ u = -3) ∨ (u = 4 ∨ u = -4) ∨ u = 6 ∨ u = -6 else u = 2 ∨ u = -2
+def age (wide : Bool) (k : ℕ) : RealState := if wide then .rC4 k else .rC2 k
+def targets (y : ℤ) := y = -1 ∨ y = 1
+
+def hitCap (wide : Bool) (d : ℕ) : ℕ :=
+  if d ≤ (if wide then 8 else 9) then 0 else (2^d + RING_M-1)/RING_M
+def cost (wide : Bool) (d : ℕ) : ℚ := hitCap wide d / (2^d : ℕ)
+def reserve (wide : Bool) : ℕ → ℚ
+  | 0 => 1
+  | d+1 => reserve wide d - (cost wide d + cost wide d)
+
+theorem rate_mono {a b : GateC.Renewal.Q} (h : GateC.Renewal.Q.le a b) : rate a ≤ rate b := by
+  rw [rate, rate,div_le_div_iff₀ (by exact_mod_cast a.den_pos) (by exact_mod_cast b.den_pos)]
+  unfold GateC.Renewal.Q.le at h
+  exact_mod_cast h
+
+theorem age_bound (wide : Bool) : ∀ d < 39,
+    0 ≤ reserve wide (d+1) ∧ 0 ≤ reserve wide d ∧
+    cost wide d ≤ reserve wide d * rate (realHazard champHazardParams (age wide d)) := by
+  cases wide <;> decide +kernel
+
+theorem hit_cap {wide : Bool} {u y : ℤ} (hu : reset wide u) (hy : targets y)
+    (d B : ℕ) (hB : B < 2^d) : geom.hitCount d u B y ≤ hitCap wide d := by
+  unfold hitCap
+  by_cases hd : d ≤ (if wide then 8 else 9)
+  · rw [if_pos hd]
+    cases wide
+    · exact (geom.zero_cooldown_pm2_and_outer d hd u hu B hB y (by unfold targets at hy; omega)).le
+    · have hh : y = -1 ∨ y = 0 ∨ y = 1 := by unfold targets at hy; omega
+      rcases (show (u = 3 ∨ u = -3) ∨ (u = 4 ∨ u = -4) ∨ u = 6 ∨ u = -6 from hu) with h | h | h
+      · exact (geom.zero_cooldown_pm3 d hd u h B hB y hh).le
+      · exact (geom.zero_cooldown_pm4 d hd u h B hB y hh).le
+      · exact (geom.zero_cooldown_pm6 d hd u h B hB y hh).le
+  · rw [if_neg hd]; exact geom.exact_tail_bound ..
+
+def atTarget (p : Pos) (r : Route) (l d : ℕ) (u y : ℤ) (a : Fin routes) : Prop :=
+  advance l d u (Route.ofRank p a) r = y % (RING_M : ℤ)
+
+def alive (p : Pos) (r : Route) (l d : ℕ) (u : ℤ) (a : Fin routes) : Prop :=
+  ∀ j < d, ¬ (atTarget p r l j u (-1) a ∨ atTarget p r l j u 1 a)
+
+local notation "ranks" => ($ᵗ (Fin routes) : ProbComp (Fin routes))
+
+theorem raw_upper (p : Pos) (r : Route) {l d : ℕ} (hl : l+d ≤ 49)
+    {u y : ℤ} {wide : Bool} (hu : reset wide u) (hy : targets y) :
+    Pr[atTarget p r l d u y | ranks] ≤ qE (cost wide d) := by
+  unfold atTarget
+  rw [advance_probability p r l d hl,cost,qE_div _ (Nat.two_pow_pos _),
+    Nat.cast_pow, Nat.cast_ofNat]
+  exact ENNReal.div_le_div_right (Nat.cast_le.mpr (hit_cap hu hy _ _ (code (l+1) d r).isLt)) _
+
+theorem survival (p : Pos) (r : Route) {l d : ℕ} (hl : l+d ≤ 49) (hd : d ≤ 39)
+    {u : ℤ} {wide : Bool} (hu : reset wide u) :
+    qE (reserve wide d) ≤ Pr[alive p r l d u | ranks] := by
+  induction d with
+  | zero =>
+    rw [reserve, qE_one, show alive p r l 0 u = fun _ => True by funext; simp [alive]]
+    simp
+  | succ d ih =>
+    have hc : 0 ≤ cost wide d := div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
+    have hn := (age_bound wide d hd).1
+    have h : Pr[alive p r l d u | ranks] ≤ Pr[alive p r l (d+1) u | ranks] +
+        qE (cost wide d + cost wide d) := by
+      rw [qE_add hc hc]
+      let bad := fun a => atTarget p r l d u (-1) a ∨ atTarget p r l d u 1 a
+      refine le_trans ?_ ((probEvent_or_le ranks (alive p r l (d+1) u) bad).trans
+        (add_le_add le_rfl ((probEvent_or_le ranks _ _).trans
+        (add_le_add (raw_upper p r (by omega) hu (Or.inl rfl))
+          (raw_upper p r (by omega) hu (Or.inr rfl))))))
+      refine probEvent_mono fun a _ ha => ?_
+      by_cases hb : bad a
+      · exact .inr hb
+      · refine .inl fun j hj => ?_
+        by_cases he : j = d
+        · exact he.symm ▸ hb
+        · exact ha j (by omega)
+    apply ENNReal.le_of_add_le_add_right (show qE (cost wide d + cost wide d) ≠ ∞ from
+      ENNReal.ofReal_ne_top)
+    rw [← qE_add hn (add_nonneg hc hc),reserve,sub_add_cancel]
+    exact (ih (by omega) (by omega)).trans h
+
+/-- Conditional upper bound as a product inequality. The target walk is
+fixed. No independence between survival and the current hit is assumed. -/
+theorem conditional_hit (p : Pos) (r : Route) {l d : ℕ} (hl : l+d ≤ 49) (hd : d < 39)
+    {u y : ℤ} {wide : Bool} (hu : reset wide u) (hy : targets y) :
+    Pr[fun a => alive p r l d u a ∧ atTarget p r l d u y a | ranks] ≤
+      Pr[alive p r l d u | ranks] * qE (rate (realHazard champHazardParams (age wide d))) := by
+  obtain ⟨_,hn,hc⟩ := age_bound wide d hd
+  refine (probEvent_mono (fun _ _ h => h.2)).trans ((raw_upper p r hl hu hy).trans
+    ((qE_mono hc).trans ?_))
+  rw [qE_mul hn]
+  exact mul_le_mul' (survival p r hl hd.le hu) le_rfl
+
+theorem dom_hit (p : Pos) (r : Route) {l k s : ℕ} (hl : l+(k+s) ≤ 49) (hd : k+s < 39)
+    {u y : ℤ} {wide : Bool} (hu : reset wide u) (hy : targets y)
+    (state : DomState) (hdom : DomRel (age wide k) state) (hs : s < 5) :
+    Pr[fun a => alive p r l (k+s) u a ∧ atTarget p r l (k+s) u y a | ranks] ≤
+      Pr[alive p r l (k+s) u | ranks] * qE (rate (domHazardAt champHazardParams s state)) := by
+  refine (conditional_hit p r hl hd hu hy).trans (mul_le_mul' le_rfl (qE_mono (rate_mono ?_)))
+  rw [show age wide (k+s) = advReal s (age wide k) by cases wide <;> rfl]
+  exact step_hazard_domination _ _ _ hdom _ hs
+
+theorem advance_next (h r : Route) (l d : ℕ) (u : ℤ) :
+    advance l (d+1) u h r = geom.stepU (advance l d u h r) (bits h (l+d)) (bits r (l+d)) := by
+  rw [advance,GateA.PrimeRing.iterU]
+  change geom.stepU (advance l d u h r) (pathBit h (l+1+d)) (pathBit r (l+1+d)) = _
+  rw [show l+1+d = (l+d)+1 by omega,pathBit,pathBit]
+
+theorem advance_add (h r : Route) (l j k : ℕ) (u : ℤ) :
+    advance l (j+k) u h r = advance (l+j) k (advance l j u h r) h r := by
+  induction k with
+  | zero =>
+    change advance l j u h r = advance l j u h r % (geom.M : ℤ)
+    unfold advance
+    rw [GateA.PrimeRing.iterU_closed, Int.emod_emod]
+  | succ k ih =>
+    rw [← Nat.add_assoc,advance_next,advance_next,ih,Nat.add_assoc]
+
+/-- Any event determined by the discarded bits and depth ranks is independent
+of the chosen window. This also covers a fixed prefix before a previous hit. -/
+theorem independent_window (p : Pos) {n d : ℕ} (hl : n+d ≤ 50)
+    (P : Fin routes → Prop) (Q : ℕ → Bool)
+    (hp : ∀ a b, (splitRank p n d hl a).2 = (splitRank p n d hl b).2 → P a → P b) :
+    Pr[fun a => Q (code n d (Route.ofRank p a)).val = true ∧ P a | ranks] =
+      (((List.range (2^d)).filter Q).length : ENNReal) / 2^d * Pr[P | ranks] := by
+  classical
+  let E : Finset (Outside n d) :=
+    (Finset.univ.filter P).image fun a => (splitRank p n d hl a).2
+  have he (a : Fin routes) : (splitRank p n d hl a).2 ∈ E ↔ P a := by
+    constructor
+    · intro ha
+      obtain ⟨b,hb,e⟩ := Finset.mem_image.mp ha
+      exact hp b a e (Finset.mem_filter.mp hb).2
+    · intro ha
+      exact Finset.mem_image.mpr ⟨a,Finset.mem_filter.mpr ⟨Finset.mem_univ _,ha⟩,rfl⟩
+  have hc := count_window p hl Q E
+  have hm := count_window p hl (fun _ => true) E
+  simp only [he] at hc
+  simp only [he, true_and, List.filter_true, List.length_range] at hm
+  rw [probEvent_uniformSample,probEvent_uniformSample,hc,hm,Nat.cast_mul,Nat.cast_mul,
+    Nat.cast_pow,Nat.cast_ofNat, ← mul_div_assoc, ← mul_assoc,
+    ENNReal.div_mul_cancel (by positivity) (by finiteness)]
+
+theorem prefix_event (p : Pos) (r : Route) {l j k : ℕ} (hl : l+j+1+k ≤ 50)
+    (u y : ℤ) (a b : Fin routes)
+    (he : (splitRank p (l+j+1) k hl a).2 = (splitRank p (l+j+1) k hl b).2) :
+    atTarget p r l j u y a → atTarget p r l j u y b := by
+  have hv : a.val % 2^(l+j+1) = b.val % 2^(l+j+1) := congrArg (fun z => z.1.val) he
+  have hw : window (l+1) j (Route.ofRank p a) = window (l+1) j (Route.ofRank p b) := by
+    funext i
+    have hi : l+1+i.val < l+j+1 := by omega
+    have eq := congrArg (fun x : ℕ => x.testBit (l+1+i.val)) hv
+    simp only [Nat.testBit_mod_two_pow,decide_eq_true hi,Bool.true_and] at eq
+    rw [window, window, pathBit_rank _ _ (by omega), pathBit_rank _ _ (by omega), eq]
+  unfold atTarget advance
+  rw [hw]
+  exact id
+
+/-- A second contact with either of ±1 needs at least ten further
+steps. Before then the unreduced even difference cannot wrap to ±1. -/
+theorem return_count {d B : ℕ} (hd : 0 < d) (hb : B < 2^d) {x y : ℤ}
+    (hx : targets x) (hy : targets y) : geom.hitCount d x B y ≤ hitCap false d := by
+  by_cases hk : d ≤ 9
+  · rw [show hitCap false d = 0 by simp [hitCap,hk]]
+    apply le_of_eq
+    rw [GateA.PrimeRing.hitCount, List.length_eq_zero_iff, List.filter_eq_nil_iff]
+    intro A ha he
+    have hA := List.mem_range.mp ha
+    simp only [GateA.PrimeRing.hitPred,decide_eq_true_eq] at he
+    change (_ : ℤ) % 2203 = 0 at he
+    have hv : 2^d ≤ 512 := Nat.pow_le_pow_right (by decide) hk
+    have hpow : (2:ℤ)^d = ((2^d : ℕ) : ℤ) := by push_cast; rfl
+    rw [hpow] at he
+    have hpar : 2^d = 2*2^(d-1) := by rw [← pow_succ',Nat.sub_add_cancel hd]
+    rcases hx with rfl | rfl <;> simp only [mul_neg,mul_one] at he <;> unfold targets at hy <;> omega
+  · rw [show hitCap false d = (2^d + RING_M - 1) / RING_M by simp [hitCap,hk]]
+    exact geom.exact_tail_bound ..
+
+theorem two_hits (p : Pos) (r : Route) {l j k : ℕ} (hl : l+(j+k) ≤ 49) (hk : 0 < k)
+    {u x y : ℤ} {wide : Bool} (hu : reset wide u) (hx : targets x) (hy : targets y) :
+    Pr[fun a => atTarget p r l (j+k) u y a ∧ atTarget p r l j u x a | ranks] ≤
+      qE (cost false k) * qE (cost wide j) := by
+  have hl' : l+j+1+k ≤ 50 := by omega
+  let B := code (l+j+1) k r
+  let Q := geom.hitPred k x B.val y
+  have ha := independent_window p hl' (atTarget p r l j u x) Q (prefix_event p r hl' u x)
+  refine le_trans ?_ (ha.le.trans (mul_le_mul' ?_ (raw_upper p r (by omega) hu hx)))
+  · refine probEvent_mono fun a _ h => ⟨?_,h.2⟩
+    have h1 := h.1
+    have h2 := h.2
+    unfold atTarget at h1 h2
+    rw [advance_add,h2,advance_mod,advance_hit] at h1
+    exact h1
+  · rw [cost, qE_div _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
+    exact ENNReal.div_le_div_right (Nat.cast_le.mpr (return_count hk B.isLt hx hy)) _
+
+def lost (wide : Bool) (d : ℕ) : ℕ → ℚ
+  | 0 => 0
+  | j+1 => lost wide d j +
+    (cost false (d-j)*cost wide j + cost false (d-j)*cost wide j)
+
+def floorRate (d : ℕ) : ℚ := ((2^d / RING_M : ℕ) : ℚ) / (2^d : ℕ)
+
+theorem far_numeric (wide : Bool) : ∀ d < 39, 15 ≤ d →
+    rate champHazardParams.hLoFAR + lost wide d d ≤ floorRate d := by
+  cases wide <;> decide +kernel
+
+theorem cost_nn (wide : Bool) (d : ℕ) : 0 ≤ cost wide d :=
+  div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
+
+theorem lost_nn (wide : Bool) (d j : ℕ) : 0 ≤ lost wide d j := by
+  induction j with
+  | zero => exact le_rfl
+  | succ j ih =>
+    have h := mul_nonneg (cost_nn false (d-j)) (cost_nn wide j)
+    exact add_nonneg ih (add_nonneg h h)
+
+theorem lost_bound (p : Pos) (r : Route) {l d : ℕ} (hl : l+d ≤ 49)
+    {u y : ℤ} {wide : Bool} (hu : reset wide u) (hy : targets y) :
+    ∀ j ≤ d, Pr[fun a => atTarget p r l d u y a ∧ ¬ alive p r l j u a | ranks] ≤
+      qE (lost wide d j) := by
+  intro j
+  induction j with
+  | zero =>
+    intro _
+    simp [alive,lost,qE]
+  | succ j ih =>
+    intro hj
+    let A := atTarget p r l d u y
+    let F := fun x => fun a => A a ∧ atTarget p r l j u x a
+    let G := fun a => A a ∧ ¬ alive p r l j u a
+    have h (x : ℤ) (hx : targets x) : Pr[F x | ranks] ≤
+        qE (cost false (d-j)) * qE (cost wide j) := by
+      have h1 := two_hits p r (l := l) (j := j) (k := d-j) (by omega) (by omega) hu hx hy
+      rw [Nat.add_sub_of_le (by omega : j ≤ d)] at h1
+      exact h1
+    have hc := mul_nonneg (cost_nn false (d-j)) (cost_nn wide j)
+    rw [lost,qE_add (lost_nn ..) (add_nonneg hc hc),qE_add hc hc,qE_mul (cost_nn ..)]
+    refine le_trans ?_ ((probEvent_or_le ranks G (fun a => F (-1) a ∨ F 1 a)).trans
+      (add_le_add (ih (by omega)) ((probEvent_or_le ranks _ _).trans
+        (add_le_add (h _ (Or.inl rfl)) (h _ (Or.inr rfl))))))
+    refine probEvent_mono fun a _ ha => ?_
+    by_cases hs : alive p r l j u a
+    · have hf : atTarget p r l j u (-1) a ∨ atTarget p r l j u 1 a := by
+        by_contra hno
+        exact ha.2 fun i hi => by
+          by_cases he : i = j
+          · subst i; exact hno
+          · exact hs i (by omega)
+      exact .inr (hf.imp (fun h => ⟨ha.1,h⟩) (fun h => ⟨ha.1,h⟩))
+    · exact .inl ⟨ha.1,hs⟩
+
+/-- Lower half of the two-sided far-state estimate, pointwise in the
+target route. Pairwise hit bounds suffice to discount all earlier contacts. -/
+theorem far_lower (p : Pos) (r : Route) {l d : ℕ} (hl : l+d ≤ 49)
+    (hd : 15 ≤ d) (hD : d < 39) {u y : ℤ} {wide : Bool}
+    (hu : reset wide u) (hy : targets y) :
+    Pr[alive p r l d u | ranks] * qE (rate champHazardParams.hLoFAR) ≤
+      Pr[fun a => alive p r l d u a ∧ atTarget p r l d u y a | ranks] := by
+  refine (mul_le_mul' probEvent_le_one le_rfl).trans ?_
+  rw [one_mul]
+  apply ENNReal.le_of_add_le_add_right (show qE (lost wide d d) ≠ ∞ from ENNReal.ofReal_ne_top)
+  rw [← qE_add (by decide +kernel) (lost_nn ..)]
+  have ha : qE (floorRate d) ≤ Pr[atTarget p r l d u y | ranks] := by
+    rw [floorRate, qE_div _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
+    exact (walk_sandwich p r l d hl u y).1
+  refine ((qE_mono (far_numeric wide d hD hd)).trans ha).trans ?_
+  let E := fun a => alive p r l d u a ∧ atTarget p r l d u y a
+  let F := fun a => atTarget p r l d u y a ∧ ¬ alive p r l d u a
+  refine le_trans ?_ ((probEvent_or_le ranks E F).trans
+    (add_le_add le_rfl (lost_bound p r hl hu hy d le_rfl)))
+  exact probEvent_mono fun a _ h => by
+    by_cases he : alive p r l d u a
+    · exact .inl ⟨he,h⟩
+    · exact .inr ⟨h,he⟩
+
+theorem positive_survival (p : Pos) (r : Route) {l d : ℕ} (hl : l+d ≤ 49)
+    (hd : d < 39) {u : ℤ} {wide : Bool} (hu : reset wide u) :
+    0 < Pr[alive p r l d u | ranks] := by
+  have ht : ∀ b : Bool, ∀ i < 39, 0 < reserve b i := by decide +kernel
+  refine lt_of_lt_of_le ?_ (survival p r hl hd.le hu)
+  rw [qE,ENNReal.ofReal_pos]
+  exact_mod_cast ht wide d hd
+
+theorem exact_ratio (A H : Fin routes → Prop) (ha : 0 < Pr[A | ranks]) :
+    ∃ z : GateC.Renewal.Q, 0 ≤ rate z ∧ Pr[A | ranks] * qE (rate z) = Pr[H | ranks] := by
+  classical
+  let a := (Finset.univ.filter A).card
+  let b := (Finset.univ.filter H).card
+  have hp : 0 < a := by
+    by_contra! hn
+    have he : (Finset.univ.filter A).card = 0 := Nat.eq_zero_of_le_zero hn
+    rw [probEvent_uniformSample,he,Nat.cast_zero,ENNReal.zero_div] at ha
+    exact lt_irrefl _ ha
+  refine ⟨GateC.Renewal.Q.mkQ (b : ℤ) a hp,?_,?_⟩
+  · simp only [rate, GateC.Renewal.Q.mkQ, Int.cast_natCast]
+    exact div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
+  simp only [rate, GateC.Renewal.Q.mkQ, Int.cast_natCast]
+  rw [qE_div _ hp,probEvent_uniformSample,probEvent_uniformSample,mul_comm,← mul_div_assoc,
+    mul_comm _ (a : ENNReal), ENNReal.mul_div_cancel (Nat.cast_ne_zero.mpr hp.ne') (ENNReal.natCast_ne_top _)]
+
+theorem rate_le {a b : GateC.Renewal.Q} (hb : 0 ≤ rate b)
+    (h : qE (rate a) ≤ qE (rate b)) : GateC.Renewal.Q.le a b := by
+  have hh : rate a ≤ rate b := by
+    have h' := (ENNReal.ofReal_le_ofReal_iff (p := (rate a : ℝ))
+      (q := (rate b : ℝ)) (by exact_mod_cast hb)).mp h
+    exact_mod_cast h'
+  rw [rate,rate,div_le_div_iff₀ (by exact_mod_cast a.den_pos) (by exact_mod_cast b.den_pos)] at hh
+  unfold GateC.Renewal.Q.le
+  exact_mod_cast hh
+
+/-- The rational that enters the renewal coupling is the actual VCVio
+conditional probability for this target and this prefix length. -/
+theorem far_sandwich (p : Pos) (r : Route) {l d : ℕ} (hl : l+d ≤ 49)
+    (hd : 15 ≤ d) (hD : d < 39) {u y : ℤ} {wide : Bool}
+    (hu : reset wide u) (hy : targets y) :
+    ∃ z : GateC.Renewal.Q,
+      Pr[alive p r l d u | ranks] * qE (rate z) =
+        Pr[fun a => alive p r l d u a ∧ atTarget p r l d u y a | ranks] ∧
+      GateC.Renewal.Q.le champHazardParams.hLoFAR z ∧
+      GateC.Renewal.Q.le z champHazardParams.hFAR ∧
+      GateC.Renewal.Q.le GateC.Renewal.Q.zero (GateC.Renewal.Q.sub z champHazardParams.hLoFAR) ∧
+      GateC.Renewal.Q.le GateC.Renewal.Q.zero (GateC.Renewal.Q.sub champHazardParams.hFAR z) := by
+  have hs := positive_survival p r hl hD hu
+  have ht : Pr[alive p r l d u | ranks] ≠ ∞ := ne_of_lt (probEvent_le_one.trans_lt ENNReal.one_lt_top)
+  obtain ⟨z,hz,he⟩ := exact_ratio _ (fun a => alive p r l d u a ∧ atTarget p r l d u y a) hs
+  have hlo := far_lower p r hl hd hD hu hy
+  have hhi := conditional_hit p r hl hD hu hy
+  have hh : realHazard champHazardParams (age wide d) = champHazardParams.hFAR := by
+    cases wide <;> simp only [age,Bool.false_eq_true,if_false,if_true,realHazard] <;>
+      split_ifs <;> first | omega | rfl
+  rw [← he,hh] at hhi
+  rw [← he] at hlo
+  have lo := rate_le hz ((ENNReal.mul_le_mul_iff_right hs.ne' ht).mp hlo)
+  have hi := rate_le (by decide +kernel : 0 ≤ rate champHazardParams.hFAR)
+    ((ENNReal.mul_le_mul_iff_right hs.ne' ht).mp hhi)
+  have ok := sandwich_coupling_valid champHazardParams z lo hi
+  exact ⟨z,he,lo,hi,ok.2.1,ok.2.2.1⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Closure
