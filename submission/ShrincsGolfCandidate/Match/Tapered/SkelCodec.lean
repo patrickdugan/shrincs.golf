@@ -432,6 +432,10 @@ def block (tag l tr idx c st ctr : Nat) (a b d : Node) : Block :=
   let addr := l + 4 * (tr + 2^37 * (idx + 1024 * (c + 32 * (st + 128 * ctr))))
   BitVec.ofNat 512 (tag + 256 * (addr + 2^96 * (a.toNat + 2^129 * (b.toNat + 2^129 * d.toNat))))
 
+/-- Reduction used by the matched search for internal nodes. -/
+def parentNode (a : Answer) : Node :=
+  BitVec.ofNat 129 ((a.extractLsb' 0 120).toNat + ((a.extractLsb' 128 64).toNat % A) * 2^120)
+
 def parent (l tr i height salt : Nat) (a : Node × Node) :=
   block 7 l tr i height salt 0 a.1 a.2 0
 
@@ -480,7 +484,7 @@ def climbM (p : Pos) (s : HTFields) (l top : Nat) :
   | n+1, j, i, cur => do
     let pair := orient (i.testBit 0) cur (sibling p s l j cur)
     let a ← ask (parent l (tree p l) (i/2) (shallow p l + 1 + j) 0 pair)
-    climbM p s l top n (j+1) (i/2) (reduce merkleRadix a)
+    climbM p s l top n (j+1) (i/2) (parentNode a)
 
 def pathM (p : Pos) (s : HTFields) (l top : Nat) (ds : List Nat) (sib : Node) :
     M (Node × Node) := do
@@ -488,7 +492,7 @@ def pathM (p : Pos) (s : HTFields) (l top : Nat) (ds : List Nat) (sib : Node) :
   let i := index p l
   let pair := orient (i.testBit 0) x sib
   let a ← ask (parent l (tree p l) (i/2) (shallow p l) (nonce s l) pair)
-  climbM ask p s l top (pathLen p l - 2) 0 (i/2) (reduce merkleRadix a)
+  climbM ask p s l top (pathLen p l - 2) 0 (i/2) (parentNode a)
 
 def layerM (p : Pos) (s : HTFields) (ctr top l : Nat) (roots : Node × Node) :
     M (Option (Node × Node)) := do
