@@ -1,4 +1,4 @@
-import ShrincsGolfCandidate.Match.Tapered.SkelCorrFts
+import ShrincsGolfCandidate.Match.Tapered.SkelCodec
 import ShrincsGolfCandidate.S2795.Scheme
 
 /-! Interpret the tapered one-block programs in the contest oracle and
@@ -51,5 +51,21 @@ theorem sign_compressions (h : Hash) (r : Route) (seed : Seed) :
 theorem verify_compressions (h : Hash) (r : Route) (o : Opening) (other : Node) :
     compBlocks h (ftsVerifyM ask r o other) = 464 := by
   simpa only [charge_eq, FTS_VERIFY] using (run h).verify_charge r o other
+
+def verifyIdeal (pk : BitVec 128) (msg : BitVec 256) (s : Sig) : OracleComp HashSpec Bool :=
+  HT.verifyIdeal ask pk msg s
+
+attribute [local irreducible] HT.verifyIdeal
+
+theorem verify_comps (h : Hash) (pk : BitVec 128) (msg : BitVec 256) (s : Sig) :
+    compBlocks h (verifyIdeal pk msg s) ≤ 2254 := by
+  simpa only [charge_eq, verifyIdeal, verify_comps_le_limit.1] using
+    (run h).verify_ideal_charge pk msg s
+
+theorem verify_comps_limit (h : Hash) (pk : BitVec 128) (msg : BitVec 256) (s : Sig) :
+    5024 * compBlocks h (verifyIdeal pk msg s) ≤ 4121 * SZ := by
+  have hv := verify_comps h pk msg s
+  unfold SZ
+  omega
 
 end ShrincsGolfCandidate.Match.Tapered.Contest

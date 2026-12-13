@@ -426,5 +426,229 @@ theorem decode_sum {l : Nat} {a : Answer} {ds : List Nat} {c : Nat}
   simp only [validDigits, Bool.and_eq_true, beq_iff_eq] at hv
   exact hv.1.1.1.2
 
+/-! Verification over the same one-block oracle as the FTS. Tags 5 to
+8 are reserved for the HT chain, folded leaf, parent and WOTS+C digest. -/
+def block (tag l tr idx c st ctr : Nat) (a b d : Node) : Block :=
+  let addr := l + 4 * (tr + 2^37 * (idx + 1024 * (c + 32 * (st + 128 * ctr))))
+  BitVec.ofNat 512 (tag + 256 * (addr + 2^96 * (a.toNat + 2^129 * (b.toNat + 2^129 * d.toNat))))
+
+def parent (l tr i height salt : Nat) (a : Node × Node) :=
+  block 7 l tr i height salt 0 a.1 a.2 0
+
+def step (p : Pos) (l c st : Nat) (ends : List Node) (x : Node) : Block :=
+  let a := L l - 3
+  let i := (3 * (c - a) + (w l - 2 - st)) % fM l
+  let y := if c < a then 0 else ends.getD (2*i) 0
+  let z := if c < a then 0 else ends.getD (2*i+1) 0
+  block 5 l (tree p l) (leaf p l) c st 0 x y z
+
+def leafBlock (p : Pos) (l : Nat) (ts : List Node) :=
+  block 6 l (tree p l) (leaf p l) 0 0 0 (ts.getD 0 0) (ts.getD 1 0) (ts.getD 2 0)
+
+def wordBlock (p : Pos) (l ctr : Nat) (roots : Node × Node) :=
+  block 8 l (tree p l) (leaf p l) 0 0 (if l = 0 then ctr else 0) roots.1 roots.2 0
+
+variable {M : Type → Type} [Monad M] (ask : Block → M Answer)
+
+def walkM (p : Pos) (l c : Nat) (ends : List Node) : Nat → Nat → Node → M Node
+  | 0, _, x => pure x
+  | n+1, st, x => do
+    let a ← ask (step p l c st ends x)
+    walkM p l c ends n (st+1) (reduce chainRadix a)
+
+def endsM (p : Pos) (s : HTFields) (l : Nat) (ends : List Node) :
+    List Nat → Nat → M (List Node)
+  | [], _ => pure []
+  | d :: ds, c => do
+    let x ← walkM ask p l c ends d (w l - 1 - d) (cut s l c)
+    let xs ← endsM p s l ends ds (c+1)
+    pure (x :: xs)
+
+def leafM (p : Pos) (s : HTFields) (l : Nat) (ds : List Nat) : M Node := do
+  let a := L l - 3
+  let es ← endsM ask p s l [] (ds.take a) 0
+  let ts ← endsM ask p s l es (ds.drop a) a
+  let ans ← ask (leafBlock p l ts)
+  pure (reduce merkleRadix ans)
+
+/-- Hash the path up to the two children of the root. The root pair
+itself enters the next WOTS+C query, or the public-key hash for layer 3. -/
+def climbM (p : Pos) (s : HTFields) (l top : Nat) :
+    Nat → Nat → Nat → Node → M (Node × Node)
+  | 0, j, i, cur =>
+    pure (orient (i.testBit 0) cur (if l = 3 then topSibling top cur else sibling p s l j cur))
+  | n+1, j, i, cur => do
+    let pair := orient (i.testBit 0) cur (sibling p s l j cur)
+    let a ← ask (parent l (tree p l) (i/2) (shallow p l + 1 + j) 0 pair)
+    climbM p s l top n (j+1) (i/2) (reduce merkleRadix a)
+
+def pathM (p : Pos) (s : HTFields) (l top : Nat) (ds : List Nat) (sib : Node) :
+    M (Node × Node) := do
+  let x ← leafM ask p s l ds
+  let i := index p l
+  let pair := orient (i.testBit 0) x sib
+  let a ← ask (parent l (tree p l) (i/2) (shallow p l) (nonce s l) pair)
+  climbM ask p s l top (pathLen p l - 2) 0 (i/2) (reduce merkleRadix a)
+
+def layerM (p : Pos) (s : HTFields) (ctr top l : Nat) (roots : Node × Node) :
+    M (Option (Node × Node)) := do
+  let a ← ask (wordBlock p l ctr roots)
+  match decodeWord l a with
+  | none => pure none
+  | some (ds,c) =>
+    match joinLeaf s l c with
+    | none => pure none
+    | some sib => do
+      let pair ← pathM ask p s l top ds sib
+      pure (some pair)
+
+def rootM (roots : Node × Node) : M (BitVec 128) := do
+  let a ← ask (parent 3 0 0 8 0 roots)
+  pure (a.extractLsb' 0 128)
+
+def levelsM (pk : BitVec 128) (p : Pos) (s : HTFields) (ctr top : Nat) :
+    List Nat → Node × Node → M Bool
+  | [], roots => do
+    let result ← rootM ask roots
+    pure (result == pk)
+  | l :: ls, roots => do
+    match ← layerM ask p s ctr top l roots with
+    | none => pure false
+    | some pair => levelsM pk p s ctr top ls pair
+
+def verifyPath (pk : BitVec 128) (x : ParsedSig) (p : Pos) (r : Route) (top : Nat) : M Bool := do
+  let f := x.2.1
+  let roots ← ftsVerifyM ask r f.opening f.other
+  levelsM ask pk p x.2.2 x.1.2.2.val top [0,1,2,3] roots
+
+def withDigest (dec : Option (Carry × Digest)) (join : Carry → Option Nat)
+    (valid : Pos → Bool) (k : Digest → Nat → M Bool) : M Bool :=
+  match dec with
+  | none => pure false
+  | some (c,d) =>
+    match join c with
+    | none => pure false
+    | some top => if valid d.1 then k d top else pure false
+
+def verifyDigest (pk : BitVec 128) (x : ParsedSig) (a : Answer) : M Bool :=
+  withDigest (decodeHMsg a) (joinTop x.2.2) (fun p => padOK p x.2.2)
+    (fun d => verifyPath ask pk x d.1 d.route)
+
+def verifyIdeal (pk : BitVec 128) (msg : BitVec 256) (sig : Sig) : M Bool :=
+  match decode sig with
+  | none => pure false
+  | some x => do
+    let a ← ask (msgBlock (x.1.1,x.1.2.1) msg)
+    verifyDigest ask pk x a
+
 end HT
+
+namespace Run
+open HT
+variable {M : Type → Type} [Monad M] {ask : Block → M Answer} (u : Run ask)
+
+theorem ht_walk_charge (p : Pos) (l c : Nat) (es : List Node) (n st : Nat) (x : Node) :
+    u.charge (walkM ask p l c es n st x) = n := by
+  induction n generalizing st x with
+  | zero => exact u.charge_pure _
+  | succ n ih => rw [walkM, u.charge_bind, u.one, ih, Nat.add_comm]
+
+theorem ends_charge (p : Pos) (s : HTFields) (l : Nat) (es : List Node) (ds : List Nat)
+    (c : Nat) : u.charge (endsM ask p s l es ds c) = ds.sum := by
+  induction ds generalizing c with
+  | nil => exact u.charge_pure _
+  | cons d ds ih =>
+    simp only [endsM, u.charge_bind, u.ht_walk_charge, ih, u.charge_pure, Nat.add_zero, List.sum_cons]
+
+theorem leaf_charge (p : Pos) (s : HTFields) (l : Nat) (ds : List Nat) :
+    u.charge (leafM ask p s l ds) = ds.sum + 1 := by
+  simp only [leafM, u.charge_bind, u.ends_charge, u.one, u.charge_pure, Nat.add_zero]
+  rw [← Nat.add_assoc, ← List.sum_append, List.take_append_drop]
+
+theorem climb_charge (p : Pos) (s : HTFields) (l top n j i : Nat) (cur : Node) :
+    u.charge (climbM ask p s l top n j i cur) = n := by
+  induction n generalizing j i cur with
+  | zero => exact u.charge_pure _
+  | succ n ih => rw [climbM, u.charge_bind, u.one, ih, Nat.add_comm]
+
+theorem path_charge (p : Pos) (s : HTFields) (l top : Nat) (ds : List Nat) (sib : Node) :
+    u.charge (pathM ask p s l top ds sib) = ds.sum + 1 + (1 + (pathLen p l - 2)) := by
+  simp only [pathM, u.charge_bind, u.leaf_charge, u.one, u.climb_charge]
+
+def layerCost (l : Nat) := V l + ht l + 1
+
+attribute [local irreducible] pathM decodeWord joinLeaf joinTop ftsVerifyM levelsM
+  padOK decodeHMsg decode
+
+theorem layer_charge (p : Pos) (s : HTFields) (ctr top l : Nat) (roots : Node × Node) :
+    u.charge (layerM ask p s ctr top l roots) ≤ layerCost l := by
+  rw [layerM, u.charge_bind, u.one]
+  unfold layerCost
+  cases hd : decodeWord l (u.out (ask (wordBlock p l ctr roots))) with
+  | none => rw [u.charge_pure]; omega
+  | some x =>
+    rcases x with ⟨ds,c⟩
+    have h := decode_sum hd
+    have hh : 2 ≤ ht l := by unfold ht; split <;> decide
+    simp only
+    cases joinLeaf s l c with
+    | none => rw [u.charge_pure]; omega
+    | some sib =>
+      simp only [u.charge_bind, u.charge_pure, u.path_charge, pathLen]
+      omega
+
+theorem root_charge (roots : Node × Node) : u.charge (rootM ask roots) = 1 := by
+  simp only [rootM, u.charge_bind, u.one, u.charge_pure, Nat.add_zero]
+
+theorem levels_charge (pk : BitVec 128) (p : Pos) (s : HTFields) (ctr top : Nat)
+    (ls : List Nat) (roots : Node × Node) :
+    u.charge (levelsM ask pk p s ctr top ls roots) ≤ (ls.map layerCost).sum + 1 := by
+  induction ls generalizing roots with
+  | nil => simp only [levelsM, u.charge_bind, u.root_charge, u.charge_pure]; decide
+  | cons l ls ih =>
+    rw [levelsM, u.charge_bind, List.map_cons, List.sum_cons]
+    have hl := u.layer_charge p s ctr top l roots
+    cases u.out (layerM ask p s ctr top l roots) with
+    | none => rw [u.charge_pure]; omega
+    | some pair =>
+      rw [Nat.add_assoc]
+      exact Nat.add_le_add hl (ih pair)
+
+theorem verify_path_charge (pk : BitVec 128) (x : ParsedSig) (p : Pos) (r : Route) (top : Nat) :
+    u.charge (verifyPath ask pk x p r top) ≤ FTS_VERIFY + (([0,1,2,3].map layerCost).sum + 1) := by
+  rw [verifyPath, u.charge_bind, u.verify_charge]
+  exact Nat.add_le_add_left (u.levels_charge pk p x.2.2 x.1.2.2.val top [0,1,2,3] _) _
+
+attribute [local irreducible] verifyPath Digest.route
+
+theorem with_digest_charge (dec : Option (Carry × Digest)) (join : Carry → Option Nat)
+    (valid : Pos → Bool) (k : Digest → Nat → M Bool) (bound : Nat)
+    (hk : ∀ d t, u.charge (k d t) ≤ bound) :
+    u.charge (withDigest dec join valid k) ≤ bound := by
+  unfold withDigest
+  split
+  · rw [u.charge_pure]; exact Nat.zero_le _
+  split
+  · rw [u.charge_pure]; exact Nat.zero_le _
+  split
+  · exact hk _ _
+  · rw [u.charge_pure]; exact Nat.zero_le _
+
+theorem digest_charge (pk : BitVec 128) (x : ParsedSig) (a : Answer) :
+    u.charge (verifyDigest ask pk x a) ≤ FTS_VERIFY + (([0,1,2,3].map layerCost).sum + 1) :=
+  u.with_digest_charge (decodeHMsg a) (joinTop x.2.2) (fun p => padOK p x.2.2)
+    (fun d => verifyPath ask pk x d.1 d.route) _ (fun d => u.verify_path_charge pk x d.1 d.route)
+
+/-- The bound includes malformed fields, unused padding, rejected
+message digests, failed carry tests and rejected WOTS+C words. -/
+theorem verify_ideal_charge (pk : BitVec 128) (msg : BitVec 256) (s : Sig) :
+    u.charge (verifyIdeal ask pk msg s) ≤ verifyCalls := by
+  unfold verifyIdeal
+  cases decode s with
+  | none => rw [u.charge_pure]; exact Nat.zero_le _
+  | some x =>
+    rw [u.charge_bind, u.one]
+    exact Nat.add_le_add_left (u.digest_charge _ _ _) _
+
+end Run
 end ShrincsGolfCandidate.Match.Tapered
