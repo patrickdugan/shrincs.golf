@@ -207,4 +207,31 @@ theorem champ_q10_unified_replay_certified :
     exact vecLe_of_fitsVec (hchk idx (List.mem_range.mpr hidx))
   · decide +kernel
 
+/-- Integer upper bounds for the two usable-position thresholds. The
+Taylor sum uses n-80 in the exponent to cover the binomial correction. -/
+def poolSize (weak : Bool) := if weak then lamW_den else lamM_den
+def expTop (weak : Bool) := if weak then expNegW_ub else expNegM_ub
+def massTable (weak : Bool) := if weak then pwW_ub else pwM_ub
+def expoArg (weak : Bool) := ((lamM_num-80)*2^80)/poolSize weak
+
+def lowerSeries (x : Nat) : Nat := (List.range 90).foldl (fun s k =>
+  s + x^k * (factNat 89 / factNat k) * 2^(80*(89-k))) 0
+
+def over80 (weak : Bool) : Nat :=
+  if weak then 6822979835337959202443175619252495604712187132014315851534
+  else 2527790492000431729954714884243608543264406143088563201758
+
+def priceTotal (weak : Bool) : Nat := if weak then 67565446326 else 61679289418
+
+def numerator80 (weak : Bool) := (List.range 80).foldl (fun acc i =>
+  acc + (massTable weak).getD i 0 * K_uni_ub.getD i 0) 0
+
+set_option maxHeartbeats 2500000 in
+theorem tier_arithmetic (weak : Bool) :
+    0 < poolSize weak ∧ poolSize weak ≤ 107139301376 ∧
+    2^180 * (factNat 89 * 2^(80*89)) ≤ expTop weak * lowerSeries (expoArg weak) ∧
+    lamM_num^81 * (2^180 * 10^42) ≤ over80 weak * (factNat 81 * poolSize weak^81) ∧
+    (numerator80 weak + over80 weak) * (2^127 * 10^6) ≤ priceTotal weak * (2^180 * 10^42) := by
+  cases weak <;> decide +kernel
+
 end ShrincsGolfCandidate.Match.Tapered.GateC.Renewal

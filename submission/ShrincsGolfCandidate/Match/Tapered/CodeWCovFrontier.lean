@@ -1,5 +1,7 @@
 import ShrincsGolfCandidate.Match.Tapered.CodeWCovGame
 
+import ShrincsGolfCandidate.S2795.CenLoad
+
 import ShrincsGolfCandidate.S2795.CenThin
 import ShrincsGolfCandidate.Bgs4.Ext2899.DetFMBridge2899
 
@@ -1373,5 +1375,302 @@ theorem point_pair (sd : List Digest) (p : Pos) :
         ($ᵗ (Fin routes × Fin routes) : ProbComp (Fin routes × Fin routes))] := by
   rw [point_mass,pair_probability,div_eq_mul_inv,mul_pow,← Finset.sum_mul_sum,Nat.cast_mul,
     div_eq_mul_inv,ENNReal.inv_pow,sq]
+
+open GateC.Renewal (lamM_num pwM_ub pwW_ub lamM_den lamW_den K_uni_ub expNegW_ub expNegM_ub
+  poolSize expTop massTable expoArg lowerSeries factNat tier_arithmetic numerator80 over80
+  priceTotal champ_poisson_weights_certified)
+open S2795.Cen (binom_le expsum_le)
+set_option maxHeartbeats 750000
+
+theorem factorial_spec (n : ℕ) : factNat n = Nat.factorial n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [factNat,ih,Nat.factorial_succ]
+
+theorem tier_exp (b : Bool) :
+    Real.exp (-(((lamM_num-80 : ℕ) : ℝ) * (1 / (poolSize b : ℝ)))) ≤
+      (expTop b : ℝ) / 2^180 := by
+  have hn := (tier_arithmetic b).1
+  have hh := (tier_arithmetic b).2.2.1
+  have hx : lowerSeries (expoArg b) = S2795.Sheet.expsum (expoArg b) := by
+    simp only [lowerSeries,S2795.Sheet.expsum,factorial_spec]
+  rw [factorial_spec,hx] at hh
+  have ha : (expoArg b : ℝ) / 2^80 ≤ ((lamM_num-80 : ℕ) : ℝ) * (1 / (poolSize b : ℝ)) := by
+    have h : (expoArg b : ℝ) * (poolSize b : ℝ) ≤ ((lamM_num-80 : ℕ) : ℝ) * 2^80 := by
+      exact_mod_cast Nat.div_mul_le_self ((lamM_num-80)*2^80) (poolSize b)
+    rw [mul_one_div,div_le_div_iff₀ (by positivity) (by positivity)]
+    exact h
+  have hb := (Nat.cast_le (α := ℝ)).mpr hh
+  rw [Nat.cast_mul, Nat.cast_mul (expTop b),Nat.cast_pow,Nat.cast_ofNat] at hb
+  have hc := expsum_le (expoArg b)
+  have hf : 0 < ((Nat.factorial 89 * 2^(80*89) : ℕ) : ℝ) := by
+    rw [Nat.cast_pos]
+    exact Nat.mul_pos (Nat.factorial_pos _) (Nat.two_pow_pos _)
+  let F := ((Nat.factorial 89 * 2^(80*89) : ℕ) : ℝ)
+  have hd : (2 : ℝ)^180 ≤ (expTop b : ℝ) * Real.exp ((expoArg b : ℝ) / 2^80) := by
+    have h := hb.trans (mul_le_mul_of_nonneg_left hc (Nat.cast_nonneg _))
+    rw [mul_comm F,← mul_assoc] at h
+    exact le_of_mul_le_mul_right h hf
+  rw [Real.exp_neg,← one_div,div_le_div_iff₀ (Real.exp_pos _) (by positivity),one_mul]
+  exact hd.trans (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ha) (Nat.cast_nonneg _))
+
+theorem tier_weight (b : Bool) (i : ℕ) (hi : i < 80) :
+    expTop b * lamM_num^(i+1) ≤
+      (massTable b).getD i 0 * ((i+1).factorial * poolSize b^(i+1)) := by
+  have h := List.all_eq_true.mp champ_poisson_weights_certified i (List.mem_range.mpr hi)
+  simp only [Bool.and_eq_true,decide_eq_true_eq] at h
+  rw [← factorial_spec]
+  cases b
+  · exact h.1.1
+  · exact h.2
+
+theorem tier_binomial (b : Bool) (i : ℕ) (hi : i < 80) :
+    (lamM_num.choose (i+1) : ℝ) * (1 / (poolSize b : ℝ))^(i+1) *
+      (1 - 1 / (poolSize b : ℝ))^(lamM_num-(i+1)) ≤
+      ((massTable b).getD i 0 : ℝ) / 2^180 := by
+  have hn := (tier_arithmetic b).1
+  have hu : (1 : ℝ) / (poolSize b : ℝ) ≤ 1 := by
+    rw [div_le_iff₀ (by positivity),one_mul]
+    exact_mod_cast hn
+  refine (binom_le (by positivity) hu (show i+1 ≤ 80 from hi)
+    (by decide : 80 ≤ lamM_num)).trans ?_
+  refine (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (tier_exp b)
+    (by positivity : 0 ≤ (1 / (poolSize b : ℝ))^(i+1)))
+    (by positivity : 0 ≤ (lamM_num : ℝ)^(i+1) / ((i+1).factorial : ℝ))).trans ?_
+  have hh := (Nat.cast_le (α := ℝ)).mpr (tier_weight b i hi)
+  rw [Nat.cast_mul,Nat.cast_mul,Nat.cast_mul,Nat.cast_pow,Nat.cast_pow] at hh
+  rw [div_pow,one_pow,div_mul_div_comm,div_mul_div_comm,one_mul,
+    mul_comm ((lamM_num : ℝ)^(i+1)),← mul_assoc _ _ ((2 : ℝ)^180),
+    div_le_div_iff₀ (by positivity) (by positivity)]
+  rw [← mul_assoc]
+  exact mul_le_mul_of_nonneg_right hh (by positivity)
+
+noncomputable def tierFrac (a d : ℕ) := (a : ENNReal) / (d : ENNReal)
+
+theorem frac_real {d : ℕ} (a : ℕ) (hd : 0 < d) :
+    ENNReal.ofReal ((a : ℝ) / (d : ℝ)) = tierFrac a d := by
+  rw [tierFrac,ENNReal.ofReal_div_of_pos (by positivity),ENNReal.ofReal_natCast,
+    ENNReal.ofReal_natCast]
+
+theorem tier_mass (b : Bool) (p : Pos) (hp : p ∈ A) (hc : A.card = poolSize b)
+    (i : ℕ) (hi : i < 80) :
+    loadMass A p lamM_num (i+1) ≤ tierFrac ((massTable b).getD i 0) (2^180) := by
+  have hn := (tier_arithmetic b).1
+  have hu : (1 : ℝ) / (poolSize b : ℝ) ≤ 1 := by
+    rw [div_le_iff₀ (by positivity),one_mul]
+    exact_mod_cast hn
+  have hr : rate A p = ENNReal.ofReal (1 / (poolSize b : ℝ)) := by
+    rw [rate,if_pos hp,hc,ENNReal.ofReal_div_of_pos (by positivity),
+      ENNReal.ofReal_one,ENNReal.ofReal_natCast,one_div]
+  have ho : oth (rate A) p = ENNReal.ofReal (1 - 1 / (poolSize b : ℝ)) := by
+    apply (ENNReal.add_right_inj (by rw [hr]; exact ENNReal.ofReal_ne_top : rate A p ≠ ⊤)).mp
+    rw [(tape_law (A := A) ⟨p,hp⟩).add_oth,hr,
+      ← ENNReal.ofReal_add (by positivity) (sub_nonneg.mpr hu),add_sub_cancel,ENNReal.ofReal_one]
+  rw [loadMass,hr,ho,← ENNReal.ofReal_pow (by positivity),
+    ← ENNReal.ofReal_pow (sub_nonneg.mpr hu),← ENNReal.ofReal_natCast,
+    ← ENNReal.ofReal_mul (Nat.cast_nonneg _),← ENNReal.ofReal_mul
+      (mul_nonneg (Nat.cast_nonneg _) (pow_nonneg (by positivity) _)),
+    ← frac_real _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
+  exact ENNReal.ofReal_le_ofReal (tier_binomial b i hi)
+
+theorem tier_tail (b : Bool) (p : Pos) (hp : p ∈ A) (hc : A.card = poolSize b) :
+    expectedValue (sampleList (liveDraw (A := A) ⟨p,hp⟩) lamM_num)
+      (fun sd => if 81 ≤ load sd p then 1 else 0) ≤
+      tierFrac (over80 b) (2^180 * 10^42) := by
+  have hn := (tier_arithmetic b).1
+  refine ((tape_law (A := A) ⟨p,hp⟩).ge_load p lamM_num 81).trans ?_
+  have hr : rate A p = ENNReal.ofReal (1 / (poolSize b : ℝ)) := by
+    rw [rate,if_pos hp,hc,ENNReal.ofReal_div_of_pos (by positivity),
+      ENNReal.ofReal_one,ENNReal.ofReal_natCast,one_div]
+  rw [hr,← ENNReal.ofReal_pow (by positivity),← ENNReal.ofReal_natCast,
+    ← ENNReal.ofReal_mul (Nat.cast_nonneg _),← frac_real _ (by positivity)]
+  refine ENNReal.ofReal_le_ofReal ((mul_le_mul_of_nonneg_right
+    (Nat.choose_le_pow_div 81 lamM_num) (by positivity)).trans ?_)
+  have h := (tier_arithmetic b).2.2.2.1
+  rw [factorial_spec] at h
+  rw [div_pow,one_pow,div_mul_div_comm,mul_one,div_le_div_iff₀ (by positivity) (by positivity)]
+  exact_mod_cast h
+
+theorem move_mass {a b c d x y : ENNReal} (hab : a + b = 1) (hcd : c + d = 1)
+    (hac : a ≤ c) (hy : y ≤ x) : a*x + b*y ≤ c*x + d*y := by
+  have hn : a ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top (le_self_add.trans hab.le)
+  have hb : b = (c-a) + d := by
+    apply (ENNReal.add_right_inj hn).mp
+    rw [hab,← add_assoc,add_tsub_cancel_of_le hac,hcd]
+  rw [hb,add_mul,← add_assoc]
+  calc a*x + (c-a)*y + d*y ≤ a*x + (c-a)*x + d*y :=
+        add_le_add (add_le_add le_rfl (mul_le_mul' le_rfl hy)) le_rfl
+       _ = _ := by rw [← add_mul,add_tsub_cancel_of_le hac]
+
+/-- Larger usable pools decrease the expectation of every increasing
+function of the ranks seen at p. Compare whole tapes before truncation,
+since single binomial masses need not decrease. -/
+theorem thin_mono {B : Finset Pos} (ha : A.Nonempty) (hb : B.Nonempty) (p : Pos)
+    (hr : rate A p ≤ rate B p) (n : ℕ)
+    (f : List (Fin routes) → ENNReal)
+    (hf : ∀ l k, (∀ x ∈ l, x ∈ k) → f l ≤ f k) :
+    expectedValue (sampleList (liveDraw ha) n) (fun sd => f (at1 Prod.fst Prod.snd p sd)) ≤
+    expectedValue (sampleList (liveDraw hb) n) (fun sd => f (at1 Prod.fst Prod.snd p sd)) := by
+  induction n generalizing f with
+  | zero => rw [(tape_law ha).zero,(tape_law hb).zero]
+  | succ n ih =>
+    rw [(tape_law ha).step p f n,(tape_law hb).step p f n]
+    refine (add_le_add (mul_le_mul' le_rfl (S2795.Cen.mC_mono ?_))
+      (mul_le_mul' le_rfl (ih f hf))).trans
+      (move_mass ((tape_law ha).add_oth p) ((tape_law hb).add_oth p) hr ?_)
+    · intro x
+      refine ih (fun l => f (x :: l)) fun l k h => hf _ _ ?_
+      intro y hy
+      exact List.mem_cons.mpr ((List.mem_cons.mp hy).imp_right (h y))
+    · rw [← S2795.Cen.mC_const (Body := Fin routes) (expectedValue _ _)]
+      exact S2795.Cen.mC_mono fun x => expectedValue_mono _ fun sd =>
+        hf _ _ (fun y hy => List.mem_cons_of_mem _ hy)
+
+theorem thin_threshold (b : Bool) (ha : A.Nonempty) (p : Pos)
+    (hc : poolSize b ≤ A.card) (n : ℕ) (f : Set Route → ENNReal) (hf : Monotone f) :
+    ∃ B : Finset Pos, ∃ hp : p ∈ B, B.card = poolSize b ∧
+      expectedValue (sampleList (liveDraw ha) n) (fun sd => f (histAt sd p)) ≤
+      expectedValue (sampleList (liveDraw (A := B) ⟨p,hp⟩) n) (fun sd => f (histAt sd p)) := by
+  have hm := (tier_arithmetic b).1
+  have hn : poolSize b ≤ (Finset.univ : Finset Pos).card := by
+    rw [Finset.card_univ,Fintype.card_fin,digest_mass.1]
+    exact (tier_arithmetic b).2.1
+  obtain ⟨B,hp,_,he⟩ := Finset.exists_subsuperset_card_eq
+    (Finset.subset_univ ({p} : Finset Pos)) (by rw [Finset.card_singleton]; exact hm : ({p} : Finset Pos).card ≤ poolSize b) hn
+  have hbp := hp (Finset.mem_singleton_self p)
+  have hr : rate A p ≤ rate B p := by
+    rw [rate,rate,if_pos hbp,he]
+    split
+    · exact ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr hc)
+    · exact zero_le
+  refine ⟨B,hbp,he,?_⟩
+  simp only [← atSet_history]
+  refine thin_mono ha ⟨p,hbp⟩ p hr n (fun l => f (atSet p l)) fun l k h => hf ?_
+  rintro r ⟨x,hx,rfl⟩
+  exact ⟨x,h x hx,rfl⟩
+
+noncomputable def rowWeight (b : Bool) (i : ℕ) :=
+  tierFrac ((massTable b).getD i 0) (2^180)
+
+theorem tape_price (b : Bool) (p : Pos) (hp : p ∈ A) (hc : A.card = poolSize b)
+    (f : Set Route → ENNReal) (hf : f ∅ = 0) (hu : ∀ S, f S ≤ 1) :
+    expectedValue (sampleList (liveDraw (A := A) ⟨p,hp⟩) lamM_num) (fun sd => f (histAt sd p)) ≤
+      (∑ i ∈ Finset.range 80, rowWeight b i *
+        expectedValue (draws (i+1)) (fun a => f (sampleSet p a))) +
+      tierFrac (over80 b) (2^180 * 10^42) := by
+  let g := fun i (sd : List Digest) => if load sd p = i+1 then f (histAt sd p) else 0
+  have cover (sd : List Digest) :
+      f (histAt sd p) ≤ (∑ i ∈ Finset.range 80, g i sd) + if 81 ≤ load sd p then 1 else 0 := by
+    split
+    · exact (hu _).trans le_add_self
+    rename_i hn
+    by_cases hk : load sd p = 0
+    · have he : histAt sd p = ∅ := by
+        rw [← atSet_history,List.length_eq_zero_iff.mp (show (at1 Prod.fst Prod.snd p sd).length = 0 from hk)]
+        ext
+        simp [atSet]
+      rw [he,hf]
+      exact zero_le
+    rw [add_zero]
+    refine le_trans (le_of_eq ?_) (Finset.single_le_sum (f := fun i => g i sd) (fun _ _ => zero_le)
+      (Finset.mem_range.mpr (show load sd p - 1 < 80 by omega)))
+    dsimp [g]
+    rw [if_pos (by omega)]
+  refine (expectedValue_mono _ cover).trans ?_
+  rw [expectedValue_add,S2795.Cen.ev_sum]
+  refine add_le_add (Finset.sum_le_sum fun i hi => ?_) (tier_tail b p hp hc)
+  unfold g
+  rw [tape_load (A := A) ⟨p,hp⟩ p lamM_num (i+1) f]
+  exact mul_le_mul' (tier_mass b p hp hc i (Finset.mem_range.mp hi)) le_rfl
+
+theorem increasing_price (b : Bool) (ha : A.Nonempty) (p : Pos) (hc : poolSize b ≤ A.card)
+    (f : Set Route → ENNReal) (hf : f ∅ = 0) (hu : ∀ S, f S ≤ 1) (hm : Monotone f) :
+    expectedValue (sampleList (liveDraw ha) lamM_num) (fun sd => f (histAt sd p)) ≤
+      (∑ i ∈ Finset.range 80, rowWeight b i *
+        expectedValue (draws (i+1)) (fun a => f (sampleSet p a))) +
+      tierFrac (over80 b) (2^180 * 10^42) := by
+  obtain ⟨B,hp,he,h⟩ := thin_threshold b ha p hc lamM_num f hm
+  exact h.trans (tape_price b p hp he f hf hu)
+
+noncomputable def rowCap (i : ℕ) := tierFrac (K_uni_ub.getD i 0) (10^42)
+
+theorem frac_mult (a b d e : ℕ) :
+    tierFrac a d * tierFrac b e = tierFrac (a*b) (d*e) := by
+  simp only [tierFrac,Nat.cast_mul,div_eq_mul_inv,
+    ENNReal.mul_inv (Or.inr (ENNReal.natCast_ne_top _)) (Or.inl (ENNReal.natCast_ne_top _))]
+  ac_rfl
+
+theorem frac_order {a b d e : ℕ} (hd : 0 < d) (he : 0 < e) (h : a*e ≤ b*d) :
+    tierFrac a d ≤ tierFrac b e := by
+  have h₁ : (d : ENNReal) ≠ 0 := Nat.cast_ne_zero.mpr hd.ne'
+  have h₂ : (e : ENNReal) ≠ 0 := Nat.cast_ne_zero.mpr he.ne'
+  rw [tierFrac,tierFrac,ENNReal.div_le_iff h₁ (ENNReal.natCast_ne_top _),
+    div_eq_mul_inv, mul_right_comm,← div_eq_mul_inv, ENNReal.le_div_iff_mul_le (Or.inl h₂) (Or.inl (ENNReal.natCast_ne_top _))]
+  exact_mod_cast h
+
+theorem price_arithmetic (b : Bool) :
+    (∑ i ∈ Finset.range 80, rowWeight b i * rowCap i) +
+      tierFrac (over80 b) (2^180*10^42) ≤ tierFrac (priceTotal b) (2^127*10^6) := by
+  have hg (g : ℕ → ℕ) (n : ℕ) :
+      (List.range n).foldl (fun a i => a + g i) 0 = ∑ i ∈ Finset.range n, g i := by
+    induction n with
+    | zero => simp
+    | succ n ih => rw [List.range_succ,List.foldl_append,Finset.sum_range_succ,ih]; rfl
+  refine le_trans (le_of_eq ?_) (frac_order (by positivity) (by positivity)
+    (tier_arithmetic b).2.2.2.2)
+  simp only [rowWeight,rowCap,frac_mult]
+  rw [numerator80,hg]
+  simp only [tierFrac,Nat.cast_add,Nat.cast_sum,div_eq_mul_inv,Finset.sum_mul,add_mul]
+
+def RowMean (p : Pos) (i : ℕ) : Prop :=
+  expectedValue (draws (i+1)) (fun a => point p (sampleSet p a)) ≤ rowCap i
+
+theorem row_one (p : Pos) : RowMean p 0 := by
+  have h (a : Donors 1) : point p (sampleSet p a) = 1 / (routes : ENNReal) := by
+    rw [← sample_history]
+    simp only [List.ofFn_succ,List.ofFn_zero]
+    exact one_probability p (a 0)
+  unfold RowMean
+  simp only [h,S2795.Cen.ev_const]
+  have he : tierFrac 1 routes ≤ rowCap 0 :=
+    frac_order (by decide) (by decide) (by decide +kernel)
+  simpa only [tierFrac,Nat.cast_one] using he
+
+theorem point_null (p : Pos) : point p ∅ = 0 := by
+  have he : (fun r => covered (∅ : Set Route) (Route.ofRank p r)) = (fun _ => False) := by
+    ext r
+    simp [covered]
+  rw [point,he]
+  simp
+
+theorem point_mono (p : Pos) : Monotone (point p) :=
+  fun _ _ h => probEvent_mono fun _ _ => covered_mono h
+
+/-- Reduce the expected coverage at any usable pool size to row
+inequalities at q = 2..80. The q = 1 term and the full tail are paid here. -/
+theorem point_price (b : Bool) (ha : A.Nonempty) (p : Pos) (hc : poolSize b ≤ A.card)
+    (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    expectedValue (sampleList (liveDraw ha) lamM_num) (fun sd => point p (histAt sd p)) ≤
+      tierFrac (priceTotal b) (2^127*10^6) := by
+  refine (increasing_price b ha p hc (point p) (point_null p) (fun _ => probEvent_le_one)
+    (point_mono p)).trans ?_
+  refine le_trans (add_le_add (Finset.sum_le_sum fun i hi => mul_le_mul' le_rfl ?_) le_rfl)
+    (price_arithmetic b)
+  cases i with
+  | zero => exact row_one p
+  | succ i => exact hr _ (Nat.succ_pos _) (Finset.mem_range.mp hi)
+
+theorem mean_price (b : Bool) (ha : A.Nonempty) (hc : poolSize b ≤ A.card)
+    (hr : ∀ p ∈ A, ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    expectedValue (sampleList (liveDraw ha) lamM_num) (fun sd => Pr[covL sd | liveDraw ha]) ≤
+      tierFrac (priceTotal b) (2^127*10^6) := by
+  simp only [coverage_live ha]
+  rw [S2795.Cen.ev_sum]
+  conv_rhs => rw [← one_mul (tierFrac _ _),← rate_one ha,Finset.sum_mul]
+  refine Finset.sum_le_sum fun p _ => ?_
+  rw [S2795.Cen.ev_mul]
+  by_cases hp : p ∈ A
+  · exact mul_le_mul' le_rfl (point_price b ha p hc (hr p hp))
+  · simp [rate,hp]
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
