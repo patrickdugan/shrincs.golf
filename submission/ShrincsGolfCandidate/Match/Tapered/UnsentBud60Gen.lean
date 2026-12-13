@@ -2,6 +2,8 @@ import Mathlib.Analysis.Complex.ExponentialBounds
 import ShrincsGolfCandidate.Match.Tapered.UnsentBud60Sheet
 import ShrincsGolfCandidate.Match.Tapered.SkelSign
 import ShrincsGolfCandidate.Match.CostSearch
+import ShrincsGolfCandidate.Match.BudCode
+import ShrincsGolfCandidate.S2795.BudVSearch
 
 namespace ShrincsGolfCandidate.Match.Tapered.Contest
 open ShrincsGolf OracleComp
@@ -678,3 +680,441 @@ theorem completeness_of_retry_failure (sk : SecretKey)
 end Budget
 
 end ShrincsGolfCandidate.Match.Tapered.Contest
+
+set_option maxRecDepth 200000
+set_option exponentiation.threshold 100000000
+set_option Elab.async false
+set_option maxHeartbeats 800000
+
+namespace ShrincsGolfCandidate.Match.Tapered.Contest.Counter
+
+open Finset BigOperators
+open ShrincsGolfCandidate.S2769.Bud (card_le2 card_bad sum_bad foldRow)
+open ShrincsGolfCandidate.S2795 (cntW digFind unrankHalf)
+open ShrincsGolfCandidate.S2795.Scheme.Counts (cntRow)
+open ShrincsGolfCandidate.S2795.Budgets.SignV (card_low_carry row_getD mem_wF wF wG wG_eq)
+open ShrincsGolfCandidate.S2795.WotsCode (HalfOK find find_succ digFind_eq find_spec unrankHalf_bij)
+
+/-- The layer-zero counter has its own word space, with twenty digits
+in base 66. Reuse the generic folded triple convolution from BudCode. -/
+private def lastStart (l : ℕ) := L l - 3
+private def passes (l : ℕ) (v : List ℕ) : Prop :=
+  let k := lastStart l
+  S2769.Bud.foldBad (fM l) (v.getD k 0) (v.getD (k+1) 0) (v.getD (k+2) 0) = false
+private instance (l : ℕ) (v : List ℕ) : Decidable (passes l v) := by unfold passes; infer_instance
+private def takeWord (l : ℕ) (v : List ℕ) := decide (v.count (w l - 1) ≤ 2 ∧ passes l v)
+private theorem takeWord_iff (l : ℕ) (v : List ℕ) :
+    takeWord l v = true ↔ v.count (w l - 1) ≤ 2 ∧ passes l v := decide_eq_true_iff
+
+private theorem skip_rows : NS 0 + ∑ j ∈ Finset.range 3, (lastStart 0).choose j * foldRow (fM 0) (w 0 - 1) (V 0 - j * (w 0 - 1)) (lastStart 0 - j) =
+    ∑ j ∈ Finset.range 3, (L 0).choose j * (cntRow (w 0 - 1) (V 0) (L 0 - j)).getD (V 0 - j * (w 0 - 1)) 0 := by decide +kernel
+/-- Words that the signer takes. -/
+private theorem words_skip {l : Nat} (hl : l < 1) : ((wF (w l) (L l) (V l)).filter fun v => takeWord l v = true).card = NS l := by
+  have hw : 2 ≤ w l ∧ 2 * (w l - 1) ≤ V l ∧ 6 ≤ fM l ∧ fM l ≤ w l - 1 ∧ lastStart l + 3 = L l := by interval_cases l; decide
+  obtain ⟨w1, w2, w3, w4, w5⟩ := hw
+  have jl : ∀ j ∈ Finset.range 3, j * (w l - 1) ≤ V l := fun j hj => (Nat.mul_le_mul_right _ (by have := Finset.mem_range.mp hj; omega)).trans w2
+  have e1 : ((wF (w l) (L l) (V l)).filter fun v => v.count (w l - 1) ≤ 2 ∧ True).card =
+      ∑ j ∈ Finset.range 3, (L l).choose j * (cntRow (w l - 1) (V l) (L l - j)).getD (V l - j * (w l - 1)) 0 := by
+    rw [card_le2]
+    refine Finset.sum_congr rfl fun j hj => ?_
+    rw [row_getD (by omega) _ _ _ (Nat.sub_le _ _), ← (wG_eq (w l - 1) (L l) j (V l)).trans (if_pos (jl j hj)), wG, Nat.sub_add_cancel (by omega)]
+    simp only [and_true]
+  have e2 : ((wF (w l) (L l) (V l)).filter fun v => v.count (w l - 1) ≤ 2 ∧ ¬ passes l v).card =
+      ∑ j ∈ Finset.range 3, (lastStart l).choose j * foldRow (fM l) (w l - 1) (V l - j * (w l - 1)) (lastStart l - j) := by
+    rw [card_le2]
+    refine Finset.sum_congr rfl fun j hj => ?_
+    rw [← sum_bad (by omega) (jl j hj), ← card_bad w3 w4, Nat.sub_add_cancel (by omega), w5]
+    refine congrArg Finset.card (Finset.filter_congr fun v _ => ?_)
+    simp only [passes, Bool.not_eq_false]
+  have e3 := Finset.card_filter_add_card_filter_not (s := (wF (w l) (L l) (V l)).filter fun v => v.count (w l - 1) ≤ 2 ∧ True) (fun v => passes l v)
+  rw [Finset.filter_filter, Finset.filter_filter] at e3
+  simp only [and_true] at e1 e3
+  have e4 : ((wF (w l) (L l) (V l)).filter fun v => takeWord l v = true) = (wF (w l) (L l) (V l)).filter fun v => v.count (w l - 1) ≤ 2 ∧ passes l v :=
+    Finset.filter_congr fun v _ => takeWord_iff l v
+  have hrows := skip_rows
+  have : l = 0 := by omega
+  subst l
+  rw [e4]; omega
+
+
+/-- Read the coefficients of the packed integer starting at its constant term. -/
+private def unpackCoefficients (base : ℕ) : ℕ → ℕ → List ℕ
+  | 0, _ => []
+  | n + 1, v => v % base :: unpackCoefficients base n (v / base)
+
+private theorem coefficient_at (base : ℕ) : ∀ {n j : ℕ} (_hj : j < n) (v : ℕ),
+    (unpackCoefficients base n v).getD j 0 = v / base ^ j % base
+  | n + 1, 0, _, v => by simp [unpackCoefficients]
+  | n + 1, j + 1, hj, v => by
+    simp only [unpackCoefficients, List.getD_cons_succ]
+    rw [coefficient_at base (by omega : j < n), Nat.div_div_eq_div_mul, Nat.pow_succ,
+      Nat.mul_comm base (base ^ j)]
+
+private def packedRow (w n V : ℕ) : List ℕ :=
+  unpackCoefficients (2 ^ 160) (V + 1) (((2 ^ (160 * w) - 1) / (2 ^ 160 - 1)) ^ n)
+
+set_option maxRecDepth 100000 in
+private theorem packed66 (n : ℕ) (hn : n ≤ 20) :
+    packedRow 66 n 512 = cntRow 66 512 n := by
+  have cert : ∀ j < 21, packedRow 66 j 512 = cntRow 66 512 j := by decide +kernel
+  exact cert n (by omega)
+
+private theorem coef_eq {w n V s : ℕ} (hw : 0 < w) (hs : s ≤ V)
+    (h : packedRow w n V = cntRow w V n) : coef w n s = cntW w n s := by
+  have e := congrArg (fun xs : List ℕ => xs.getD s 0) h
+  rw [row_getD hw _ _ _ hs] at e
+  unfold packedRow at e
+  rw [coefficient_at _ (by omega), ← pow_mul] at e
+  exact e
+
+private theorem layer_coef {l n s : ℕ} (hl : l < 1) (hn : n ≤ L l) (hs : s ≤ V l) :
+    coef (w l) n s = cntW (w l) n s := by
+  interval_cases l
+  · exact coef_eq (by decide) hs (packed66 n hn)
+
+private theorem find_prefix (c : ℕ → ℕ) (extra : ℕ) :
+    ∀ n d r, r < ∑ j ∈ Finset.range n, c (d + j) →
+      find c (n + extra) d r = find c n d r
+  | 0, d, r, h => by simp at h
+  | n + 1, d, r, h => by
+    rw [Finset.sum_range_succ', Nat.add_zero d,
+      Finset.sum_congr rfl (fun j _ => by rw [show d + (j + 1) = d + 1 + j by omega])] at h
+    rw [show n + 1 + extra = (n + extra) + 1 by omega, find, find]
+    split_ifs with hd
+    · rfl
+    · exact find_prefix c extra n (d + 1) (r - c d) (by omega)
+
+private theorem select_eq_find {l : ℕ} (hl : l < 1)
+    {n t : ℕ} (hn : n ≤ L l) (ht : t ≤ V l) :
+    ∀ fuel d r, d + fuel ≤ t →
+      HT.selectDigit (w l) n t fuel d r =
+        find (fun j => if j ≤ t then cntW (w l) n (t - j) else 0) fuel d r
+  | 0, _, _, _ => rfl
+  | fuel + 1, d, r, hd => by
+    rw [HT.selectDigit, find, if_pos (by omega : d ≤ t), layer_coef hl hn (by omega)]
+    split_ifs
+    · rfl
+    · exact select_eq_find hl hn ht fuel (d + 1) _ (by omega)
+
+private theorem select_eq {l n t r : ℕ} (hl : l < 1)
+    (hn : n ≤ L l) (ht : t ≤ V l) (hr : r < cntW (w l) (n + 1) t) :
+    HT.selectDigit (w l) n t (min (w l - 1) t) 0 r = digFind (w l) n t (w l) 0 r := by
+  have hw : 0 < w l := by interval_cases l; decide
+  let c := fun j => if j ≤ t then cntW (w l) n (t - j) else 0
+  let fuel := min (w l - 1) t
+  have hft : fuel ≤ t := Nat.min_le_right _ _
+  have hfw : fuel + 1 ≤ w l := by simpa [fuel] using (show min (w l - 1) t + 1 ≤ w l by omega)
+  have hsum : ∑ j ∈ Finset.range (fuel + 1), c (0 + j) = cntW (w l) (n + 1) t := by
+    rw [cntW]
+    simp only [Nat.zero_add]
+    apply Finset.sum_subset (Finset.range_mono hfw)
+    intro j hj hj'
+    have h1 := Finset.mem_range.mp hj
+    have h2 := Nat.le_of_not_gt (fun h => hj' (Finset.mem_range.mpr h))
+    have hjt : ¬ j ≤ t := by dsimp [fuel] at h2; omega
+    simp [c, hjt]
+  have hs : r < ∑ j ∈ Finset.range (fuel + 1), c (0 + j) := hsum ▸ hr
+  rw [select_eq_find hl hn ht _ _ _ (by simp), digFind_eq]
+  change find c fuel 0 r = find c (w l) 0 r
+  rw [find_succ c fuel 0 r hs]
+  have e := find_prefix c (w l - (fuel + 1)) (fuel + 1) 0 r hs
+  rw [Nat.add_sub_of_le hfw] at e
+  exact e.symm
+
+private theorem unrank_eq {l : ℕ} (hl : l < 1) :
+    ∀ {n t r : ℕ}, n ≤ L l → t ≤ V l → r < cntW (w l) n t →
+      HT.unrank (w l) n t r = unrankHalf (w l) n t r
+  | 0, _, _, _, _, _ => rfl
+  | n + 1, t, r, hn, ht, hr => by
+    rw [HT.unrank, unrankHalf, select_eq hl (by omega) ht hr]
+    have h := find_spec (fun d => if d ≤ t then cntW (w l) n (t - d) else 0) (w l) 0 r
+      (by simpa only [cntW, Nat.zero_add] using hr)
+    rw [← digFind_eq] at h
+    have hrest := h.2.2.1
+    split_ifs at hrest with hd
+    · dsimp only
+      rw [unrank_eq hl (by omega) (by omega) hrest]
+    · omega
+
+private theorem valid_skip {l : ℕ} {ds : List ℕ}
+    (h : HalfOK (w l) (L l) (V l) ds) :
+    HT.validDigits l ds = true ↔ takeWord l ds = true := by
+  have hlt : (ds.all fun d => decide (d < w l)) = true :=
+    List.all_eq_true.mpr fun d hd => decide_eq_true (h.2.1 d hd)
+  simp only [HT.validDigits, h.1, h.2.2, hlt, beq_self_eq_true, Bool.true_and,
+    Bool.and_eq_true, decide_eq_true_eq, takeWord_iff, passes, lastStart, Bool.not_eq_true']
+  rfl
+
+theorem rank_count {l : ℕ} (hl : l < 1) :
+    ((Finset.range (NX l)).filter fun r => HT.validDigits l (HT.unrank (w l) (L l) (V l) r)).card = NS l := by
+  have hcoef : cntW (w l) (L l) (V l) = NX l := by
+    rw [← layer_coef hl le_rfl le_rfl]
+    interval_cases l
+    · exact count0.2.2.2.2.1
+  have hwords := words_skip hl
+  rw [← hwords]
+  have hb := unrankHalf_bij (w l) (L l) (V l)
+  rw [hcoef] at hb
+  refine Finset.card_bij (fun r _ => HT.unrank (w l) (L l) (V l) r) ?_ ?_ ?_
+  · intro r hr
+    obtain ⟨hr, hv⟩ := Finset.mem_filter.mp hr
+    have hr' := Finset.mem_range.mp hr
+    have e := unrank_eq hl (n := L l) (t := V l) (r := r) le_rfl le_rfl (hcoef ▸ hr')
+    have h := hb.1 hr'
+    exact Finset.mem_filter.mpr ⟨(mem_wF _ _ _ _).mpr (e.symm ▸ h), (valid_skip (e.symm ▸ h)).mp hv⟩
+  · intro r hr r' hr' e
+    have a := Finset.mem_range.mp (Finset.mem_filter.mp hr).1
+    have b := Finset.mem_range.mp (Finset.mem_filter.mp hr').1
+    rw [unrank_eq hl le_rfl le_rfl (hcoef ▸ a), unrank_eq hl le_rfl le_rfl (hcoef ▸ b)] at e
+    exact hb.2.1 a b e
+  · intro ds hds
+    have ⟨hs, hv⟩ := Finset.mem_filter.mp hds
+    have hok := (mem_wF _ _ _ _).mp hs
+    obtain ⟨r, hr, e⟩ := hb.2.2 hok
+    have he := (unrank_eq hl le_rfl le_rfl (hcoef ▸ hr)).trans e
+    exact ⟨r, Finset.mem_filter.mpr ⟨Finset.mem_range.mpr hr, by
+      rw [he]; exact (valid_skip hok).mpr hv⟩, he⟩
+
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open ShrincsGolfCandidate.S2795 (SKIP_K)
+open ShrincsGolfCandidate.S2795.Budgets (zSign one_le_zSign RCache probEvent_not_uniform)
+open ShrincsGolfCandidate.S2795.Budgets.SignV (qE qE_pow qE_mono qE_add qE_one qE_div qE_mul
+  pr_unif two256 V_search_cont zSign_le one_sub_pow_le)
+open scoped ENNReal
+
+def share (l : ℕ) : ℚ := ((KH * NS l : ℕ) : ℚ) / 2 ^ 144
+def skq (l : ℕ) : ℚ := q_skip l / 10 ^ 7
+def succFactor (l : ℕ) : ℚ := SrN l / 10 ^ 10
+
+theorem share_nn (l : ℕ) : 0 ≤ share l := by unfold share; positivity
+theorem share_le {l : ℕ} (hl : l < 4) : share l ≤ 1 := by revert l; decide +kernel
+
+private theorem card_target {l t : ℕ} (hl : l < 4) (ht : t < CT l)
+    (p : List ℕ → Prop) [DecidablePred p]
+    [DecidablePred fun u : BitVec 256 => ∃ v, hit l t u = some v ∧ p v] :
+    (Finset.univ.filter fun u : BitVec 256 => ∃ v, hit l t u = some v ∧ p v).card =
+      KH * ((Finset.range (NX l)).filter fun r => p (HT.unrank (w l) (L l) (V l) r)).card * 2 ^ 112 := by
+  have hroom : KH * CT l * NX l ≤ 2 ^ 144 := by interval_cases l <;> decide
+  rw [← card_low_carry hroom ht fun r => p (HT.unrank (w l) (L l) (V l) r)]
+  refine congrArg Finset.card (Finset.filter_congr fun u _ => ?_)
+  have hlo : S2795.hWotsX u = u.toNat % 2 ^ 144 := by
+    rw [S2795.hWotsX, BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
+  rw [hlo]
+  unfold hit
+  dsimp only
+  split_ifs with h <;> simp_all
+
+theorem pr_good {l t : Nat} (hl : l < 1) (ht : t < CT l) :
+    Pr[fun u => ∃ v, hit l t u = some v ∧ HT.validDigits l v = true | ($ᵗ BitVec 256 : ProbComp (BitVec 256))] = qE (share l) := by
+  classical
+  rw [pr_unif, card_target (l := l) (by omega) ht (fun v => HT.validDigits l v = true), rank_count hl, two256, share]
+  have h := qE_div (KH * NS l) (b := 2 ^ 144) (by positivity)
+  simp only [Nat.cast_pow, Nat.cast_ofNat] at h
+  exact h.symm
+
+theorem pr_miss {l t : Nat} (hl : l < 1) (ht : t < CT l) :
+    Pr[fun u => ¬ ∃ v, hit l t u = some v ∧ HT.validDigits l v = true | ($ᵗ BitVec 256 : ProbComp (BitVec 256))] = qE (1 - share l) := by
+  classical
+  rw [probEvent_not_uniform, pr_good hl ht]
+  refine (ENNReal.eq_sub_of_add_eq (by unfold qE; exact ENNReal.ofReal_ne_top) ?_).symm
+  rw [← qE_add (sub_nonneg.mpr (share_le (by omega))) (share_nn l), sub_add_cancel, qE_one]
+
+theorem pr_skip {l t : Nat} (hl : l < 1) (ht : t < CT l) :
+    Pr[fun u => ¬ hit l t u = none ∧ ¬ (∃ v, hit l t u = some v ∧ HT.validDigits l v = true) |
+        ($ᵗ BitVec 256 : ProbComp (BitVec 256))] ≤
+      qE (skq l) * Pr[fun u => ¬ hit l t u = none | ($ᵗ BitVec 256 : ProbComp (BitVec 256))] := by
+  classical
+  have e1 : Pr[fun u => ¬ hit l t u = none ∧ ¬ (∃ v, hit l t u = some v ∧ HT.validDigits l v = true) |
+        ($ᵗ BitVec 256 : ProbComp (BitVec 256))] = ((KH * (NX l - NS l) : Nat) : ℝ≥0∞) / 2 ^ 144 := by
+    rw [← two256]
+    have h := card_target (l := l) (by omega) ht (fun v => ¬ HT.validDigits l v = true)
+    have h2 := Finset.card_filter_add_card_filter_not (s := Finset.range (NX l)) (fun r => HT.validDigits l (HT.unrank (w l) (L l) (V l) r) = true)
+    rw [rank_count hl, Finset.card_range] at h2
+    rw [show ((Finset.range (NX l)).filter fun r => ¬ HT.validDigits l (HT.unrank (w l) (L l) (V l) r) = true).card = NX l - NS l by omega] at h
+    rw [← h, ← pr_unif]
+    refine probEvent_ext fun u _ => ?_
+    cases hit l t u <;> simp
+  have e2 : Pr[fun u => ¬ hit l t u = none | ($ᵗ BitVec 256 : ProbComp (BitVec 256))] = ((KH * NX l : Nat) : ℝ≥0∞) / 2 ^ 144 := by
+    rw [← two256]
+    have h := card_target (l := l) (by omega) ht (fun _ => True)
+    rw [Finset.filter_true, Finset.card_range] at h
+    rw [← h, ← pr_unif]
+    refine probEvent_ext fun u _ => ?_
+    cases hit l t u <;> simp
+  have e3 : qE (skq l) = (q_skip l : ℝ≥0∞) / ((10 ^ 7 : Nat) : ℝ≥0∞) := by
+    rw [← qE_div _ (by norm_num), skq]; push_cast; rfl
+  have hn : KH * (NX l - NS l) * 10 ^ 7 ≤ q_skip l * (KH * NX l) := by
+    have := Nat.mul_le_mul_left KH (show (NX l - NS l) * 10 ^ 7 ≤ q_skip l * NX l by interval_cases l; decide)
+    calc _ = KH * ((NX l - NS l) * 10 ^ 7) := Nat.mul_assoc _ _ _
+      _ ≤ KH * (q_skip l * NX l) := this
+      _ = _ := Nat.mul_left_comm _ _ _
+  rw [e1, e2, e3, ← mul_div_assoc]
+  refine ENNReal.div_le_div_right ?_ _
+  rw [div_eq_mul_inv, mul_right_comm, ← div_eq_mul_inv, ENNReal.le_div_iff_mul_le (Or.inl (by norm_num)) (Or.inl (ENNReal.natCast_ne_top _))]
+  exact_mod_cast hn
+
+theorem search_ok {l : ℕ} (hl : l < 4) :
+    zSign * (qE (share l) + qE (1 - share l) * qE (succFactor l)) ≤ qE (succFactor l) := by
+  have hZ : 0 ≤ S2795.Sheet.ZR := by unfold S2795.Sheet.ZR; norm_num
+  have hS : 0 ≤ succFactor l := by unfold succFactor; positivity
+  have h1 := sub_nonneg.mpr (share_le hl)
+  refine (mul_le_mul' zSign_le le_rfl).trans ?_
+  rw [← qE_mul h1, ← qE_add (share_nn l) (mul_nonneg h1 hS), ← qE_mul hZ]
+  apply qE_mono
+  revert l
+  decide +kernel
+
+theorem miss_pow {l : Nat} (hl : l < 4) : qE (1 - share l) ^ CR l ≤ qE (1 / 2 ^ B l) := by
+  rw [← qE_pow (sub_nonneg.mpr (share_le hl))]
+  apply ENNReal.ofReal_le_ofReal
+  have h : 2 * B l * 6931471808 * (2^144)^2 ≤
+      (2 * (KH * NS l) * 2^144 + (KH * NS l)^2) * CR l * 10000000000 := by
+    interval_cases l <;> decide
+  have h0 : (0 : ℝ) ≤ (share l : ℝ) := by exact_mod_cast share_nn l
+  have h1 : (share l : ℝ) ≤ 1 := by exact_mod_cast share_le hl
+  push_cast
+  rw [← one_div_pow]
+  refine S2795.Budgets.SignV.one_sub_pow_le h0 h1 ?_
+  have hR : 2 * (B l : ℝ) * 6931471808 * ((2 : ℝ) ^ 144) ^ 2 ≤
+      (2 * ((KH * NS l : Nat) : ℝ) * 2 ^ 144 + ((KH * NS l : Nat) : ℝ) ^ 2) * (CR l : ℝ) * 10000000000 := by
+    exact_mod_cast h
+  have e : (share l : ℝ) = ((KH * NS l : Nat) : ℝ) / 2 ^ 144 := by unfold share; push_cast; rfl
+  rw [e]
+  generalize KH * NS l = num at hR ⊢
+  have hA : (0 : ℝ) < 2 ^ 144 := by positivity
+  generalize (2 : ℝ) ^ 144 = den at hR hA ⊢
+  have e2 : ((num : ℝ) / den + ((num : ℝ) / den) ^ 2 / 2) * CR l = ((2 * num * den + num ^ 2) * CR l) / (2 * den ^ 2) := by field_simp
+  rw [e2, le_div_iff₀ (by positivity)]
+  nlinarith
+
+open ShrincsGolfCandidate.S2795.Budgets (roRun roRun_bind roRun_hQuery roRun_pure
+  expectedValue_ro_fresh)
+open ShrincsGolfCandidate.S2795.Budgets.SignV (ev_split3_le search_succ)
+open ShrincsGolfCandidate.S2795.Scheme (searchSkipM)
+local notation "Moment" => ShrincsGolfCandidate.S2795.Budgets.V
+
+def failFactor (l : ℕ) : ℚ := 1 / 2 ^ B l + skq l ^ (SKIP_K + 1)
+
+theorem skq_nn (l : ℕ) : 0 ≤ skq l := by unfold skq; positivity
+
+theorem combined {l : ℕ} (hl : l < 4) :
+    qE (1 - share l) ^ CR l + qE (skq l) ^ (SKIP_K + 1) ≤ qE (failFactor l) := by
+  rw [failFactor, qE_add (by positivity) (pow_nonneg (skq_nn _) _), qE_pow (skq_nn _)]
+  exact add_le_add (miss_pow hl) le_rfl
+
+def input (p : Pos) (roots : Node × Node) (ctr : ℕ) := asQuery (HT.wordBlock p 0 ctr roots)
+
+theorem input_inj (p : Pos) (roots : Node × Node) (s t : ℕ) (hs : s < CR 0) (ht : t < CR 0)
+    (e : input p roots s = input p roots t) : s = t := by
+  have bound : CR 0 ≤ 2^24 := by decide
+  exact (Address.word_injective p (l := 0) (c := s) (c' := t)
+    (by decide) (hs.trans_le bound) (ht.trans_le bound) e).1 rfl
+
+/-- Moment with separate continuations for the accepted word and the retry.
+The invariant carries freshness of future layers through the counter search. -/
+theorem counter_moment {γ : Type} (p : Pos) (sib : Node) (roots : Node × Node)
+    (ch : RCache) (hfresh : ∀ i, i < CR 0 → ch (input p roots i) = none)
+    (g : Option (ℕ × List ℕ) → OracleComp HashSpec γ) (s f : ENNReal) (R : RCache → Prop)
+    (hch : R ch)
+    (hR : ∀ c i u, i < CR 0 → R c → R (c.cacheQuery (input p roots i) u))
+    (hs : ∀ c ctr ds, R c → HT.validDigits 0 ds = true → Moment zSign (g (some (ctr,ds))) c ≤ s)
+    (hf : ∀ c, R c → Moment zSign (g none) c ≤ f) :
+    Moment zSign (counterM p sib roots >>= g) ch ≤
+      qE (succFactor 0) * s + (zSign ^ CR 0 * qE (failFactor 0)) * f := by
+  have ht : sib.toNat % CT 0 < CT 0 := Nat.mod_lt _ (by decide)
+  refine (V_search_cont zSign (qE (succFactor 0)) (qE (skq 0)) one_le_zSign
+    (input p roots) (hit 0 (sib.toNat % CT 0)) (HT.validDigits 0) (CR 0)
+    (fun _ _ => rfl) (input_inj p roots) g s f R hR (fun c ctr ds _ hc _ hd => hs c ctr ds hc hd)
+    hf _ _ (pr_good (by decide) ht) (pr_miss (by decide) ht) (search_ok (by decide))
+    (pr_skip (by decide) ht) (CR 0) 0 SKIP_K (Nat.zero_add _).le ch hch
+    (fun i _ hi => hfresh i hi)).trans ?_
+  rw [mul_pow, ← mul_add]
+  exact add_le_add le_rfl (mul_le_mul' (mul_le_mul' le_rfl (combined (by decide))) le_rfl)
+
+open ShrincsGolfCandidate.S2795.Budgets (ev_bind ev_pure)
+
+/-- Direct failure estimate under lazy random-oracle sampling.
+Charge either exhaustion of all trials or `k+1` disallowed hits before a good one. -/
+theorem search_failure {β : Type} (inp : ℕ → Query)
+    (dec : BitVec 256 → Option β) (ok : β → Bool) (bound : ℕ)
+    (hi : ∀ s t, s < bound → t < bound → inp s = inp t → s = t)
+    (m q : ENNReal)
+    (hm : Pr[fun u => ¬ ∃ v, dec u = some v ∧ ok v = true |
+      ($ᵗ BitVec 256 : ProbComp (BitVec 256))] = m)
+    (hq : Pr[fun u => ¬ dec u = none ∧ ¬ (∃ v, dec u = some v ∧ ok v = true) |
+        ($ᵗ BitVec 256 : ProbComp (BitVec 256))] ≤
+      q * Pr[fun u => ¬ dec u = none | ($ᵗ BitVec 256 : ProbComp (BitVec 256))]) :
+    ∀ fuel i k, i + fuel ≤ bound → ∀ c : RCache, (∀ s, i ≤ s → s < bound → c (inp s) = none) →
+      Pr[fun x => x.1 = none | roRun (searchSkipM inp dec ok fuel i k) c] ≤
+        m ^ fuel + q ^ (k + 1) := by
+  classical
+  let no := Pr[fun u => dec u = none | ($ᵗ BitVec 256 : ProbComp (BitVec 256))]
+  let bad := Pr[fun u => ¬ dec u = none ∧ ¬ (∃ v, dec u = some v ∧ ok v = true) |
+    ($ᵗ BitVec 256 : ProbComp (BitVec 256))]
+  have split : no + bad = m := by
+    rw [← hm]
+    unfold no bad
+    rw [probEvent_eq_tsum_ite, probEvent_eq_tsum_ite, probEvent_eq_tsum_ite, ← ENNReal.tsum_add]
+    refine tsum_congr fun u => ?_
+    by_cases h : dec u = none <;> simp [h]
+  have step : no * q + bad ≤ q := by
+    refine (add_le_add le_rfl hq).trans ?_
+    rw [probEvent_not_uniform, mul_comm no, ← mul_add]
+    unfold no
+    rw [add_tsub_cancel_of_le probEvent_le_one, mul_one]
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro i k _ c _
+    rw [pow_zero]
+    exact probEvent_le_one.trans le_self_add
+  | succ fuel ih =>
+    intro i k hb c hc
+    have fresh (u : BitVec 256) (s : ℕ) (hs : i + 1 ≤ s) (hsb : s < bound) :
+        (c.cacheQuery (inp i) u) (inp s) = none := by
+      rw [QueryCache.cacheQuery_of_ne]
+      · exact hc s (by omega) hsb
+      · intro e; have := hi s i hsb (by omega) e; omega
+    rw [search_succ, roRun_bind, roRun_hQuery, ← expectedValue_ite_one, ev_bind,
+      expectedValue_ro_fresh _ _ (hc i le_rfl (by omega))]
+    refine le_trans (ev_split3_le (fun u => dec u = none) (fun u => ∃ v, dec u = some v ∧ ok v = true)
+      (m ^ fuel + q ^ (k + 1)) 0 (m ^ fuel + q ^ k) _ ?_) ?_
+    · intro u
+      dsimp only
+      rw [expectedValue_ite_one]
+      cases e : dec u with
+      | none =>
+        simp only [if_true]
+        exact ih (i + 1) k (by omega) _ (fresh u)
+      | some v =>
+        cases hv : ok v with
+        | true => simp [hv, roRun_pure]
+        | false =>
+          have h : ¬ ∃ v', some v = some v' ∧ ok v' = true := by
+            rintro ⟨x, e, h⟩
+            cases e
+            simp [hv] at h
+          simp only [reduceCtorEq, if_false, hv, Bool.false_eq_true, h]
+          cases k with
+          | zero =>
+            rw [pow_zero]
+            exact probEvent_le_one.trans le_add_self
+          | succ k => exact ih (i + 1) k (by omega) _ (fresh u)
+    · rw [mul_zero, add_zero]
+      change no * _ + bad * _ ≤ _
+      calc
+        _ = (no + bad) * m ^ fuel + (no * q + bad) * q ^ k := by rw [pow_succ]; ring
+        _ ≤ m * m ^ fuel + q * q ^ k := by
+          rw [split]
+          exact add_le_add le_rfl (mul_le_mul' step le_rfl)
+        _ = _ := by rw [pow_succ' m, pow_succ' q]
+
+theorem counter_failure (p : Pos) (sib : Node) (roots : Node × Node)
+    (ch : RCache) (hfresh : ∀ i, i < CR 0 → ch (input p roots i) = none) :
+    Pr[fun x => x.1 = none | roRun (counterM p sib roots) ch] ≤ qE (failFactor 0) := by
+  have ht : sib.toNat % CT 0 < CT 0 := Nat.mod_lt _ (by decide)
+  exact (search_failure (input p roots) (hit 0 (sib.toNat % CT 0)) (HT.validDigits 0)
+    (CR 0) (input_inj p roots) _ _ (pr_miss (by decide) ht) (pr_skip (by decide) ht)
+    (CR 0) 0 SKIP_K (Nat.zero_add _).le ch (fun i _ hi => hfresh i hi)).trans (combined (by decide))
+
+end ShrincsGolfCandidate.Match.Tapered.Contest.Counter
