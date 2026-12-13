@@ -2647,9 +2647,8 @@ theorem shallow_prob (p : Pos) (q t v : ℕ) (ht : t < 38) (hv : v < RING_M) :
   exact (probEvent_or_le _ _ _).trans (add_le_add (wide_prob p q (t+1) t _ _ (by omega) (by omega) hv)
     (wide_prob p q (t+1) t _ _ (by omega) (by omega) (jump_lt ..)))
 
-theorem shallow_le_crec (q t : ℕ) (hq : q ≤ 80) (ht : t < 38) :
-    Q.le (shallowPrice q t) (CrecQ RING_M Q.one q (39-t)) := by
-  refine Q.le_trans (shallow_check q (by omega) t ht) ?_
+theorem bottom_bound (q t : ℕ) (ht : t < 38) :
+    Q.le (bottomTwo q t) (CrecQ RING_M Q.one q (39-t)) := by
   have hp := Q_zero_le_one
   have hz : Q.le Q.zero Q.zero := Q.le_refl _
   have h0 := (CrecQ_bounds RING_M Q.one hp q (37-t)).1
@@ -2670,6 +2669,10 @@ theorem shallow_le_crec (q t : ℕ) (hq : q ≤ 80) (ht : t < 38) :
     show 38-(37-t) = t+1 by omega]
   exact GateC.crecStepQ_mono RING_M Q.one hp q t h1
     (GateC.crecStepQ_mono RING_M Q.one hp q (t+1) hz h0)
+
+theorem shallow_le_crec (q t : ℕ) (hq : q ≤ 80) (ht : t < 38) :
+    Q.le (shallowPrice q t) (CrecQ RING_M Q.one q (39-t)) :=
+  Q.le_trans (shallow_check q (by omega) t ht) (bottom_bound q t ht)
 
 theorem shallow_crec (p : Pos) (q t v : ℕ) (hq : q ≤ 80) (ht : t < 38) (hv : v < RING_M) :
     Pr[fun a => shallow (sampleSet p a) (10+t) v | draws q] ≤

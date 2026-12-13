@@ -660,4 +660,343 @@ theorem cert_probability (p : Pos) (q t v : ℕ) {k : ℕ}
     exact hL.1.get_inj_iff.mp (pays_unique hk hc _ (by omega) (c.get_mem i) (c.get_mem j) hh (hf j))
   exact ⟨⟨f,hi⟩,Finset.mem_univ _,hf⟩
 
+open S2795.Budgets.SignV (qE qE_mono qE_nat qE_mul qE_add qE_one)
+open GateC (Q pPosQ P1Q CrecQ crecStepQ Q_zero_le_one Q_ofNat_nonneg Q_mul_nonneg Q_add_nonneg
+  pPosQ_nonneg P1Q_nonneg CrecQ_bounds)
+
+def regular (z : ℚ) (h : 0 ≤ z) (hu : z ≤ 1/25) : Law where
+  z := z
+  a := z + z^2
+  c := z^2*(1+7/2*z)
+  hz := h
+  ha := by positivity
+  hc := by positivity
+  root := by
+    have hp : 0 ≤ 1/2 - 23/2*z - 7/2*z^2 := by nlinarith
+    linarith only [mul_nonneg (pow_nonneg h 3) hp]
+  left := by
+    have hc : z^2*(1+7/2*z) ≤ 2*z^2 := by
+      rw [mul_comm 2]
+      exact mul_le_mul_of_nonneg_left (by linarith) (sq_nonneg _)
+    have ha : z+z^2 ≤ 2*z := by nlinarith
+    have he : z^2*(1+7/2*z) * ((z+z^2)*(z+(z+z^2))) ≤ (2*z^2) * (2*z * (3*z)) :=
+      mul_le_mul hc (mul_le_mul ha (by linarith) (by positivity) (by positivity)) (by positivity)
+        (by positivity)
+    linarith only [he,mul_nonneg (pow_nonneg h 3) (show 0 ≤ 1-12*z by linarith),
+      show 0 ≤ z^4*(1+7/2*z) by positivity]
+  right := by
+    have hp : z + z^2 ≤ 2*z := by nlinarith
+    have hc : z^2*(1+7/2*z) ≤ 2*z^2 := by
+      rw [mul_comm 2]
+      exact mul_le_mul_of_nonneg_left (by linarith) (sq_nonneg _)
+    have he : (z+z^2) * ((z+z^2)*(z+(z+z^2))) ≤ (2*z) * (2*z * (3*z)) :=
+      mul_le_mul hp (mul_le_mul hp (by linarith) (by positivity) (by positivity))
+        (by positivity) (by positivity)
+    linarith only [he,mul_le_mul_of_nonneg_left hc h,
+      mul_nonneg (sq_nonneg z) (show 0 ≤ 1-14*z by linarith),
+      pow_nonneg h 3,pow_nonneg h 4]
+
+def tilted : Law where
+  z := 9/40
+  a := 31/100
+  c := 107/500
+  hz := by norm_num
+  ha := by norm_num
+  hc := by norm_num
+  root := by norm_num
+  left := by norm_num
+  right := by norm_num
+
+def marginal (t : ℕ) := vC (pPosQ RING_M t)
+
+theorem marginal_nn (t : ℕ) : 0 ≤ marginal t := vC_nn (pPosQ_nonneg ..)
+
+theorem marginal_step_rat {t u : ℕ} (ht : t ≤ u) (hu : u ≤ 39) :
+    marginal u ≤ marginal t := by
+  induction u,ht using Nat.le_induction with
+  | base => exact le_rfl
+  | succ u _ ih => exact le_trans (vc_mono (marginal_step u hu)) (ih (by omega))
+
+theorem marginal_zero : marginal 0 = 1/2048 := by
+  change ((1 : ℤ) : ℚ) / ((2048 : ℕ) : ℚ) = 1/2048
+  norm_num
+
+theorem load_le {q t : ℕ} (hq : q ≤ 80) (ht : t ≤ 39) :
+    (q : ℚ) * marginal t ≤ 1/25 := by
+  have h := mul_le_mul (by exact_mod_cast hq : (q : ℚ) ≤ 80)
+    (marginal_step_rat (Nat.zero_le _) ht) (marginal_nn _) (by norm_num)
+  rw [marginal_zero] at h
+  linarith
+
+def discount (q : ℕ) : ℚ := ((q-1 : ℕ) : ℚ) / (q : ℚ)
+def tiltRatio (q t : ℕ) : ℚ := ((q : ℚ)*marginal t) / tilted.z
+def tailFactor (q t : ℕ) := (discount q / 2) * tiltRatio q t ^ 11
+
+theorem disc_nn (q : ℕ) : 0 ≤ discount q := by unfold discount; positivity
+
+theorem ratio_nn (q t : ℕ) : 0 ≤ tiltRatio q t :=
+  div_nonneg (mul_nonneg (Nat.cast_nonneg _) (marginal_nn t)) tilted.hz
+
+theorem tail_nn (q t : ℕ) : 0 ≤ tailFactor q t :=
+  mul_nonneg (div_nonneg (disc_nn _) (by norm_num)) (pow_nonneg (ratio_nn ..) _)
+
+theorem desc_count {q n m : ℕ} (hm : m ≤ n) {b : ℚ}
+    (hs : (q.descFactorial m : ℚ) ≤ b * q^m) :
+    (q.descFactorial n : ℚ) ≤ b * q^n := by
+  induction n,hm using Nat.le_induction with
+  | base => exact hs
+  | succ n _ ih =>
+    rw [Nat.descFactorial_succ,Nat.cast_mul,pow_succ',mul_left_comm b]
+    exact mul_le_mul (Nat.cast_le.mpr (Nat.sub_le q n)) ih (Nat.cast_nonneg _) (Nat.cast_nonneg _)
+
+theorem desc2 {q n : ℕ} (hq : 0 < q) (hn : 2 ≤ n) :
+    (q.descFactorial n : ℚ) ≤ discount q * (q : ℚ)^n := by
+  apply desc_count hn
+  rw [Nat.descFactorial_succ,Nat.descFactorial_succ,Nat.descFactorial_zero,Nat.sub_zero,
+    mul_one,Nat.cast_mul,discount,sq,← mul_assoc,div_mul_cancel₀ _ (by exact_mod_cast hq.ne')]
+
+theorem desc11_check : ∀ q < 81, 2*q*q.descFactorial 11 ≤ (q-1)*q^11 := by decide +kernel
+
+theorem desc11 {q n : ℕ} (hq : 0 < q) (hQ : q ≤ 80) (hn : 11 ≤ n) :
+    (q.descFactorial n : ℚ) ≤ discount q / 2 * (q : ℚ)^n := by
+  apply desc_count hn
+  rw [discount,div_mul_eq_mul_div,le_div_iff₀ (by norm_num),div_mul_eq_mul_div,le_div_iff₀ (by positivity)]
+  have h : 2*(q : ℚ)*(q.descFactorial 11 : ℚ) ≤ ((q-1 : ℕ) : ℚ)*q^11 := by
+    exact_mod_cast desc11_check q (by omega)
+  linarith
+
+theorem ordinary_price {q n t : ℕ} (hq : 0 < q) (hn : 2 ≤ n) :
+    (q.descFactorial n : ℚ) * marginal t ^ n ≤ discount q * ((q : ℚ) * marginal t)^n := by
+  rw [mul_pow,← mul_assoc]
+  exact mul_le_mul_of_nonneg_right (desc2 hq hn) (pow_nonneg (marginal_nn t) _)
+
+theorem long_price {q n t : ℕ} (hq : 0 < q) (hQ : q ≤ 80) (ht : t ≤ 39) (hn : 11 ≤ n) :
+    (q.descFactorial n : ℚ) * marginal t ^ n ≤ tailFactor q t * tilted.z^n := by
+  have hz : (0 : ℚ) < tilted.z := by change 0 < (9/40 : ℚ); norm_num
+  have hr : tiltRatio q t ≤ 1 := (div_le_one hz).mpr
+    ((load_le hQ ht).trans (by change (1/25 : ℚ) ≤ 9/40;norm_num))
+  have he : tiltRatio q t * tilted.z = (q : ℚ)*marginal t := div_mul_cancel₀ _ hz.ne'
+  calc
+    _ ≤ (discount q / 2 * (q : ℚ)^n) * marginal t ^ n :=
+      mul_le_mul_of_nonneg_right (desc11 hq hQ hn) (pow_nonneg (marginal_nn t) _)
+    _ = (discount q / 2 * tiltRatio q t ^ n) * tilted.z^n := by
+      rw [mul_assoc,← mul_pow,← he,mul_pow,mul_assoc]
+    _ ≤ _ := mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (pow_le_pow_of_le_one (ratio_nn q t) hr hn)
+        (div_nonneg (disc_nn q) (by norm_num))) (pow_nonneg hz.le _)
+
+theorem qpow {a : ℚ} (ha : 0 ≤ a) (n : ℕ) : qE (a^n) = (qE a)^n := by
+  induction n with
+  | zero => rw [pow_zero,pow_zero,qE_one]
+  | succ n ih => rw [pow_succ',pow_succ',qE_mul ha,ih]
+
+theorem series_nn (z : ℚ) (hz : 0 ≤ z) (cs : List Cert) : 0 ≤ series z cs := by
+  induction cs with
+  | nil => simp [series]
+  | cons c cs ih =>
+    simp only [series,List.map_cons,List.sum_cons] at *
+    exact add_nonneg (pow_nonneg hz _) ih
+
+theorem cert_union (p : Pos) (q t v k : ℕ) (cs : List Cert) (m : ℕ) (w : Law)
+    (b : ℚ) (hb : 0 ≤ b) (ht : t+k ≤ 39) (hk : k ≤ 10)
+    (hh : ∀ c ∈ cs, c ∈ trees k 0 [true])
+    (hp : ∀ n ≥ m, (q.descFactorial n : ℚ) * marginal t ^ n ≤ b * w.z ^ n) :
+    Pr[fun a => ∃ c ∈ cs, m ≤ c.length ∧ occurs (sampleSet p a) (10+t) v c | draws q] ≤
+      qE (b * series w.z cs) := by
+  induction cs with
+  | nil => simp
+  | cons c cs ih =>
+    have hr := ih fun e he => hh _ (List.mem_cons_of_mem _ he)
+    have hd : Pr[fun a => m ≤ c.length ∧ occurs (sampleSet p a) (10+t) v c | draws q] ≤
+        qE (b * w.z^c.length) := by
+      by_cases h : m ≤ c.length
+      · simp only [h,true_and]
+        have hq := qE_mono (hp c.length h)
+        rw [qE_mul (Nat.cast_nonneg _) _,qE_nat,qpow (marginal_nn _)] at hq
+        exact (cert_probability p q t v ht hk (hh c List.mem_cons_self)).trans hq
+      · simp [h]
+    have he : series w.z (c :: cs) = w.z^c.length + series w.z cs := by simp [series]
+    rw [he,mul_add,qE_add (mul_nonneg hb (pow_nonneg w.hz _)) (mul_nonneg hb (series_nn _ w.hz cs))]
+    refine le_trans ?_ ((probEvent_or_le _ _ _).trans (add_le_add hd hr))
+    refine probEvent_mono fun a _ hx => ?_
+    obtain ⟨u,hu,hu'⟩ := hx
+    rcases List.mem_cons.mp hu with rfl | he
+    · exact Or.inl hu'
+    · exact Or.inr ⟨u,he,hu'⟩
+
+theorem node_probability (p : Pos) (q t v k m : ℕ) (w : Law)
+    (b : ℚ) (hb : 0 ≤ b) (ht : t+k ≤ 39) (hk : k ≤ 10)
+    (hp : ∀ n ≥ m, (q.descFactorial n : ℚ) * marginal t ^ n ≤ b * w.z ^ n) :
+    Pr[fun a => ∃ c ∈ trees k 0 [true], m ≤ c.length ∧
+      occurs (sampleSet p a) (10+t) v c | draws q] ≤ qE (b * w.c) :=
+  (cert_union p q t v k _ m w b hb ht hk (fun _ h => h) hp).trans
+    (qE_mono (mul_le_mul_of_nonneg_left (node_le w k) hb))
+
+def primary (q t : ℕ) :=
+  discount q * (((q : ℚ)*marginal t)^2 * (1+7/2*((q : ℚ)*marginal t)))
+
+def tailPrice (q t : ℕ) := tailFactor q t * tilted.c
+
+theorem primary_nn (q t : ℕ) : 0 ≤ primary q t := by
+  have := marginal_nn t
+  exact mul_nonneg (disc_nn _) (by positivity)
+
+theorem tail_price_nn (q t : ℕ) : 0 ≤ tailPrice q t := mul_nonneg (tail_nn ..) tilted.hc
+
+theorem single_ready (hv : v < RING_M) (k : ℕ) :
+    ready S k l v 0 [true] ↔ recover S k l v := by simp [ready,center_zero hv]
+
+theorem short_prob (p : Pos) (q t v k : ℕ) (hq : 0 < q) (hQ : q ≤ 80)
+    (ht : t+k ≤ 39) (hv : v < RING_M) (hk : k ≤ 10) :
+    Pr[fun a => recover (sampleSet p a) k (10+t) v | draws q] ≤ qE (primary q t) := by
+  let w := regular ((q : ℚ)*marginal t) (mul_nonneg (Nat.cast_nonneg _) (marginal_nn _))
+    (load_le hQ (by omega))
+  have hp := node_probability p q t v k 2 w (discount q) (disc_nn q) ht hk
+    (fun n hn => ordinary_price hq hn)
+  refine le_trans ?_ hp
+  refine probEvent_mono fun a _ ha => ?_
+  obtain ⟨c,hc,ho,h,_⟩ := actual_tree _ k (10+t) v 0 [true] ((single_ready hv k).mpr ha)
+  exact ⟨c,hc,h (by decide),ho⟩
+
+def deep (S : Set Route) (l v : ℕ) :=
+  recover S 10 l v ∧ ¬ recover S 9 l v
+
+theorem deep_prob (p : Pos) (q t v : ℕ) (hq : 0 < q) (hQ : q ≤ 80)
+    (ht : t ≤ 29) (hv : v < RING_M) :
+    Pr[fun a => deep (sampleSet p a) (10+t) v | draws q] ≤ qE (tailPrice q t) := by
+  have hp := node_probability p q t v 10 11 tilted (tailFactor q t) (tail_nn ..)
+    (by omega) le_rfl (fun n hn => long_price hq hQ (by omega) hn)
+  refine le_trans ?_ hp
+  refine probEvent_mono fun a _ ha => ?_
+  obtain ⟨c,hc,ho,_,h⟩ := actual_tree _ 10 (10+t) v 0 [true] ((single_ready hv 10).mpr ha.1)
+  exact ⟨c,hc,h (by decide) (fun h' => ha.2 ((single_ready hv 9).mp h')),ho⟩
+
+theorem deep_or_short {t : ℕ} (ht : t ≤ 39) (he : extra S (10+t) v) :
+    recover S (min (39-t) 9) (10+t) v ∨
+    ∃ u : Fin 30, t ≤ u.val ∧ ∃ y : Fin RING_M, deep S (10+u.val) y.val := by
+  generalize hk : 39-t = k
+  induction k generalizing t v with
+  | zero =>
+    have h : t = 39 := by omega
+    subst t
+    exact (no_extra_49 S _ he).elim
+  | succ k ih =>
+    have hv := known_lt he.1
+    obtain ⟨hx,hy⟩ := extra_sources (by omega : 10 ≤ 10+t) (by omega) he
+    by_cases hb : ∃ u : Fin 30, t ≤ u.val ∧ ∃ y : Fin RING_M, deep S (10+u.val) y.val
+    · exact Or.inr hb
+    have hc (x : ℕ) (h : extra S (10+t+1) x) : recover S (min k 9) (10+t+1) x := by
+      rw [Nat.add_assoc] at h ⊢
+      refine (ih (by omega) h (by omega)).resolve_right ?_
+      rintro ⟨u,hu,hy⟩
+      exact hb ⟨u,by omega,hy⟩
+    have hr : recover S (min k 9+1) (10+t) v := by
+      rw [recover]
+      exact ⟨hx.imp_right (hc _),hy.imp_right (hc _)⟩
+    apply Or.inl
+    by_cases hh : k < 9
+    · rwa [show min (k+1) 9 = min k 9+1 by omega]
+    rw [show min k 9 = 9 by omega] at hr
+    rw [show min (k+1) 9 = 9 by omega]
+    by_contra hn
+    exact hb ⟨⟨t,by omega⟩,le_rfl,⟨v,hv⟩,hr,hn⟩
+
+theorem tail_le {q t u : ℕ} (ht : t ≤ u) (hu : u ≤ 39) : tailPrice q u ≤ tailPrice q t := by
+  unfold tailPrice tailFactor
+  apply mul_le_mul_of_nonneg_right _ tilted.hc
+  apply mul_le_mul_of_nonneg_left _ (div_nonneg (disc_nn _) (by norm_num))
+  refine pow_le_pow_left₀ (ratio_nn q u) ?_ 11
+  exact div_le_div_of_nonneg_right
+    (mul_le_mul_of_nonneg_left (marginal_step_rat ht hu) (Nat.cast_nonneg _)) tilted.hz
+
+def fullPrice (q t : ℕ) : ℚ := primary q t + 66090 * tailPrice q t
+
+/-- A deep witness is charged to the first ten-level subtree from the
+bottom. The union ranges over 30 possible rows and 2203 ring positions. -/
+theorem full_prob (p : Pos) (q t v : ℕ) (hq : 0 < q) (hQ : q ≤ 80)
+    (ht : t < 39) (hv : v < RING_M) :
+    Pr[fun a => extra (sampleSet p a) (10+t) v | draws q] ≤ qE (fullPrice q t) := by
+  let D := fun u : Fin 30 × Fin RING_M => fun a : Donors q =>
+    t ≤ u.1.val ∧ deep (sampleSet p a) (10+u.1.val) u.2.val
+  have hd (u : Fin 30 × Fin RING_M) (_ : u ∈ Finset.univ) :
+      Pr[D u | draws q] ≤ qE (tailPrice q t) := by
+    by_cases hu : t ≤ u.1.val
+    · simp only [D,hu,true_and]
+      exact (deep_prob p q u.1.val u.2.val hq hQ (by omega) u.2.isLt).trans
+        (qE_mono (tail_le hu (by omega)))
+    · simp [D,hu]
+  have h := donors_union _ _ _ hd
+  have hn : Fintype.card (Fin 30 × Fin RING_M) = 66090 := by
+    rw [Fintype.card_prod,Fintype.card_fin,Fintype.card_fin]
+    rfl
+  rw [Finset.card_univ,hn,Nat.cast_ofNat] at h
+  have hc : qE 66090 = 66090 := by simpa using qE_nat 66090
+  rw [fullPrice,qE_add (primary_nn ..) (mul_nonneg (by norm_num) (tail_price_nn ..)),
+    qE_mul (by norm_num : (0 : ℚ) ≤ 66090),hc]
+  refine le_trans ?_ ((probEvent_or_le _ _ _).trans (add_le_add
+    (short_prob p q t v (min (39-t) 9) hq hQ (by omega) hv (by omega)) h))
+  refine probEvent_mono fun a _ he => ?_
+  rcases deep_or_short ht.le he with ha | ⟨u,hu,y,hy⟩
+  · exact Or.inl ha
+  · exact Or.inr ⟨(u,y),Finset.mem_univ _,hu,hy⟩
+
+theorem fullQ_price (q t : ℕ) (hq : 1 ≤ q) : vC (fullQ q t) = fullPrice q t := by
+  have hm (x y : Q) : vC (Q.mul x y) = vC x * vC y := by
+    simp only [vC,Q.mul,Int.cast_mul,Nat.cast_mul,div_mul_div_comm]
+  have ha (x y : Q) : vC (Q.add x y) = vC x + vC y := by
+    simp only [vC,Q.add,Int.cast_add,Int.cast_mul,Int.cast_natCast,Nat.cast_mul]
+    rw [div_add_div _ _ (by exact_mod_cast x.den_pos.ne') (by exact_mod_cast y.den_pos.ne')]
+    ring
+  have hv (x : Q) : vC (pow11 x) = vC x ^ 11 := by
+    simp only [pow11,Q.sq,hm]
+    ring
+  have hd : vC (Q.mkQ ((q-1 : ℕ) : ℤ) (max 1 q) (by omega)) = discount q := by
+    simp only [vC,discount,Q.mkQ,max_eq_right hq,Int.cast_natCast]
+  have hz : vC (Q.mul (Q.ofNat q) (pPosQ GateC.champM t)) = (q : ℚ)*marginal t := by
+    rw [hm]
+    have he : vC (Q.ofNat q) = q := by simp [vC,Q.ofNat]
+    rw [he]
+    rfl
+  have ht : vC (Q.mkQ (66090*107) 1000) = 66090*107/1000 := by norm_num [vC,Q.mkQ]
+  have h1 : vC Q.one = 1 := by norm_num [vC,Q.one,Q.ofNat]
+  have h2 : vC (Q.mkQ 7 2) = 7/2 := by norm_num [vC,Q.mkQ]
+  have h3 : vC (Q.mkQ 40 9) = 40/9 := by norm_num [vC,Q.mkQ]
+  have h4 : vC (Q.ofNat q) = q := by simp [vC,Q.ofNat]
+  simp only [fullQ,hm,hd,ha,Q.sq,h1,h2,h3,ht,hv,h4,fullPrice,primary,tailPrice,tailFactor,
+    tilted,tiltRatio]
+  rw [hm,h4] at hz
+  simp only [hz]
+  ring
+
+/-- A fixed off-path vertex under the genuine rank sampler, including
+reconstruction from lower rows at endpoint probability one. -/
+theorem crec_sampled (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
+    (ht : t < 39) (hv : v < RING_M) :
+    Pr[fun a => extra (sampleSet p a) (10+t) v | draws q] ≤
+      qE (vC (CrecQ RING_M Q.one q (39-t))) := by
+  by_cases h : q = 1
+  · subst q
+    exact single_crec p t v ht
+  by_cases hh : q = 2
+  · subst q
+    exact two_extra_prob p t v ht hv
+  by_cases h3 : q = 3
+  · subst q
+    exact three_extra_prob p t v ht hv
+  by_cases he : t = 38
+  · subst t
+    exact last_crec p q v (by omega) hv
+  have hs := full_prob p q t v hq hQ ht hv
+  rw [← fullQ_price q t hq] at hs
+  exact hs.trans (qE_mono (vc_mono (Q.le_trans
+    (full_check q (by omega) (by omega) t (by omega)) (bottom_bound q t (by omega)))))
+
+theorem cascade_all (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
+    (ht : t < 39) (hv : v < RING_M) :
+    Pr[fun a => extra (histAt (List.ofFn fun i => (p,a i)) p) (10+t) v | draws q] ≤
+      qE (vC (Q.mul (GateC.cascade q) (P1Q RING_M Q.one q t))) := by
+  simp only [sample_history]
+  exact (crec_sampled p q t v hq hQ ht hv).trans
+    (qE_mono (vc_mono (GateC.cascade_le q t hq hQ ht)))
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
