@@ -1,3 +1,5 @@
+import Mathlib.Analysis.Complex.ExponentialBounds
+import ShrincsGolfCandidate.Match.Tapered.UnsentBud60Sheet
 import ShrincsGolfCandidate.Match.Tapered.SkelSign
 import ShrincsGolfCandidate.Match.CostSearch
 
@@ -224,5 +226,208 @@ theorem completeness_of_retries (sk : SecretKey)
   exact e
 
 end Budget
+
+namespace Scan
+open OracleSpec OracleComp.EvalDist
+open scoped ENNReal
+
+def usable (t : Pos → Carry) (b3 : List Nat) (b2 : List (Nat × Nat)) (a : Answer) : Bool :=
+  match decodeHMsgTarget t a with
+  | none => false
+  | some d =>
+    let i := HT.leaf d.1 3
+    let j := HT.leaf d.1 2
+    !(b3.contains i || b2.contains (i,j))
+
+/-- For the lower bound, discard the entire top branch of a bad
+layer-two subtree. The signer itself only discards the failed subtree. -/
+def branches (b3 : List Nat) (b2 : List (Nat × Nat)) :=
+  Finset.range (N 3) \ (b3 ++ b2.map Prod.fst).toFinset
+
+theorem count_branches (b3 : List Nat) (b2 : List (Nat × Nat))
+    (hb : b3.length + b2.length ≤ 25) : 387 ≤ (branches b3 b2).card := by
+  have h := Finset.le_card_sdiff (b3 ++ b2.map Prod.fst).toFinset (Finset.range (N 3))
+  have hc := List.toFinset_card_le (b3 ++ b2.map Prod.fst)
+  rw [List.length_append,List.length_map] at hc
+  refine le_trans ?_ h
+  rw [Finset.card_range,show N 3 = 412 from rfl]
+  exact le_trans (by decide : 387 ≤ 412 - 25) (Nat.sub_le_sub_left (hc.trans hb) _)
+
+def place (i : Nat) (j : Fin (HT.span 3)) : Pos :=
+  ⟨(i * HT.span 3 + j.val) % positions,Nat.mod_lt _ (by decide)⟩
+
+theorem place_eq (i : Nat) (j : Fin (HT.span 3)) (hi : i < N 3) :
+    (place i j).val = i * HT.span 3 + j.val ∧ HT.leaf (place i j) 3 = i := by
+  have e : (place i j).val = i * HT.span 3 + j.val := by
+    refine Nat.mod_eq_of_lt ?_
+    have h := j.isLt
+    change j.val < 260046848 at h
+    change i < 412 at hi
+    change i * 260046848 + j.val < 107139301376
+    omega
+  refine ⟨e,?_⟩
+  rw [HT.leaf,e,Nat.mul_comm,Nat.mul_add_div (by decide : 0 < HT.span 3),
+    Nat.div_eq_of_lt j.isLt,Nat.add_zero,Nat.mod_eq_of_lt hi]
+
+abbrev Rest := Fin (HT.span 3) × Fin routes × Fin copies
+
+def marked (t : Pos → Carry) (x : Nat × Rest) : Answer :=
+  targetAnswer t ((place x.1 x.2.1,x.2.2.1),x.2.2.2)
+
+attribute [local irreducible] marked place decodeHMsgTarget usable targetAnswer
+
+theorem marked_count (t : Pos → Carry) (b3 : List Nat) (b2 : List (Nat × Nat)) :
+    (branches b3 b2).card * Fintype.card Rest ≤
+      (Finset.univ.filter (fun a : Answer => usable t b3 b2 a)).card := by
+  rw [← Finset.card_univ, ← Finset.card_product]
+  apply Finset.card_le_card_of_injOn (marked t)
+  · rintro ⟨i,j,r,k⟩ hx
+    have hi := (Finset.mem_product.mp hx).1
+    obtain ⟨h,hd⟩ := Finset.mem_sdiff.mp hi
+    have e := (place_eq i j (Finset.mem_range.mp h)).2
+    have hm : decodeHMsgTarget t (marked t (i,j,r,k)) = some (place i j,r) :=
+      (target_spec _ _ _).mpr ⟨k,by rw [marked,targetAnswer]⟩
+    have h3 : i ∉ b3 := fun hh => hd (List.mem_toFinset.mpr (List.mem_append_left _ hh))
+    have h2 : (i,HT.leaf (place i j) 2) ∉ b2 :=
+      fun hh => hd (List.mem_toFinset.mpr (List.mem_append_right _
+        (List.mem_map.mpr ⟨_,hh,rfl⟩)))
+    refine Finset.mem_filter.mpr ⟨Finset.mem_univ _,?_⟩
+    rw [usable,hm]
+    dsimp only
+    simp [e,h3,h2]
+  · rintro ⟨i,j,r,k⟩ hx ⟨i',j',r',k'⟩ hy eq
+    have h := Finset.mem_range.mp (Finset.mem_sdiff.mp (Finset.mem_product.mp hx).1).1
+    have h' := Finset.mem_range.mp (Finset.mem_sdiff.mp (Finset.mem_product.mp hy).1).1
+    unfold marked at eq
+    obtain ⟨epr,ek⟩ := Prod.mk.inj ((target_bijection t).1 _ _ eq)
+    obtain ⟨ep,er⟩ := Prod.mk.inj epr
+    obtain ⟨ev,ei⟩ := place_eq i j h
+    obtain ⟨ev',ei'⟩ := place_eq i' j' h'
+    rw [ep,ei'] at ei
+    subst i'
+    rw [ep,ev'] at ev
+    have ej : j = j' := Fin.ext (Nat.add_left_cancel ev.symm)
+    dsimp only at er ek
+    rw [ej, er, ek]
+
+theorem marked_rate (t : Pos → Carry) (b3 : List Nat) (b2 : List (Nat × Nat))
+    (hb : b3.length + b2.length ≤ 25) :
+    15 * 2^256 ≤ 16 * (HMSG_T + 1) *
+      (Finset.univ.filter (fun a : Answer => usable t b3 b2 a)).card := by
+  refine le_trans ?_ (Nat.mul_le_mul_left _ ((Nat.mul_le_mul_right _ (count_branches _ _ hb)).trans
+    (marked_count t b3 b2)))
+  simp only [Rest,Fintype.card_prod,Fintype.card_fin]
+  decide +kernel
+
+theorem usable_probability (t : Pos → Carry) (b3 : List Nat) (b2 : List (Nat × Nat))
+    (hb : b3.length + b2.length ≤ 25) :
+    (15:ENNReal) / ((16 * (HMSG_T + 1) : Nat) : ENNReal) ≤
+      Pr[fun a => usable t b3 b2 a | $ᵗ Answer] := by
+  rw [probEvent_uniformSample,Fintype.card_bitVec]
+  have hn : ((16 * (HMSG_T+1) : Nat) : ENNReal) ≠ 0 := Nat.cast_ne_zero.mpr (by decide)
+  have hd : ((2^256 : Nat) : ENNReal) ≠ 0 := Nat.cast_ne_zero.mpr (by decide)
+  rw [ENNReal.div_le_iff hn (ENNReal.natCast_ne_top _),mul_comm, div_eq_mul_inv, ← mul_assoc,
+    ← div_eq_mul_inv,ENNReal.le_div_iff_mul_le (Or.inl hd) (Or.inl (ENNReal.natCast_ne_top _)),
+    ← Nat.cast_mul]
+  exact_mod_cast marked_rate t b3 b2 hb
+end Scan
+
+namespace Scan
+open scoped ENNReal
+noncomputable def rate : ℝ := 15 / (16 * (HMSG_T + 1 : ℕ) : ℕ)
+
+theorem rate_range : 0 < rate ∧ rate < 1 := by norm_num [rate,HMSG_T]
+
+set_option exponentiation.threshold 1024 in
+/-- The numerical tail for all misses. This is a geometric bound,
+separate from the probability of exhausting the retry allowance. -/
+theorem miss_power : (1 - rate) ^ (2 ^ CAP_POW) ≤ 1 / 2 ^ 584 := by
+  have hcount : (408 : ℝ) ≤ ↑(2 ^ CAP_POW : ℕ) * rate := by
+    rw [rate,← mul_div_assoc, le_div_iff₀ (by positivity)]
+    exact_mod_cast completeness_fuel_certified.2.1
+  have hbase : 1 - rate ≤ Real.exp (-rate) := by
+    rw [sub_eq_add_neg,add_comm]
+    exact Real.add_one_le_exp _
+  have hscale : (2 : ℝ)^584 ≤ Real.exp 408 := by
+    have h : (2:ℝ)^584 * 10^408 ≤ 27^408 := by
+      exact_mod_cast completeness_fuel_certified.2.2.1
+    have h' : (2:ℝ)^584 ≤ (27/10:ℝ)^408 := by
+      rw [div_pow, le_div_iff₀ (by positivity)]
+      exact h
+    refine h'.trans ((pow_le_pow_left₀ (by norm_num)
+      (show (27:ℝ) / 10 ≤ Real.exp 1 by linarith [Real.exp_one_gt_d9]) 408).trans ?_)
+    rw [← Real.exp_nat_mul]
+    norm_num
+  refine (pow_le_pow_left₀ (sub_nonneg.mpr rate_range.2.le) hbase _).trans ?_
+  rw [← Real.exp_nat_mul,mul_neg,Real.exp_neg,← one_div]
+  exact one_div_le_one_div_of_le (by positivity) (hscale.trans (Real.exp_le_exp.mpr hcount))
+
+end Scan
+
+namespace Scan
+open OracleSpec OracleComp.EvalDist
+open ShrincsGolfCandidate.S2795.Budgets (tableDraw tableSampler ratio_fun_forall)
+open scoped ENNReal
+
+theorem miss_probability (t : Pos → Carry) (b3 : List Nat) (b2 : List (Nat × Nat))
+    (hb : b3.length + b2.length ≤ 25) :
+    Pr[fun u => ¬ usable t b3 b2 u = true | $ᵗ Answer] ≤ ENNReal.ofReal (1 - rate) := by
+  have hs := probEvent_compl ($ᵗ Answer : ProbComp Answer) (fun u => usable t b3 b2 u = true)
+  have ha := usable_probability t b3 b2 hb
+  have hr : ENNReal.ofReal rate ≤ Pr[fun u => usable t b3 b2 u | $ᵗ Answer] := by
+    rw [rate, ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_natCast,
+      ENNReal.ofReal_ofNat]
+    exact ha
+  have hf : Pr[⊥ | ($ᵗ Answer : ProbComp Answer)] = 0 := by simp
+  rw [hf,tsub_zero] at hs
+  rw [ENNReal.ofReal_sub _ rate_range.1.le, ENNReal.ofReal_one,
+    ENNReal.le_sub_iff_add_le_left ENNReal.ofReal_ne_top (by
+      rw [← ENNReal.ofReal_one]; exact ENNReal.ofReal_le_ofReal rate_range.2.le)]
+  exact (add_le_add hr le_rfl).trans hs.le
+
+def scanQuery (m : Message) (r : Salt) (i : Trial) := asQuery (msgBlock (trialNonce r i) m)
+
+private theorem block_inj {a b : Block} (e : asQuery a = asQuery b) : a = b := by
+  have h := congrArg (fun q : ShrincsGolf.Query => q.2.toNat) e
+  exact BitVec.eq_of_toNat_eq h
+
+theorem scan_inj (m : Message) (r : Salt) : Function.Injective (scanQuery m r) := by
+  intro i j e
+  apply trialNonce_inj r
+  unfold scanQuery at e
+  exact (msgBlock_inj (block_inj e)).1
+
+theorem all_bad_table (D : Finset Query) (s : Finset D)
+    (P : Answer → Prop) [DecidablePred P] :
+    Pr[fun g => ∀ i ∈ s, P (g i) | tableDraw D] =
+      Pr[P | $ᵗ Answer] ^ s.card := by
+  classical
+  let _ : SampleableType (D → BitVec 256) := tableSampler D
+  unfold tableDraw
+  rw [probEvent_uniformSample,probEvent_uniformSample,Fintype.card_bitVec,
+    Nat.cast_pow,Nat.cast_ofNat,← Fintype.card_subtype,← Fintype.card_subtype]
+  exact ratio_fun_forall _ _
+
+theorem miss_table (m : Message) (r : Salt) (t : Pos → Carry)
+    (b3 : List Nat) (b2 : List (Nat × Nat)) (hb : b3.length + b2.length ≤ 25)
+    (D : Finset Query) (hd : ∀ i, scanQuery m r i ∈ D) :
+    Pr[fun g => ∀ i, ¬ usable t b3 b2 (g ⟨scanQuery m r i,hd i⟩) = true | tableDraw D] ≤
+      ENNReal.ofReal (1 / 2 ^ 584) := by
+  classical
+  let f : Trial → D := fun i => ⟨scanQuery m r i,hd i⟩
+  have hf : Function.Injective f := fun _ _ h => scan_inj m r (congrArg Subtype.val h)
+  let s := Finset.univ.image f
+  have hs : s.card = 2 ^ CAP_POW := by
+    unfold s
+    rw [Finset.card_image_of_injective _ hf, Finset.card_univ,Fintype.card_fin]
+  refine le_trans ?_ ((all_bad_table D s (fun u => ¬ usable t b3 b2 u = true)).le.trans ?_)
+  · refine probEvent_mono fun g _ h i hi => ?_
+    obtain ⟨j,_,rfl⟩ := Finset.mem_image.mp hi
+    exact h j
+  · rw [hs]
+    refine (pow_le_pow_left₀ (by exact bot_le) (miss_probability _ _ _ hb) _).trans ?_
+    rw [← ENNReal.ofReal_pow (sub_nonneg.mpr rate_range.2.le)]
+    exact ENNReal.ofReal_le_ofReal miss_power
+end Scan
 
 end ShrincsGolfCandidate.Match.Tapered.Contest
