@@ -579,3 +579,438 @@ theorem cap2_6 : ShrincsGolfCandidate.Match.Num.check
 
 
 end ShrincsGolfCandidate.Match.Tapered.Cost
+
+/-! The checked cells certify the full moment tables and every shape rule. -/
+namespace ShrincsGolfCandidate.Match.Tapered.Cost
+open ShrincsGolfCandidate.Match ShrincsGolfCandidate.Match.Cost
+
+private theorem checkedRow {z : ℝ} {zn : ℕ} {F : ℕ → List ℕ}
+    {b i j C m k : ℕ} {vs : List ℕ} (hz : 1 ≤ z) (hzn : z * S ≤ zn)
+    (hl : Tb (F i)) (hr : Tb (F j)) (hF : F k = full 200 vs)
+    (hc : lev zn b C (F i) (F j) vs = true) (hm : m < (F k).length) :
+    Tb (F k) ∧ Ok z F (b, i, j, C, m, k) := by
+  obtain ⟨hlen, hmon, hzero, hbound⟩ := full_ok hz hzn hl.1 hr.1 hl.2 hr.2 hc
+  rw [← hF] at hmon hzero hbound
+  exact ⟨⟨hmon, hzero⟩, hlen, hm, hbound⟩
+
+def F : ℕ → List ℕ
+  | 0 => t0
+  | 1 => full 200 v1
+  | 2 => full 200 v2
+  | 3 => full 200 v3
+  | 4 => full 200 v4
+  | 5 => full 200 v5
+  | 6 => full 200 v6
+  | 7 => full 200 v7
+  | 8 => full 200 v8
+  | 9 => full 200 v9
+  | 10 => full 200 v10
+  | 11 => full 200 v11
+  | 12 => full 200 v12
+  | 13 => full 200 v13
+  | 14 => full 200 v14
+  | 15 => full 200 v15
+  | 16 => full 200 v16
+  | 17 => full 200 v17
+  | 18 => full 200 v18
+  | 19 => full 200 v19
+  | 20 => full 200 v20
+  | 21 => full 200 v21
+  | 22 => full 200 v22
+  | 23 => full 200 v23
+  | 24 => full 200 v24
+  | 25 => full 200 v25
+  | 26 => full 200 v26
+  | 27 => full 200 v27
+  | 28 => full 200 v28
+  | 29 => full 200 v29
+  | 30 => full 200 v30
+  | 31 => full 200 v31
+  | 32 => full 200 v32
+  | 33 => full 200 v33
+  | 34 => full 200 v34
+  | 35 => full 200 v35
+  | 36 => full 200 v36
+  | 37 => full 200 v37
+  | 38 => full 200 v38
+  | 39 => full 200 v39
+  | 40 => full 200 v40
+  | 41 => full 200 v41
+  | 42 => full 200 v42
+  | 43 => full 200 v43
+  | 44 => full 200 v44
+  | 45 => full 200 v45
+  | 46 => full 200 v46
+  | _ => []
+
+section
+variable {z : ℝ} (hz : 1 ≤ z) (hzn : z * S ≤ (18446798701602677395 : ℕ))
+include hz hzn
+
+private theorem row1 : Tb (F 1) ∧ Ok z F (0, 0, 0, 11, 92, 1) :=
+  checkedRow hz hzn t0_tb t0_tb rfl c1 (by decide +kernel)
+private theorem row2 : Tb (F 2) ∧ Ok z F (5, 1, 1, 92, 112, 2) :=
+  checkedRow hz hzn (row1 hz hzn).1 (row1 hz hzn).1 rfl c2 (by decide +kernel)
+private theorem row3 : Tb (F 3) ∧ Ok z F (5, 2, 2, 112, 201, 3) :=
+  checkedRow hz hzn (row2 hz hzn).1 (row2 hz hzn).1 rfl c3 (by decide +kernel)
+private theorem row4 : Tb (F 4) ∧ Ok z F (6, 3, 3, 201, 405, 4) :=
+  checkedRow hz hzn (row3 hz hzn).1 (row3 hz hzn).1 rfl c4 (by decide +kernel)
+private theorem row5 : Tb (F 5) ∧ Ok z F (7, 4, 4, 405, 966, 5) :=
+  checkedRow hz hzn (row4 hz hzn).1 (row4 hz hzn).1 rfl c5 (by decide +kernel)
+private theorem row6 : Tb (F 6) ∧ Ok z F (9, 5, 5, 966, 1473, 6) :=
+  checkedRow hz hzn (row5 hz hzn).1 (row5 hz hzn).1 rfl c6 (by decide +kernel)
+private theorem row7 : Tb (F 7) ∧ Ok z F (8, 6, 6, 1473, 7667, 7) :=
+  checkedRow hz hzn (row6 hz hzn).1 (row6 hz hzn).1 rfl c7 (by decide +kernel)
+private theorem row8 : Tb (F 8) ∧ Ok z F (0, 0, 0, 10, 63, 8) :=
+  checkedRow hz hzn t0_tb t0_tb rfl c8 (by decide +kernel)
+private theorem row9 : Tb (F 9) ∧ Ok z F (4, 8, 8, 63, 72, 9) :=
+  checkedRow hz hzn (row8 hz hzn).1 (row8 hz hzn).1 rfl c9 (by decide +kernel)
+private theorem row10 : Tb (F 10) ∧ Ok z F (4, 9, 9, 72, 116, 10) :=
+  checkedRow hz hzn (row9 hz hzn).1 (row9 hz hzn).1 rfl c10 (by decide +kernel)
+private theorem row11 : Tb (F 11) ∧ Ok z F (5, 10, 10, 116, 206, 11) :=
+  checkedRow hz hzn (row10 hz hzn).1 (row10 hz hzn).1 rfl c11 (by decide +kernel)
+private theorem row12 : Tb (F 12) ∧ Ok z F (6, 11, 11, 206, 411, 12) :=
+  checkedRow hz hzn (row11 hz hzn).1 (row11 hz hzn).1 rfl c12 (by decide +kernel)
+private theorem row13 : Tb (F 13) ∧ Ok z F (7, 12, 12, 411, 979, 13) :=
+  checkedRow hz hzn (row12 hz hzn).1 (row12 hz hzn).1 rfl c13 (by decide +kernel)
+private theorem row14 : Tb (F 14) ∧ Ok z F (9, 13, 13, 979, 1495, 14) :=
+  checkedRow hz hzn (row13 hz hzn).1 (row13 hz hzn).1 rfl c14 (by decide +kernel)
+private theorem row15 : Tb (F 15) ∧ Ok z F (8, 14, 14, 1495, 7859, 15) :=
+  checkedRow hz hzn (row14 hz hzn).1 (row14 hz hzn).1 rfl c15 (by decide +kernel)
+private theorem row16 : Tb (F 16) ∧ Ok z F (0, 0, 0, 10, 72, 16) :=
+  checkedRow hz hzn t0_tb t0_tb rfl c16 (by decide +kernel)
+private theorem row17 : Tb (F 17) ∧ Ok z F (4, 16, 16, 72, 116, 17) :=
+  checkedRow hz hzn (row16 hz hzn).1 (row16 hz hzn).1 rfl c17 (by decide +kernel)
+private theorem row18 : Tb (F 18) ∧ Ok z F (5, 17, 17, 116, 206, 18) :=
+  checkedRow hz hzn (row17 hz hzn).1 (row17 hz hzn).1 rfl c18 (by decide +kernel)
+private theorem row19 : Tb (F 19) ∧ Ok z F (6, 18, 18, 206, 411, 19) :=
+  checkedRow hz hzn (row18 hz hzn).1 (row18 hz hzn).1 rfl c19 (by decide +kernel)
+private theorem row20 : Tb (F 20) ∧ Ok z F (7, 12, 19, 411, 979, 20) :=
+  checkedRow hz hzn (row12 hz hzn).1 (row19 hz hzn).1 rfl c20 (by decide +kernel)
+private theorem row21 : Tb (F 21) ∧ Ok z F (9, 13, 20, 979, 1495, 21) :=
+  checkedRow hz hzn (row13 hz hzn).1 (row20 hz hzn).1 rfl c21 (by decide +kernel)
+private theorem row22 : Tb (F 22) ∧ Ok z F (8, 14, 21, 1495, 7859, 22) :=
+  checkedRow hz hzn (row14 hz hzn).1 (row21 hz hzn).1 rfl c22 (by decide +kernel)
+private theorem row23 : Tb (F 23) ∧ Ok z F (0, 0, 0, 10, 75, 23) :=
+  checkedRow hz hzn t0_tb t0_tb rfl c23 (by decide +kernel)
+private theorem row24 : Tb (F 24) ∧ Ok z F (4, 23, 23, 75, 119, 24) :=
+  checkedRow hz hzn (row23 hz hzn).1 (row23 hz hzn).1 rfl c24 (by decide +kernel)
+private theorem row25 : Tb (F 25) ∧ Ok z F (5, 24, 24, 119, 213, 25) :=
+  checkedRow hz hzn (row24 hz hzn).1 (row24 hz hzn).1 rfl c25 (by decide +kernel)
+private theorem row26 : Tb (F 26) ∧ Ok z F (6, 25, 25, 213, 436, 26) :=
+  checkedRow hz hzn (row25 hz hzn).1 (row25 hz hzn).1 rfl c26 (by decide +kernel)
+private theorem row27 : Tb (F 27) ∧ Ok z F (7, 26, 26, 436, 1108, 27) :=
+  checkedRow hz hzn (row26 hz hzn).1 (row26 hz hzn).1 rfl c27 (by decide +kernel)
+private theorem row28 : Tb (F 28) ∧ Ok z F (9, 27, 27, 1108, 1947, 28) :=
+  checkedRow hz hzn (row27 hz hzn).1 (row27 hz hzn).1 rfl c28 (by decide +kernel)
+private theorem row29 : Tb (F 29) ∧ Ok z F (9, 28, 28, 1947, 6594, 29) :=
+  checkedRow hz hzn (row28 hz hzn).1 (row28 hz hzn).1 rfl c29 (by decide +kernel)
+private theorem row30 : Tb (F 30) ∧ Ok z F (0, 0, 0, 12, 112, 30) :=
+  checkedRow hz hzn t0_tb t0_tb rfl c30 (by decide +kernel)
+private theorem row31 : Tb (F 31) ∧ Ok z F (4, 30, 30, 112, 115, 31) :=
+  checkedRow hz hzn (row30 hz hzn).1 (row30 hz hzn).1 rfl c31 (by decide +kernel)
+private theorem row32 : Tb (F 32) ∧ Ok z F (4, 31, 31, 115, 134, 32) :=
+  checkedRow hz hzn (row31 hz hzn).1 (row31 hz hzn).1 rfl c32 (by decide +kernel)
+private theorem row33 : Tb (F 33) ∧ Ok z F (4, 32, 32, 134, 274, 33) :=
+  checkedRow hz hzn (row32 hz hzn).1 (row32 hz hzn).1 rfl c33 (by decide +kernel)
+private theorem row34 : Tb (F 34) ∧ Ok z F (6, 33, 33, 274, 543, 34) :=
+  checkedRow hz hzn (row33 hz hzn).1 (row33 hz hzn).1 rfl c34 (by decide +kernel)
+private theorem row35 : Tb (F 35) ∧ Ok z F (7, 34, 34, 543, 1492, 35) :=
+  checkedRow hz hzn (row34 hz hzn).1 (row34 hz hzn).1 rfl c35 (by decide +kernel)
+private theorem row36 : Tb (F 36) ∧ Ok z F (8, 35, 35, 1492, 7183, 36) :=
+  checkedRow hz hzn (row35 hz hzn).1 (row35 hz hzn).1 rfl c36 (by decide +kernel)
+private theorem row37 : Tb (F 37) ∧ Ok z F (0, 0, 0, 12, 115, 37) :=
+  checkedRow hz hzn t0_tb t0_tb rfl c37 (by decide +kernel)
+private theorem row38 : Tb (F 38) ∧ Ok z F (4, 31, 37, 115, 134, 38) :=
+  checkedRow hz hzn (row31 hz hzn).1 (row37 hz hzn).1 rfl c38 (by decide +kernel)
+private theorem row39 : Tb (F 39) ∧ Ok z F (4, 32, 38, 134, 274, 39) :=
+  checkedRow hz hzn (row32 hz hzn).1 (row38 hz hzn).1 rfl c39 (by decide +kernel)
+private theorem row40 : Tb (F 40) ∧ Ok z F (6, 33, 39, 274, 543, 40) :=
+  checkedRow hz hzn (row33 hz hzn).1 (row39 hz hzn).1 rfl c40 (by decide +kernel)
+private theorem row41 : Tb (F 41) ∧ Ok z F (4, 37, 37, 115, 134, 41) :=
+  checkedRow hz hzn (row37 hz hzn).1 (row37 hz hzn).1 rfl c41 (by decide +kernel)
+private theorem row42 : Tb (F 42) ∧ Ok z F (4, 41, 41, 134, 274, 42) :=
+  checkedRow hz hzn (row41 hz hzn).1 (row41 hz hzn).1 rfl c42 (by decide +kernel)
+private theorem row43 : Tb (F 43) ∧ Ok z F (6, 42, 42, 274, 543, 43) :=
+  checkedRow hz hzn (row42 hz hzn).1 (row42 hz hzn).1 rfl c43 (by decide +kernel)
+private theorem row44 : Tb (F 44) ∧ Ok z F (7, 40, 43, 543, 1492, 44) :=
+  checkedRow hz hzn (row40 hz hzn).1 (row43 hz hzn).1 rfl c44 (by decide +kernel)
+private theorem row45 : Tb (F 45) ∧ Ok z F (7, 43, 43, 543, 1492, 45) :=
+  checkedRow hz hzn (row43 hz hzn).1 (row43 hz hzn).1 rfl c45 (by decide +kernel)
+private theorem row46 : Tb (F 46) ∧ Ok z F (8, 44, 45, 1492, 7183, 46) :=
+  checkedRow hz hzn (row44 hz hzn).1 (row45 hz hzn).1 rfl c46 (by decide +kernel)
+
+theorem F_tb (k : ℕ) : Tb (F k) ∨ F k = [] := by
+  by_cases h : k ≤ 46
+  · interval_cases k
+    · exact .inl t0_tb
+    · exact .inl (row1 hz hzn).1
+    · exact .inl (row2 hz hzn).1
+    · exact .inl (row3 hz hzn).1
+    · exact .inl (row4 hz hzn).1
+    · exact .inl (row5 hz hzn).1
+    · exact .inl (row6 hz hzn).1
+    · exact .inl (row7 hz hzn).1
+    · exact .inl (row8 hz hzn).1
+    · exact .inl (row9 hz hzn).1
+    · exact .inl (row10 hz hzn).1
+    · exact .inl (row11 hz hzn).1
+    · exact .inl (row12 hz hzn).1
+    · exact .inl (row13 hz hzn).1
+    · exact .inl (row14 hz hzn).1
+    · exact .inl (row15 hz hzn).1
+    · exact .inl (row16 hz hzn).1
+    · exact .inl (row17 hz hzn).1
+    · exact .inl (row18 hz hzn).1
+    · exact .inl (row19 hz hzn).1
+    · exact .inl (row20 hz hzn).1
+    · exact .inl (row21 hz hzn).1
+    · exact .inl (row22 hz hzn).1
+    · exact .inl (row23 hz hzn).1
+    · exact .inl (row24 hz hzn).1
+    · exact .inl (row25 hz hzn).1
+    · exact .inl (row26 hz hzn).1
+    · exact .inl (row27 hz hzn).1
+    · exact .inl (row28 hz hzn).1
+    · exact .inl (row29 hz hzn).1
+    · exact .inl (row30 hz hzn).1
+    · exact .inl (row31 hz hzn).1
+    · exact .inl (row32 hz hzn).1
+    · exact .inl (row33 hz hzn).1
+    · exact .inl (row34 hz hzn).1
+    · exact .inl (row35 hz hzn).1
+    · exact .inl (row36 hz hzn).1
+    · exact .inl (row37 hz hzn).1
+    · exact .inl (row38 hz hzn).1
+    · exact .inl (row39 hz hzn).1
+    · exact .inl (row40 hz hzn).1
+    · exact .inl (row41 hz hzn).1
+    · exact .inl (row42 hz hzn).1
+    · exact .inl (row43 hz hzn).1
+    · exact .inl (row44 hz hzn).1
+    · exact .inl (row45 hz hzn).1
+    · exact .inl (row46 hz hzn).1
+  · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_lt (not_le.1 h)
+    right
+    rw [show 46 + m + 1 = m + 47 by omega]; rfl
+
+theorem rules_ok : ∀ e ∈ rules, Ok z F e := by
+  simp only [rules, List.forall_mem_cons, List.not_mem_nil, false_imp_iff, implies_true, and_true]
+  exact ⟨(row8 hz hzn).2, (row16 hz hzn).2, (row23 hz hzn).2,
+    (row1 hz hzn).2, (row30 hz hzn).2, (row37 hz hzn).2,
+    (row9 hz hzn).2, (row10 hz hzn).2, (row17 hz hzn).2,
+    (row24 hz hzn).2, (row2 hz hzn).2, (row31 hz hzn).2,
+    (row3 hz hzn).2, (row32 hz hzn).2, (row38 hz hzn).2,
+    (row41 hz hzn).2, (row11 hz hzn).2, (row18 hz hzn).2,
+    (row25 hz hzn).2, (row33 hz hzn).2, (row39 hz hzn).2,
+    (row42 hz hzn).2, (row4 hz hzn).2, (row12 hz hzn).2,
+    (row19 hz hzn).2, (row26 hz hzn).2, (row34 hz hzn).2,
+    (row40 hz hzn).2, (row43 hz hzn).2, (row5 hz hzn).2,
+    (row13 hz hzn).2, (row20 hz hzn).2, (row27 hz hzn).2,
+    (row35 hz hzn).2, (row44 hz hzn).2, (row45 hz hzn).2,
+    (row6 hz hzn).2, (row14 hz hzn).2, (row21 hz hzn).2,
+    (row28 hz hzn).2, (row7 hz hzn).2, (row36 hz hzn).2,
+    (row46 hz hzn).2, (row15 hz hzn).2, (row22 hz hzn).2,
+    (row29 hz hzn).2⟩
+
+end
+
+def Fk : ℕ → List ℕ
+  | 0 => t0
+  | 1 => full 200 vk1
+  | 2 => full 200 vk2
+  | 3 => full 200 vk3
+  | 4 => full 200 vk4
+  | 5 => full 200 vk5
+  | 6 => full 200 vk6
+  | 7 => full 200 vk7
+  | 8 => full 200 vk8
+  | 9 => full 200 vk9
+  | 10 => full 200 vk10
+  | 11 => full 200 vk11
+  | 12 => full 200 vk12
+  | 13 => full 200 vk13
+  | 14 => full 200 vk14
+  | 15 => full 200 vk15
+  | 16 => full 200 vk16
+  | 17 => full 200 vk17
+  | _ => []
+
+section
+variable {z : ℝ} (hz : 1 ≤ z) (hzn : z * S ≤ (18447261662779191468 : ℕ))
+include hz hzn
+
+private theorem rowk1 : Tb (Fk 1) ∧ Ok z Fk (0, 0, 0, 12, 112, 1) :=
+  checkedRow hz hzn t0_tb t0_tb rfl ck1 (by decide +kernel)
+private theorem rowk2 : Tb (Fk 2) ∧ Ok z Fk (4, 1, 1, 112, 115, 2) :=
+  checkedRow hz hzn (rowk1 hz hzn).1 (rowk1 hz hzn).1 rfl ck2 (by decide +kernel)
+private theorem rowk3 : Tb (Fk 3) ∧ Ok z Fk (4, 2, 2, 115, 134, 3) :=
+  checkedRow hz hzn (rowk2 hz hzn).1 (rowk2 hz hzn).1 rfl ck3 (by decide +kernel)
+private theorem rowk4 : Tb (Fk 4) ∧ Ok z Fk (4, 3, 3, 134, 274, 4) :=
+  checkedRow hz hzn (rowk3 hz hzn).1 (rowk3 hz hzn).1 rfl ck4 (by decide +kernel)
+private theorem rowk5 : Tb (Fk 5) ∧ Ok z Fk (6, 4, 4, 274, 543, 5) :=
+  checkedRow hz hzn (rowk4 hz hzn).1 (rowk4 hz hzn).1 rfl ck5 (by decide +kernel)
+private theorem rowk6 : Tb (Fk 6) ∧ Ok z Fk (7, 5, 5, 543, 1492, 6) :=
+  checkedRow hz hzn (rowk5 hz hzn).1 (rowk5 hz hzn).1 rfl ck6 (by decide +kernel)
+private theorem rowk7 : Tb (Fk 7) ∧ Ok z Fk (8, 6, 6, 1492, 7183, 7) :=
+  checkedRow hz hzn (rowk6 hz hzn).1 (rowk6 hz hzn).1 rfl ck7 (by decide +kernel)
+private theorem rowk8 : Tb (Fk 8) ∧ Ok z Fk (0, 0, 0, 12, 115, 8) :=
+  checkedRow hz hzn t0_tb t0_tb rfl ck8 (by decide +kernel)
+private theorem rowk9 : Tb (Fk 9) ∧ Ok z Fk (4, 2, 8, 115, 134, 9) :=
+  checkedRow hz hzn (rowk2 hz hzn).1 (rowk8 hz hzn).1 rfl ck9 (by decide +kernel)
+private theorem rowk10 : Tb (Fk 10) ∧ Ok z Fk (4, 3, 9, 134, 274, 10) :=
+  checkedRow hz hzn (rowk3 hz hzn).1 (rowk9 hz hzn).1 rfl ck10 (by decide +kernel)
+private theorem rowk11 : Tb (Fk 11) ∧ Ok z Fk (6, 4, 10, 274, 543, 11) :=
+  checkedRow hz hzn (rowk4 hz hzn).1 (rowk10 hz hzn).1 rfl ck11 (by decide +kernel)
+private theorem rowk12 : Tb (Fk 12) ∧ Ok z Fk (4, 8, 8, 115, 134, 12) :=
+  checkedRow hz hzn (rowk8 hz hzn).1 (rowk8 hz hzn).1 rfl ck12 (by decide +kernel)
+private theorem rowk13 : Tb (Fk 13) ∧ Ok z Fk (4, 12, 12, 134, 274, 13) :=
+  checkedRow hz hzn (rowk12 hz hzn).1 (rowk12 hz hzn).1 rfl ck13 (by decide +kernel)
+private theorem rowk14 : Tb (Fk 14) ∧ Ok z Fk (6, 13, 13, 274, 543, 14) :=
+  checkedRow hz hzn (rowk13 hz hzn).1 (rowk13 hz hzn).1 rfl ck14 (by decide +kernel)
+private theorem rowk15 : Tb (Fk 15) ∧ Ok z Fk (7, 11, 14, 543, 1492, 15) :=
+  checkedRow hz hzn (rowk11 hz hzn).1 (rowk14 hz hzn).1 rfl ck15 (by decide +kernel)
+private theorem rowk16 : Tb (Fk 16) ∧ Ok z Fk (7, 14, 14, 543, 1492, 16) :=
+  checkedRow hz hzn (rowk14 hz hzn).1 (rowk14 hz hzn).1 rfl ck16 (by decide +kernel)
+private theorem rowk17 : Tb (Fk 17) ∧ Ok z Fk (8, 15, 16, 1492, 7183, 17) :=
+  checkedRow hz hzn (rowk15 hz hzn).1 (rowk16 hz hzn).1 rfl ck17 (by decide +kernel)
+
+theorem Fk_tb (k : ℕ) : Tb (Fk k) ∨ Fk k = [] := by
+  by_cases h : k ≤ 17
+  · interval_cases k
+    · exact .inl t0_tb
+    · exact .inl (rowk1 hz hzn).1
+    · exact .inl (rowk2 hz hzn).1
+    · exact .inl (rowk3 hz hzn).1
+    · exact .inl (rowk4 hz hzn).1
+    · exact .inl (rowk5 hz hzn).1
+    · exact .inl (rowk6 hz hzn).1
+    · exact .inl (rowk7 hz hzn).1
+    · exact .inl (rowk8 hz hzn).1
+    · exact .inl (rowk9 hz hzn).1
+    · exact .inl (rowk10 hz hzn).1
+    · exact .inl (rowk11 hz hzn).1
+    · exact .inl (rowk12 hz hzn).1
+    · exact .inl (rowk13 hz hzn).1
+    · exact .inl (rowk14 hz hzn).1
+    · exact .inl (rowk15 hz hzn).1
+    · exact .inl (rowk16 hz hzn).1
+    · exact .inl (rowk17 hz hzn).1
+  · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_lt (not_le.1 h)
+    right
+    rw [show 17 + m + 1 = m + 18 by omega]; rfl
+
+theorem rulesk_ok : ∀ e ∈ rulesk, Ok z Fk e := by
+  simp only [rulesk, List.forall_mem_cons, List.not_mem_nil, false_imp_iff, implies_true, and_true]
+  exact ⟨(rowk1 hz hzn).2, (rowk8 hz hzn).2, (rowk2 hz hzn).2,
+    (rowk3 hz hzn).2, (rowk9 hz hzn).2, (rowk12 hz hzn).2,
+    (rowk4 hz hzn).2, (rowk10 hz hzn).2, (rowk13 hz hzn).2,
+    (rowk5 hz hzn).2, (rowk11 hz hzn).2, (rowk14 hz hzn).2,
+    (rowk6 hz hzn).2, (rowk15 hz hzn).2, (rowk16 hz hzn).2,
+    (rowk7 hz hzn).2, (rowk17 hz hzn).2⟩
+
+end
+
+theorem fits_ok {rs : List Rl} {b i j C : ℕ} {s : Shp} (h : fits rs b i j C s = true) :
+    ∃ n l r, s = .join b n l r ∧ kind rs l = some i ∧ kind rs r = some j ∧
+      l.cap = r.cap ∧ l.cap ≤ C := by
+  cases s with
+  | tip r => cases h
+  | join b' n l r =>
+    simp only [fits, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨rfl, hl⟩, hr⟩, hcap⟩, hle⟩ := h
+    exact ⟨n, l, r, rfl, hl, hr, hcap, Nat.le_of_ble_eq_true hle⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Cost
+
+namespace ShrincsGolfCandidate.Match.Tapered.Cost
+open ShrincsGolfCandidate.Match ShrincsGolfCandidate.Match.Cost
+
+/-- Ordinary internal-node calls plus the additional calls paid by the sheet. -/
+def signingCalls (l : ℕ) : ℕ := N l - 2 + X_cheb4 l
+
+def keygenCalls : ℕ := N 3 - 2 + XK_cheb4
+
+/-- The root message offers are charged separately from the calls below it. -/
+def offerCap (l : ℕ) : ℕ := mT l + HB l
+
+def J : ℕ → Jn
+  | 0 => J0
+  | 1 => J1
+  | _ => J2
+
+private theorem tables_mono {F : ℕ → List ℕ} (hF : ∀ k, Tb (F k) ∨ F k = [])
+    (k : ℕ) : Mon (F k) := by
+  rcases hF k with h | h
+  · exact h.1
+  · rw [h]
+    intro i hi
+    simp at hi
+
+theorem F_mon {z : ℝ} (hz : 1 ≤ z) (hzn : z * S ≤ (18446798701602677395 : ℕ)) :
+    ∀ k, Mon (F k) :=
+  tables_mono (F_tb hz hzn)
+
+/-- The root of layer 3 has no message offers. The same two subtrees
+are checked at the signing and key-generation rates. -/
+theorem top_moment {V' N' : Type} [Fintype V'] [DecidableEq V'] [Nonempty V']
+    [Fintype N'] [DecidableEq N'] {π : V' → N'} {res : ∀ b, N' → Fin (2 ^ b)}
+    {z : ℝ} (hz : 1 ≤ z) (hzn : z * S ≤ (18446798701602677395 : ℕ))
+    (hb : BalAt π res (tr 3)) : Mo π res z (tr 3) 1 ≤ (19156326309960749625 : ℕ) / S := by
+  obtain ⟨n, l, r, hj, hl, hr, hcap, hC⟩ := fits_ok fit3
+  rw [hj] at hb ⊢
+  exact root_ok hz hzn F rfl (F_tb hz hzn) rules (rules_ok hz hzn) hb hl hr hcap hC rt3
+
+theorem key_moment {V' N' : Type} [Fintype V'] [DecidableEq V'] [Nonempty V']
+    [Fintype N'] [DecidableEq N'] {π : V' → N'} {res : ∀ b, N' → Fin (2 ^ b)}
+    {z : ℝ} (hz : 1 ≤ z) (hzn : z * S ≤ (18447261662779191468 : ℕ))
+    (hb : BalAt π res (tr 3)) : Mo π res z (tr 3) 1 ≤ (26401308025754382810 : ℕ) / S := by
+  obtain ⟨n, l, r, hj, hl, hr, hcap, hC⟩ := fits_ok fit4
+  rw [hj] at hb ⊢
+  exact root_ok hz hzn Fk rfl (Fk_tb hz hzn) rulesk (rulesk_ok hz hzn) hb hl hr hcap hC rt4
+
+theorem offer_payment (l : ℕ) (hl : l < 3) :
+    (J l).B = KH * NS (l + 1) ∧ 0 < signingCalls l ∧ signingCalls l - 1 < 2 ^ 16 ∧
+      ((J l).R + (2 ^ 40 + 1)) * 10 ^ 10 ≤
+        SrN (l + 1) * pwL 18446798701602677371 16 (signingCalls l - 1) := by
+  interval_cases l
+  · exact ⟨pays0.1, by decide, by decide, pays0.2⟩
+  · exact ⟨pays1.1, by decide, by decide, pays1.2⟩
+  · exact ⟨pays2.1, by decide, by decide, pays2.2⟩
+
+theorem offerCap_le (l : ℕ) (hl : l < 3) : offerCap l ≤ 2097152 := by
+  interval_cases l <;> decide
+
+theorem hard_eq_HB (l : ℕ) (hl : l < 4) : hard2 (tr l) = HB l := by
+  have hm : l ∈ List.range 4 := List.mem_range.mpr hl
+  exact beq_iff_eq.mp (List.all_eq_true.mp hard _ hm)
+
+theorem offer_root (l : ℕ) (hl : l < 3) :
+    ∃ b left right, tr l = .join b (mT l) left right := by
+  interval_cases l <;> exact ⟨_, _, _, rfl⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Cost
+
+namespace ShrincsGolfCandidate.Match.Tapered.Cost
+open ShrincsGolfCandidate.Match.Cost
+
+private theorem row_certified {z : ℝ} {F : ℕ → List ℕ}
+    (hF : ∀ i, Tb (F i) ∨ F i = []) {e : Rl} (he : Ok z F e) :
+    Tb (F e.2.2.2.2.2) ∧ Ok z F e := by
+  refine ⟨?_, he⟩
+  rcases hF e.2.2.2.2.2 with h | h
+  · exact h
+  · have hlen := he.2.1
+    rw [h] at hlen
+    simp at hlen
+
+theorem signing_rows_certified {z : ℝ} (hz : 1 ≤ z) (hzn : z * S ≤ (18446798701602677395 : ℕ)) :
+    rules.length = 46 ∧ lev4 18446798701602677395 8 1473 (F 6) (F 6) v7 = true ∧
+      ∀ e ∈ rules, Tb (F e.2.2.2.2.2) ∧ Ok z F e :=
+  ⟨rfl, c7_fourth, fun e he => row_certified (F_tb hz hzn) (rules_ok hz hzn e he)⟩
+
+theorem keygen_rows_certified {z : ℝ} (hz : 1 ≤ z) (hzn : z * S ≤ (18447261662779191468 : ℕ)) :
+    rulesk.length = 17 ∧ ∀ e ∈ rulesk, Tb (Fk e.2.2.2.2.2) ∧ Ok z Fk e :=
+  ⟨rfl, fun e he => row_certified (Fk_tb hz hzn) (rulesk_ok hz hzn e he)⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Cost
