@@ -2293,4 +2293,279 @@ theorem sign_verified (h : Hash) (sk : SecretKey) (msg : Message) (sig : Sig)
 
 end HonestVerification
 
+/-! The leaf and coefficient calls never address a matched-tree node.
+This proves the fresh-cache premise for both top-tree moments. -/
+namespace Budget
+set_option exponentiation.threshold 1024
+open ShrincsGolfCandidate.S2795.Budgets (OnlyQueries onlyQueries_bind onlyQueries_hQuery
+  onlyQueries_pure roRun_preserves_fresh RCache V_bind_le V_of_compBlocks_le V_pure zSign one_le_zSign)
+open ShrincsGolfCandidate.S2795.Scheme (seqM compBlocks)
+open ShrincsGolfCandidate.S2769 (searchM)
+open scoped ENNReal
+
+def Plain (q : Query) : Prop := q.2.toNat % 256 ≠ 7
+
+theorem tag (tag l tr idx c st ctr : Nat) (a b d : Node) (ht : tag < 256) :
+    (asQuery (HT.block tag l tr idx c st ctr a b d)).2.toNat % 256 = tag := by
+  change (HT.block tag l tr idx c st ctr a b d).toNat % 256 = tag
+  rw [HT.block, BitVec.toNat_ofNat, Nat.mod_mod_of_dvd _ (show 256 ∣ 2^512 by decide),
+    Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt ht]
+
+theorem parent_fresh (p : Pos) (l : Nat) (xs : List Node) (k i n : Nat) (x y : Node) :
+    ¬ Plain ((context p l xs).ask k i n x y) := by
+  unfold Plain
+  exact fun h => h (tag 7 _ _ _ _ _ _ _ _ _ (by decide))
+
+private theorem seq_plain {α : Type} (f : Nat → OracleComp HashSpec α) (hf : ∀ i, OnlyQueries Plain (f i))
+    (n i : Nat) : OnlyQueries Plain (seqM f n i) := by
+  induction n generalizing i with
+  | zero => exact onlyQueries_pure _ _
+  | succ n ih =>
+    rw [seqM]
+    exact onlyQueries_bind (hf i) fun _ => onlyQueries_bind (ih _) fun _ => onlyQueries_pure _ _
+
+private theorem ask_plain {b : Block} {n : Nat}
+    (he : (asQuery b).2.toNat % 256 = n) (hn : n ≠ 7) : OnlyQueries Plain (ask b) :=
+  (onlyQueries_hQuery _ _).mpr fun h => hn (he.symm.trans h)
+
+theorem coeffs_plain (seed : Seed) (p : Pos) (l g : Nat) :
+    OnlyQueries Plain (coeffsM seed p l g) := by
+  rw [coeffsM]
+  refine onlyQueries_bind (seq_plain _ (fun _ => ?_) _ _) (fun _ => onlyQueries_pure _ _)
+  exact ask_plain (tag 9 _ _ _ _ _ _ _ _ _ (by decide)) (by decide)
+
+theorem walk_plain (p : Pos) (l c : Nat) (es : List Node) (n st : Nat) (x : Node) :
+    OnlyQueries Plain (HT.walkM ask p l c es n st x) := by
+  induction n generalizing st x with
+  | zero => exact onlyQueries_pure _ _
+  | succ n ih =>
+    rw [HT.walkM]
+    refine onlyQueries_bind ?_ (fun _ => ih _ _)
+    exact ask_plain (tag 5 _ _ _ _ _ _ _ _ _ (by decide)) (by decide)
+
+theorem chain_plain (p : Pos) (l : Nat) (co ds : List Nat) (es : List Node) (c : Nat) :
+    OnlyQueries Plain (chainM p l co ds es c) := by
+  unfold chainM
+  dsimp only
+  split
+  · unfold sparseM
+    repeat' refine onlyQueries_bind (walk_plain ..) (fun _ => ?_)
+    exact onlyQueries_pure _ _
+  · exact onlyQueries_bind (walk_plain ..) fun _ =>
+      onlyQueries_bind (walk_plain ..) fun _ => onlyQueries_pure _ _
+
+theorem build_plain (p : Pos) (l : Nat) (co ds : List Nat) :
+    OnlyQueries Plain (buildLeafM p l co ds) := by
+  rw [buildLeafM]
+  refine onlyQueries_bind (seq_plain _ (fun _ => chain_plain ..) _ _) (fun _ => ?_)
+  refine onlyQueries_bind (seq_plain _ (fun _ => chain_plain ..) _ _) (fun _ => ?_)
+  refine onlyQueries_bind ?_ (fun _ => onlyQueries_pure _ _)
+  exact ask_plain (tag 6 _ _ _ _ _ _ _ _ _ (by decide)) (by decide)
+
+theorem leaves_plain (seed : Seed) (p : Pos) (l : Nat) (ds : List Nat) :
+    OnlyQueries Plain (leavesM seed p l ds) := by
+  rw [leavesM]
+  refine onlyQueries_bind (seq_plain _ (fun _ => ?_) _ _) (fun _ => onlyQueries_pure _ _)
+  exact onlyQueries_bind (coeffs_plain ..) fun _ => seq_plain _ (fun _ => build_plain ..) _ _
+
+end Budget
+
+
+namespace Budget
+open ShrincsGolfCandidate.S2795.Budgets (OnlyQueries onlyQueries_bind onlyQueries_hQuery
+  onlyQueries_pure roRun_preserves_fresh RCache V_bind_le V_of_compBlocks_le V_pure zSign one_le_zSign)
+open ShrincsGolfCandidate.S2795 (skSeedOf)
+open ShrincsGolfCandidate.S2769 (searchM)
+open scoped ENNReal
+local notation "Moment" => ShrincsGolfCandidate.S2795.Budgets.V
+attribute [local irreducible] HT.rootM
+
+def fixedLeaves (l : Nat) := N l * (L l * (w l-1) + 1) + prfCalls (N l)
+def topBill (x : Nat) := fixedLeaves 3 + (N 3 - 2 + x)
+
+/-- The same fresh-cache premise as CostSearch.Pays, at the top of this tree. -/
+def TopBound (z : ENNReal) (x : Nat) : Prop :=
+  ∀ (xs : List Node) (ch : RCache),
+    let c := context ⟨0,by decide⟩ 3 xs
+    (∀ k i n a b, ch (c.ask k i n a b) = none) →
+    Moment z (searchM c (treeShape 3) (ht 3)) ch ≤ z ^ (N 3 - 2 + x)
+
+theorem top_moment {z : ENNReal} {x : Nat} (hz : 1 ≤ z) (hs : TopBound z x) (seed : Seed) :
+    Moment z (makeTopM seed) ∅ ≤ z ^ topBill x := by
+  rw [makeTopM,topBill,pow_add]
+  refine (V_bind_le z _ _ ∅ (z^(N 3 - 2 + x)) ?_).trans
+    (mul_le_mul' (V_of_compBlocks_le z hz _ (fixedLeaves 3)
+      (fun h => (leaves_cost h seed _ 3 [] (by decide) (empty_digits _)).le) _) le_rfl)
+  intro y hy
+  refine (V_bind_le z _ _ y.2 1 (fun _ _ => by rw [V_pure])).trans ?_
+  rw [mul_one]
+  exact hs _ _ fun k i n a b => roRun_preserves_fresh (leaves_plain _ _ _ _)
+    (parent_fresh _ _ _ k i n a b) ∅ rfl y hy
+
+noncomputable def keyRate : ENNReal :=
+  (2 : ENNReal)^((ShrincsGolf.COMPRESSION_TAIL_PARAMETER : ℝ) / ShrincsGolf.BUDGET_KEYGEN)
+
+theorem one_le_keyRate : 1 ≤ keyRate := by
+  apply ENNReal.one_le_rpow one_le_two
+  norm_num [ShrincsGolf.COMPRESSION_TAIL_PARAMETER, ShrincsGolf.BUDGET_KEYGEN]
+
+theorem top_bills :
+    topBill XK_cheb4 + 1 + 937 = ShrincsGolf.BUDGET_KEYGEN ∧
+    topBill (X_cheb4 3) = 394293 := by decide +kernel
+
+theorem keygen_of_search (hs : TopBound keyRate XK_cheb4) (sk : SecretKey) :
+    Moment keyRate (keygenIdeal sk) ∅ ≤ 2^16 := by
+  rw [keygenIdeal]
+  refine (V_bind_le _ _ _ ∅ (keyRate^1) (fun y _ => ?_)).trans
+    ((mul_le_mul' (top_moment one_le_keyRate hs (skSeedOf sk)) le_rfl).trans ?_)
+  · exact V_of_compBlocks_le _ one_le_keyRate _ 1 (fun h => ((run h).root_charge _).le) _
+  · rw [← pow_add]
+    have hx : topBill XK_cheb4 + 1 ≤ ShrincsGolf.BUDGET_KEYGEN := by
+      have := top_bills.1
+      omega
+    refine (pow_le_pow_right₀ one_le_keyRate hx).trans (le_of_eq ?_)
+    rw [keyRate, ← ENNReal.rpow_natCast, ← ENNReal.rpow_mul,
+      div_mul_cancel₀ _ (by norm_num [ShrincsGolf.BUDGET_KEYGEN])]
+    norm_num [ShrincsGolf.COMPRESSION_TAIL_PARAMETER]
+
+theorem sign_top_of_search (hs : TopBound zSign (X_cheb4 3)) (seed : Seed) :
+    Moment zSign (makeTopM seed) ∅ ≤ zSign ^ 394293 := by
+  rw [← top_bills.2]
+  exact top_moment one_le_zSign hs seed
+
+end Budget
+
+
+/-! Every message is tested against the same hash. The search at the top
+can fail once for the entire key, so only failures after a successful
+top search should receive the factor 2^256. -/
+namespace Completeness
+open ShrincsGolfCandidate.S2795 (skSeedOf)
+open OracleSpec OracleComp.EvalDist
+open ShrincsGolfCandidate.S2795.Budgets (footprint probEvent_eager extend tableDraw)
+open scoped ENNReal
+
+def honest (sk : SecretKey) (m : Message) : OracleComp HashSpec Bool := do
+  let some pk ← idealProgram .keygen sk | return false
+  let some sig ← idealProgram .sign (sk,m) | return false
+  return (← idealProgram .verify (m,pk,sig)).isSome
+
+theorem honest_eq (h : Hash) (sk : SecretKey) (m : Message) :
+    evalWithAnswerFn h (honest sk m) = (evalWithAnswerFn h (signIdeal sk m)).isSome := by
+  have kg : evalWithAnswerFn h (idealProgram .keygen sk) =
+      some (evalWithAnswerFn h (keygenIdeal sk)) := by
+    change evalWithAnswerFn h (some <$> keygenIdeal sk) = _
+    rw [evalWithAnswerFn_map]
+  rw [honest,evalWithAnswerFn_bind,kg]
+  have sg : evalWithAnswerFn h (idealProgram .sign (sk,m)) =
+      evalWithAnswerFn h (signIdeal sk m) := rfl
+  dsimp only
+  rw [evalWithAnswerFn_bind,sg]
+  cases e : evalWithAnswerFn h (signIdeal sk m) with
+  | none => exact evalWithAnswerFn_pure h false
+  | some s =>
+    have hv : evalWithAnswerFn h
+        (idealProgram .verify (m,evalWithAnswerFn h (keygenIdeal sk),s)) = some () := by
+      change evalWithAnswerFn h ((fun ok => if ok then some () else none) <$>
+        verifyIdeal (evalWithAnswerFn h (keygenIdeal sk)) m s) = some ()
+      rw [evalWithAnswerFn_map,sign_verified h sk m s e,if_pos rfl]
+    dsimp only
+    erw [evalWithAnswerFn_bind,hv,evalWithAnswerFn_pure]
+    rfl
+
+noncomputable def allOf (test : Message → OracleComp HashSpec Bool) : OracleComp HashSpec Bool :=
+  (Finset.univ : Finset Message).toList.foldrM
+    (fun m ok => (fun b => b && ok) <$> test m) true
+
+attribute [local irreducible] allOf honest
+
+theorem allOf_iff (h : Hash) (test : Message → OracleComp HashSpec Bool) :
+    evalWithAnswerFn h (allOf test) = true ↔
+      ∀ m, evalWithAnswerFn h (test m) = true := by
+  have step : ∀ ms : List Message,
+      evalWithAnswerFn h (ms.foldrM (fun m ok => (fun b => b && ok) <$> test m) true) = true ↔
+      ∀ m ∈ ms, evalWithAnswerFn h (test m) = true := by
+    intro ms
+    induction ms with
+    | nil => simp
+    | cons m ms ih =>
+      rw [List.foldrM_cons,evalWithAnswerFn_bind,evalWithAnswerFn_map,Bool.and_eq_true,
+        ih,List.forall_mem_cons]
+  rw [allOf,step]
+  simp only [Finset.mem_toList,Finset.mem_univ,true_implies]
+
+theorem all_honest (h : Hash) (sk : SecretKey) :
+    evalWithAnswerFn h (allOf (honest sk)) = true ↔
+      ∀ m, (evalWithAnswerFn h (signIdeal sk m)).isSome = true := by
+  simp only [allOf_iff,honest_eq]
+
+def afterTop (sk : SecretKey) (m : Message) : OracleComp HashSpec Bool := do
+  match ← makeTopM (skSeedOf sk) with
+  | none => pure true
+  | some _ => Option.isSome <$> signIdeal sk m
+
+attribute [local irreducible] afterTop
+
+theorem split_top (h : Hash) (sk : SecretKey) (hf : evalWithAnswerFn h (allOf (honest sk)) = false) :
+    evalWithAnswerFn h (makeTopM (skSeedOf sk)) = none ∨
+      ∃ m ∈ (Finset.univ : Finset Message), evalWithAnswerFn h (afterTop sk m) = false := by
+  cases ht : evalWithAnswerFn h (makeTopM (skSeedOf sk)) with
+  | none => exact Or.inl rfl
+  | some t =>
+    right
+    by_contra hn
+    suffices h : evalWithAnswerFn h (allOf (honest sk)) = true by rw [h] at hf; cases hf
+    apply (all_honest _ _).mpr
+    intro m
+    have hm : evalWithAnswerFn h (afterTop sk m) ≠ false := fun x => hn ⟨m,Finset.mem_univ _,x⟩
+    simp only [afterTop,evalWithAnswerFn_bind,ht,evalWithAnswerFn_map] at hm
+    exact Bool.eq_true_of_not_eq_false hm
+
+theorem failure_sum (sk : SecretKey) :
+    Pr[= false | withRandomOracle (allOf (honest sk))] ≤
+      Pr[= none | withRandomOracle (makeTopM (skSeedOf sk))] +
+        ∑ m : Message, Pr[= false | withRandomOracle (afterTop sk m)] := by
+  classical
+  let D : Finset Query := (footprint (allOf (honest sk)) ∪ footprint (makeTopM (skSeedOf sk))) ∪
+    Finset.univ.biUnion (fun m : Message => footprint (afterTop sk m))
+  have da : footprint (allOf (honest sk)) ⊆ D :=
+    Finset.Subset.trans Finset.subset_union_left Finset.subset_union_left
+  have dt : footprint (makeTopM (skSeedOf sk)) ⊆ D :=
+    Finset.Subset.trans Finset.subset_union_right Finset.subset_union_left
+  have dm (m : Message) : footprint (afterTop sk m) ⊆ D :=
+    Finset.Subset.trans (Finset.subset_biUnion_of_mem (fun j => footprint (afterTop sk j)) (Finset.mem_univ m))
+      Finset.subset_union_right
+  rw [← probEvent_eq_eq_probOutput,← probEvent_eq_eq_probOutput,
+    probEvent_eager _ _ _ da,probEvent_eager _ _ _ dt]
+  let bad := fun (m : Message) (g : D → BitVec 256) =>
+    evalWithAnswerFn (extend D ∅ g) (afterTop sk m) = false
+  let top := fun (g : D → BitVec 256) =>
+    evalWithAnswerFn (extend D ∅ g) (makeTopM (skSeedOf sk)) = none
+  refine le_trans ?_ ((probEvent_or_le (tableDraw D) top
+    (fun g => ∃ m ∈ (Finset.univ : Finset Message), bad m g)).trans
+      (add_le_add le_rfl ((probEvent_exists_finset_le_sum _ _ bad).trans ?_)))
+  · exact probEvent_mono fun g _ hf => split_top _ sk hf
+  · refine Finset.sum_le_sum fun m _ => ?_
+    rw [← probEvent_eq_eq_probOutput,probEvent_eager _ _ _ (dm m)]
+
+theorem lower_bound {p q : ENNReal} (sk : SecretKey)
+    (ht : Pr[= none | withRandomOracle (makeTopM (skSeedOf sk))] ≤ p)
+    (ha : ∀ m, Pr[= false | withRandomOracle (afterTop sk m)] ≤ q)
+    (hb : p + 2^256 * q ≤ FAILURE) :
+    1 - FAILURE ≤ Pr[= true | withRandomOracle (allOf (honest sk))] := by
+  have hf : Pr[= false | withRandomOracle (allOf (honest sk))] ≤ FAILURE := by
+    refine (failure_sum sk).trans ((add_le_add ht ?_).trans hb)
+    refine (Finset.sum_le_card_nsmul _ _ q (fun m _ => ha m)).trans ?_
+    rw [Finset.card_univ,nsmul_eq_mul]
+    change (Fintype.card (BitVec 256) : ENNReal) * q ≤ _
+    rw [Fintype.card_bitVec, Nat.cast_pow, Nat.cast_ofNat]
+  have hsum := probEvent_compl (withRandomOracle (allOf (honest sk))) (fun b : Bool => b = true)
+  have hfail : Pr[⊥ | withRandomOracle (allOf (honest sk))] = 0 := by simp
+  have hne : (fun b : Bool => ¬ (b = true)) = (fun b : Bool => b = false) := by
+    funext b; cases b <;> simp
+  rw [hfail,tsub_zero,hne,probEvent_eq_eq_probOutput,probEvent_eq_eq_probOutput] at hsum
+  exact tsub_le_iff_right.mpr (by rw [← hsum]; exact add_le_add le_rfl hf)
+
+end Completeness
+
 end ShrincsGolfCandidate.Match.Tapered.Contest
