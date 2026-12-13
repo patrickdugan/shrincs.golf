@@ -1,5 +1,8 @@
 import ShrincsGolfCandidate.Match.Tapered.CodeWCovGame
 
+import ShrincsGolfCandidate.S2795.CenThin
+import ShrincsGolfCandidate.Bgs4.Ext2899.DetFMBridge2899
+
 namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
 open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
 open scoped ENNReal BigOperators
@@ -998,5 +1001,227 @@ theorem cascade_all (p : Pos) (q t v : ℕ) (hq : 1 ≤ q) (hQ : q ≤ 80)
   simp only [sample_history]
   exact (crec_sampled p q t v hq hQ ht hv).trans
     (qE_mono (vc_mono (GateC.cascade_le q t hq hQ ht)))
+
+abbrev Batch (q : ℕ) := Fin q → Answer
+
+def answers (q : ℕ) : ProbComp (Batch q) := $ᵗ (Batch q)
+
+/-- The target table may vary from query to query. No restriction on the
+event over accepted ranks, which can depend jointly on the entire sample. -/
+def accepts {q : ℕ} (t : Fin q → Pos → Carry) (p : Fin q → Pos)
+    (P : Donors q → Prop) (x : Batch q) : Prop :=
+  ∃ a : Donors q, P a ∧ ∀ i, decodeHMsgTarget (t i) (x i) = some (p i,a i)
+
+theorem accepts_card {q : ℕ} (t : Fin q → Pos → Carry) (p : Fin q → Pos)
+    (P : Donors q → Prop) [DecidablePred P] [DecidablePred (accepts t p P)] :
+    (Finset.univ.filter (accepts t p P)).card =
+      (Finset.univ.filter P).card * copies ^ q := by
+  classical
+  let s := (Finset.univ.filter P) ×ˢ (Finset.univ : Finset (Fin q → Fin copies))
+  have hc : s.card = (Finset.univ.filter P).card * copies ^ q := by
+    unfold s
+    rw [Finset.card_product,Finset.card_univ,Fintype.card_fun,
+      Fintype.card_fin,Fintype.card_fin]
+  refine Eq.trans (Eq.symm ?_) hc
+  apply Finset.card_bij (fun u _ i => answerOf (t i (p i)) (p i,u.1 i) (u.2 i))
+  · intro u hu
+    exact Finset.mem_filter.mpr ⟨Finset.mem_univ _,u.1,
+      (Finset.mem_filter.mp (Finset.mem_product.mp hu).1).2,
+      fun i => (target_spec _ _ _).mpr ⟨u.2 i,rfl⟩⟩
+  · intro u _ v _ e
+    have he i := (answer_inj (congrFun e i)).2
+    exact Prod.ext (funext fun i => (Prod.mk.inj (he i).1).2) (funext fun i => (he i).2)
+  · intro x hx
+    obtain ⟨a,ha,he⟩ := (Finset.mem_filter.mp hx).2
+    choose k hk using fun i => (target_spec _ _ _).mp (he i)
+    exact ⟨(a,k),Finset.mem_product.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _,ha⟩,
+      Finset.mem_univ _⟩,funext hk⟩
+
+/-- Factoring out the position test keeps the ranks uniform, even when
+the same position occurs repeatedly. The factor is a joint probability,
+so the statement also covers a zero-probability position event. -/
+theorem accepts_probability {q : ℕ} (t : Fin q → Pos → Carry) (p : Fin q → Pos)
+    (P : Donors q → Prop) :
+    Pr[accepts t p P | answers q] =
+      Pr[accepts t p (fun _ => True) | answers q] * Pr[P | draws q] := by
+  classical
+  have hn : (Fintype.card (Donors q) : ENNReal) ≠ 0 :=
+    Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+  rw [answers,draws,probEvent_uniformSample,probEvent_uniformSample,probEvent_uniformSample,
+    accepts_card,accepts_card,Finset.filter_true,Finset.card_univ,Nat.cast_mul,Nat.cast_mul,
+    mul_div_assoc,mul_div_assoc,mul_comm (Fintype.card (Donors q) : ENNReal),mul_assoc,
+    ENNReal.mul_div_cancel hn (ENNReal.natCast_ne_top _),mul_comm]
+
+theorem position_mass {q : ℕ} (t : Fin q → Pos → Carry) (p : Fin q → Pos) :
+    Pr[accepts t p (fun _ => True) | answers q] =
+      (((routes * copies : ℕ) : ENNReal) / ((2^256 : ℕ) : ENNReal)) ^ q := by
+  classical
+  rw [answers,probEvent_uniformSample,accepts_card,Finset.filter_true,Finset.card_univ,
+    Fintype.card_fun,Fintype.card_fun,Fintype.card_fin,Fintype.card_fin,Fintype.card_bitVec,
+    ← mul_pow,Nat.cast_pow,Nat.cast_pow,div_eq_mul_inv,div_eq_mul_inv,mul_pow,ENNReal.inv_pow]
+
+theorem decoded_cascade (p : Pos) (q l v : ℕ) (t : Fin q → Pos → Carry)
+    (hq : 1 ≤ q) (hQ : q ≤ 80) (hl : l < 39) (hv : v < RING_M) :
+    Pr[accepts t (fun _ => p) (fun a =>
+        extra (histAt (List.ofFn fun i => (p,a i)) p) (10+l) v) | answers q] ≤
+      (((routes * copies : ℕ) : ENNReal) / ((2^256 : ℕ) : ENNReal)) ^ q *
+        qE (vC (Q.mul (GateC.cascade q) (P1Q RING_M Q.one q l))) := by
+  rw [accepts_probability,position_mass]
+  exact mul_le_mul' le_rfl (cascade_all p q l v hq hQ hl hv)
+
+open Bgs4.Ext2899.R97
+open S2795.Cen (mL mC at1 oth)
+variable {A : Finset Pos}
+
+abbrev Allowed (A : Finset Pos) := ↥A × Fin routes
+
+def includeRank (x : Allowed A) : Digest := (x.1.val,x.2)
+
+noncomputable def liveDraw (hA : A.Nonempty) : ProbComp Digest :=
+  letI : Nonempty ↥A := hA.to_subtype
+  letI := SampleableType.ofFintype (Allowed A)
+  includeRank <$> ($ᵗ (Allowed A) : ProbComp (Allowed A))
+
+noncomputable def rate (A : Finset Pos) (p : Pos) : ENNReal :=
+  if p ∈ A then (A.card : ENNReal)⁻¹ else 0
+
+theorem rate_one (hA : A.Nonempty) : ∑ p, rate A p = 1 := by
+  have hn : (A.card : ENNReal) ≠ 0 := Nat.cast_ne_zero.mpr (Finset.card_pos.mpr hA).ne'
+  simp only [rate,Finset.sum_ite_mem,Finset.univ_inter,Finset.sum_const,nsmul_eq_mul]
+  exact ENNReal.mul_inv_cancel hn (ENNReal.natCast_ne_top _)
+
+/-- The actual finite sampler on a nonempty set of usable positions
+satisfies the exact tape law of the base coverage argument. -/
+theorem tape_law (hA : A.Nonempty) :
+    S2795.Cen.Law Prod.fst Prod.snd (rate A) (liveDraw hA) (sampleList (liveDraw hA)) where
+  one := rate_one hA
+  zero g := by simp only [sampleList,expectedValue_pure]
+  succ n g := by simp only [sampleList,expectedValue_bind,expectedValue_pure]
+  draw F := by
+    rw [liveDraw,expectedValue_map,expectedValue_def,tsum_fintype]
+    simp only [probOutput_uniformSample,Allowed,Fintype.card_prod,Fintype.card_coe,
+      Nat.cast_mul,Fintype.sum_prod_type,includeRank,rate,ite_mul,zero_mul,
+      Finset.sum_ite_mem,Finset.univ_inter]
+    rw [Finset.sum_subtype A (p := fun i => i ∈ A) (fun i => Iff.rfl)]
+    refine Finset.sum_congr rfl fun p _ => ?_
+    rw [← Finset.mul_sum,ENNReal.mul_inv (Or.inr (ENNReal.natCast_ne_top _))
+      (Or.inl (ENNReal.natCast_ne_top _)),mul_assoc,mC]
+
+theorem rank_mean (q : ℕ) (φ : List (Fin routes) → ENNReal) :
+    mL q φ = expectedValue (draws q) (fun a => φ (List.ofFn a)) := by
+  induction q generalizing φ with
+  | zero =>
+    rw [mL,draws,expectedValue_def,tsum_fintype]
+    simp only [probOutput_uniformSample,List.ofFn_zero,Finset.sum_const,Finset.card_univ,
+      nsmul_eq_mul,← mul_assoc]
+    rw [ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)
+      (ENNReal.natCast_ne_top _),one_mul]
+  | succ q ih =>
+    let e := Fin.consEquiv (n := q) (fun _ => Fin routes)
+    rw [mL,mC,draws,expectedValue_def,← e.tsum_eq,tsum_fintype,Fintype.sum_prod_type]
+    simp only [probOutput_uniformSample,Donors]
+    rw [Fintype.card_congr e.symm,Fintype.card_prod,Nat.cast_mul,
+      ENNReal.mul_inv (Or.inr (ENNReal.natCast_ne_top _)) (Or.inl (ENNReal.natCast_ne_top _)),
+      Finset.mul_sum]
+    refine Finset.sum_congr rfl fun x _ => ?_
+    rw [ih,draws,expectedValue_def,tsum_fintype,Finset.mul_sum]
+    refine Finset.sum_congr rfl fun y _ => ?_
+    simp only [probOutput_uniformSample,List.ofFn_succ,e,Fin.consEquiv,
+      Equiv.coe_fn_mk,Fin.cons_zero,Fin.cons_succ,mul_assoc]
+
+def decodedLive (A : Finset Pos) (t : Pos → Carry) (P : Digest → Prop) (x : Answer) : Prop :=
+  ∃ d, decodeHMsgTarget t x = some d ∧ d.1 ∈ A ∧ P d
+
+theorem live_card (t : Pos → Carry) (P : Digest → Prop)
+    [DecidablePred (decodedLive A t P)] [DecidablePred (fun x : Allowed A => P (includeRank x))] :
+    (Finset.univ.filter (decodedLive A t P)).card =
+      (Finset.univ.filter (fun x : Allowed A => P (includeRank x))).card * copies := by
+  classical
+  let s := (Finset.univ.filter (fun x : Allowed A => P (includeRank x))) ×ˢ
+    (Finset.univ : Finset (Fin copies))
+  have hc : s.card = _ := Finset.card_product _ _
+  rw [Finset.card_univ,Fintype.card_fin] at hc
+  refine Eq.trans (Eq.symm ?_) hc
+  apply Finset.card_bij (fun u _ => targetAnswer t (includeRank u.1,u.2))
+  · intro u hu
+    exact Finset.mem_filter.mpr ⟨Finset.mem_univ _,includeRank u.1,
+      (target_spec _ _ _).mpr ⟨u.2,rfl⟩,u.1.1.property,
+      (Finset.mem_filter.mp (Finset.mem_product.mp hu).1).2⟩
+  · intro u _ v _ e
+    have he := Prod.mk.inj ((target_bijection t).1 _ _ e)
+    have hd := Prod.mk.inj he.1
+    exact Prod.ext (Prod.ext (Subtype.ext hd.1) hd.2) he.2
+  · intro x hx
+    obtain ⟨d,hh,ha,hp⟩ := (Finset.mem_filter.mp hx).2
+    obtain ⟨k,hk⟩ := (target_spec _ _ _).mp hh
+    exact ⟨((⟨d.1,ha⟩,d.2),k),Finset.mem_product.mpr
+      ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _,hp⟩,Finset.mem_univ _⟩,hk⟩
+
+theorem live_probability (hA : A.Nonempty) (t : Pos → Carry) (P : Digest → Prop) :
+    Pr[decodedLive A t P | $ᵗ Answer] =
+      Pr[decodedLive A t (fun _ => True) | $ᵗ Answer] * Pr[P | liveDraw hA] := by
+  classical
+  let _ : Nonempty ↥A := hA.to_subtype
+  have hn : (Fintype.card (Allowed A) : ENNReal) ≠ 0 :=
+    Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+  rw [liveDraw,probEvent_map,probEvent_uniformSample,probEvent_uniformSample,probEvent_uniformSample,
+    live_card,live_card,Finset.filter_true,Finset.card_univ,Nat.cast_mul,Nat.cast_mul,
+    mul_div_assoc,mul_div_assoc,mul_comm (Fintype.card (Allowed A) : ENNReal),mul_assoc,
+    ENNReal.mul_div_cancel hn (ENNReal.natCast_ne_top _),mul_comm]
+  rfl
+
+def load (sd : List Digest) (p : Pos) := (at1 Prod.fst Prod.snd p sd).length
+
+noncomputable def loadMass (A : Finset Pos) (p : Pos) (n q : ℕ) : ENNReal :=
+  (n.choose q : ENNReal) * rate A p ^ q * oth (rate A) p ^ (n-q)
+
+def atSet (p : Pos) (l : List (Fin routes)) : Set Route :=
+  {r | ∃ a ∈ l, Route.ofRank p a = r}
+
+theorem atSet_history (p : Pos) (sd : List Digest) :
+    atSet p (at1 Prod.fst Prod.snd p sd) = histAt sd p := by
+  ext r
+  simp only [atSet,at1,histAt,Set.mem_ofPred_eq,List.mem_filterMap,
+    Option.ite_none_right_eq_some,Option.some.injEq]
+  constructor
+  · rintro ⟨a,⟨⟨p',a'⟩,h,rfl,rfl⟩,e⟩
+    exact ⟨_,h,e⟩
+  · rintro ⟨a,h,e⟩
+    exact ⟨a,⟨(p,a),h,rfl,rfl⟩,e⟩
+
+theorem atSet_ranks {q : ℕ} (p : Pos) (a : Donors q) :
+    atSet p (List.ofFn a) = sampleSet p a := by
+  ext r
+  simp [atSet,List.mem_ofFn,sampleSet]
+
+/-- Exact disintegration by the number of visits to one position in the
+detached signing tape. This applies to an arbitrary function of the set
+of disclosed routes, including a joint test on two challenge paths. -/
+theorem tape_load (hA : A.Nonempty) (p : Pos) (n q : ℕ) (F : Set Route → ENNReal) :
+    expectedValue (sampleList (liveDraw hA) n) (fun sd =>
+      if load sd p = q then F (histAt sd p) else 0) =
+      loadMass A p n q * expectedValue (draws q) (fun a => F (sampleSet p a)) := by
+  have e := (tape_law hA).eq_load p n q (fun l => F (atSet p l))
+  rw [rank_mean] at e
+  simp only [atSet_ranks,atSet_history] at e
+  exact e
+
+theorem tape_event (hA : A.Nonempty) (p : Pos) (n q : ℕ) (P : Set Route → Prop) :
+    Pr[fun sd => load sd p = q ∧ P (histAt sd p) | sampleList (liveDraw hA) n] =
+      loadMass A p n q * Pr[fun a => P (sampleSet p a) | draws q] := by
+  classical
+  have h := tape_load hA p n q (fun S => if P S then 1 else 0)
+  rw [← expectedValue_ite_one,← expectedValue_ite_one]
+  simp only [ite_and]
+  exact h
+
+theorem tape_cascade (hA : A.Nonempty) (p : Pos) (n q l v : ℕ)
+    (hq : 1 ≤ q) (hQ : q ≤ 80) (hl : l < 39) (hv : v < RING_M) :
+    Pr[fun sd => load sd p = q ∧ extra (histAt sd p) (10+l) v | sampleList (liveDraw hA) n] ≤
+      loadMass A p n q * qE (vC (Q.mul (GateC.cascade q) (P1Q RING_M Q.one q l))) := by
+  rw [tape_event hA p n q (fun S => extra S (10+l) v)]
+  have e := cascade_all p q l v hq hQ hl hv
+  simp only [sample_history] at e
+  exact mul_le_mul' le_rfl e
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
