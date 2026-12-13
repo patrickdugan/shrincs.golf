@@ -802,4 +802,380 @@ theorem packed_top (f : FitsLayers p o) :
 
 end Packed
 
+/-! Reconstruction of a matched pair. The subtree recursion follows the
+base tree proof in Match.SkelCorrFts. The top sibling carries all of its
+remaining bits in the digest and stream. -/
+namespace Path
+open ShrincsGolfCandidate.S2769 (Tr VT Ctx agree PairGood merkleNodeOf)
+open ShrincsGolfCandidate.S2795.Scheme (hQuery order evalWithAnswerFn_hQuery)
+
+def InMerkle (x : Node) := x.toNat < merkleRadix
+def route (n i : Nat) : List Bool := (List.range n).reverse.map i.testBit
+/-- Siblings on the way down from the top pair, lowest first, and the nonce. -/
+def openPair (p : VT × VT) : List Bool → List Node × Nat
+  | [] => ([], 0)
+  | b :: bs => let q := (if b then p.2 else p.1).path bs; (q.1 ++ [(if b then p.1 else p.2).val], q.2)
+def nodesOf (p : VT × VT) : Node × Node := (p.1.val, p.2.val)
+def climbM (ask : Nat → Nat → Node → Node → Query) (sib : Nat → Node → Node) : Nat → Nat → Nat → Node → OracleComp HashSpec Node
+  | 0, _, _, cur => pure cur
+  | n + 1, k, idx, cur => do
+      let q := order idx cur (sib k cur)
+      let ans ← hQuery (ask k (idx / 2) q.1 q.2)
+      climbM ask sib n (k + 1) (idx / 2) (merkleNodeOf ans)
+/-- Nonce range at the end of a route, and the matched bits on the way, lowest first. -/
+def bitsOn : Tr → List Bool → Option (Nat × List Nat)
+  | .tip r, [] => some (r, [])
+  | .join b _ l r, x :: bs => (bitsOn (if x then r else l) bs).map fun q => (q.1, q.2 ++ [b])
+  | _, _ => none
+
+theorem route_succ (m i : Nat) : route (m + 1) i = i.testBit m :: route m i := by
+  simp [route, List.range_succ]
+
+theorem climb_snoc (h : Hash) (ask : Nat → Nat → Node → Node → Query) (sib : Nat → Node → Node) : ∀ n k idx cur,
+    evalWithAnswerFn h (climbM ask sib (n + 1) k idx cur) =
+      let x := evalWithAnswerFn h (climbM ask sib n k idx cur)
+      let q := order (idx / 2 ^ n) x (sib (k + n) x)
+      merkleNodeOf (h (ask (k + n) (idx / 2 ^ (n + 1)) q.1 q.2))
+  | 0, k, idx, cur => by
+    simp only [climbM, evalWithAnswerFn_bind, evalWithAnswerFn_hQuery, evalWithAnswerFn_pure, Nat.add_zero]
+    rw [show idx / 2 ^ 0 = idx from Nat.div_one idx]; rfl
+  | n + 1, k, idx, cur => by
+    have e := climb_snoc h ask sib n (k + 1) (idx / 2)
+    rw [climbM, evalWithAnswerFn_bind, evalWithAnswerFn_hQuery, e, climbM, evalWithAnswerFn_bind, evalWithAnswerFn_hQuery]
+    have d (a : Nat) : idx / 2 / 2 ^ a = idx / 2 ^ (a + 1) := by rw [Nat.div_div_eq_div_mul, ← pow_succ']
+    dsimp only
+    rw [d, d, show k + 1 + n = k + (n + 1) by omega]
+
+theorem order_bit {i j : Nat} {b : Bool} (hb : i = 2 * j + b.toNat) (x y : Node) : order i (if b then y else x) (if b then x else y) = (x, y) := by
+  subst hb; cases b <;> simp [order]
+
+theorem bit_div (idx m : Nat) : idx / 2 ^ m = 2 * (idx / 2 ^ (m + 1)) + (idx.testBit m).toNat := by
+  rw [Nat.testBit_eq_decide_div_mod_eq, pow_succ, ← Nat.div_div_eq_div_mul]
+  rcases Nat.mod_two_eq_zero_or_one (idx / 2 ^ m) with e | e <;> simp [e] <;> omega
+
+theorem red_lt {H lo hi e : Nat} (hl : lo < 2 ^ e) (hh : hi < H) : lo + hi * 2 ^ e < H * 2 ^ e :=
+  calc _ < 2 ^ e + hi * 2 ^ e := Nat.add_lt_add_right hl _
+    _ = (hi + 1) * 2 ^ e := by rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+    _ ≤ _ := Nat.mul_le_mul_right _ hh
+theorem inMerkle_merkleNodeOf (a : BitVec 256) : InMerkle (merkleNodeOf a) := by
+  have e := red_lt (a.extractLsb' 0 120).isLt (Nat.mod_lt (a.extractLsb' 128 64).toNat (show ShrincsGolfCandidate.S2769.HI_A > 0 by decide))
+  unfold InMerkle merkleNodeOf; rw [BitVec.toNat_ofNat]; exact (Nat.mod_le _ _).trans_lt e
+variable (h : Hash) (c : Ctx)
+
+theorem good_in {t : Tr} {k i : Nat} {v : VT} (hv : v.Good h c t k i) : InMerkle v.val := by
+  rcases t with _ | _ <;> rcases v with _ | _
+  · rw [VT.val, hv.2]; exact inMerkle_merkleNodeOf _
+  · exact hv.elim
+  · exact hv.elim
+  · rw [VT.val, hv.2.1]; exact inMerkle_merkleNodeOf _
+
+/-- What a sibling function must do on a path with siblings `S` and matched bits `B`. -/
+def SibOk (sib : Nat → Node → Node) (kk m : Nat) (S : List Node) (B : List Nat) : Prop :=
+  ∀ j < m, ∀ cur, agree (B.getD j 0) cur (S.getD j 0) = true → sib (kk + j) cur = S.getD j 0
+
+theorem val_side (s : Bool) (x y : VT) : (if s then x else y).val = if s then x.val else y.val := by cases s <;> rfl
+theorem agree_symm {b : Nat} {x y : Node} (e : agree b x y = true) : agree b y x = true := by
+  unfold agree at *; rw [beq_iff_eq] at *; exact e.symm
+theorem agree_side {b : Nat} {x y : Node} (e : agree b x y = true) (s : Bool) : agree b (if s then y else x) (if s then x else y) = true := by
+  cases s
+  · exact e
+  · exact agree_symm e
+
+theorem sib_init {sib : Nat → Node → Node} {kk m : Nat} {S : List Node} {B : List Nat} {x : Node} {b : Nat} (hS : S.length = m) (hB : B.length = m)
+    (hs : SibOk sib kk (m + 1) (S ++ [x]) (B ++ [b])) : SibOk sib kk m S B ∧ ∀ cur, agree b cur x = true → sib (kk + m) cur = x := by
+  constructor
+  · intro j hj cur ha
+    have := hs j (by omega) cur
+    rw [List.getD_append _ _ _ _ (by omega), List.getD_append _ _ _ _ (by omega)] at this
+    exact this ha
+  · intro cur ha
+    have := hs m (by omega) cur
+    rw [List.getD_append_right _ _ _ _ (by omega), List.getD_append_right _ _ _ _ (by omega), hS, hB, Nat.sub_self] at this
+    exact this ha
+
+/-- One subtree. -/
+theorem node_fwd {r idx kk : Nat} : ∀ m t i v B, VT.Good h c t (kk + m) i v → bitsOn t (route m idx) = some (r, B) → idx / 2 ^ m = i →
+    (v.path (route m idx)).1.length = m ∧ B.length = m ∧ (v.path (route m idx)).2 < r ∧ (∀ x ∈ (v.path (route m idx)).1, InMerkle x) ∧
+    ∀ sib, SibOk sib kk m (v.path (route m idx)).1 B →
+      evalWithAnswerFn h (climbM (fun k i => c.ask (k + 1) i 0) sib m kk idx
+        (merkleNodeOf (h (c.ask kk idx (v.path (route m idx)).2 (c.lv kk idx).1 (c.lv kk idx).2)))) = v.val := by
+  intro m
+  induction m with
+  | zero =>
+    intro t i v B hv hb hi
+    rw [pow_zero, Nat.div_one] at hi
+    subst hi
+    rcases t with r' | _
+    · rcases v with ⟨x, n⟩ | _
+      · cases hb
+        exact ⟨rfl, rfl, hv.1, by simp [route, VT.path], fun _ _ => hv.2.symm⟩
+      · exact hv.elim
+    · cases hb
+  | succ m ih =>
+    intro t i v B hv hb hi
+    rw [route_succ] at hb ⊢
+    rcases t with _ | ⟨b, n, tl, tr⟩
+    · cases hb
+    rcases v with _ | ⟨x, l, r'⟩
+    · exact hv.elim
+    obtain ⟨ag, hx, g1, g2⟩ := hv
+    rw [bitsOn] at hb
+    obtain ⟨⟨r0, B0⟩, hb0, e⟩ := Option.map_eq_some_iff.1 hb
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
+    have hg : VT.Good h c (if idx.testBit m then tr else tl) (kk + m) (idx / 2 ^ m) (if idx.testBit m then r' else l) := by
+      rw [bit_div, hi]
+      cases idx.testBit m
+      · exact g1
+      · exact g2
+    obtain ⟨p1, p2, p3, p4, p6⟩ := ih _ _ _ _ hg hb0 rfl
+    have hv2 : InMerkle (if idx.testBit m then l else r').val := by
+      cases idx.testBit m
+      · exact good_in h c g2
+      · exact good_in h c g1
+    simp only [VT.path]
+    refine ⟨by rw [List.length_append, p1]; rfl, by rw [List.length_append, p2]; rfl, p3, ?_, fun sib hs => ?_⟩
+    · intro y hy
+      rcases List.mem_append.1 hy with hy | hy
+      · exact p4 y hy
+      · rw [List.mem_singleton.1 hy]; exact hv2
+    · obtain ⟨s1, s2⟩ := sib_init p1 p2 hs
+      have hc := p6 sib s1
+      rw [climb_snoc]
+      dsimp only
+      rw [hc, hi]
+      have ha := agree_side ag (idx.testBit m)
+      rw [val_side] at s2 ⊢
+      rw [s2 _ ha, order_bit (bit_div idx m)]
+      exact hx.symm
+
+/-- **The whole tree**: `m + 1` siblings above a nonce node at height `kk`. -/
+theorem tree_fwd {t : Tr} {r idx kk m : Nat} {p : VT × VT} {B : List Nat} (hp : PairGood h c t (kk + m + 1) p)
+    (hb : bitsOn t (route (m + 1) idx) = some (r, B)) (hi : idx < 2 ^ (m + 1)) :
+    (openPair p (route (m + 1) idx)).1.length = m + 1 ∧ (openPair p (route (m + 1) idx)).2 < r ∧ (∀ x ∈ (openPair p (route (m + 1) idx)).1, InMerkle x) ∧
+    ∀ sib : Nat → Node → Node, (∀ j < m + 1, ∀ cur,
+      let x := (openPair p (route (m + 1) idx)).1.getD j 0
+      agree (B.getD j 0) cur x = true →
+      sib (kk + j) cur = x) →
+      ∃ nd, evalWithAnswerFn h (climbM (fun k i => c.ask (k + 1) i 0) sib m kk idx
+        (merkleNodeOf (h (c.ask kk idx (openPair p (route (m + 1) idx)).2 (c.lv kk idx).1 (c.lv kk idx).2)))) = nd ∧
+        order (idx / 2 ^ m) nd (sib (kk + m) nd) = nodesOf p := by
+  rw [route_succ] at hb ⊢
+  rcases t with _ | ⟨b, n, tl, tr⟩
+  · exact hp.elim
+  obtain ⟨ag, g1, g2⟩ := hp
+  rw [Nat.add_sub_cancel] at g1 g2
+  rw [bitsOn] at hb
+  obtain ⟨⟨r0, B0⟩, hb0, e⟩ := Option.map_eq_some_iff.1 hb
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
+  have hd := bit_div idx m
+  have hg : VT.Good h c (if idx.testBit m then tr else tl) (kk + m) (idx / 2 ^ m) (if idx.testBit m then p.2 else p.1) := by
+    rw [hd, Nat.div_eq_of_lt hi]
+    cases idx.testBit m
+    · exact g1
+    · exact g2
+  obtain ⟨p1, p2, p3, p4, p6⟩ := node_fwd h c _ _ _ _ _ hg hb0 rfl
+  have hv2 : InMerkle (if idx.testBit m then p.1 else p.2).val := by
+    cases idx.testBit m
+    · exact good_in h c g2
+    · exact good_in h c g1
+  simp only [openPair]
+  refine ⟨by rw [List.length_append, p1]; rfl, p3, ?_, fun sib hs => ?_⟩
+  · intro y hy
+    rcases List.mem_append.1 hy with hy | hy
+    · exact p4 y hy
+    · rw [List.mem_singleton.1 hy]; exact hv2
+  · refine ⟨_, p6 sib ?_, ?_⟩
+    · intro j hj cur ha
+      have e := hs j (by omega) cur
+      rw [List.getD_append _ _ _ _ (by omega), List.getD_append _ _ _ _ (by omega)] at e
+      exact e ha
+    have s2 := hs m (by omega)
+    rw [List.getD_append_right _ _ _ _ (by omega), List.getD_append_right _ _ _ _ (by omega), p1, p2, Nat.sub_self] at s2
+    have ha := agree_side ag (idx.testBit m)
+    rw [val_side] at s2 ⊢
+    rw [s2 _ ha, List.getD_cons_zero, order_bit hd]; rfl
+
+end Path
+
+namespace Path
+open ShrincsGolfCandidate.S2769 (Tr VT Ctx agree PairGood merkleNodeOf)
+open ShrincsGolfCandidate.S2795.Scheme (order)
+open HT (leaf shallow skip pathLen index)
+
+private def lane (l x : Nat) : Prop :=
+  let s := if deep l ≤ x then 1 else 0
+  let i := if deep l ≤ x then deep l / 2 + (x - deep l) else x
+  let len := ht l - s
+  let m := len - 2
+  leafAt l s i = x ∧ leafAt l s (i ^^^ 1) = x ^^^ 1 ∧ x ^^^ 1 < N l ∧
+    len - 1 = m+1 ∧ ht l = s+1+m+1 ∧ i / 2 < 2^(m+1) ∧
+    (l = 3 → (if m = 0 then 0 else (mb.getD l []).getD (len - m - 2) 0) = 19) ∧
+    bitsOn (treeShape l) (route (m+1) (i/2)) =
+      some (R_nonce l, (List.range (m+1)).map fun j =>
+        if j = 0 then 0 else (mb.getD l []).getD (len - j - 2) 0)
+
+set_option maxRecDepth 100000 in
+private theorem lane_ok : ∀ l : Fin 4, ∀ x : Fin (N l), lane l x := by
+  simp only [lane]
+  decide +kernel
+
+theorem leaf_lt (p : Pos) (l : Nat) : leaf p l < N l := by
+  apply Nat.mod_lt
+  unfold N
+  split <;> decide
+
+theorem lane_spec (p : Pos) {l : Nat} (hl : l < 4) :
+    let i := index p l
+    let m := pathLen p l - 2
+    leafAt l (shallow p l) i = leaf p l ∧
+      leafAt l (shallow p l) (i ^^^ 1) = leaf p l ^^^ 1 ∧ leaf p l ^^^ 1 < N l ∧
+      pathLen p l - 1 = m+1 ∧ ht l = shallow p l+1+m+1 ∧ i / 2 < 2^(m+1) ∧
+      (l = 3 → skip p l m = 19) ∧
+      bitsOn (treeShape l) (route (m+1) (i/2)) =
+        some (R_nonce l, (List.range (m+1)).map (skip p l)) :=
+  lane_ok ⟨l,hl⟩ ⟨_,leaf_lt p l⟩
+
+end Path
+
+namespace Path
+open ShrincsGolfCandidate.S2769 (Tr VT Ctx agree PairGood merkleNodeOf)
+open ShrincsGolfCandidate.S2795.Scheme (hQuery order evalWithAnswerFn_hQuery)
+open HT (leaf index pathLen shallow skip)
+
+private theorem orient_order (i : Nat) (x y : Node) :
+    orient (i.testBit 0) x y = order i x y := by
+  rw [Nat.testBit_eq_decide_div_mod_eq, pow_zero, Nat.div_one]
+  rcases Nat.mod_two_eq_zero_or_one i with h|h <;> simp [orient, order, h]
+
+def readSibling (p : Pos) (s : HTFields) (l top k : Nat) (cur : Node) : Node :=
+  let j := k - (shallow p l+1)
+  if l = 3 ∧ j = pathLen p l-2 then HT.topSibling top cur else HT.sibling p s l j cur
+
+private def call (p : Pos) (l k i : Nat) (x y : Node) :=
+  asQuery (HT.parent l (HT.tree p l) i k 0 (x,y))
+
+theorem climb_eval (h : Hash) (p : Pos) (s : HTFields) (l top n j i : Nat) (cur : Node)
+    (hn : j+n = pathLen p l-2) :
+    evalWithAnswerFn h (HT.climbM ask p s l top n j i cur) =
+      let k := shallow p l + 1 + j
+      let v := evalWithAnswerFn h (climbM (call p l) (readSibling p s l top) n k i cur)
+      order (i / 2^n) v (readSibling p s l top (k+n) v) := by
+  induction n generalizing j i cur with
+  | zero =>
+    simp only [HT.climbM, climbM, evalWithAnswerFn_pure, Nat.add_zero, pow_zero, Nat.div_one,
+      orient_order, readSibling, Nat.add_sub_cancel_left, and_iff_left (show j = _ from hn)]
+  | succ n ih =>
+    have he : readSibling p s l top (shallow p l+1+j) cur = HT.sibling p s l j cur := by
+      rw [readSibling, Nat.add_sub_cancel_left, if_neg (by omega)]
+    dsimp only
+    rw [HT.climbM, evalWithAnswerFn_bind, ih (j+1) (i/2) _ (by omega),
+      climbM, evalWithAnswerFn_bind, he, orient_order]
+    simp only [ask, evalWithAnswerFn_hQuery, parent_eq, call, Nat.div_div_eq_div_mul, pow_succ',
+      show shallow p l + 1 + (j+1) = shallow p l + 1 + j + 1 by omega,
+      show shallow p l + 1 + j + 1 + n = shallow p l + 1 + j + (n+1) by omega]
+
+theorem openPair_eq (p : Pos) (q : VT × VT) {l : Nat} (hl : l < 4) :
+    openPair q (route (pathLen p l-2+1) (index p l/2)) = topPath p l q := by
+  obtain ⟨_,_,_,he,_⟩ := lane_spec p hl
+  rw [route_succ, topPath, he]
+  simp only [Nat.add_sub_cancel, openPair, route]
+  cases (index p l / 2).testBit (pathLen p l-2) <;> rfl
+
+private theorem xor_one_eq (i : Nat) : i ^^^ 1 = if i % 2 = 0 then i + 1 else i - 1 := by
+  have hm : (i ^^^ 1) % 2 = (i % 2) ^^^ 1 := Nat.xor_mod_two_pow (a := i) (b := 1) (n := 1)
+  have hd : (i ^^^ 1) / 2 = i / 2 := by
+    have := Nat.xor_div_two (a := i) (b := 1)
+    simpa using this
+  rcases Nat.mod_two_eq_zero_or_one i with h | h
+  · rw [h] at hm; rw [if_pos h]; have : (0 ^^^ 1 : Nat) = 1 := rfl; omega
+  · rw [h] at hm; rw [if_neg (by omega)]; have : (1 ^^^ 1 : Nat) = 0 := rfl; omega
+
+theorem leaf_order (p : Pos) (l : Nat) (xs : List Node) (hl : l < 4) :
+    orient ((index p l).testBit 0) (xs.getD (leaf p l) 0) (xs.getD (leaf p l ^^^ 1) 0) =
+      (context p l xs).lv (shallow p l + 1) (index p l / 2) := by
+  have ho (f : Nat → Node) (i : Nat) :
+      order i (f i) (f (i ^^^ 1)) = (f (2*(i/2)), f (2*(i/2)+1)) := by
+    rw [order, xor_one_eq]
+    split
+    · rw [show 2*(i/2) = i by omega]
+    · rw [show 2*(i/2)+1 = i by omega, show 2*(i/2) = i-1 by omega]
+  obtain ⟨h1,h2,_⟩ := lane_spec p hl
+  rw [orient_order, ← h2, ← h1]
+  exact ho (fun j => xs.getD (leafAt l (shallow p l) j) 0) (index p l)
+
+end Path
+
+namespace Path
+open ShrincsGolfCandidate.S2769 (VT agree PairGood merkleNodeOf)
+open HT (leaf index shallow pathLen skip)
+open ShrincsGolfCandidate.S2795.Scheme (order)
+
+def topValue (o : Nat → OpenLayer) := ((o 3).path.getLastD 0).toNat / 2^19
+
+theorem honest_pair (h : Hash) (p : Pos) (l : Nat) (hl : l < 4)
+    (xs : List Node) (q : VT × VT)
+    (good : PairGood h (context p l xs) (treeShape l) (ht l) q) :
+    let m := pathLen p l - 2
+    let path := topPath p l q
+    path.1.length = pathLen p l - 1 ∧ path.2 < R_nonce l ∧
+    (∀ x ∈ path.1, x.toNat < merkleRadix) ∧
+    ∀ sib : Nat → Node → Node, (∀ j < m+1, ∀ cur,
+      agree (skip p l j) cur (path.1.getD j 0) = true →
+      sib (shallow p l + 1 + j) cur = path.1.getD j 0) →
+      let k := shallow p l + 1
+      let i := index p l / 2
+      let ctx := context p l xs
+      let v := merkleNodeOf (h (ctx.ask k i path.2 (ctx.lv k i).1 (ctx.lv k i).2))
+      let nd := evalWithAnswerFn h (climbM (call p l) sib m k i v)
+      order (i / 2^m) nd (sib (k + m) nd) = nodes q := by
+  obtain ⟨_,_,_,he,hk,hi,_,hb⟩ := lane_spec p hl
+  rw [hk] at good
+  have key := tree_fwd h _ good hb hi
+  rw [openPair_eq p q hl] at key
+  refine ⟨key.1.trans he.symm, key.2.1, key.2.2.1, ?_⟩
+  intro sib ok
+  have e := key.2.2.2 sib (fun j hj cur => by
+    dsimp only
+    rw [List.getD_eq_getElem _ 0 (by rw [List.length_map, List.length_range]; exact hj), List.getElem_map, List.getElem_range]
+    exact ok j hj cur)
+  obtain ⟨nd, rfl, hnd⟩ := e
+  exact hnd
+
+theorem read_packed (p : Pos) (o : Nat → OpenLayer) (f : FitsLayers p o)
+    (l : Nat) (hl : l < 4) (j : Nat) (hj : j < pathLen p l - 2 + 1) (cur : Node)
+    (ha : agree (skip p l j) cur ((o l).path.getD j 0) = true) :
+    readSibling p (packed p o) l (topValue o) (shallow p l+1+j) cur = (o l).path.getD j 0 := by
+  obtain ⟨_,_,_,he,_,_,hb,_⟩ := lane_spec p hl
+  rw [agree, beq_iff_eq] at ha
+  rw [readSibling, Nat.add_sub_cancel_left]
+  split
+  · rename_i hh
+    obtain ⟨rfl,rfl⟩ := hh
+    rw [hb rfl] at ha
+    have e : (o 3).path.getLastD 0 = (o 3).path.getD (pathLen p 3-2) 0 := by
+      rw [List.getLastD_eq_getLast?, List.getLast?_eq_getElem?, (f 3 hl).length, he,
+        Nat.add_sub_cancel, List.getD_eq_getElem?_getD]
+    rw [topValue, e]
+    exact HT.top_restore _ _ ha.symm
+  · rename_i hn
+    have hj' : j < HT.slotCount p l := by unfold HT.slotCount; split <;> omega
+    exact packed_sibling f hl hj' cur ha.symm
+
+theorem path_fwd (h : Hash) (p : Pos) (o : Nat → OpenLayer) (f : FitsLayers p o)
+    (l : Nat) (hl : l < 4) (xs : List Node) (q : VT × VT)
+    (good : PairGood h (context p l xs) (treeShape l) (ht l) q)
+    (hp : (o l).path = (topPath p l q).1)
+    (hn : (o l).salt = (topPath p l q).2)
+    (hs : (o l).sibling = xs.getD (leaf p l ^^^ 1) 0)
+    (ds : List Nat)
+    (hx : evalWithAnswerFn h (HT.leafM ask p (packed p o) l ds) = xs.getD (leaf p l) 0) :
+    evalWithAnswerFn h (HT.pathM ask p (packed p o) l (topValue o) ds (o l).sibling) = nodes q := by
+  have step := (honest_pair h p l hl xs q good).2.2.2 (readSibling p (packed p o) l (topValue o))
+    (by rw [← hp]; exact read_packed p o f l hl)
+  rw [HT.pathM, evalWithAnswerFn_bind, hx, evalWithAnswerFn_bind, hs, leaf_order p l xs hl,
+    (packed_header f hl).1, hn, climb_eval _ _ _ _ _ _ _ _ _ (Nat.zero_add _)]
+  exact step
+
+end Path
+
 end ShrincsGolfCandidate.Match.Tapered.Contest
