@@ -306,4 +306,200 @@ theorem verify_comps_le_limit (h : Hash) (input : Input sizes .verify) :
   rw [idealProgram, map_cost]
   exact verify_comps_limit h pk msg sig
 
+/-! Connect the fixed leaf and sibling terms on the budget sheet to the
+actual signer's calls, including partial coefficient groups and the sparse
+top cache. Only the chain cut index depends on the requested digits. -/
+open ShrincsGolfCandidate.S2795.Scheme (compBlocks_seqM evalWithAnswerFn_hQuery)
+open scoped BigOperators
+
+private theorem ask_cost (h : Hash) (b : Block) : compBlocks h (ask b) = 1 :=
+  (run h).one b
+
+private theorem walk_cost (h : Hash) (p : Pos) (l c : Nat) (es : List Node)
+    (n st : Nat) (x : Node) :
+    compBlocks h (HT.walkM ask p l c es n st x) = n :=
+  (run h).ht_walk_charge p l c es n st x
+
+theorem sparse_cost (h : Hash) (p : Pos) (c : Nat) (es : List Node) (x : Node) :
+    compBlocks h (sparseM (HT.walkM ask p 3 c es) x) = 42 := by
+  simp only [sparseM, compBlocks_bind, walk_cost, compBlocks_pure]
+
+def DigitsLt (l : Nat) (ds : List Nat) : Prop := ∀ i, ds.getD i 0 < w l
+
+theorem empty_digits (l : Nat) : DigitsLt l [] := by
+  intro i
+  change 0 < w l
+  unfold w
+  split <;> decide
+
+theorem valid_digits_lt {l : Nat} {ds : List Nat} (hd : HT.validDigits l ds = true) :
+    DigitsLt l ds := by
+  simp only [HT.validDigits, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hd
+  intro i
+  by_cases hi : i < ds.length
+  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+    exact hd.1.1.2 _ (List.getElem_mem hi)
+  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt hi)]
+    exact empty_digits l i
+
+theorem chain_cost (h : Hash) (p : Pos) (l : Nat) (co ds : List Nat) (es : List Node)
+    (c : Nat) (hd : DigitsLt l ds) :
+    compBlocks h (chainM p l co ds es c) = w l - 1 := by
+  unfold chainM
+  dsimp only
+  split
+  · subst l
+    rw [sparse_cost]
+    rfl
+  · simp only [compBlocks_bind, walk_cost, compBlocks_pure]
+    have := hd c
+    omega
+
+theorem buildLeaf_cost (h : Hash) (p : Pos) (l : Nat) (co ds : List Nat) (hd : DigitsLt l ds) :
+    compBlocks h (buildLeafM p l co ds) = L l * (w l - 1) + 1 := by
+  have hl : 3 ≤ L l := by unfold L; split <;> decide
+  simp only [buildLeafM, compBlocks_bind, compBlocks_seqM, chain_cost h p l co ds _ _ hd,
+    Finset.sum_const, Finset.card_range, smul_eq_mul, ask_cost, compBlocks_pure, Nat.add_zero]
+  rw [← Nat.add_assoc, ← Nat.add_mul, Nat.sub_add_cancel hl]
+
+theorem coeffs_cost (h : Hash) (seed : Seed) (p : Pos) (l g : Nat) :
+    compBlocks h (coeffsM seed p l g) = grpCalls l g := by
+  simp only [coeffsM, compBlocks_bind, compBlocks_seqM, ask_cost, Finset.sum_const,
+    Finset.card_range, smul_eq_mul, Nat.mul_one, compBlocks_pure, Nat.add_zero]
+
+theorem openTop_cost (h : Hash) (t : Top) (p : Pos) (ds : List Nat) :
+    compBlocks h (openTopM t p ds) ≤ 154 := by
+  simp only [openTopM, compBlocks_bind, compBlocks_seqM, walk_cost, compBlocks_pure, Nat.add_zero]
+  refine le_trans (Finset.sum_le_sum (g := fun _ => (7 : Nat)) ?_) ?_
+  · intro i _
+    exact Nat.le_of_lt_succ (Nat.mod_lt _ (by decide : 0 < 8))
+  · rw [Finset.sum_const, Finset.card_range, smul_eq_mul]
+    decide
+
+theorem sibling_cost (h : Hash) (seed : Seed) (t : Top) (p : Pos) (l : Nat) (hl : l < 3) :
+    compBlocks h (siblingM seed t p l) ≤ L l * (w l - 1) + 1 + 13 := by
+  simp only [siblingM, if_neg (Nat.ne_of_lt hl), compBlocks_bind, coeffs_cost,
+    buildLeaf_cost h _ _ _ _ (empty_digits _), compBlocks_pure, Nat.add_zero, grpCalls, grpLeaves]
+  omega
+
+theorem sibling_top_cost (h : Hash) (seed : Seed) (t : Top) (p : Pos) :
+    compBlocks h (siblingM seed t p 3) = 0 := by
+  rw [siblingM, if_pos rfl, compBlocks_pure]
+
+private theorem group_sums (l : Nat) (hl : l < 4) :
+    (∑ g ∈ Finset.range (nGrps l), grpCalls l g) = prfCalls (N l) ∧
+    (∑ g ∈ Finset.range (nGrps l), grpLeaves l g) = N l := by
+  have hr (f : Nat → Nat) (n : Nat) :
+      (∑ j ∈ Finset.range n, f j) = ((List.range n).map f).sum := by
+    induction n with
+    | zero => simp
+    | succ n ih => rw [Finset.sum_range_succ, List.sum_range_succ, ih]
+  rw [hr, hr]
+  have : l = 0 ∨ l = 1 ∨ l = 2 ∨ l = 3 := by omega
+  rcases this with rfl | rfl | rfl | rfl <;> decide +kernel
+
+theorem leaves_cost (h : Hash) (seed : Seed) (p : Pos) (l : Nat) (ds : List Nat)
+    (hl : l < 4) (hd : DigitsLt l ds) :
+    compBlocks h (leavesM seed p l ds) =
+      N l * (L l * (w l - 1) + 1) + prfCalls (N l) := by
+  have hleaf (q : Pos) (co : List Nat) (i : Nat) :
+      compBlocks h (buildLeafM q l co (if i = HT.leaf p l then ds else [])) =
+        L l * (w l - 1) + 1 := by
+    apply buildLeaf_cost
+    split
+    · exact hd
+    · exact empty_digits _
+  simp only [leavesM, compBlocks_bind, compBlocks_seqM, coeffs_cost, hleaf, Nat.zero_add,
+    Finset.sum_const, Finset.card_range, smul_eq_mul, compBlocks_pure, Nat.add_zero]
+  rw [Finset.sum_add_distrib, ← Finset.sum_mul, (group_sums l hl).1, (group_sums l hl).2,
+    Nat.add_comm]
+
+attribute [local irreducible] leavesM searchM makeTopM treeShape
+
+theorem makeTop_cost (h : Hash) (seed : Seed) :
+    let p : Pos := ⟨0, by decide⟩
+    let leaves := evalWithAnswerFn h (leavesM seed p 3 [])
+    compBlocks h (makeTopM seed) =
+      N 3 * (L 3 * (w 3 - 1) + 1) + prfCalls (N 3) +
+      compBlocks h (searchM (context p 3 (leaves.map Leaf.node)) (treeShape 3) (ht 3)) := by
+  dsimp only
+  rw [makeTopM, compBlocks_bind, compBlocks_bind, compBlocks_pure, Nat.add_zero,
+    leaves_cost h seed _ 3 [] (by decide) (empty_digits 3)]
+
+theorem keygen_cost (h : Hash) (sk : SecretKey) :
+    compBlocks h (keygenIdeal sk) = compBlocks h (makeTopM (skSeedOf sk)) + 1 := by
+  have hr (q : Node × Node) : compBlocks h (HT.rootM ask q) = 1 := (run h).root_charge q
+  rw [keygenIdeal, compBlocks_bind, hr]
+
+/-! Successful counter search returns the same digits and carry used by
+the verifier. Skipped words still consume trials, including the final one. -/
+
+theorem hit_decode {l t : Nat} {a : Answer} {ds : List Nat}
+    (e : hit l t a = some ds) (hd : HT.validDigits l ds = true) :
+    HT.decodeWord l a = some (ds,t) := by
+  unfold hit at e
+  dsimp only at e
+  split at e
+  · rename_i he
+    obtain rfl := Option.some.inj e
+    simp only [HT.decodeWord, if_pos he.1, if_pos hd, he.2]
+  · contradiction
+
+private theorem accepted_spec (h : Hash) (inp : Nat → Query) (l target : Nat) :
+    ∀ fuel start k ctr ds, evalWithAnswerFn h
+       (searchSkipM inp (hit l target) (HT.validDigits l) fuel start k) = some (ctr,ds) →
+       start ≤ ctr ∧ ctr < start + fuel ∧ HT.validDigits l ds = true ∧
+       HT.decodeWord l (h (inp ctr)) = some (ds,target)
+  | 0, _, _, _, _, e => by rw [searchSkipM, evalWithAnswerFn_pure] at e; cases e
+  | fuel+1, start, k, ctr, ds, e => by
+    rw [searchSkipM.eq_def] at e
+    dsimp only at e
+    rw [evalWithAnswerFn_bind, evalWithAnswerFn_hQuery] at e
+    have next : ∀ k', evalWithAnswerFn h
+        (searchSkipM inp (hit l target) (HT.validDigits l) fuel (start+1) k') = some (ctr,ds) →
+        start ≤ ctr ∧ ctr < start + (fuel+1) ∧ HT.validDigits l ds = true ∧
+        HT.decodeWord l (h (inp ctr)) = some (ds,target) := by
+      intro k' he
+      obtain ⟨ha,hb,hc⟩ := accepted_spec h inp l target fuel (start+1) k' ctr ds he
+      exact ⟨by omega,by omega,hc⟩
+    cases hh : hit l target (h (inp start)) with
+    | none => rw [hh] at e; exact next k e
+    | some word =>
+      rw [hh] at e
+      dsimp only at e
+      split at e
+      · rename_i hv
+        rw [evalWithAnswerFn_pure, Option.some.injEq, Prod.mk.injEq] at e
+        obtain ⟨rfl,rfl⟩ := e
+        exact ⟨le_rfl,by omega,hv,hit_decode hh hv⟩
+      · cases k with
+        | zero => rw [evalWithAnswerFn_pure] at e; cases e
+        | succ k => exact next k e
+
+theorem counter_spec (h : Hash) (p : Pos) (sib : Node) (roots : Node × Node)
+    {ctr : Nat} {ds : List Nat} (e : evalWithAnswerFn h (counterM p sib roots) = some (ctr,ds)) :
+    ctr < 2^24 ∧ HT.validDigits 0 ds = true ∧
+    HT.decodeWord 0 (h (asQuery (HT.wordBlock p 0 ctr roots))) = some (ds,sib.toNat % CT 0) := by
+  unfold counterM at e
+  obtain ⟨_,hc,hd⟩ := accepted_spec h _ _ _ _ _ _ _ _ e
+  exact ⟨lt_of_lt_of_le hc (by decide), hd⟩
+
+/-- The only call after an accepted pair repeats its word hash.
+The search moments can therefore use the one-call allowance in ask60. -/
+theorem signTree_cost (h : Hash) (seed : Seed) (p : Pos) (l : Nat) (ds : List Nat)
+    (above : Node) (hl : l < 3) (hd : DigitsLt l ds) :
+    let leaves := evalWithAnswerFn h (leavesM seed p l ds)
+    let ctx := context p l (leaves.map Leaf.node)
+    let t := above.toNat % CT (l+1)
+    let search := fullU (up ctx p l) (judge (l+1) t) (treeShape l) (ht l)
+    compBlocks h (signTreeM seed p l ds above) ≤
+      N l * (L l * (w l - 1) + 1) + prfCalls (N l) + (compBlocks h search + 1) := by
+  dsimp only
+  rw [signTreeM, compBlocks_bind, compBlocks_bind, leaves_cost h seed p l ds (by omega) hd]
+  apply Nat.add_le_add_left
+  apply Nat.add_le_add_left
+  split
+  · rw [compBlocks_pure]; decide
+  · rw [compBlocks_bind, ask_cost, compBlocks_pure]
+
 end ShrincsGolfCandidate.Match.Tapered.Contest
