@@ -397,7 +397,7 @@ private theorem sv_le {R : Type} [Fintype R] [DecidableEq R] [Nonempty R] {y : �
       · rfl
       rw [← ex_equiv (finTwoArrowEquiv R).symm, ex_prod]
       have : ∀ a : R, (𝔼 b : R, if (finTwoArrowEquiv R).symm (a, b) 0 = (finTwoArrowEquiv R).symm (a, b) 1 then (1 : ℝ) else 0) = 1 / r := fun a => by
-        simp [finTwoArrowEquiv, Fintype.expect_eq_sum_div_card, hr]
+        simp [finTwoArrowEquiv, hr]
       simp only [this, Fintype.expect_const]
     simp only [a1]
     rw [expect_sum_comm]
@@ -912,7 +912,8 @@ open scoped BigOperators ENNReal
 local notation "zS" => zR 3744996
 
 private theorem zSign_eq : zSign = ENNReal.ofReal zS := by
-  rw [ShrincsGolfCandidate.S2795.Budgets.zSign_eq_ofReal, zR] <;> norm_num [ShrincsGolf.BUDGET_SIGN]
+  rw [ShrincsGolfCandidate.S2795.Budgets.zSign_eq_ofReal, zR]
+  norm_num [ShrincsGolf.BUDGET_SIGN]
 
 theorem sqs_le (l : ℕ) (hl : l < 4) : sqs (tr l) ≤ 2 ^ 40 := by
   interval_cases l <;> decide +kernel
@@ -1315,7 +1316,7 @@ private def unpackCoefficients (base : ℕ) : ℕ → ℕ → List ℕ
   | 0, _ => []
   | n + 1, v => v % base :: unpackCoefficients base n (v / base)
 
-private theorem coefficient_at (base : ℕ) : ∀ {n j : ℕ} (hj : j < n) (v : ℕ),
+private theorem coefficient_at (base : ℕ) : ∀ {n j : ℕ} (_hj : j < n) (v : ℕ),
     (unpackCoefficients base n v).getD j 0 = v / base ^ j % base
   | n + 1, 0, _, v => by simp [unpackCoefficients]
   | n + 1, j + 1, hj, v => by
@@ -1395,7 +1396,7 @@ private theorem select_eq {l n t r : ℕ} (hl : l < 4) (hl0 : 0 < l)
     have hjt : ¬ j ≤ t := by dsimp [fuel] at h2; omega
     simp [c, hjt]
   have hs : r < ∑ j ∈ Finset.range (fuel + 1), c (0 + j) := hsum ▸ hr
-  rw [select_eq_find hl hl0 hn ht _ _ _ (by simpa using hft), digFind_eq]
+  rw [select_eq_find hl hl0 hn ht _ _ _ (by rw [Nat.zero_add]; exact hft), digFind_eq]
   change find c fuel 0 r = find c (w l) 0 r
   rw [find_succ c fuel 0 r hs]
   have e := find_prefix c (w l - (fuel + 1)) (fuel + 1) 0 r hs
@@ -1431,7 +1432,8 @@ private theorem valid_skip {l : ℕ} (hl : l < 4) (hl0 : 0 < l) {ds : List ℕ}
     List.all_eq_true.mpr fun d hd => decide_eq_true (h.2.1 d hd)
   simp only [HT.validDigits, h.1, h.2.2, hlt, beq_self_eq_true, Bool.true_and,
     Bool.and_eq_true, decide_eq_true_eq, skipOK_iff, hw, S2769.Fold.FoldOK, ha, hm, foldBad,
-    Bool.not_not, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] <;> tauto
+    Bool.not_not, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+  tauto
 
 private theorem rank_count {l : ℕ} (hl : l < 4) (hl0 : 0 < l) :
     ((Finset.range (NX l)).filter fun r => HT.validDigits l (HT.unrank (w l) (L l) (V l) r)).card = NS l := by
@@ -1535,7 +1537,7 @@ private theorem block_inj {tag tag' addr addr' : ℕ} {a a' b b' : Node}
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h
   exact ⟨by omega, by omega, BitVec.eq_of_toNat_eq (by omega), BitVec.eq_of_toNat_eq (by omega)⟩
 
-private theorem parent_bounds (p : Pos) (l : ℕ) (hl : l < 4) :
+private theorem parent_bounds (p : Pos) (l : ℕ) (_hl : l < 4) :
     HT.tree p l < 2 ^ 37 := by
   have hp := p.isLt
   have room : positions < 2 ^ 37 := by decide
@@ -1549,7 +1551,7 @@ private theorem parent_inj {p : Pos} {l k k' i i' n n' : ℕ} {a a' b b' : Node}
     k = k' ∧ i = i' ∧ n = n' ∧ a = a' ∧ b = b' := by
   have htree := parent_bounds p l hl
   unfold HT.parent HT.block at e
-  simp only [Prod.fst, Prod.snd, Nat.mul_zero, Nat.add_zero, BitVec.toNat_zero] at e
+  simp only [Nat.mul_zero, Nat.add_zero] at e
   obtain ⟨-, eAddr, ea, eb⟩ := block_inj (by decide) (by decide)
     (by norm_num at htree ⊢; omega) (by norm_num at htree ⊢; omega) e
   norm_num at eAddr
@@ -1566,7 +1568,7 @@ private theorem word_addr_bounds (p : Pos) {l : ℕ} (hl : l < 4) :
 private theorem word_inj {p : Pos} {l : ℕ} {a a' b b' : Node} (hl : l < 4)
     (e : asQuery (HT.wordBlock p l 0 (a,b)) = asQuery (HT.wordBlock p l 0 (a',b'))) : a = a' ∧ b = b' := by
   unfold HT.wordBlock HT.block at e
-  simp only [ite_self, Prod.fst, Prod.snd, Nat.mul_zero, Nat.add_zero, BitVec.toNat_zero] at e
+  simp only [ite_self, Nat.mul_zero, Nat.add_zero] at e
   exact (block_inj (by decide) (by decide) (word_addr_bounds p hl) (word_addr_bounds p hl) e).2.2
 
 private theorem word_parent_ne {p : Pos} {l k i n : ℕ} {a a' b b' : Node}
@@ -1576,7 +1578,7 @@ private theorem word_parent_ne {p : Pos} {l k i n : ℕ} {a a' b b' : Node}
   intro e
   have htree := parent_bounds p l (by omega)
   unfold HT.wordBlock HT.parent HT.block at e
-  simp only [ite_self, Prod.fst, Prod.snd, Nat.mul_zero, Nat.add_zero, BitVec.toNat_zero] at e
+  simp only [ite_self, Nat.mul_zero, Nat.add_zero] at e
   have he := (block_inj (by decide) (by decide) (word_addr_bounds p (by omega))
     (by norm_num at htree ⊢; omega) e).1
   omega
@@ -1704,8 +1706,8 @@ theorem contest_key60 (p : Pos) (leaves : List Node) :
       ShrincsGolf.BUDGET_KEYGEN)) (context p 3 leaves) (treeShape 3) (ht 3) keygenCalls := by
   have hz : ((2 : ℝ≥0∞) ^ ((ShrincsGolf.COMPRESSION_TAIL_PARAMETER : ℝ) /
       ShrincsGolf.BUDGET_KEYGEN)) = ENNReal.ofReal (zR 395263) := by
-    rw [zR, ← ENNReal.ofReal_rpow_of_pos (by norm_num)] <;>
-      norm_num [ShrincsGolf.COMPRESSION_TAIL_PARAMETER, ShrincsGolf.BUDGET_KEYGEN]
+    rw [zR, ← ENNReal.ofReal_rpow_of_pos (by norm_num)]
+    norm_num [ShrincsGolf.COMPRESSION_TAIL_PARAMETER, ShrincsGolf.BUDGET_KEYGEN]
   rw [hz]
   obtain ⟨hf, hw, hb, -⟩ := okb_sound (contest_check 3 (by decide))
   exact key60 like_searchM (contest_shape 3) (context_inj p 3 (by decide) leaves) hf hw hb (one_context p 3 leaves)

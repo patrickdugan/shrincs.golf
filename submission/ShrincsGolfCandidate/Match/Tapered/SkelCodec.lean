@@ -111,9 +111,9 @@ abbrev FtsFields := Fin merkleRadix × Fin guardRadix × (Fin 49 → Fin chainRa
 def ftsFields : Radix FtsFields :=
   digit merkleRadix ×ᵣ digit guardRadix ×ᵣ vec chainRadix 49
 
-abbrev Header := Fin (2^SALT_BITS) × Fin (2^SCAN_BITS) × Fin (2^24)
+abbrev Header := SaltRest × Scan × Fin (2^24)
 def header : Radix Header :=
-  digit (2^SALT_BITS) ×ᵣ digit (2^SCAN_BITS) ×ᵣ digit (2^24)
+  digit (2^(SALT_BITS - SCAN_BITS)) ×ᵣ digit (2^SCAN_BITS) ×ᵣ digit (2^24)
 
 abbrev Four (r : Nat → Nat) := Fin (r 0) × Fin (r 1) × Fin (r 2) × Fin (r 3)
 def four (r : Nat → Nat) : Radix (Four r) :=

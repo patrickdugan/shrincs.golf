@@ -51,7 +51,7 @@ def HB : Nat → Nat | 0 => 124436 | 1 => 153876 | 2 => 124256 | _ => 101364
 def LMAX : Nat := 7859
 
 
-def SALT_BITS : Nat := 92
+def SALT_BITS : Nat := 97
 def N_CHAINS : Nat := 135
 def N_MERKLE : Nat := 33
 def mb : List (List Nat) :=

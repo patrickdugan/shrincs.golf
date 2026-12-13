@@ -412,6 +412,64 @@ theorem miss_probability (t : Pos → Carry) (b3 : List Nat) (b2 : List (Nat × 
       rw [← ENNReal.ofReal_one]; exact ENNReal.ofReal_le_ofReal rate_range.2.le)]
   exact (add_le_add hr le_rfl).trans hs.le
 
+/-- Each pair of scan label and low 24 bits occurs exactly once,
+including when the 97-bit cyclic counter wraps. -/
+theorem scan_bijection (r : Salt) (s : Tapered.Scan) (w : Fin (2^24)) :
+    ∃ i : Trial, (trialNonce r i).2 = s ∧ (trialNonce r i).1.val % 2^24 = w.val ∧
+      ∀ j : Trial, (trialNonce r j).2 = s → (trialNonce r j).1.val % 2^24 = w.val → j = i := by
+  let off := 2^24*s.val + w.val
+  let slot : Trial := ⟨(2^26 + off - r.val % 2^26) % 2^26,Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+  have hs := s.isLt
+  have hw := w.isLt
+  have hr := r.isLt
+  refine ⟨slot,Fin.ext ?_,?_,?_⟩
+  · simp only [trialNonce,slot,off,splitSalt,SCAN_BITS,SALT_BITS] at *
+    omega
+  · simp only [trialNonce,slot,off,splitSalt,SCAN_BITS,SALT_BITS] at *
+    omega
+  · intro j h k
+    have hj := j.isLt
+    have e := congrArg Fin.val h
+    apply Fin.ext
+    simp only [trialNonce,slot,off,splitSalt,SCAN_BITS,SALT_BITS,CAP_POW] at *
+    omega
+
+/-- Exact law of the low bits used by signIdeal, counting the discarded
+159 bits of a fresh salt answer. -/
+theorem salt_probability (r : Salt) :
+    Pr[fun a => Contest.low (2^SALT_BITS) a.toNat = r | ($ᵗ Answer : ProbComp Answer)] =
+      ((2 : ENNReal)^97)⁻¹ := by
+  rw [probEvent_uniformSample,Fintype.card_bitVec]
+  let s := Finset.univ.filter (fun a : Answer => Contest.low (2^SALT_BITS) a.toNat = r)
+  have hc : s.card = 2^159 := by
+    refine Eq.trans (Eq.symm ?_) ((Finset.card_univ (α := Fin (2^159))).trans (Fintype.card_fin _))
+    apply Finset.card_bij (fun i _ => BitVec.ofNat 256 (r.val + 2^97*i.val))
+    · intro i _
+      apply Finset.mem_filter.mpr
+      refine ⟨Finset.mem_univ _,Fin.ext ?_⟩
+      have hi := i.isLt
+      have hr := r.isLt
+      simp only [Contest.low,SALT_BITS,BitVec.toNat_ofNat] at *
+      omega
+    · intro i _ j _ e
+      have he := congrArg BitVec.toNat e
+      have hi := i.isLt
+      have hj := j.isLt
+      have hr := r.isLt
+      simp only [SALT_BITS,BitVec.toNat_ofNat] at *
+      apply Fin.ext
+      omega
+    · intro a ha
+      have e := congrArg Fin.val (Finset.mem_filter.mp ha).2
+      have h := a.isLt
+      refine ⟨⟨a.toNat / 2^97,by omega⟩,Finset.mem_univ _,BitVec.eq_of_toNat_eq ?_⟩
+      simp only [Contest.low,SALT_BITS,BitVec.toNat_ofNat] at *
+      omega
+  change (s.card : ENNReal) / _ = _
+  rw [hc,Nat.cast_pow,Nat.cast_pow,Nat.cast_ofNat,show 256 = 159+97 by rfl,pow_add,
+    div_eq_mul_inv,ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl (by finiteness)),
+    ← mul_assoc,ENNReal.mul_inv_cancel (by positivity) (by finiteness),one_mul]
+
 def scanQuery (m : Message) (r : Salt) (i : Trial) := asQuery (msgBlock (trialNonce r i) m)
 
 private theorem block_inj {a b : Block} (e : asQuery a = asQuery b) : a = b := by

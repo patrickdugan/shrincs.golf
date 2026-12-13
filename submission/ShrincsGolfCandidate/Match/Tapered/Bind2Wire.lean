@@ -101,29 +101,51 @@ theorem wire_inj {s t : Site} {a b c d : Node} (hs : s.Valid) (ht : t.Valid)
 abbrev Salt := Fin (2^SALT_BITS)
 abbrev Scan := Fin (2^SCAN_BITS)
 abbrev Trial := Fin (2^CAP_POW)
-abbrev Nonce := Salt × Scan
+abbrev SaltRest := Fin (2^(SALT_BITS - SCAN_BITS))
+abbrev Nonce := SaltRest × Scan
 
-/-- Four scans of distinct consecutive salts, with an authenticated
-scan index in the 97-bit field of the one-block message query. -/
+/-- Bits 24 and 25 of the cyclic 97-bit message counter label the scan.
+The initial counter is uniform, so a search may start partway through
+a scan. Over the full cap each scan receives exactly 2^24 trials. -/
+def splitSalt (r : Salt) : Nonce :=
+  (⟨r.val % 2^24 + 2^24 * (r.val / 2^26), by
+      have := r.isLt
+      simp only [SALT_BITS,SCAN_BITS] at *
+      omega⟩,
+   ⟨r.val / 2^24 % 2^SCAN_BITS,Nat.mod_lt _ (Nat.two_pow_pos _)⟩)
+
 def trialNonce (r : Salt) (i : Trial) : Nonce :=
-  (⟨(r.val + i.val % 2^24) % 2^SALT_BITS, Nat.mod_lt _ (by decide)⟩,
-   ⟨i.val / 2^24, Nat.div_lt_of_lt_mul (by exact i.isLt)⟩)
+  splitSalt ⟨(r.val + i.val) % 2^SALT_BITS,Nat.mod_lt _ (Nat.two_pow_pos _)⟩
 
-theorem trialNonce_inj (r : Salt) {i j : Trial} (h : trialNonce r i = trialNonce r j) : i = j := by
-  have e1 := congrArg (fun x => x.1.val) h
-  have e2 := congrArg (fun x => x.2.val) h
-  simp only [trialNonce, SALT_BITS] at e1 e2
-  have hr := r.isLt
-  unfold SALT_BITS at hr
-  apply Fin.ext
-  omega
-
-def nonceNum (r : Nonce) : Nat := r.1.val + 2^SALT_BITS * r.2.val
+def nonceNum (r : Nonce) : Nat :=
+  r.1.val % 2^24 + 2^24 * r.2.val + 2^26 * (r.1.val / 2^24)
 
 theorem nonce_lt (r : Nonce) : nonceNum r < 2^97 := by
   have h := r.1.isLt
   have h' := r.2.isLt
-  simp only [nonceNum, SALT_BITS, SCAN_BITS] at *
+  simp only [nonceNum,SALT_BITS,SCAN_BITS] at *
+  omega
+
+theorem nonce_split (r : Salt) : nonceNum (splitSalt r) = r.val := by
+  simp only [nonceNum,splitSalt,SCAN_BITS]
+  omega
+
+theorem nonce_inj {r s : Nonce} (e : nonceNum r = nonceNum s) : r = s := by
+  have h := r.2.isLt
+  have h' := s.2.isLt
+  simp only [nonceNum,SCAN_BITS] at *
+  apply Prod.ext <;> apply Fin.ext <;> omega
+
+theorem trial_number (r : Salt) (i : Trial) :
+    nonceNum (trialNonce r i) = (r.val + i.val) % 2^SALT_BITS :=
+  nonce_split _
+
+theorem trialNonce_inj (r : Salt) {i j : Trial} (h : trialNonce r i = trialNonce r j) : i = j := by
+  have he := congrArg nonceNum h
+  have hi := i.isLt
+  have hj := j.isLt
+  simp only [trial_number,SALT_BITS,CAP_POW] at *
+  apply Fin.ext
   omega
 
 def msgBlock (r : Nonce) (msg : BitVec 256) : Block :=
@@ -144,10 +166,7 @@ theorem msgBlock_inj {r s : Nonce} {m n : BitVec 256} (h : msgBlock r m = msgBlo
   have hs := nonce_lt s
   have eq : nonceNum r = nonceNum s := by omega
   refine ⟨?_, BitVec.eq_of_toNat_eq (by omega)⟩
-  have ha := r.1.isLt
-  have hb := s.1.isLt
-  simp only [nonceNum, SALT_BITS] at eq ha hb
-  apply Prod.ext <;> apply Fin.ext <;> omega
+  exact nonce_inj eq
 
 theorem msgBlock_disjoint (r : Nonce) (m : BitVec 256) (s : Site) (a b : Node) :
     msgBlock r m ≠ wire s a b := by
