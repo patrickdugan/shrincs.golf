@@ -1178,4 +1178,478 @@ theorem path_fwd (h : Hash) (p : Pos) (o : Nat → OpenLayer) (f : FitsLayers p 
 
 end Path
 
+/-! A chain has a fixed endpoint for the group polynomial and leaf
+address. Opening a lower layer splits this walk at the requested digit.
+At the top the preceding multiple of eight is read from the cache. -/
+namespace Wots
+open ShrincsGolfCandidate.S2769 (startOf polyAt P_F)
+open HT (leaf tree walkM)
+
+variable (h : Hash) (p : Pos) (l : Nat) (co : List Nat)
+
+def valAt (es : List Node) (c n : Nat) : Node :=
+  evalWithAnswerFn h (walkM ask p l c es n 0 (startOf co (leaf p l) c))
+
+def lowEnds : List Node :=
+  (List.range (L l-3)).map fun c => valAt h p l co [] c (w l-1)
+
+def value (c n : Nat) := valAt h p l co (lowEnds h p l co) c n
+
+def finalNode : Node :=
+  let ts := (List.range' (L l-3) 3).map fun c => value h p l co c (w l-1)
+  reduce merkleRadix (h (asQuery (HT.leafBlock p l ts)))
+
+def reveal (ds : List Nat) (c : Nat) : Node :=
+  value h p l co c (w l-1-ds.getD c 0)
+
+def openings (ds : List Nat) : List Node :=
+  (List.range (L l)).map (reveal h p l co ds)
+
+private theorem split_walk (c : Nat) (es : List Node) (a b st : Nat) (x : Node) :
+    evalWithAnswerFn h (walkM ask p l c es b (st+a)
+      (evalWithAnswerFn h (walkM ask p l c es a st x))) =
+    evalWithAnswerFn h (walkM ask p l c es (a+b) st x) := by
+  induction a generalizing st x with
+  | zero => simp only [walkM, evalWithAnswerFn_pure, Nat.zero_add, Nat.add_zero]
+  | succ a ih =>
+    rw [Nat.succ_add, walkM, evalWithAnswerFn_bind, walkM, evalWithAnswerFn_bind,
+       show st + (a+1) = st+1+a by omega]
+    exact ih _ _
+
+theorem advance (es : List Node) (c a b : Nat) :
+    evalWithAnswerFn h (walkM ask p l c es b a (valAt h p l co es c a)) =
+    valAt h p l co es c (a+b) := by
+  simpa only [valAt, Nat.zero_add] using
+    split_walk h p l c es a b 0 (startOf co (leaf p l) c)
+
+theorem walk_low {c : Nat} (hc : c < L l - 3) (es : List Node) (n st : Nat) (x : Node) :
+    walkM ask p l c es n st x = walkM ask p l c [] n st x := by
+  induction n generalizing st x with
+  | zero => rfl
+  | succ n ih =>
+    have e : HT.step p l c st es x = HT.step p l c st [] x := by
+      simp only [HT.step, if_pos hc]
+    rw [walkM, walkM, e]
+    congr 1
+    funext y
+    exact ih _ _
+
+theorem valAt_low {c : Nat} (hc : c < L l-3) (es : List Node) (n : Nat) :
+    valAt h p l co es c n = valAt h p l co [] c n := by
+  rw [valAt, walk_low p l hc]
+  rfl
+
+theorem value_in (c n : Nat) : (value h p l co c n).toNat < chainRadix := by
+  have hp (x : Nat) (cs : List Nat) : polyAt x cs < P_F := by
+    cases cs with
+    | nil => rw [polyAt]; decide
+    | cons => rw [polyAt]; exact Nat.mod_lt _ (by decide)
+  have hs : (startOf co (leaf p l) c).toNat < chainRadix := by
+    rw [startOf, BitVec.toNat_ofNat]
+    exact ((Nat.mod_le _ _).trans_lt (hp _ _)).trans (by decide)
+  have hw (es : List Node) (st : Nat) (x : Node) (hx : x.toNat < chainRadix) :
+      (evalWithAnswerFn h (walkM ask p l c es n st x)).toNat < chainRadix := by
+    induction n generalizing st x with
+    | zero => exact hx
+    | succ n ih =>
+      rw [walkM, evalWithAnswerFn_bind]
+      exact ih _ _ (reduce_lt (by decide) _)
+  exact hw _ _ _ hs
+
+def cached (v : Nat → Node) : List Node := [v 0,v 8,v 16,v 24,v 32,v 40,v 42]
+
+theorem sparse_eval (es : List Node) (c : Nat) :
+    let v := valAt h p 3 co es c
+    evalWithAnswerFn h (sparseM (walkM ask p 3 c es) (startOf co (leaf p 3) c)) =
+      ⟨v 42,v 0,cached v⟩ := by
+  simp only [sparseM, evalWithAnswerFn_bind, evalWithAnswerFn_pure]
+  change (⟨_,_,[_,valAt h p 3 co es c 8,_,_,_,_,_]⟩ : Chain) = _
+  have a := advance h p 3 co es c
+  have a1 := a 8 8
+  have a2 := a 16 8
+  have a3 := a 24 8
+  have a4 := a 32 8
+  have a5 := a 40 2
+  simp only [valAt] at a1 a2 a3 a4 a5
+  rw [a1, a2, a3, a4, a5]
+  rfl
+
+theorem cached_read (v : Nat → Node) (i : Nat) (hi : i ≤ 42) :
+    (cached v).getD (i/8) 0 = v (8*(i/8)) := by
+  have hm : i/8 = 0 ∨ i/8 = 1 ∨ i/8 = 2 ∨ i/8 = 3 ∨ i/8 = 4 ∨ i/8 = 5 := by omega
+  rcases hm with e|e|e|e|e|e <;> rw [e] <;> rfl
+
+end Wots
+
+
+namespace Wots
+open ShrincsGolfCandidate.S2769 (startOf)
+open ShrincsGolfCandidate.S2795.Scheme (eval_seqM evalWithAnswerFn_hQuery)
+open HT (leaf tree walkM)
+
+variable (h : Hash) (p : Pos) (l : Nat) (co ds : List Nat)
+
+def stored (c : Nat) : Chain :=
+  let v := value h p l co c
+  ⟨v (w l-1), if l = 3 then v 0 else reveal h p l co ds c,
+    if l = 3 then cached v else []⟩
+
+theorem chain_eval (hd : DigitsLt l ds) (es : List Node) (c : Nat)
+    (he : c < L l - 3 ∨ es = lowEnds h p l co) :
+    evalWithAnswerFn h (chainM p l co ds es c) = stored h p l co ds c := by
+  have hv : valAt h p l co es c = value h p l co c := by
+    rcases he with he|rfl
+    · funext n
+      rw [value, valAt_low h p l co he es, valAt_low h p l co he (lowEnds h p l co)]
+    · rfl
+  by_cases hl : l = 3
+  · subst l
+    simp only [chainM, if_true, sparse_eval, hv, stored]
+    rfl
+  · simp only [chainM, if_neg hl, evalWithAnswerFn_bind, evalWithAnswerFn_pure, stored, reveal]
+    have a := advance h p l co es c (w l-1-ds.getD c 0) (ds.getD c 0)
+    rw [Nat.sub_add_cancel (show ds.getD c 0 ≤ w l-1 by have := hd c; omega)] at a
+    rw [← hv]
+    exact congrArg (fun y => Chain.mk y (valAt h p l co es c (w l-1-ds.getD c 0)) []) a
+
+private theorem low_eval (hd : DigitsLt l ds) :
+    evalWithAnswerFn h (seqM (chainM p l co ds []) (L l-3) 0) =
+    (List.range (L l-3)).map (stored h p l co ds) := by
+  rw [eval_seqM, ← List.range_eq_range']
+  exact List.map_congr_left (fun i hi => chain_eval h p l co ds hd _ i (.inl (List.mem_range.mp hi)))
+
+theorem low_last :
+    ((List.range (L l-3)).map (stored h p l co ds)).map Chain.last = lowEnds h p l co := by
+  rw [List.map_map, lowEnds]
+  apply List.map_congr_left
+  intro c hc
+  exact valAt_low h p l co (List.mem_range.mp hc) _ _
+
+theorem whole (l : Nat) : L l - 3 + 3 = L l := by
+  apply Nat.sub_add_cancel
+  unfold L
+  split <;> decide
+
+theorem chain_range (l : Nat) :
+    List.range (L l-3) ++ List.range' (L l-3) 3 = List.range (L l) := by
+  have h := List.range'_append_1 (s := 0) (m := L l-3) (n := 3)
+  rw [Nat.zero_add, whole] at h
+  simpa only [List.range_eq_range'] using h
+
+def built : Leaf := ⟨finalNode h p l co,(List.range (L l)).map (stored h p l co ds)⟩
+
+theorem leaf_eval (hd : DigitsLt l ds) :
+    evalWithAnswerFn h (buildLeafM p l co ds) = built h p l co ds := by
+  have ht : evalWithAnswerFn h (seqM (chainM p l co ds (lowEnds h p l co)) 3 (L l-3)) =
+      (List.range' (L l-3) 3).map (stored h p l co ds) := by
+    rw [eval_seqM]
+    exact List.map_congr_left (fun i _ => chain_eval h p l co ds hd _ i (.inr rfl))
+  rw [buildLeafM, evalWithAnswerFn_bind, low_eval h p l co ds hd, low_last,
+    evalWithAnswerFn_bind, ht, evalWithAnswerFn_bind, evalWithAnswerFn_pure,
+    ← List.map_append, chain_range, List.map_map]
+  rfl
+
+theorem lower_cuts (hl : l < 3) :
+    (built h p l co ds).chains.map Chain.cut = openings h p l co ds := by
+  simp only [built, List.map_map, Function.comp_def, stored, if_neg (Nat.ne_of_lt hl), openings]
+
+theorem map_at {α : Type} (f : Nat → α) (z : α) {i n : Nat} (hi : i < n) :
+    ((List.range n).map f).getD i z = f i := by
+  rw [List.getD_eq_getElem _ _ (by simpa), List.getElem_map, List.getElem_range]
+
+theorem cache_ends :
+    (((built h p 3 co []).chains.take (L 3 - 3)).map Chain.last) = lowEnds h p 3 co := by
+  unfold built
+  dsimp only
+  rw [← chain_range 3, List.map_append, List.take_left' (by simp), low_last]
+
+theorem cache_open (c : Nat) (hc : c < L 3) :
+    let st := w 3 - 1 - ds.getD c 0
+    let cs := (built h p 3 co []).chains
+    let es := (cs.take (L 3 - 3)).map Chain.last
+    let x := (cs.getD c default).checkpoints.getD (st/8) 0
+    evalWithAnswerFn h (walkM ask p 3 c es (st%8) (8*(st/8)) x) = reveal h p 3 co ds c := by
+  dsimp only
+  rw [cache_ends]
+  have cc : ((built h p 3 co []).chains.getD c default).checkpoints = cached (value h p 3 co c) := by
+    simp only [built, map_at _ _ hc, stored, if_true]
+  rw [cc, cached_read _ _ (by change 42 - _ ≤ 42; omega), value, advance, Nat.div_add_mod]
+  rfl
+
+end Wots
+
+
+namespace Wots
+open HT (leaf tree walkM)
+
+variable (h : Hash) (p : Pos) (l : Nat) (co ds : List Nat)
+
+theorem openings_length : (openings h p l co ds).length = L l := by
+  rw [openings, List.length_map, List.length_range]
+
+theorem openings_in : ∀ x ∈ openings h p l co ds, x.toNat < chainRadix := by
+  intro x hx
+  obtain ⟨i,_,rfl⟩ := List.mem_map.mp hx
+  exact value_in h p l co _ _
+
+theorem resume (hd : DigitsLt l ds) (s : HTFields) (c : Nat) (es : List Node)
+    (he : c < L l-3 ∨ es = lowEnds h p l co)
+    (hc : HT.cut s l c = reveal h p l co ds c) :
+    let d := ds.getD c 0
+    evalWithAnswerFn h (walkM ask p l c es d (w l-1-d) (HT.cut s l c)) =
+      value h p l co c (w l-1) := by
+  have hw (n st : Nat) (x : Node) :
+      walkM ask p l c es n st x = walkM ask p l c (lowEnds h p l co) n st x := by
+    rcases he with he|rfl
+    · rw [walk_low p l he es, walk_low p l he (lowEnds h p l co)]
+    · rfl
+  dsimp only
+  rw [hc, reveal, value, hw, advance,
+    Nat.sub_add_cancel (show ds.getD c 0 ≤ w l-1 by have := hd c; omega)]
+  rfl
+
+theorem read_ends (hd : DigitsLt l ds) (s : HTFields)
+    (hc : ∀ c < L l, HT.cut s l c = reveal h p l co ds c)
+    (es : List Node) (ys : List Nat) (i : Nat) (hn : i + ys.length ≤ L l)
+    (hy : ∀ j < ys.length, ys.getD j 0 = ds.getD (i+j) 0)
+    (he : i + ys.length ≤ L l-3 ∨ es = lowEnds h p l co) :
+    evalWithAnswerFn h (HT.endsM ask p s l es ys i) =
+      (List.range' i ys.length).map fun c => value h p l co c (w l-1) := by
+  induction ys generalizing i with
+  | nil => simp only [HT.endsM, evalWithAnswerFn_pure, List.length_nil, List.range'_zero, List.map_nil]
+  | cons d ys ih =>
+    rw [List.length_cons] at hn he
+    have hd0 : d = ds.getD i 0 := hy 0 (by simp)
+    have ht (j : Nat) (hj : j < ys.length) : ys.getD j 0 = ds.getD (i+1+j) 0 := by
+      rw [show i+1+j = i+(j+1) by omega]
+      exact hy (j+1) (by simp [hj])
+    have step := resume h p l co ds hd s i es (he.imp_left (by omega)) (hc i (by omega))
+    dsimp only at step
+    rw [HT.endsM, evalWithAnswerFn_bind, hd0, step, evalWithAnswerFn_bind, ih _ (by omega) ht
+       (he.imp_left (by omega)), evalWithAnswerFn_pure, List.length_cons,
+       List.range'_succ, List.map_cons]
+
+theorem verify_leaf (hd : HT.validDigits l ds = true) (s : HTFields)
+    (hc : ∀ c < L l, HT.cut s l c = (openings h p l co ds).getD c 0) :
+    evalWithAnswerFn h (HT.leafM ask p s l ds) = finalNode h p l co := by
+  have hlen : ds.length = L l := by
+    simp only [HT.validDigits, Bool.and_eq_true, beq_iff_eq] at hd
+    exact hd.1.1.1.1
+  have hcut (c : Nat) (hi : c < L l) : HT.cut s l c = reveal h p l co ds c :=
+    (hc c hi).trans (map_at _ _ hi)
+  have ha : (ds.take (L l - 3)).length = L l - 3 := by
+    rw [List.length_take, hlen, Nat.min_eq_left (Nat.sub_le _ _)]
+  have hb : (ds.drop (L l - 3)).length = 3 := by
+    rw [List.length_drop, hlen]; have := whole l; omega
+  have ev := read_ends h p l co ds (valid_digits_lt hd) s hcut
+  have left : evalWithAnswerFn h (HT.endsM ask p s l [] (ds.take (L l-3)) 0) =
+      lowEnds h p l co := by
+    rw [ev _ _ _ (by omega) ?_ (.inl (by omega)), ha, ← List.range_eq_range', lowEnds]
+    · exact List.map_congr_left fun c hi => valAt_low h p l co (List.mem_range.mp hi) _ _
+    · intro j hj
+      rw [Nat.zero_add, List.getD_eq_getElem _ _ hj, List.getElem_take,
+        List.getD_eq_getElem _ _ (by omega)]
+  rw [HT.leafM, evalWithAnswerFn_bind, left, evalWithAnswerFn_bind,
+    ev _ _ _ (by have := whole l; omega) ?_ (.inr rfl), hb,
+    evalWithAnswerFn_bind, evalWithAnswerFn_pure]
+  · rfl
+  · intro j _
+    rw [List.getD_eq_getElem?_getD, List.getElem?_drop, List.getD_eq_getElem?_getD]
+
+end Wots
+
+
+namespace Wots
+open ShrincsGolfCandidate.S2769 (nGrps grpLeaves)
+open ShrincsGolfCandidate.S2795.Scheme (eval_seqM)
+open HT (leaf tree walkM)
+
+variable (h : Hash) (seed : Seed) (p : Pos) (l : Nat)
+
+private theorem group_indices : ∀ i : Fin 4, ((List.range (nGrps i)).map fun g =>
+    (List.range (grpLeaves i g)).map fun j => 12*g+j).flatten = List.range (N i) := by
+  decide +kernel
+
+def coeff (i : Nat) := evalWithAnswerFn h (coeffsM seed p l (i/12))
+
+def entry (ds : List Nat) (i : Nat) :=
+  built h (atLeaf p l i) l (coeff h seed p l i) (if i = leaf p l then ds else [])
+
+def node (i : Nat) := finalNode h (atLeaf p l i) l (coeff h seed p l i)
+
+def treeNodes := (List.range (N l)).map (node h seed p l)
+
+theorem build_grouped (hl : l < 4) (ds : List Nat) (hd : DigitsLt l ds) :
+    evalWithAnswerFn h (leavesM seed p l ds) =
+      (List.range (N l)).map (entry h seed p l ds) := by
+  have hi : ((List.range (nGrps l)).map fun g =>
+      (List.range (grpLeaves l g)).map fun j => 12*g+j).flatten = List.range (N l) :=
+    group_indices ⟨l,hl⟩
+  rw [leavesM, evalWithAnswerFn_bind, eval_seqM, ← List.range_eq_range', evalWithAnswerFn_pure,
+    ← hi, List.map_flatten, List.map_map]
+  congr 1
+  refine List.map_congr_left fun g _ => ?_
+  dsimp only [Function.comp_apply]
+  rw [evalWithAnswerFn_bind, eval_seqM, ← List.range_eq_range', List.map_map]
+  refine List.map_congr_left fun j hj => ?_
+  have hg : (12*g+j)/12 = g := by
+    have := List.mem_range.mp hj
+    unfold grpLeaves at this
+    omega
+  dsimp only [Function.comp_apply, entry, coeff]
+  rw [hg]
+  apply leaf_eval
+  split
+  · exact hd
+  · exact empty_digits _
+
+theorem grouped_nodes (hl : l < 4) (ds : List Nat) (hd : DigitsLt l ds) :
+    (evalWithAnswerFn h (leavesM seed p l ds)).map Leaf.node = treeNodes h seed p l := by
+  rw [build_grouped h seed p l hl ds hd, List.map_map]
+  rfl
+
+theorem eval_node (hl : l < 4) (ds : List Nat) (hd : DigitsLt l ds) {i : Nat} (hi : i < N l) :
+    ((evalWithAnswerFn h (leavesM seed p l ds)).getD i default).node = node h seed p l i := by
+  rw [build_grouped h seed p l hl ds hd, map_at _ _ hi]
+  rfl
+
+theorem node_in (i : Nat) : (node h seed p l i).toNat < merkleRadix := reduce_lt (by decide) _
+
+theorem same_leaf (q : Pos) (ht : tree p l = tree q l) (hf : leaf p l = leaf q l)
+    (co ds : List Nat) : buildLeafM p l co ds = buildLeafM q l co ds := by
+  have hw (c : Nat) (es : List Node) :
+      walkM ask p l c es = walkM ask q l c es := by
+    funext n st x
+    induction n generalizing st x with
+    | zero => rfl
+    | succ n ih =>
+      have he : HT.step p l c st es x = HT.step q l c st es x := by
+        simp only [HT.step, ht, hf]
+      rw [walkM, walkM, he]
+      congr 1
+      funext a
+      exact ih _ _
+  have he (es : List Node) : chainM p l co ds es = chainM q l co ds es := by
+    funext c
+    simp only [chainM, hf, hw]
+  simp only [buildLeafM, he, HT.leafBlock, ht, hf]
+
+theorem self_entry (hl : l < 4) (ds : List Nat) (hd : DigitsLt l ds) :
+    (evalWithAnswerFn h (leavesM seed p l ds)).getD (leaf p l) default =
+      built h p l (coeff h seed p l (leaf p l)) ds := by
+  have hi := Path.leaf_lt p l
+  obtain ⟨ha,hb⟩ := atLeaf_spec p l (leaf p l) hl hi
+  rw [build_grouped h seed p l hl ds hd, map_at _ _ hi, entry, if_pos rfl,
+    ← leaf_eval h _ l _ ds hd, same_leaf _ l p hb ha, leaf_eval h p l _ ds hd]
+
+theorem self_node (hl : l < 4) :
+    (treeNodes h seed p l).getD (leaf p l) 0 = finalNode h p l (coeff h seed p l (leaf p l)) := by
+  rw [treeNodes, map_at _ _ (Path.leaf_lt p l),
+    ← eval_node h seed p l hl [] (empty_digits _) (Path.leaf_lt p l),
+    self_entry h seed p l hl [] (empty_digits _)]
+  rfl
+
+theorem self_cuts (hl : l < 3) (ds : List Nat) (hd : DigitsLt l ds) :
+    ((evalWithAnswerFn h (leavesM seed p l ds)).getD (leaf p l) default).chains.map Chain.cut =
+      openings h p l (coeff h seed p l (leaf p l)) ds := by
+  rw [self_entry h seed p l (by omega) ds hd, lower_cuts h p l _ ds hl]
+
+theorem sibling_eval (t : Top) (hl : l < 3) :
+    evalWithAnswerFn h (siblingM seed t p l) = node h seed p l (leaf p l ^^^ 1) := by
+  rw [siblingM, if_neg (Nat.ne_of_lt hl), evalWithAnswerFn_bind, evalWithAnswerFn_bind,
+    leaf_eval h _ _ _ [] (empty_digits _), evalWithAnswerFn_pure]
+  rfl
+
+end Wots
+
+
+namespace Wots
+open HT (leaf tree tree_top)
+open ShrincsGolfCandidate.S2795.Scheme (eval_seqM)
+
+variable (h : Hash) (seed : Seed) (p : Pos)
+
+theorem same_top (q : Pos) : leavesM seed p 3 [] = leavesM seed q 3 [] := by
+  have hp (i : Nat) : atLeaf p 3 i = atLeaf q 3 i := by
+    simp only [atLeaf, tree_top]
+  have hc (g : Nat) : coeffsM seed p 3 g = coeffsM seed q 3 g := by
+    simp only [coeffsM, tree_top]
+  simp only [leavesM, hp, hc, ite_self]
+
+theorem same_top_nodes (q : Pos) : treeNodes h seed p 3 = treeNodes h seed q 3 := by
+  rw [← grouped_nodes h seed p 3 (by decide) [] (empty_digits _),
+    ← grouped_nodes h seed q 3 (by decide) [] (empty_digits _), same_top seed p q]
+
+theorem same_top_context (q : Pos) :
+    context p 3 (treeNodes h seed p 3) = context q 3 (treeNodes h seed q 3) := by
+  rw [same_top_nodes h seed p q]
+  simp only [context, tree_top]
+
+theorem top_cuts (t : Top) (ht : t.leaves = evalWithAnswerFn h (leavesM seed p 3 []))
+    (ds : List Nat) :
+    (evalWithAnswerFn h (openTopM t p ds)).cuts =
+      openings h p 3 (coeff h seed p 3 (leaf p 3)) ds := by
+  rw [openTopM, evalWithAnswerFn_bind, evalWithAnswerFn_pure]
+  dsimp only
+  rw [eval_seqM, ← List.range_eq_range', ht, self_entry h seed p 3 (by decide) [] (empty_digits _)]
+  exact List.map_congr_left fun c hc => cache_open h p _ ds c (List.mem_range.mp hc)
+
+theorem top_sibling (t : Top) (ht : t.leaves = evalWithAnswerFn h (leavesM seed p 3 [])) :
+    evalWithAnswerFn h (siblingM seed t p 3) = node h seed p 3 (leaf p 3 ^^^ 1) := by
+  rw [siblingM, if_pos rfl, evalWithAnswerFn_pure, ht]
+  exact eval_node h seed p 3 (by decide) [] (empty_digits _)
+    (Path.lane_spec p (l := 3) (by decide)).2.2.1
+
+end Wots
+
+
+section LayerVerification
+open HT (leaf)
+open Wots (treeNodes coeff node openings)
+open ShrincsGolfCandidate.S2769 (PairGood VT)
+
+/-- What a successful search contributes, before packing the four layers. -/
+structure LayerWitness (h : Hash) (seed : Seed) (p : Pos) (l ctr : Nat)
+    (msg : Node × Node) (ds : List Nat) (o : OpenLayer) (q : VT × VT) : Prop where
+  valid : HT.validDigits l ds = true
+  word : HT.decodeWord l (h (asQuery (HT.wordBlock p l ctr msg))) =
+    some (ds,(node h seed p l (leaf p l ^^^ 1)).toNat % CT l)
+  pair : PairGood h (context p l (treeNodes h seed p l)) (treeShape l) (ht l) q
+  salt : o.salt = (topPath p l q).2
+  path : o.path = (topPath p l q).1
+  sibling : o.sibling = node h seed p l (leaf p l ^^^ 1)
+  cuts : o.cuts = openings h p l (coeff h seed p l (leaf p l)) ds
+
+variable {h : Hash} {seed : Seed} {p : Pos} {l ctr : Nat} {msg : Node × Node}
+  {ds : List Nat} {o : Nat → OpenLayer} {q : VT × VT}
+
+theorem LayerWitness.fits {a : OpenLayer}
+    (w : LayerWitness h seed p l ctr msg ds a q) (hl : l < 4) :
+    FitsLayer p l a := by
+  obtain ⟨ha,hb,hc,_⟩ := Path.honest_pair h p l hl _ q w.pair
+  refine ⟨w.salt ▸ hb,?_,?_,?_,?_,?_⟩
+  · rw [w.sibling]; exact Wots.node_in h seed p l _
+  · rw [w.path]; exact ha
+  · rw [w.path]; exact hc
+  · rw [w.cuts]; exact Wots.openings_length _ _ _ _ _
+  · rw [w.cuts]; exact Wots.openings_in _ _ _ _ _
+
+theorem LayerWitness.check (w : LayerWitness h seed p l ctr msg ds (o l) q)
+    (hl : l < 4) (f : FitsLayers p o) :
+    evalWithAnswerFn h (HT.layerM ask p (packed p o) ctr (Path.topValue o) l msg) =
+      some (nodes q) := by
+  have hc (c : Nat) (hi : c < L l) :=
+    (packed_cut f hl hi).trans (congrArg (fun xs => List.getD xs c (0 : Node)) w.cuts)
+  have hs : (o l).sibling = (treeNodes h seed p l).getD (leaf p l ^^^ 1) 0 := by
+    rw [w.sibling, treeNodes, Wots.map_at _ _ (Path.lane_spec p hl).2.2.1]
+  have he := (Wots.verify_leaf h p l _ ds w.valid (packed p o) hc).trans
+    (Wots.self_node h seed p l hl).symm
+  have hp := Path.path_fwd h p o f l hl _ _ w.pair w.path w.salt hs ds he
+  have hw := w.word
+  rw [← w.sibling] at hw
+  simp only [HT.layerM, evalWithAnswerFn_bind, ask, evalWithAnswerFn_hQuery, hw,
+    (packed_header f hl).2, hp, evalWithAnswerFn_pure]
+
+end LayerVerification
+
 end ShrincsGolfCandidate.Match.Tapered.Contest
