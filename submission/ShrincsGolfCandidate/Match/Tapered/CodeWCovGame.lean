@@ -1016,3 +1016,466 @@ theorem far_sandwich (p : Pos) (r : Route) {l d : ℕ} (hl : l+d ≤ 49)
   exact ⟨z,he,lo,hi,ok.2.1,ok.2.2.1⟩
 
 end ShrincsGolfCandidate.Match.Tapered.Closure
+
+namespace ShrincsGolfCandidate.Match.Tapered.Closure
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open scoped ENNReal BigOperators
+set_option Elab.async false
+set_option maxRecDepth 100000
+set_option maxHeartbeats 500000
+set_option exponentiation.threshold 1000000
+attribute [local irreducible] known Route.blocks Route.unrank Route.ofRank
+variable {S : Set Route} {r t : Route}
+
+/-- The final coordinate belongs to the private terminal. Other coordinates
+request an incoming sibling chain, possibly reconstructed by combinations. -/
+def available (S : Set Route) (r : Route) (i : ℕ) (e : Fin 7) : Prop :=
+  if i = 49 then ∃ h ∈ S, h.index 49 = r.index 49 ∧ e ≤ h.depth 49
+  else known S (i+1) (r.sibling i) ∨ cut S i (r.sibling i) e
+
+theorem available_down {i : ℕ} {e f : Fin 7} (he : e ≤ f) (hf : available S r i f) :
+    available S r i e := by
+  unfold available at *
+  split at hf <;> simp only [*, if_true, if_false] at *
+  · obtain ⟨h,hh,hi,hd⟩ := hf
+    exact ⟨h,hh,hi,he.trans hd⟩
+  · exact hf.imp_right fun ⟨h,hh,hi,hd⟩ => ⟨h,hh,hi,he.trans hd⟩
+
+open Classical in
+noncomputable def height (S : Set Route) (r : Route) (i : ℕ) : ℕ :=
+  (Finset.univ.filter (available S r i)).sup fun e => e.val+1
+
+theorem height_spec (S : Set Route) (r : Route) (i : ℕ) (e : Fin 7) :
+    e.val < height S r i ↔ available S r i e := by
+  classical
+  unfold height
+  rw [Nat.lt_iff_add_one_le,Finset.le_sup_iff (Nat.succ_pos _)]
+  constructor
+  · rintro ⟨f,hf,hle⟩
+    exact available_down (Nat.le_of_succ_le_succ hle) (Finset.mem_filter.mp hf).2
+  · exact fun h => ⟨e,Finset.mem_filter.mpr ⟨Finset.mem_univ _,h⟩,le_rfl⟩
+
+theorem height_le (S : Set Route) (r : Route) (i : ℕ) : height S r i ≤ 7 :=
+  Finset.sup_le fun e _ => e.isLt
+
+theorem covered_iff : covered S r ↔ ∀ i < 50, available S r i (r.depth i) := by
+  constructor
+  · intro h i hi
+    unfold available
+    split
+    · rename_i he
+      subst i
+      exact h.2
+    · exact h.1 i (by omega)
+  · intro h
+    refine ⟨fun i hi => ?_,?_⟩
+    · simpa only [available, if_neg hi.ne] using h i (by omega)
+    · simpa only [available, if_true] using h 49 (by decide)
+
+abbrev PathID := Fin (2^50)
+instance : NeZero rankCount := ⟨by decide⟩
+abbrev DepthID := Fin (rankCount^10)
+
+def packChoices (p : PathID) (z : DepthID) : Fin routes :=
+  ⟨p.val + 2^50 * z.val,by
+    have ha := p.isLt
+    have hb := Nat.mul_le_mul_left (2^50) z.isLt
+    rw [Nat.mul_succ] at hb
+    unfold routes
+    omega⟩
+
+def pathOf (p : Pos) (a : PathID) := Route.ofRank p (packChoices a 0)
+
+theorem paths_same (p : Pos) (a : PathID) (z : DepthID) :
+    (Route.ofRank p (packChoices a z)).branch = (pathOf p a).branch ∧
+    (Route.ofRank p (packChoices a z)).root = (pathOf p a).root := by
+  have ht (b : DepthID) (i : ℕ) (hi : i < 50) :
+      (packChoices a b).val.testBit i = a.val.testBit i := by
+    have h : (packChoices a b).val % 2^50 = a.val := by
+      rw [packChoices,Nat.add_mul_mod_self_left,Nat.mod_eq_of_lt a.isLt]
+    have hh := congrArg (fun n => n.testBit i) h
+    simpa only [Nat.testBit_mod_two_pow,decide_eq_true hi,Bool.true_and] using hh
+  unfold pathOf
+  constructor
+  · funext i
+    simp only [Route.ofRank]
+    by_cases h : i < 49
+    · rw [ht _ _ (by omega), ht _ _ (by omega)]
+    · simp [h]
+  · simp only [Route.ofRank,ht z 0 (by decide),ht 0 0 (by decide)]
+
+theorem index_same (hb : r.branch = t.branch) (hr : r.root = t.root) (l : ℕ) :
+    r.index l = t.index l := by
+  induction l with
+  | zero => rw [Route.index,Route.index,hr]
+  | succ l ih => rw [Route.index,Route.index,hb,ih]
+
+theorem height_same (hb : r.branch = t.branch) (hr : r.root = t.root) :
+    height S r = height S t := by
+  funext i
+  have he : available S r i = available S t i := by
+    funext e
+    simp only [available, Route.sibling, hb,index_same hb hr]
+  classical
+  have h : Finset.univ.filter (available S r i) = Finset.univ.filter (available S t i) := by
+    exact Finset.filter_congr (fun e _ => by rw [he])
+  unfold height
+  rw [h]
+
+def fit (H : ℕ → ℕ) (n z : ℕ) : Prop :=
+  ∀ i < 5*n, ((Route.blocks n z).getD i 0).val < H i
+
+theorem covered_fit (S : Set Route) (p : Pos) (a : PathID) (z : DepthID) :
+    covered S (Route.ofRank p (packChoices a z)) ↔ fit (height S (pathOf p a)) 10 z.val := by
+  obtain ⟨hb,hr⟩ := paths_same p a z
+  rw [covered_iff,fit,← height_same hb hr]
+  have hm : (packChoices a z).val / 2^50 = z.val := by
+    rw [packChoices,Nat.add_mul_div_left _ _ (by decide),Nat.div_eq_of_lt a.isLt,zero_add]
+  refine forall_congr' fun i => forall_congr' fun _ => ?_
+  rw [height_spec]
+  have ht : (Route.ofRank p (packChoices a z)).depth i = (Route.blocks 10 z.val).getD i 0 := by
+    simp only [Route.ofRank,hm]
+  rw [ht]
+
+/-- A five-dimensional cumulative count over the 1190 admissible words.
+Zero denotes no disclosure, and height seven allows the entire chain. -/
+def below (v : Fin 5 → ℕ) (c : Fin rankCount) : Prop :=
+  ∀ j : Fin 5, ((Route.unrank c).getD j.val 0).val < v j
+instance (v : Fin 5 → ℕ) (c : Fin rankCount) : Decidable (below v c) := by
+  unfold below
+  infer_instance
+
+def cdf5 (v : Fin 5 → ℕ) := (Finset.univ.filter (below v)).card
+def shift (H : ℕ → ℕ) (i : ℕ) := H (5+i)
+def head5 (H : ℕ → ℕ) (i : Fin 5) := H i.val
+
+def pathCount (H : ℕ → ℕ) : ℕ → ℕ
+  | 0 => 1
+  | n+1 => cdf5 (head5 H) * pathCount (shift H) n
+
+def radixSplit (n : ℕ) (z : Fin (rankCount^(n+1))) : Fin rankCount × Fin (rankCount^n) :=
+  (⟨z.val%rankCount,Nat.mod_lt _ (by decide)⟩,
+   ⟨z.val/rankCount,(Nat.div_lt_iff_lt_mul (by decide)).mpr (z.isLt.trans_eq (pow_succ _ _))⟩)
+
+theorem radix_bijective (n : ℕ) : Function.Bijective (radixSplit n) := by
+  rw [Fintype.bijective_iff_injective_and_card]
+  refine ⟨?_,by rw [Fintype.card_prod,Fintype.card_fin,Fintype.card_fin,Fintype.card_fin,pow_succ']⟩
+  intro a b e
+  have hr : a.val%rankCount = b.val%rankCount := congrArg (fun x => x.1.val) e
+  have hq : a.val/rankCount = b.val/rankCount := congrArg (fun x => x.2.val) e
+  have h := Nat.mod_add_div a.val rankCount
+  rw [hr,hq,Nat.mod_add_div] at h
+  exact Fin.ext h.symm
+
+theorem fit_step (H : ℕ → ℕ) (n : ℕ) (z : Fin (rankCount^(n+1))) :
+    fit H (n+1) z.val ↔ below (head5 H) (radixSplit n z).1 ∧ fit (shift H) n (radixSplit n z).2.val := by
+  let c := (radixSplit n z).1
+  let xs := Route.unrank c
+  let ys := Route.blocks n (z.val/rankCount)
+  have hl : xs.length = 5 := (Route.unrank_spec c).1
+  have he : Route.blocks (n+1) z.val = xs ++ ys := by rw [Route.blocks]; rfl
+  unfold fit
+  rw [he]
+  constructor
+  · intro h
+    constructor
+    · intro i
+      have hc := h i.val (by omega)
+      rw [List.getD_append _ _ _ _ (by omega)] at hc
+      exact hc
+    · intro i hi
+      have hc := h (5+i) (by omega)
+      rw [List.getD_append_right _ _ _ _ (by omega),hl,Nat.add_sub_cancel_left] at hc
+      exact hc
+  · rintro ⟨ha,hb⟩ i hi
+    by_cases h : i < 5
+    · rw [List.getD_append _ _ _ _ (by omega)]
+      exact ha ⟨i,h⟩
+    · rw [List.getD_append_right _ _ _ _ (by omega),hl]
+      have hc := hb (i-5) (by omega)
+      rw [shift,Nat.add_sub_of_le (by omega : 5 ≤ i)] at hc
+      exact hc
+
+open Classical in
+theorem count_fit (H : ℕ → ℕ) (n : ℕ) :
+    (Finset.univ.filter fun z : Fin (rankCount^n) => fit H n z.val).card = pathCount H n := by
+  induction n generalizing H with
+  | zero =>
+    rw [Finset.filter_true_of_mem (fun i _ => by intro j hj; omega), Finset.card_fin,
+      pow_zero,pathCount]
+  | succ n ih =>
+    rw [pathCount, cdf5,← ih,← Finset.card_product]
+    refine Finset.card_bij (fun z _ => radixSplit n z) ?_ (fun _ _ _ _ h => (radix_bijective n).1 h) ?_
+    · intro z hz
+      obtain ⟨h₁,h₂⟩ := (fit_step H n z).mp (Finset.mem_filter.mp hz).2
+      exact Finset.mem_product.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _,h₁⟩,
+        Finset.mem_filter.mpr ⟨Finset.mem_univ _,h₂⟩⟩
+    · intro w hw
+      obtain ⟨z,rfl⟩ := (radix_bijective n).2 w
+      obtain ⟨h₁,h₂⟩ := Finset.mem_product.mp hw
+      exact ⟨z,Finset.mem_filter.mpr ⟨Finset.mem_univ _,(fit_step H n z).mpr
+        ⟨(Finset.mem_filter.mp h₁).2,(Finset.mem_filter.mp h₂).2⟩⟩,rfl⟩
+
+/-- Exact 1/32-bit floor of the negative logarithm of the mass n/1190.
+A zero cell has no mass and is omitted from finite bins. -/
+def bin32 (n : ℕ) := Nat.log2 (rankCount^32 / n^32)
+
+theorem cdf_le (v : Fin 5 → ℕ) : cdf5 v ≤ rankCount :=
+  (Finset.card_le_univ _).trans_eq (Fintype.card_fin _)
+
+theorem bin32_spec {n : ℕ} (hn : 0 < n) (hu : n ≤ rankCount) :
+    2^(bin32 n) * n^32 ≤ rankCount^32 ∧ rankCount^32 < 2^(bin32 n+1) * n^32 := by
+  have hp : 0 < n^32 := Nat.pow_pos hn
+  have h := (Nat.div_pos (Nat.pow_le_pow_left hu 32) hp).ne'
+  exact ⟨(Nat.le_div_iff_mul_le hp).mp (Nat.log2_self_le h),
+    (Nat.div_lt_iff_lt_mul hp).mp ((Nat.log2_lt h).mp (Nat.lt_succ_self _))⟩
+
+def pathBin (H : ℕ → ℕ) : ℕ → ℕ
+  | 0 => 0
+  | n+1 => bin32 (cdf5 (head5 H)) + pathBin (shift H) n
+
+/-- The true fraction is at most the upper bin edge, with strictly
+less than one bin of slack per nonzero five-coordinate factor. -/
+theorem path_bin_spec (H : ℕ → ℕ) (n : ℕ) (hn : 0 < pathCount H n) (hn' : 0 < n) :
+    2 ^ pathBin H n * (pathCount H n)^32 ≤ (rankCount^n)^32 ∧
+    (rankCount^n)^32 < 2 ^ (pathBin H n+n) * (pathCount H n)^32 := by
+  induction n generalizing H with
+  | zero => omega
+  | succ n ih =>
+    rw [pathCount] at hn
+    have hl := Nat.pos_of_mul_pos_right hn
+    have hr := Nat.pos_of_mul_pos_left hn
+    have a := bin32_spec hl (cdf_le _)
+    cases n with
+    | zero => simpa [pathBin,pathCount] using a
+    | succ m =>
+      have b := ih _ hr (Nat.succ_pos m)
+      rw [pathBin,pathCount, pow_succ' rankCount, mul_pow, mul_pow,
+        show ∀ x y : ℕ, x+y+((m+1)+1) = x+1+(y+(m+1)) by intros; omega,
+        pow_add, pow_add 2 (_+1)]
+      constructor
+      · rw [mul_mul_mul_comm]
+        exact Nat.mul_le_mul a.1 b.1
+      · rw [mul_mul_mul_comm _ _ (cdf5 _ ^ 32)]
+        exact Nat.mul_lt_mul_of_lt_of_lt a.2 b.2
+
+theorem pack_bijective {m n k : ℕ} (f : Fin m × Fin n → Fin k)
+    (hm : 0 < m) (hk : k = m*n) (hf : ∀ x, (f x).val = x.1.val + m*x.2.val) :
+    Function.Bijective f := by
+  rw [Fintype.bijective_iff_injective_and_card]
+  refine ⟨?_,by rw [Fintype.card_prod,Fintype.card_fin,Fintype.card_fin,Fintype.card_fin,hk]⟩
+  intro a b h
+  have he := congrArg Fin.val h
+  rw [hf,hf] at he
+  have ht : a.1.val = b.1.val := by
+    have he' := congrArg (· % m) he
+    simp only [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt a.1.isLt, Nat.mod_eq_of_lt b.1.isLt] at he'
+    exact he'
+  rw [ht] at he
+  exact Prod.ext (Fin.ext ht) (Fin.ext (Nat.eq_of_mul_eq_mul_left hm (Nat.add_left_cancel he)))
+
+theorem choice_bijective : Function.Bijective (fun w : PathID × DepthID => packChoices w.1 w.2) :=
+  pack_bijective _ (by decide) rfl (fun _ => rfl)
+
+open Classical in
+theorem count_path (sd : List Digest) (p : Pos) (a : PathID) :
+    (Finset.univ.filter fun z : DepthID => covL sd (p,packChoices a z)).card =
+      pathCount (height (histAt sd p) (pathOf p a)) 10 := by
+  rw [← count_fit]
+  exact congrArg Finset.card (Finset.filter_congr (fun z _ => covered_fit _ _ _ _))
+
+/-- The true single-target coverage, before rounding and without an
+additive combination term. Each inner count uses all ten 5D CDFs. -/
+noncomputable def pathMass (sd : List Digest) (p : Pos) (a : PathID) : ℕ :=
+  pathCount (height (histAt sd p) (pathOf p a)) 10
+
+open Classical in
+theorem coverage_count (sd : List Digest) (p : Pos) :
+    (Finset.univ.filter fun x => covL sd (p,x)).card = ∑ a : PathID, pathMass sd p a := by
+  let e : PathID × DepthID ≃ Fin routes := Equiv.ofBijective _ choice_bijective
+  let f := fun x => if covL sd (p,x) then (1 : ℕ) else 0
+  rw [Finset.card_filter, ← e.sum_comp f,Fintype.sum_prod_type]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [pathMass, ← count_path, Finset.card_filter]
+  rfl
+
+theorem coverage_probability (sd : List Digest) (p : Pos) :
+    Pr[fun x => covL sd (p,x) | ($ᵗ (Fin routes) : ProbComp (Fin routes))] =
+      ((∑ a : PathID, pathMass sd p a : ℕ) : ENNReal) / (routes : ENNReal) := by
+  classical
+  rw [probEvent_uniformSample,coverage_count,Fintype.card_fin]
+
+/-- Evaluate the last block jointly. One bin represents 1/32 bit of
+the geometric mean, hence the exponent 16 on a product of two counts. -/
+def pairBin (x y : ℕ) := Nat.log2 (rankCount^32 / (x*y)^16)
+
+theorem pair_bin_spec {x y : ℕ} (hx : x ≤ rankCount) (hy : y ≤ rankCount) (h : 0 < x*y) :
+    2 ^ pairBin x y * (x*y)^16 ≤ rankCount^32 ∧
+      rankCount^32 < 2 ^ (pairBin x y+1) * (x*y)^16 := by
+  have hle : (x*y)^16 ≤ rankCount^32 := by
+    have ht := Nat.pow_le_pow_left (Nat.mul_le_mul hx hy) 16
+    rwa [← sq,← pow_mul] at ht
+  have hp : 0 < (x*y)^16 := Nat.pow_pos h
+  have hn := (Nat.div_pos hle hp).ne'
+  exact ⟨(Nat.le_div_iff_mul_le hp).mp (Nat.log2_self_le hn),
+    (Nat.div_lt_iff_lt_mul hp).mp ((Nat.log2_lt hn).mp (Nat.lt_succ_self _))⟩
+
+/-- Both test ranks use the same complete history. This identity is
+applied before averaging over histories. -/
+theorem pair_probability (sd : List Digest) (p : Pos) :
+    Pr[fun xy => covL sd (p,xy.1) ∧ covL sd (p,xy.2) |
+      ($ᵗ (Fin routes × Fin routes) : ProbComp (Fin routes × Fin routes))] =
+      ((∑ a : PathID, ∑ b : PathID, pathMass sd p a * pathMass sd p b : ℕ) : ENNReal) /
+        ((routes : ENNReal)^2) := by
+  classical
+  rw [probEvent_uniformSample,Fintype.card_prod,Fintype.card_fin,← Finset.univ_product_univ,
+    Finset.filter_product (fun a => covL sd (p,a)) (fun b => covL sd (p,b)), Finset.card_product, coverage_count]
+  rw [Nat.cast_mul routes, sq, Finset.sum_mul_sum]
+
+theorem shared_pair (histories : ProbComp (List Digest)) (p : Pos) :
+    expectedValue histories (fun sd =>
+      Pr[fun a => covL sd (p,a) | ($ᵗ (Fin routes) : ProbComp (Fin routes))] ^ 2) =
+    expectedValue histories (fun sd =>
+      Pr[fun xy => covL sd (p,xy.1) ∧ covL sd (p,xy.2) |
+        ($ᵗ (Fin routes × Fin routes) : ProbComp (Fin routes × Fin routes))]) := by
+  congr 1
+  funext sd
+  rw [pair_probability,coverage_probability, div_eq_mul_inv,mul_pow,← Finset.sum_mul_sum,Nat.cast_mul,
+    div_eq_mul_inv, ENNReal.inv_pow, sq]
+
+/-- The 46 low bits specify the root and the first 45 binary transitions. -/
+abbrev Start9 := Fin (2^46)
+abbrev End9 := Fin 16
+def path9 (a : Start9) (b : End9) : PathID :=
+  ⟨a.val + 2^46*b.val,by have := a.isLt; have := b.isLt; omega⟩
+
+theorem path9_bijective : Function.Bijective (fun x : Start9 × End9 => path9 x.1 x.2) :=
+  pack_bijective _ (by decide) (by decide) (fun _ => rfl)
+
+theorem fixed9 (p : Pos) (a : Start9) (b : End9) {i : ℕ} (hi : i < 46) :
+    pathBit (pathOf p (path9 a b)) i = bit (a.val.testBit i) := by
+  rw [pathOf,pathBit_rank _ _ (by omega)]
+  have hm : (packChoices (path9 a b) 0).val % 2^46 = a.val := by
+    change (a.val + 2^46*b.val + 2^50*0) % 2^46 = a.val
+    rw [mul_zero,add_zero,Nat.add_mul_mod_self_left,Nat.mod_eq_of_lt a.isLt]
+  have he := congrArg (fun n => n.testBit i) hm
+  rw [Nat.testBit_mod_two_pow,decide_eq_true hi,Bool.true_and] at he
+  rw [he]
+
+theorem bit_inj : Function.Injective bit := by
+  intro a b h
+  cases a <;> cases b <;> first | rfl | contradiction
+
+theorem same9 (p : Pos) (a : Start9) (b c : End9) {i : ℕ} (hi : i ≤ 45) :
+    (pathOf p (path9 a b)).index i = (pathOf p (path9 a c)).index i := by
+  induction i with
+  | zero =>
+    have hr := (fixed9 p a b (i := 0) (by decide)).trans (fixed9 p a c (by decide)).symm
+    rw [Route.index,Route.index,bit_inj hr]
+  | succ i ih =>
+    have he := (fixed9 p a b (i := i+1) (by omega)).trans (fixed9 p a c (by omega)).symm
+    simp only [pathBit,bits] at he
+    rw [Route.index,Route.index,ih (by omega),bit_inj he]
+
+theorem height9 (S : Set Route) (p : Pos) (a : Start9) (b c : End9) {i : ℕ} (hi : i < 45) :
+    height S (pathOf p (path9 a b)) i = height S (pathOf p (path9 a c)) i := by
+  classical
+  have he := (fixed9 p a b (i := i+1) (by omega)).trans (fixed9 p a c (by omega)).symm
+  simp only [pathBit,bits] at he
+  unfold height
+  refine congrArg (fun s : Finset (Fin 7) => s.sup fun e => e.val+1) (Finset.filter_congr ?_)
+  intro e _
+  simp only [available,if_neg (show i ≠ 49 by omega),Route.sibling,same9 p a b c hi.le,bit_inj he]
+
+theorem pathCount_ext {H G : ℕ → ℕ} (n : ℕ) (h : ∀ i < 5*n, H i = G i) :
+    pathCount H n = pathCount G n := by
+  induction n generalizing H G with
+  | zero => rfl
+  | succ n ih =>
+    have hh : head5 H = head5 G := funext fun i => h _ (by omega)
+    have ht : pathCount (shift H) n = pathCount (shift G) n := ih fun i hi => h _ (by omega)
+    rw [pathCount,pathCount,hh,ht]
+
+theorem peel_last (H : ℕ → ℕ) (n : ℕ) :
+    pathCount H (n+1) = pathCount H n * cdf5 (fun i => H (5*n+i.val)) := by
+  induction n generalizing H with
+  | zero => simp [pathCount]; rfl
+  | succ n ih =>
+    have he : (fun i : Fin 5 => shift H (5*n+i.val)) = (fun i : Fin 5 => H (5*(n+1)+i.val)) := by
+      funext i
+      rw [shift, show 5+(5*n+i.val) = 5*(n+1)+i.val by omega]
+    rw [pathCount,ih,he,← mul_assoc]
+    rfl
+
+noncomputable def caps9 (sd : List Digest) (p : Pos) (a : Start9) (b : End9) (i : Fin 5) :=
+  height (histAt sd p) (pathOf p (path9 a b)) (45+i.val)
+
+noncomputable def pre9 (sd : List Digest) (p : Pos) (a : Start9) :=
+  pathCount (height (histAt sd p) (pathOf p (path9 a 0))) 9
+
+theorem split9 (sd : List Digest) (p : Pos) (a : Start9) (b : End9) :
+    pathMass sd p (path9 a b) = pre9 sd p a * cdf5 (caps9 sd p a b) := by
+  unfold pathMass pre9
+  rw [peel_last _ 9]
+  exact congrArg (· * cdf5 (caps9 sd p a b))
+    (pathCount_ext 9 fun i hi => height9 _ _ _ _ _ hi)
+
+noncomputable def pairCount9 (sd : List Digest) (p : Pos) (a : Start9) (bc : End9 × End9) :=
+  cdf5 (caps9 sd p a bc.1) * cdf5 (caps9 sd p a bc.2)
+
+theorem pair_mass9 (sd : List Digest) (p : Pos) (a : Start9) (bc : End9 × End9) :
+    pathMass sd p (path9 a bc.1) * pathMass sd p (path9 a bc.2) =
+      pre9 sd p a ^ 2 * pairCount9 sd p a bc := by
+  rw [split9,split9,pairCount9,sq,mul_mul_mul_comm]
+
+/-- All 16 × 15 ordered off-diagonal pairs sharing the first 46 bits.
+The input history stays fixed for both CDFs. -/
+def off9 := Finset.univ.filter (fun bc : End9 × End9 => bc.1 ≠ bc.2)
+theorem card_off9 : off9.card = 240 := by decide +kernel
+
+noncomputable def pairCell9 (sd : List Digest) (p : Pos) (a : Start9) (bc : End9 × End9) :=
+  pairBin (cdf5 (caps9 sd p a bc.1)) (cdf5 (caps9 sd p a bc.2))
+
+noncomputable def H_la_pair (sd : List Digest) (p : Pos) (a : Start9) (k : ℕ) :=
+  (off9.filter fun bc => 0 < pairCount9 sd p a bc ∧ pairCell9 sd p a bc = k).card
+
+theorem cell9_upper (sd : List Digest) (p : Pos) (a : Start9) (bc : End9 × End9) :
+    2^pairCell9 sd p a bc * (pairCount9 sd p a bc)^16 ≤ rankCount^32 := by
+  by_cases h : 0 < pairCount9 sd p a bc
+  · exact (pair_bin_spec (cdf_le _) (cdf_le _) h).1
+  · simp [Nat.eq_zero_of_le_zero (Nat.le_of_not_gt h)]
+
+theorem cell9_lt (sd : List Digest) (p : Pos) (a : Start9) {bc : End9 × End9}
+    (h : 0 < pairCount9 sd p a bc) : pairCell9 sd p a bc < 327 := by
+  by_contra! hn
+  have h1 : 2^327 ≤ 2^pairCell9 sd p a bc * (pairCount9 sd p a bc)^16 :=
+    (Nat.pow_le_pow_right (by decide) hn).trans (Nat.le_mul_of_pos_right _ (Nat.pow_pos h))
+  exact (by decide +kernel : rankCount^32 < 2^327).not_ge (h1.trans (cell9_upper ..))
+
+/-- The last-block histogram includes every ordered pair of distinct endings
+with positive coverage, without a sampling or a rare-event cutoff. -/
+theorem hist9_exact (sd : List Digest) (p : Pos) (a : Start9) (f : ℕ → ℕ) :
+    ∑ k ∈ Finset.range 327, H_la_pair sd p a k * f k =
+      ∑ bc ∈ off9, if 0 < pairCount9 sd p a bc then f (pairCell9 sd p a bc) else 0 := by
+  simp only [H_la_pair,Finset.card_filter,Finset.sum_mul,ite_mul,one_mul,zero_mul]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun bc _ => ?_
+  by_cases h : 0 < pairCount9 sd p a bc
+  · simp [h,Finset.sum_ite_eq,cell9_lt sd p a h]
+  · simp [h]
+
+/-- A certified per-bin envelope can be applied after grouping. -/
+theorem hist9_bound (sd : List Digest) (p : Pos) (a : Start9) (f : ℕ → ℕ)
+    (hf : ∀ k < 327, ∀ m : ℕ, 2^k*m^16 ≤ rankCount^32 → m ≤ f k) :
+    ∑ bc ∈ off9, pathMass sd p (path9 a bc.1) * pathMass sd p (path9 a bc.2) ≤
+      pre9 sd p a ^ 2 * ∑ k ∈ Finset.range 327, H_la_pair sd p a k * f k := by
+  rw [hist9_exact,Finset.mul_sum]
+  refine Finset.sum_le_sum fun bc _ => ?_
+  rw [pair_mass9]
+  apply Nat.mul_le_mul_left
+  split
+  · rename_i h
+    exact hf _ (cell9_lt sd p a h) _ (cell9_upper ..)
+  · omega
+
+end ShrincsGolfCandidate.Match.Tapered.Closure
