@@ -2150,3 +2150,380 @@ theorem pair_prefix (sd : List Digest) (p : Pos) (r : Route) (b : ℕ) (hb : b <
   exact id
 
 end ShrincsGolfCandidate.Match.Tapered.Closure
+
+namespace ShrincsGolfCandidate.Match.Tapered.Closure
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open scoped ENNReal BigOperators
+open S2795.Budgets.SignV (qE qE_div qE_add qE_mul qE_mono qE_one)
+set_option Elab.async false
+set_option maxRecDepth 100000
+set_option maxHeartbeats 500000
+set_option exponentiation.threshold 1000000
+attribute [local irreducible] known Route.blocks Route.unrank Route.ofRank
+variable {S : Set Route} {l v : ℕ}
+
+def jump (l i : ℕ) := combRing.addM i (combRing.X l)
+def prev (l i : ℕ) := combRing.subM i (combRing.X l)
+def near (l i j : ℕ) := jump l i = j ∨ jump l j = i
+
+theorem jump_lt (l i : ℕ) : jump l i < RING_M := combRing.addM_lt _ _
+theorem prev_lt (l i : ℕ) : prev l i < RING_M := combRing.subM_lt _ _
+theorem jump_prev (hv : v < RING_M) (l : ℕ) : jump l (prev l v) = v :=
+  combRing.subM_addM_cancel hv _
+theorem jump_inj {i j : ℕ} (hi : i < RING_M) (hj : j < RING_M) (h : jump l i = jump l j) :
+    i = j := combRing.addM_right_cancel hi hj _ h
+
+theorem twice_step (l v : ℕ) : jump (l+1) (jump (l+1) v) = jump l v := by
+  unfold jump
+  rw [combRing.addM_assoc,← combRing.two_mul_X_succ l]
+  have h : combRing.addM (combRing.X (l+1)) (combRing.X (l+1)) =
+      combRing.mulM 2 (combRing.X (l+1)) := by
+    unfold GateC.PrimeRing3.addM GateC.PrimeRing3.mulM
+    congr 1
+    omega
+  rw [h]
+
+theorem small_multiple_ne : ∀ l < 49, ∀ k < 6, 0 < k →
+    (k * combRing.X (l+1)) % 2203 ≠ 0 := by
+  decide +kernel
+
+def move (l v k : ℕ) := combRing.addM v (combRing.mulM k (combRing.X (l+1)))
+
+theorem move_ne (hl : l < 49) (hv : v < RING_M) (k : ℕ) (hk : k < 6) (hp : 0 < k) :
+    move l v k ≠ v := by
+  have hh := small_multiple_ne l hl k hk hp
+  have hb := Nat.mod_lt (k * combRing.X (l+1)) (by decide : 0 < 2203)
+  change v < 2203 at hv
+  change (v + (k * combRing.X (l+1)) % 2203) % 2203 ≠ v
+  omega
+
+theorem move_succ (l v k : ℕ) : jump (l+1) (move l v k) = move l v (k+1) := by
+  rw [jump,move,move,combRing.addM_assoc,← combRing.addM_mulM_X]
+  rw [combRing.one_mulM,Nat.mod_eq_of_lt (combRing.X_lt _)]
+
+theorem move_zero (l : ℕ) (hv : v < RING_M) : move l v 0 = v := by
+  simp only [move,GateC.PrimeRing3.addM,GateC.PrimeRing3.mulM,zero_mul,Nat.zero_mod,add_zero]
+  exact Nat.mod_eq_of_lt hv
+
+theorem near_skip (hl : l < 49) (hv : v < RING_M) (k : ℕ) (hk : k < 4) (hp : 0 < k) :
+    ¬ near (l+1) v (move l v (k+1)) := by
+  rintro (h | h)
+  · rw [← move_succ] at h
+    exact move_ne hl hv k (by omega) hp (jump_inj hv (combRing.addM_lt _ _) h).symm
+  · rw [move_succ] at h
+    exact move_ne hl hv (k+1+1) (by omega) (by omega) h
+
+theorem jump_skip (hl : l < 49) (hv : v < RING_M) :
+    ¬ near (l+1) v (jump l v) ∧ ¬ near (l+1) v (jump l (jump l v)) := by
+  have h1 := near_skip hl hv 1 (by decide) (by decide)
+  have h2 := near_skip hl hv 3 (by decide) (by decide)
+  rw [← move_succ,← move_succ _ _ 0,move_zero l hv,twice_step] at h1
+  rw [← move_succ,← move_succ _ _ 2,← move_succ _ _ 1,← move_succ _ _ 0,
+    move_zero l hv,twice_step,twice_step] at h2
+  exact ⟨h1,h2⟩
+
+theorem edge_step (h : Route) (hl : 10 ≤ l) :
+    h.index (l+1) = h.index l ∨ h.index (l+1) = jump l (h.index l) := direct hl h _
+
+def extra (S : Set Route) (l v : ℕ) := known S l v ∧ ¬onPath S l v
+
+/-- Classify both children at an off-path parent. Either the endpoint
+comes from the unique external parent or the child is itself a combination. -/
+theorem extra_sources (hl : 10 ≤ l) (hu : l < 49) (he : extra S l v) :
+    (onPath S l (prev l v) ∨ extra S (l+1) v) ∧
+    (onPath S l (jump l v) ∨ extra S (l+1) (jump l v)) := by
+  have hv := known_lt he.1
+  have hs (b : Bool) : (∃ h ∈ S, combRing.DirectCoversChild l (h.index l) (child l v b)) ∨
+      extra S (l+1) (child l v b) := by
+    rcases ((known_step hu).mp he.1).resolve_left he.2 |>.2 b with hh | ⟨h,hh,hc,_⟩
+    · by_cases ho : onPath S (l+1) (child l v b)
+      · obtain ⟨h,ha,hc⟩ := ho
+        exact Or.inl ⟨h,ha,hc ▸ direct hl h _⟩
+      · exact Or.inr ⟨hh,ho⟩
+    · exact Or.inl ⟨h,hh,hc ▸ direct hl h _⟩
+  obtain ⟨ha,hb⟩ := child_ring hl hv
+  have hf := hs false
+  have ht := hs true
+  rw [ha] at hf
+  rw [hb] at ht
+  constructor
+  · rcases hf with ⟨h,hs',hc⟩ | h
+    · rcases hc with hc | hc
+      · exact (he.2 ⟨h,hs',hc.symm⟩).elim
+      · exact Or.inl ⟨h,hs',jump_inj (index_lt ..) (prev_lt ..) (hc.symm.trans (jump_prev hv _).symm)⟩
+    · exact Or.inr h
+  · rcases ht with ⟨h,hs',hc⟩ | h
+    · rcases hc with hc | hc
+      · exact Or.inl ⟨h,hs',hc.symm⟩
+      · exact (he.2 ⟨h,hs',jump_inj (index_lt ..) hv hc.symm⟩).elim
+    · exact Or.inr h
+
+def bothDirect (S : Set Route) (l i : ℕ) :=
+  onPath S l (prev l i) ∧ onPath S l (jump l i)
+
+theorem only_two {a b : Route} (hs : ∀ h ∈ S, h = a ∨ h = b)
+    (hv : v < RING_M) (hd : bothDirect S l v) :
+    ∀ h ∈ S, near l (h.index l) v := by
+  obtain ⟨⟨x,hx,hl⟩,⟨y,hy,hr⟩⟩ := hd
+  have hn : x ≠ y := by
+    rintro rfl
+    exact combRing.external_parents_ne l hv (hl.symm.trans hr)
+  intro h hh
+  have ht : h = x ∨ h = y := by
+    rcases hs x hx with hx | hx <;> rcases hs y hy with hy | hy <;>
+      rcases hs h hh with he | he <;> grind
+  rcases ht with rfl | rfl
+  · exact Or.inl (hl ▸ jump_prev hv l)
+  · exact Or.inr hr.symm
+
+theorem separated_sources (hl : 10 ≤ l) (hu : l < 49) (hv : v < RING_M) :
+    (onPath S l (jump l v) → ∃ h ∈ S, ¬near (l+1) (h.index (l+1)) v) ∧
+    (onPath S l (prev l v) → ∃ h ∈ S, ¬near (l+1) (h.index (l+1)) (jump l v)) ∧
+    (bothDirect S (l+1) v → ∃ h ∈ S, ¬near (l+1) (h.index (l+1)) (jump l v)) := by
+  refine ⟨?_,?_,?_⟩
+  · rintro ⟨h,hh,hh'⟩
+    refine ⟨h,hh,fun hn => ?_⟩
+    have hx : near (l+1) v (h.index (l+1)) := Or.symm hn
+    rcases edge_step h hl with h1 | h1 <;> rw [h1,hh'] at hx
+    · exact (jump_skip hu hv).1 hx
+    · exact (jump_skip hu hv).2 hx
+  · rintro ⟨h,hh,hh'⟩
+    refine ⟨h,hh,?_⟩
+    rcases edge_step h hl with h1 | h1 <;> rw [h1,hh']
+    · have hd := (jump_skip hu (prev_lt l v)).2
+      rwa [jump_prev hv l] at hd
+    · rw [jump_prev hv]
+      exact (jump_skip hu hv).1
+  · rintro ⟨⟨h,hh,hh'⟩,_⟩
+    refine ⟨h,hh,?_⟩
+    have hd := near_skip hu (prev_lt (l+1) v) 2 (by decide) (by decide)
+    rw [← move_succ,← move_succ _ _ 1,← move_succ _ _ 0,move_zero _ (prev_lt ..),
+      jump_prev hv,twice_step] at hd
+    rwa [hh']
+
+theorem extra_two {a b : Route} (hs : ∀ h ∈ S, h = a ∨ h = b)
+    (k : ℕ) (hk : k ≤ 39) (he : extra S (49-k) v) : bothDirect S (49-k) v := by
+  induction k generalizing v with
+  | zero => exact (he.2 ((by rw [known,Nat.sub_zero,Nat.sub_self,knownRev] :
+      known S (49-0) v = onPath S 49 v) ▸ he.1)).elim
+  | succ k ih =>
+    let j := 49-(k+1)
+    have hl : 10 ≤ j := by unfold j; omega
+    have hu : j < 49 := by unfold j; omega
+    have hv := known_lt he.1
+    have ih' (i : ℕ) (h : extra S (j+1) i) : bothDirect S (j+1) i := by
+      rw [show j+1 = 49-k by unfold j; omega] at *
+      exact ih (by omega) h
+    obtain ⟨ha,hb,hc⟩ := separated_sources (S := S) hl hu hv
+    obtain ⟨hx,hy⟩ := extra_sources hl hu he
+    rcases hx with hx | hx <;> rcases hy with hy | hy
+    · exact ⟨hx,hy⟩
+    · obtain ⟨h,hh,hn⟩ := hb hx
+      exact (hn (only_two hs (jump_lt ..) (ih' _ hy) h hh)).elim
+    · obtain ⟨h,hh,hn⟩ := ha hy
+      exact (hn (only_two hs hv (ih' _ hx) h hh)).elim
+    · obtain ⟨h,hh,hn⟩ := hc (ih' _ hx)
+      exact (hn (only_two hs (jump_lt ..) (ih' _ hy) h hh)).elim
+
+abbrev Donors (q : ℕ) := Fin q → Fin routes
+
+def draws (q : ℕ) : ProbComp (Donors q) := $ᵗ (Donors q)
+def draws1 : ProbComp (Fin routes) := $ᵗ (Fin routes)
+
+theorem donors_product (q : ℕ) (P : Fin q → Fin routes → Prop) :
+    Pr[fun a => ∀ i, P i (a i) | draws q] = ∏ i, Pr[P i | draws1] := by
+  classical
+  let s := fun i => Finset.univ.filter (P i)
+  have he : (Finset.univ.filter fun a : Donors q => ∀ i, P i (a i)) =
+      Fintype.piFinset (δ := fun _ => Fin routes) s := by
+    ext a
+    simp [Fintype.mem_piFinset,s]
+  rw [draws,probEvent_uniformSample,he,Fintype.card_piFinset,Fintype.card_pi,Nat.cast_prod,Nat.cast_prod]
+  simp only [draws1,probEvent_uniformSample,s]
+  exact (ENNReal.prod_div_distrib fun _ _ _ _ _ => Or.inr (ENNReal.natCast_ne_top _)).symm
+
+theorem donors_two {q : ℕ} (i j : Fin q) (hn : i ≠ j) (P Q : Fin routes → Prop) :
+    Pr[fun a => P (a i) ∧ Q (a j) | draws q] = Pr[P | draws1] * Pr[Q | draws1] := by
+  let E := fun k x => (k = i → P x) ∧ (k = j → Q x)
+  have hs (a : Donors q) : (P (a i) ∧ Q (a j)) ↔ ∀ k, E k (a k) := by
+    refine ⟨fun h k => ⟨fun hk => hk.symm ▸ h.1,fun hk => hk.symm ▸ h.2⟩,?_⟩
+    exact fun h => ⟨(h i).1 rfl,(h j).2 rfl⟩
+  have hp (k : Fin q) : Pr[E k | draws1] =
+      (if k = i then Pr[P | draws1] else 1) * (if k = j then Pr[Q | draws1] else 1) := by
+    by_cases hi : k = i
+    · subst k
+      simp [E,hn]
+    by_cases hj : k = j
+    · subst k
+      simp [E,hi]
+    simp [E,hi,hj,draws1]
+  simp only [hs,donors_product q E,hp,Finset.prod_mul_distrib,Finset.prod_ite_eq',
+    Finset.mem_univ,if_true]
+
+theorem donors_union {q : ℕ} {α : Type} [DecidableEq α] (s : Finset α) (P : α → Donors q → Prop) (c : ENNReal)
+    (hp : ∀ i ∈ s, Pr[P i | draws q] ≤ c) :
+    Pr[fun a => ∃ i ∈ s, P i a | draws q] ≤ s.card * c := by
+  induction s using Finset.induction_on with
+  | empty => simp
+  | @insert i s hi ih =>
+    simp only [Finset.exists_mem_insert,Finset.card_insert_of_notMem hi,Nat.cast_add,Nat.cast_one,
+      add_mul,one_mul,add_comm _ c]
+    exact (probEvent_or_le (draws q) _ _).trans (add_le_add (hp i (Finset.mem_insert_self ..))
+      (ih fun x hx => hp _ (Finset.mem_insert_of_mem hx)))
+
+theorem unequal_card (q : ℕ) : (unequal (Fin q)).card = q * (q-1) := by
+  have hh := split_sq (fun _ : Fin q => 1)
+  simp only [sq,Finset.sum_const,smul_eq_mul,Finset.card_univ,Fintype.card_fin,mul_one] at hh
+  rw [Nat.mul_sub,mul_one,hh]
+  omega
+
+def vC (z : GateC.Q) : ℚ := z.num / (z.den : ℚ)
+
+theorem vc_mono {a b : GateC.Q} (h : GateC.Q.le a b) : vC a ≤ vC b := by
+  rw [vC,vC,div_le_div_iff₀ (by exact_mod_cast a.den_pos) (by exact_mod_cast b.den_pos)]
+  unfold GateC.Q.le at h
+  exact_mod_cast h
+
+theorem vc_one : qE (vC GateC.Q.one) = 1 := by
+  simp [vC,GateC.Q.one,GateC.Q.ofNat,qE_one]
+
+theorem vc_P1 (q t : ℕ) :
+    qE (vC (GateC.P1Q RING_M GateC.Q.one q t)) =
+      ((q * (q-1) : ℕ) : ENNReal) * (qE (vC (GateC.pPosQ RING_M t)))^2 := by
+  let n := (2^(11+t)+RING_M-1)/RING_M
+  let d := (2^(11+t) : ℕ)
+  have he : vC (GateC.pPosQ RING_M t) = (n : ℚ) / (d : ℚ) := by
+    change ((n : ℤ) : ℚ) / (d : ℚ) = _
+    rw [Int.cast_natCast]
+  have hm : vC (GateC.P1Q RING_M GateC.Q.one q t) =
+      ((q * (q-1) * (n*n) : ℕ) : ℚ) / ((d*d : ℕ) : ℚ) := by
+    simp only [vC,GateC.P1Q,GateC.Q.mul,GateC.Q.ofNat,GateC.Q.sq,GateC.Q.one,
+      GateC.pPosQ,GateC.Q.mkQ,one_mul,Nat.cast_one,Int.cast_mul,Int.cast_natCast,Nat.cast_mul,n,d]
+  have hd : 0 < d := Nat.two_pow_pos _
+  rw [hm,he,qE_div _ (Nat.mul_pos hd hd),qE_div _ hd,Nat.cast_mul _ (n*n),Nat.cast_mul n,
+    Nat.cast_mul d,div_eq_mul_inv,div_eq_mul_inv,ENNReal.mul_inv (by left; positivity) (by left; finiteness),sq]
+  ac_rfl
+
+theorem pos_le (p : Pos) (t u : ℕ) (ht : t ≤ 39) :
+    Pr[fun a => (Route.ofRank p a).index (10+t) = u | draws1] ≤
+      qE (vC (GateC.pPosQ RING_M t)) := by
+  let n := (2^(11+t)+RING_M-1)/RING_M
+  change _ ≤ qE (((n : ℤ) : ℚ) / ((2^(11+t) : ℕ) : ℚ))
+  rw [Int.cast_natCast,qE_div _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
+  exact position_bound p t u ht
+
+def sampleSet {q : ℕ} (p : Pos) (a : Donors q) := Set.range fun i => Route.ofRank p (a i)
+
+theorem sample_history {q : ℕ} (p : Pos) (a : Donors q) :
+    histAt (List.ofFn fun i => (p,a i)) p = sampleSet p a := by
+  ext h
+  simp [histAt,sampleSet,List.mem_ofFn]
+
+theorem direct_prob (p : Pos) (q t v : ℕ) (ht : t < 39) (hv : v < RING_M) :
+    Pr[fun a => bothDirect (sampleSet p a) (10+t) v | draws q] ≤
+      qE (vC (GateC.P1Q RING_M GateC.Q.one q t)) := by
+  let E := fun (j : ℕ) (x : Fin routes) => (Route.ofRank p x).index (10+t) = j
+  let P := fun (ij : Fin q × Fin q) (a : Donors q) =>
+    E (prev (10+t) v) (a ij.1) ∧ E (jump (10+t) v) (a ij.2)
+  have hb (ij : Fin q × Fin q) (hh : ij ∈ unequal (Fin q)) :
+      Pr[P ij | draws q] ≤ qE (vC (GateC.pPosQ RING_M t)) ^ 2 := by
+    dsimp only [P]
+    rw [donors_two _ _ (Finset.mem_filter.mp hh).2,sq]
+    exact mul_le_mul' (pos_le p _ _ ht.le) (pos_le p _ _ ht.le)
+  have h := donors_union _ _ _ hb
+  rw [unequal_card,← vc_P1] at h
+  refine le_trans ?_ h
+  refine probEvent_mono fun a _ ha => ?_
+  obtain ⟨⟨_,⟨i,rfl⟩,hi⟩,⟨_,⟨j,rfl⟩,hj⟩⟩ := ha
+  have hn : i ≠ j := by
+    rintro rfl
+    exact combRing.external_parents_ne _ hv (hi.symm.trans hj)
+  exact ⟨(i,j),Finset.mem_filter.mpr ⟨Finset.mem_univ _,hn⟩,hi,hj⟩
+
+theorem no_extra_49 (S : Set Route) (v : ℕ) : ¬ extra S 49 v := by
+  intro he
+  apply he.2
+  simpa only [known,Nat.sub_self,knownRev] using he.1
+
+theorem two_extra_prob (p : Pos) (t v : ℕ) (ht : t < 39) (hv : v < RING_M) :
+    Pr[fun a => extra (sampleSet p a) (10+t) v | draws 2] ≤
+      qE (vC (GateC.CrecQ RING_M GateC.Q.one 2 (39-t))) := by
+  have hp : Pr[fun a => extra (sampleSet p a) (10+t) v | draws 2] ≤
+      qE (vC (GateC.P1Q RING_M GateC.Q.one 2 t)) := by
+    refine le_trans ?_ (direct_prob p 2 t v ht hv)
+    refine probEvent_mono fun a _ hx => ?_
+    have hs : ∀ h ∈ sampleSet p a, h = Route.ofRank p (a 0) ∨ h = Route.ofRank p (a 1) := by
+      rintro _ ⟨i,rfl⟩
+      fin_cases i <;> simp
+    rw [show 10+t = 49-(39-t) by omega] at hx ⊢
+    exact extra_two hs _ (by omega) hx
+  rw [show 39-t = 38-t+1 by omega,GateC.CrecQ,GateC.crecStepQ,if_neg (by decide : ¬ 2 < 2),
+    if_pos rfl, show 38-(38-t) = t by omega]
+  unfold GateC.Q.minQ
+  split
+  · rw [vc_one]
+    exact probEvent_le_one
+  · exact hp
+
+theorem two_cascade (p : Pos) (t v : ℕ) (ht : t < 39) (hv : v < RING_M) :
+    Pr[fun a => extra (histAt (List.ofFn fun i => (p,a i)) p) (10+t) v | draws 2] ≤
+      qE (vC (GateC.Q.mul (GateC.cascade 2) (GateC.P1Q RING_M GateC.Q.one 2 t))) := by
+  simp only [sample_history]
+  exact (two_extra_prob p t v ht hv).trans
+    (qE_mono (vc_mono (GateC.cascade_le 2 t (by decide) (by decide) ht)))
+
+open GateC (Q pPosQ P1Q CrecQ crecStepQ CrecQ_bounds Q_zero_le_one Q_ofNat_nonneg
+  Q_mul_nonneg Q_add_nonneg pPosQ_nonneg P1Q_nonneg le_minQ_iff minQ_le_left minQ_le_right)
+
+theorem min1 {z : ENNReal} {x : Q} (hz : z ≤ 1) (hx : z ≤ qE (vC x)) :
+    z ≤ qE (vC (Q.minQ Q.one x)) := by
+  unfold Q.minQ
+  split
+  · rw [vc_one]
+    exact hz
+  · exact hx
+
+theorem add_nn_ge (x : Q) {y : Q} (hy : Q.le Q.zero y) : Q.le x (Q.add x y) :=
+  Q.le_trans (Q.le_of_eqv (Q.eqv_symm (Q.add_zero_left x)))
+    (Q.le_trans (Q.add_le_add hy (Q.le_refl _)) (Q.le_of_eqv (Q.add_comm_eqv _ _)))
+
+theorem direct_crec (p : Pos) (q t v : ℕ) (hq : 2 ≤ q) (ht : t < 39) (hv : v < RING_M) :
+    Pr[fun a => bothDirect (sampleSet p a) (10+t) v | draws q] ≤
+      qE (vC (CrecQ RING_M Q.one q (39-t))) := by
+  have h := direct_prob p q t v ht hv
+  rw [show 39-t = 38-t+1 by omega,CrecQ,crecStepQ,if_neg (Nat.not_lt.mpr hq),
+    show 38-(38-t) = t by omega]
+  split
+  · exact min1 probEvent_le_one h
+  refine min1 probEvent_le_one (h.trans (qE_mono (vc_mono ?_)))
+  have hc := (CrecQ_bounds RING_M Q.one Q_zero_le_one q (38-t)).1
+  have hp := Q_mul_nonneg Q_zero_le_one (pPosQ_nonneg RING_M t)
+  have hp' := Q_mul_nonneg Q_zero_le_one (pPosQ_nonneg RING_M (t+1))
+  have hk := le_minQ_iff.mpr ⟨Q_zero_le_one,Q_add_nonneg (Q_mul_nonneg (Q_ofNat_nonneg q) hp') hc⟩
+  exact Q.le_trans (add_nn_ge _ (Q_mul_nonneg (Q_mul_nonneg (Q_ofNat_nonneg _) hp) hc))
+    (add_nn_ge _ (Q_add_nonneg
+      (Q_mul_nonneg (Q_ofNat_nonneg _) (Q_mul_nonneg hp' (Q.nonneg_sq _)))
+      (Q_mul_nonneg (Q_ofNat_nonneg _) (Q_mul_nonneg hc hk))))
+
+theorem last_direct (hu : extra S 48 v) : bothDirect S 48 v := by
+  obtain ⟨hx,hy⟩ := extra_sources (by decide : 10 ≤ 48) (by decide) hu
+  exact ⟨hx.resolve_right (no_extra_49 _ _),hy.resolve_right (no_extra_49 _ _)⟩
+
+theorem last_crec (p : Pos) (q v : ℕ) (hq : 2 ≤ q) (hv : v < RING_M) :
+    Pr[fun a => extra (sampleSet p a) 48 v | draws q] ≤
+      qE (vC (CrecQ RING_M Q.one q 1)) := by
+  refine le_trans ?_ (direct_crec p q 38 v hq (by decide) hv)
+  exact probEvent_mono fun _ _ he => last_direct he
+
+theorem single_crec (p : Pos) (t v : ℕ) (ht : t < 39) :
+    Pr[fun a => extra (sampleSet p a) (10+t) v | draws 1] ≤
+      qE (vC (CrecQ RING_M Q.one 1 (39-t))) := by
+  have hn (a : Donors 1) : ¬extra (sampleSet p a) (10+t) v := by
+    have hs : sampleSet p a = {Route.ofRank p (a 0)} := by
+      ext h
+      simp [sampleSet,Fin.exists_fin_one,eq_comm]
+    rw [hs]
+    exact fun he => he.2 ⟨_,Set.mem_singleton _,one_path _ (by omega) he.1⟩
+  simp [hn]
+
+end ShrincsGolfCandidate.Match.Tapered.Closure
