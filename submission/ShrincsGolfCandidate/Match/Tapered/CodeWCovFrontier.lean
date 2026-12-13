@@ -3125,6 +3125,34 @@ theorem extend_pair {d t : ℕ} (h : PairRest d t) : PairTable d t := by
     show tierFrac 0 ((d*routes)^2) = 0 by simp [tierFrac],mul_zero,zero_add]
   exact h
 
+/-- Bin 764 is 23.875 bits. Bracket its integer endpoint by two
+consecutive powers without enumerating the range in edge. -/
+def waterCut : ℕ := 370150608313519499900607
+
+theorem edge_bracket {k t : ℕ} (ht : t ≤ rankCount^10) (hl : 2^k*t^32 ≤ (rankCount^10)^32)
+    (hu : (rankCount^10)^32 < 2^k*(t+1)^32) : pathEdge k = t := by
+  unfold pathEdge
+  refine le_antisymm ?_ (edge_upper ht hl)
+  by_contra! h
+  have hb := (edge_spec (cap := rankCount^10) (den := (rankCount^10)^32)
+    (k := k) (by decide : 0 < 32)).1
+  exact hu.not_ge ((Nat.mul_le_mul_left _ (Nat.pow_le_pow_left h _)).trans hb)
+
+theorem waterCut_eq : pathEdge 764 = waterCut :=
+  edge_bracket (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+theorem at_waterCut :
+    (PathRest 1 waterCut ↔
+      (∑ q ∈ Finset.Ico 2 81, maxLoad q * pathRow origin 1 waterCut q) +
+        tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 164 (10^37)) ∧
+    (PairRest 1 waterCut ↔
+      maxLoad 1 * tierFrac 1 (routes^2) +
+        (∑ q ∈ Finset.Ico 2 33, maxLoad q * rowAvg origin q (pairUpper 1 waterCut)) ≤
+          tierFrac 405 (10^59)) := by
+  simp only [PathRest,PairRest,show heavy 1 waterCut 1 = 0 by decide,
+    show diag 1 waterCut 1 = 1 by decide,one_mul,show tierFrac 0 routes = 0 by simp [tierFrac],
+    mul_zero,zero_add,iff_self,and_self]
+
 /-- A sufficient simulation bound with no separate key-law hypothesis.
 Further draws may retain the set of failed suffixes or shrink it. -/
 def TreeSimulation : Prop :=
