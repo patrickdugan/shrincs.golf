@@ -2,6 +2,9 @@ import ShrincsGolfCandidate.Match.Tapered.CodeWCovGame
 
 import ShrincsGolfCandidate.S2795.CenBound
 
+import ShrincsGolfCandidate.S2795.Tail
+import ShrincsGolfCandidate.S2795.Closing
+
 import ShrincsGolfCandidate.S2795.CenLoad
 
 import ShrincsGolfCandidate.S2795.CenThin
@@ -2504,5 +2507,180 @@ theorem weak_from_table (ha : A.Nonempty) (hc : poolSize true ≤ A.card)
       adv n ShrincsGolf.LIFETIME ≤
         (n : ENNReal) * tierFrac 1412 (1000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) :=
   weak_price ha hc tgt othDraw adv n hlo hhi (all_positions (means_from_table hr))
+
+/-- Failures are indexed by the same suffixes as the signing query
+footprints. Each suffix removes at most one fibre of positions. -/
+abbrev KeyLeaf := Fin 4 × ℕ
+
+def owner (l : Fin 4) (p : Pos) : KeyLeaf := (l,Contest.Retry.key p l.val)
+
+open Classical in
+noncomputable def usable (F : Set KeyLeaf) : Finset Pos :=
+  Finset.univ.filter fun p => ∀ l, owner l p ∉ F
+
+def leavesAt (l : Fin 4) := positions / HT.span l.val
+
+def cutoff (weak : Bool) (l : Fin 4) : ℕ :=
+  match l.val with
+  | 0 => 614408
+  | 1 => if weak then 146 else 83
+  | 2 => if weak then 13 else 3
+  | _ => if weak then 6 else 1
+
+noncomputable def failureRate (l : Fin 4) : ℝ :=
+  ((2 : ℝ)^B l.val)⁻¹ + if l.val = 0 then ((41277 : ℝ)/10^7)^14 else 0
+
+theorem failureRate_nn (l : Fin 4) : 0 ≤ failureRate l := by
+  unfold failureRate
+  split <;> positivity
+
+theorem rate_bottom : ENNReal.ofReal (failureRate 0) = qE (Contest.Counter.failFactor 0) := by
+  apply congrArg ENNReal.ofReal
+  norm_num [failureRate,Contest.Counter.failFactor,Contest.Counter.skq,q_skip,B,S2795.SKIP_K]
+
+theorem rate_upper (l : Fin 4) (hl : 0 < l.val) :
+    ENNReal.ofReal (failureRate l) = ENNReal.ofReal (1 / 2 ^ B l.val) := by
+  rw [failureRate,if_neg hl.ne',add_zero,one_div]
+
+theorem leaf_count (l : Fin 4) : (Finset.univ.image (owner l)).card ≤ leavesAt l := by
+  have he : positions = HT.span l.val * leavesAt l := by revert l; decide +kernel
+  let f (p : Pos) : Fin (leavesAt l) := ⟨Contest.Retry.key p l.val,by
+    have h : 0 < HT.span l.val := by revert l; decide +kernel
+    rw [Contest.Retry.key,Nat.div_lt_iff_lt_mul h,mul_comm,← he]
+    exact p.isLt⟩
+  exact (S2795.Tail.card_le (owner l) f (fun i => (l,i.val)) (fun _ => rfl)).trans
+    (Fintype.card_fin _).le
+
+theorem leaf_span (l : Fin 4) (x : KeyLeaf) :
+    ∑ p with owner l p = x, (1 : ℕ) ≤ HT.span l.val := by
+  have h : 0 < HT.span l.val := by revert l; decide +kernel
+  let f (p : Pos) : Fin (HT.span l.val) := ⟨p.val % HT.span l.val,Nat.mod_lt _ h⟩
+  refine (S2795.Tail.fibre_le (owner l) x (fun _ => 1) f (fun _ => 1) ?_ (fun _ => le_rfl)).trans ?_
+  · intro p q he hf
+    have hs : p.val / HT.span l.val = q.val / HT.span l.val := congrArg Prod.snd he
+    have hr : p.val % HT.span l.val = q.val % HT.span l.val := congrArg Fin.val hf
+    apply Fin.ext
+    exact (Nat.mod_add_div _ (HT.span l.val)).symm.trans
+      (by rw [hs,hr,Nat.mod_add_div])
+  · simp
+
+theorem pool_loss (b : Bool) :
+    poolSize b + ∑ l : Fin 4, HT.span l.val * (cutoff b l - 1) ≤ ∑ _ : Pos, (1 : ℕ) := by
+  have h (k : ℕ) : (∑ _ : Fin k, (1 : ℕ)) = k := by simp
+  refine le_trans ?_ (h positions).ge
+  rw [Fin.sum_univ_four]
+  cases b <;> decide +kernel
+
+noncomputable def leafRisk (b : Bool) (l : Fin 4) :=
+  ((leavesAt l).choose (cutoff b l) : ℝ) * failureRate l ^ cutoff b l
+
+theorem risk_zero (b : Bool) : leafRisk b 0 ≤ 2 * ((2 : ℝ)^164)⁻¹ := by
+  exact S2795.Tail.tail_with_cap (n := positions) (k := 614408) (B := 19)
+    (x := ((41277 : ℝ)/10^7)^14) (by positivity)
+    (S2795.Tail.tail_stirling_ratio (a := 9978) (d := 10000) (m := 320)
+      (by decide) (by decide) (by decide) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel)) (by norm_num)
+
+theorem risk_other (b : Bool) (l : Fin 4) (hl : 0 < l.val) (k : ℕ)
+    (h : leavesAt l ^ cutoff b l * 2^k ≤ (cutoff b l).factorial * 2^(B l.val * cutoff b l)) :
+    leafRisk b l ≤ ((2 : ℝ)^k)⁻¹ := by
+  rw [leafRisk,failureRate,if_neg hl.ne',add_zero]
+  exact S2795.Tail.tail_num h
+
+def tailBits (b : Bool) := if b then 160 else 24
+
+theorem tier_risk (b : Bool) : ∑ l, leafRisk b l ≤ 1 / (2 : ℝ)^tailBits b := by
+  rw [Fin.sum_univ_four]
+  cases b
+  · exact (add_le_add (add_le_add (add_le_add (risk_zero false)
+      (risk_other false 1 (by decide) 28 (by decide +kernel)))
+      (risk_other false 2 (by decide) 33 (by decide +kernel)))
+      (risk_other false 3 (by decide) 25 (by decide +kernel))).trans (by norm_num [tailBits])
+  · exact (add_le_add (add_le_add (add_le_add (risk_zero true)
+      (risk_other true 1 (by decide) 164 (by decide +kernel)))
+      (risk_other true 2 (by decide) 164 (by decide +kernel)))
+      (risk_other true 3 (by decide) 161 (by decide +kernel))).trans (by norm_num [tailBits])
+
+variable {Env : Type}
+
+/-- No assumption of independence. This is the joint failure condition
+needed at the boundary with the planted hypertree. -/
+def FailureLaw (σ : ProbComp Env) (F : Env → Set KeyLeaf) : Prop :=
+  ∀ s : Finset KeyLeaf, Pr[fun e => ∀ x ∈ s, x ∈ F e | σ] ≤
+    ∏ x ∈ s, ENNReal.ofReal (failureRate x.1)
+
+theorem pool_tail (σ : ProbComp Env) (F : Env → Set KeyLeaf)
+    (hf : FailureLaw σ F) (b : Bool) :
+    Pr[fun e => (usable (F e)).card < poolSize b | σ] ≤
+      ENNReal.ofReal (1 / (2 : ℝ)^tailBits b) := by
+  classical
+  have h := S2795.Tail.prob_le (M := poolSize b) σ F (fun _ : Pos => 1) owner
+    (fun l => HT.span l.val) (cutoff b) leavesAt
+    (fun x => ENNReal.ofReal (failureRate x.1)) (fun l => ENNReal.ofReal (failureRate l))
+    hf (fun _ _ => rfl) leaf_count leaf_span (pool_loss b)
+  have card (s : Finset Pos) : (∑ _ ∈ s, (1 : ℕ)) = s.card := by simp
+  simp only [card] at h
+  refine h.trans (le_trans ?_ (ENNReal.ofReal_le_ofReal (tier_risk b)))
+  unfold leafRisk
+  rw [ENNReal.ofReal_sum_of_nonneg fun l _ =>
+    mul_nonneg (Nat.cast_nonneg _) (pow_nonneg (failureRate_nn _) _)]
+  simp only [ENNReal.ofReal_mul (Nat.cast_nonneg _),ENNReal.ofReal_natCast,
+    ENNReal.ofReal_pow (failureRate_nn _),le_refl]
+
+/-- Detached cost per planted key, with no additional firewall event.
+A key below both thresholds is charged the unconditional bound of two. -/
+noncomputable def keyExpense (P : Prm Counter Digest) (a : Adv Counter Message Digest)
+    (n : ℕ) :=
+  S2795.Cost.r97Cost P covL (ENNReal.ofReal queryCharge) a n ShrincsGolf.LIFETIME
+
+def LiveKey (F : Set KeyLeaf) (P : Prm Counter Digest) :=
+  ∀ ha : (usable F).Nonempty, ∃ t other, P = det ha t other
+
+noncomputable def allowance (n : ℕ) :=
+  ENNReal.ofReal ((n : ℝ) * (9996 / (10000 * 2^127)))
+
+theorem to_allowance (n : ℕ) (hn : 380688 ≤ n) :
+    ((n : ENNReal) * tierFrac 9995 (10000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) ≤
+       allowance n) ∧
+    ((n : ENNReal) * tierFrac 1412 (1000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) ≤
+       2 * allowance n) := by
+  have hl : (380688 : ℝ) ≤ n := by exact_mod_cast hn
+  have he := Bgs4.Ext2899.EarlyTail.exp_neg255_le
+  unfold allowance
+  rw [← frac_real _ (by positivity),← frac_real _ (by positivity),← ENNReal.ofReal_natCast n,
+    ← ENNReal.ofReal_mul (Nat.cast_nonneg _),← ENNReal.ofReal_mul (Nat.cast_nonneg _),
+    ← ENNReal.ofReal_ofNat 2,← ENNReal.ofReal_mul (by positivity),
+    ← ENNReal.ofReal_add (by positivity) (Real.exp_pos _).le,
+    ← ENNReal.ofReal_add (by positivity) (Real.exp_pos _).le]
+  constructor <;> apply ENNReal.ofReal_le_ofReal <;> push_cast <;> linarith
+
+theorem universal_expense (P : Prm Counter Digest) (a : Adv Counter Message Digest)
+    (n : ℕ) (hn : n ≤ 2^127) : keyExpense P a n ≤ 2 := by
+  apply S2795.Cost.r97Cost_le_two_of_mul_le_one
+  rw [← ENNReal.ofReal_natCast n,← ENNReal.ofReal_mul (by unfold queryCharge; positivity),
+    ENNReal.ofReal_le_one]
+  have h : (n : ℝ) ≤ 2^127 := by exact_mod_cast hn
+  unfold queryCharge
+  linarith
+
+theorem average_expense (σ : ProbComp Env) (F : Env → Set KeyLeaf) (P : Env → Prm Counter Digest)
+    (a : Env → Adv Counter Message Digest) (hf : FailureLaw σ F) (hk : ∀ e, LiveKey (F e) (P e))
+    (n : ℕ) (hlo : 380688 ≤ n) (hhi : n ≤ 2^127)
+    (d t : ℕ) (hd : 0 < d) (hr : MeanTable) (hh : PathTable d t) (hp : PairTable d t) :
+    expectedValue σ (fun e => keyExpense (P e) (a e) n) ≤
+      (1 + 2 * ENNReal.ofReal (1 / 2^24)) * allowance n + 2 * ENNReal.ofReal (1 / 2^160) := by
+  refine S2795.Security.twoTier_avg σ _ (fun e => (usable (F e)).card) (k := 2)
+    (β := allowance n) ?_ ?_ (fun e => universal_expense _ (a e) n hhi)
+    (pool_tail σ F hf false) (pool_tail σ F hf true)
+  · intro e h
+    have ha := Finset.card_pos.mp (lt_of_lt_of_le (by decide : 0 < poolSize false) h)
+    obtain ⟨w,o,he⟩ := hk e ha
+    rw [he]
+    exact (main_from_tables ha h w o (a e) n hlo hhi d t hd hr hh hp).trans (to_allowance n hlo).1
+  · intro e h
+    have ha := Finset.card_pos.mp (lt_of_lt_of_le (by decide : 0 < poolSize true) h)
+    obtain ⟨w,o,he⟩ := hk e ha
+    rw [he]
+    exact (weak_from_table ha h w o (a e) n hlo hhi hr).trans (to_allowance n hlo).2
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
