@@ -748,3 +748,1155 @@ theorem visit (left : Heavy true) (right : Heavy false) : VisitSound := by
   · exact pre.pre (by omega) (refresh h data v hi hl hr)
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links Walk AVL.Tree
+
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-!
+# Rotation operands
+
+A double rotation passes the outer turn a subtree which has already
+been rewired. Its height can exceed the input height by one. Only
+root bounds and the local legal-order conditions are required here.
+-/
+
+structure SmallRoot (n : ℕ) (t : Tree) : Prop where
+  index : root t ≤ n
+  height : AVL.height t ≤ 20
+
+theorem SmallRoot.of_valid {n : ℕ} {t : Tree} (h : Valid n t) (hn : n ≤ 15718) :
+    SmallRoot n t := ⟨root_bound h,(h.max_height hn).trans (by decide)⟩
+
+theorem SmallRoot.parent {n : ℕ} {l r : Tree} {e : Entry} (h : Valid n l) (g : Valid n r)
+    (i : Index n e.id) (hn : n ≤ 15718) :
+    SmallRoot n (node l e r) := by
+  refine ⟨i.2,?_⟩
+  have := h.max_height hn
+  have := g.max_height hn
+  rw [AVL.height];omega
+
+structure LeftArg (n : ℕ) (m : Links.Array) (a : Tree) (i : Entry) (b : Tree)
+    (j : Entry) (c : Tree) (old : ℕ) : Prop where
+  indexI : Index n i.id
+  indexJ : Index n j.id
+  first : SmallRoot n a
+  middle : SmallRoot n b
+  last : SmallRoot n c
+  ok : Legal (node a i (node b j c))
+  data : Pending m a i (node b j c) old
+
+structure RightArg (n : ℕ) (m : Links.Array) (a : Tree) (j : Entry) (b : Tree)
+    (i : Entry) (c : Tree) (old : ℕ) : Prop where
+  indexI : Index n i.id
+  indexJ : Index n j.id
+  first : SmallRoot n a
+  middle : SmallRoot n b
+  last : SmallRoot n c
+  ok : Legal (node (node a j b) i c)
+  data : Pending m (node a j b) i c old
+
+/-- The image stores the promoted node's low pointer first in both
+left turns. This order of writes commutes with the array model. -/
+def edgeL (m : Links.Array) (i j b : ℕ) :=
+  setRight (setLeft m j i) i b
+
+def edgeR (m : Links.Array) (i j b : ℕ) :=
+  setRight (setLeft m i b) j i
+
+theorem commute {i j : ℕ} (ne : i ≠ j) (m : Links.Array) (x y : Cell) :
+    put (put m i x) j y = put (put m j y) i x := by
+  funext k
+  by_cases e : k = i
+  · subst k;rw [read_other ne,read_put,read_put]
+  · by_cases g : k = j
+    · subst k;rw [read_put,read_other ne.symm,read_put]
+    · rw [read_other e,read_other g,read_other g,read_other e]
+
+theorem LeftArg.rewire {n old : ℕ} {m : Links.Array} {a b c : Tree} {i j : Entry}
+    (h : LeftArg n m a i b j c old) :
+    let v := edgeL m i.id j.id (root b)
+    Links.left m i.id = (j.id,Links.fix (Links.fix v i.id) j.id) ∧
+    Pending v a i b old ∧
+    Pending (Links.fix v i.id) (node a i b) j c (height (node b j c)) ∧
+    Legal (node (node a i b) j c) ∧ i.id ≠ j.id := by
+  have ok' : Legal (node (node a i b) j c) := h.ok.congr (turnLeft_items _).symm
+  obtain ⟨_,_,_,fa,bc,_⟩ := h.ok.parts
+  obtain ⟨fb,ji,fc⟩ := free_node.mp bc
+  obtain ⟨okI,_,_,ab,gc,_⟩ := ok'.parts
+  obtain ⟨ga,ij,gb⟩ := free_node.mp ab
+  let u := put m i.id (cell a i b old)
+  let v := put u j.id (cell (node a i b) j c (height (node b j c)))
+  have same : edgeL m i.id j.id (root b) = v := by
+    simp only [edgeL,setRight,setLeft,read_other ij,h.data.root,h.data.high.1,cell,root]
+    rw [commute ji];rfl
+  have eval : Links.left m i.id = (j.id,Links.fix (Links.fix v i.id) j.id) := by
+    simp only [Links.left,h.data.root,cell,root,h.data.high.1,read_other ji];rfl
+  have inner : Pending v a i b old :=
+    ⟨(read_other ij ..).trans (read_put ..),
+      (h.data.low.update fa _).update ga _,(h.data.high.2.1.update fb _).update gb _⟩
+  have outer : Pending (Links.fix v i.id) (node a i b) j c (height (node b j c)) :=
+    ⟨(read_other ji ..).trans (read_put ..),inner.fix_ok okI,
+      ((h.data.high.2.2.update fc _).update gc _).update fc _⟩
+  rw [same]
+  exact ⟨eval,inner,outer,ok',ij⟩
+
+theorem RightArg.rewire {n old : ℕ} {m : Links.Array} {a b c : Tree} {i j : Entry}
+    (h : RightArg n m a j b i c old) :
+    let v := edgeR m i.id j.id (root b)
+    Links.right m i.id = (j.id,Links.fix (Links.fix v i.id) j.id) ∧
+    Pending v b i c old ∧
+    Pending (Links.fix v i.id) a j (node b i c) (height (node a j b)) ∧
+    Legal (node a j (node b i c)) ∧ i.id ≠ j.id := by
+  have ok' : Legal (node a j (node b i c)) := h.ok.congr (turnRight_items _).symm
+  obtain ⟨_,_,_,ab,gc,_⟩ := h.ok.parts
+  obtain ⟨ga,ji,gb⟩ := free_node.mp ab
+  obtain ⟨_,okI,_,fa,bc,_⟩ := ok'.parts
+  obtain ⟨fb,ij,fc⟩ := free_node.mp bc
+  let u := put m i.id (cell b i c old)
+  let v := put u j.id (cell a j (node b i c) (height (node a j b)))
+  have same : edgeR m i.id j.id (root b) = v := by
+    simp only [edgeR,setRight,setLeft,read_other ji,h.data.root,h.data.low.1,cell,root];rfl
+  have eval : Links.right m i.id = (j.id,Links.fix (Links.fix v i.id) j.id) := by
+    simp only [Links.right,h.data.root,cell,root,h.data.low.1,read_other ji];rfl
+  have inner : Pending v b i c old :=
+    ⟨(read_other ij ..).trans (read_put ..),
+      (h.data.low.2.2.update gb _).update fb _,(h.data.high.update gc _).update fc _⟩
+  have outer : Pending (Links.fix v i.id) a j (node b i c) (height (node a j b)) :=
+    ⟨(read_other ji ..).trans (read_put ..),
+      ((h.data.low.2.1.update ga _).update fa _).update ga _,inner.fix_ok okI⟩
+  rw [same]
+  exact ⟨eval,inner,outer,ok',ij⟩
+
+theorem Realizes.fix {s : MachineState} {d : Table} {n r old : ℕ}
+    {m : Links.Array} {l t : Tree} {a : Entry} (h : Realizes s d n (r,m))
+    (ha : Index n a.id) (data : Pending m l a t old) (ok : Legal (node l a t))
+    (small : height (node l a t) < 2^16) :
+    Realizes (writeH s (Memory.link d a.id .height) (height (node l a t)))
+      d n (r,Links.fix m a.id) := by
+  have eq : Links.fix m a.id = put m a.id (Field.height.set (height (node l a t)) (m a.id)) := by
+    simp only [Links.fix,data.root,cell,data.low.ht_eq ok.parts.1,data.high.ht_eq ok.parts.2.1]
+    rfl
+  rw [eq];exact h.link ha .height small
+
+def b51d0Code : List (BitVec 32) := [
+  0x00028c63#32]
+shrincs_block b51d0 := symRun {noAlias := true} b51d0Code 0x51d0#64 1
+theorem b51d0_at : CodeAt signImage 0x51d0#64 b51d0Code :=
+  CodeAt.sub body_at 76 1 (by decide)
+
+def b51d4Code : List (BitVec 32) := [
+  0x00129393#32, 0x00329293#32, 0x407282b3#32, 0x005502b3#32]
+shrincs_block b51d4 := symRun {noAlias := true} b51d4Code 0x51d4#64 4
+theorem b51d4_at : CodeAt signImage 0x51d4#64 b51d4Code :=
+  CodeAt.sub body_at 77 4 (by decide)
+
+theorem b51e4 (s : MachineState) (h : s.pc = 0x51e4) :
+    fetch signImage s = some (.base (.LHU .x5 .x5 4)) := by
+  rw [CodeAt.fetch_at body_at 81 0x0042d283#32 rfl s h];rfl
+
+def b51e8Code : List (BitVec 32) := [
+  0x00030c63#32]
+shrincs_block b51e8 := symRun {noAlias := true} b51e8Code 0x51e8#64 1
+theorem b51e8_at : CodeAt signImage 0x51e8#64 b51e8Code :=
+  CodeAt.sub body_at 82 1 (by decide)
+
+def b51ecCode : List (BitVec 32) := [
+  0x00131393#32, 0x00331313#32, 0x40730333#32, 0x00650333#32]
+shrincs_block b51ec := symRun {noAlias := true} b51ecCode 0x51ec#64 4
+theorem b51ec_at : CodeAt signImage 0x51ec#64 b51ecCode :=
+  CodeAt.sub body_at 83 4 (by decide)
+
+theorem b51fc (s : MachineState) (h : s.pc = 0x51fc) :
+    fetch signImage s = some (.base (.LHU .x6 .x6 4)) := by
+  rw [CodeAt.fetch_at body_at 87 0x00435303#32 rfl s h];rfl
+
+def b5228Code : List (BitVec 32) := [
+  0x1e028c63#32]
+shrincs_block b5228 := symRun {noAlias := true} b5228Code 0x5228#64 1
+theorem b5228_at : CodeAt signImage 0x5228#64 b5228Code :=
+  CodeAt.sub body_at 98 1 (by decide)
+
+def b522cCode : List (BitVec 32) := [
+  0x00129813#32, 0x00329293#32, 0x41028833#32, 0x01050833#32]
+shrincs_block b522c := symRun {noAlias := true} b522cCode 0x522c#64 4
+theorem b522c_at : CodeAt signImage 0x522c#64 b522cCode :=
+  CodeAt.sub body_at 99 4 (by decide)
+
+theorem b523c (s : MachineState) (h : s.pc = 0x523c) :
+    fetch signImage s = some (.base (.LHU .x16 .x16 4)) := by
+  rw [CodeAt.fetch_at body_at 103 0x00485803#32 rfl s h];rfl
+
+def b5420Code : List (BitVec 32) := [
+  0x00000813#32]
+shrincs_block b5420 := symRun {noAlias := true} b5420Code 0x5420#64 1
+theorem b5420_at : CodeAt signImage 0x5420#64 b5420Code :=
+  CodeAt.sub body_at 224 1 (by decide)
+
+def b52c0Code : List (BitVec 32) := [
+  0x16028663#32]
+shrincs_block b52c0 := symRun {noAlias := true} b52c0Code 0x52c0#64 1
+theorem b52c0_at : CodeAt signImage 0x52c0#64 b52c0Code :=
+  CodeAt.sub body_at 136 1 (by decide)
+
+def b52c4Code : List (BitVec 32) := [
+  0x00129313#32, 0x00329293#32, 0x406282b3#32, 0x005502b3#32]
+shrincs_block b52c4 := symRun {noAlias := true} b52c4Code 0x52c4#64 4
+theorem b52c4_at : CodeAt signImage 0x52c4#64 b52c4Code :=
+  CodeAt.sub body_at 137 4 (by decide)
+
+theorem b52d4 (s : MachineState) (h : s.pc = 0x52d4) :
+    fetch signImage s = some (.base (.LHU .x6 .x5 4)) := by
+  rw [CodeAt.fetch_at body_at 141 0x0042d303#32 rfl s h];rfl
+
+def b542cCode : List (BitVec 32) := [
+  0x00000313#32]
+shrincs_block b542c := symRun {noAlias := true} b542cCode 0x542c#64 1
+theorem b542c_at : CodeAt signImage 0x542c#64 b542cCode :=
+  CodeAt.sub body_at 227 1 (by decide)
+
+def b5308Code : List (BitVec 32) := [
+  0x12028a63#32]
+shrincs_block b5308 := symRun {noAlias := true} b5308Code 0x5308#64 1
+theorem b5308_at : CodeAt signImage 0x5308#64 b5308Code :=
+  CodeAt.sub body_at 154 1 (by decide)
+
+def b530cCode : List (BitVec 32) := [
+  0x00129813#32, 0x00329393#32, 0x41038833#32, 0x01050833#32]
+shrincs_block b530c := symRun {noAlias := true} b530cCode 0x530c#64 4
+theorem b530c_at : CodeAt signImage 0x530c#64 b530cCode :=
+  CodeAt.sub body_at 155 4 (by decide)
+
+theorem b531c (s : MachineState) (h : s.pc = 0x531c) :
+    fetch signImage s = some (.base (.LHU .x16 .x16 4)) := by
+  rw [CodeAt.fetch_at body_at 159 0x00485803#32 rfl s h];rfl
+
+def b5320Code : List (BitVec 32) := [
+  0x1200006f#32]
+shrincs_block b5320 := symRun {noAlias := true} b5320Code 0x5320#64 1
+theorem b5320_at : CodeAt signImage 0x5320#64 b5320Code :=
+  CodeAt.sub body_at 160 1 (by decide)
+
+def b543cCode : List (BitVec 32) := [
+  0x00000813#32]
+shrincs_block b543c := symRun {noAlias := true} b543cCode 0x543c#64 1
+theorem b543c_at : CodeAt signImage 0x543c#64 b543cCode :=
+  CodeAt.sub body_at 231 1 (by decide)
+
+def b5354Code : List (BitVec 32) := [
+  0x00080c63#32]
+shrincs_block b5354 := symRun {noAlias := true} b5354Code 0x5354#64 1
+theorem b5354_at : CodeAt signImage 0x5354#64 b5354Code :=
+  CodeAt.sub body_at 173 1 (by decide)
+
+def b5358Code : List (BitVec 32) := [
+  0x00181893#32, 0x00381813#32, 0x41180833#32, 0x01050833#32]
+shrincs_block b5358 := symRun {noAlias := true} b5358Code 0x5358#64 4
+theorem b5358_at : CodeAt signImage 0x5358#64 b5358Code :=
+  CodeAt.sub body_at 174 4 (by decide)
+
+theorem b5368 (s : MachineState) (h : s.pc = 0x5368) :
+    fetch signImage s = some (.base (.LHU .x16 .x16 4)) := by
+  rw [CodeAt.fetch_at body_at 178 0x00485803#32 rfl s h];rfl
+
+def b5370Code : List (BitVec 32) := [
+  0x00088c63#32]
+shrincs_block b5370 := symRun {noAlias := true} b5370Code 0x5370#64 1
+theorem b5370_at : CodeAt signImage 0x5370#64 b5370Code :=
+  CodeAt.sub body_at 180 1 (by decide)
+
+def b5374Code : List (BitVec 32) := [
+  0x00189293#32, 0x00389893#32, 0x405888b3#32, 0x011508b3#32]
+shrincs_block b5374 := symRun {noAlias := true} b5374Code 0x5374#64 4
+theorem b5374_at : CodeAt signImage 0x5374#64 b5374Code :=
+  CodeAt.sub body_at 181 4 (by decide)
+
+theorem b5384 (s : MachineState) (h : s.pc = 0x5384) :
+    fetch signImage s = some (.base (.LHU .x17 .x17 4)) := by
+  rw [CodeAt.fetch_at body_at 185 0x0048d883#32 rfl s h];rfl
+
+def b539cCode : List (BitVec 32) := [
+  0x00078e63#32]
+shrincs_block b539c := symRun {noAlias := true} b539cCode 0x539c#64 1
+theorem b539c_at : CodeAt signImage 0x539c#64 b539cCode :=
+  CodeAt.sub body_at 191 1 (by decide)
+
+def b53a0Code : List (BitVec 32) := [
+  0x00179713#32, 0x00379793#32, 0x40e787b3#32, 0x00f507b3#32]
+shrincs_block b53a0 := symRun {noAlias := true} b53a0Code 0x53a0#64 4
+theorem b53a0_at : CodeAt signImage 0x53a0#64 b53a0Code :=
+  CodeAt.sub body_at 192 4 (by decide)
+
+theorem b53b0 (s : MachineState) (h : s.pc = 0x53b0) :
+    fetch signImage s = some (.base (.LHU .x14 .x15 4)) := by
+  rw [CodeAt.fetch_at body_at 196 0x0047d703#32 rfl s h];rfl
+
+def b53b4Code : List (BitVec 32) := [
+  0x0080006f#32]
+shrincs_block b53b4 := symRun {noAlias := true} b53b4Code 0x53b4#64 1
+theorem b53b4_at : CodeAt signImage 0x53b4#64 b53b4Code :=
+  CodeAt.sub body_at 197 1 (by decide)
+
+def b53b8Code : List (BitVec 32) := [
+  0x00000713#32]
+shrincs_block b53b8 := symRun {noAlias := true} b53b8Code 0x53b8#64 1
+theorem b53b8_at : CodeAt signImage 0x53b8#64 b53b8Code :=
+  CodeAt.sub body_at 198 1 (by decide)
+
+def b5484Code : List (BitVec 32) := [
+  0x00080c63#32]
+shrincs_block b5484 := symRun {noAlias := true} b5484Code 0x5484#64 1
+theorem b5484_at : CodeAt signImage 0x5484#64 b5484Code :=
+  CodeAt.sub body_at 249 1 (by decide)
+
+def b5488Code : List (BitVec 32) := [
+  0x00181893#32, 0x00381813#32, 0x41180833#32, 0x01050833#32]
+shrincs_block b5488 := symRun {noAlias := true} b5488Code 0x5488#64 4
+theorem b5488_at : CodeAt signImage 0x5488#64 b5488Code :=
+  CodeAt.sub body_at 250 4 (by decide)
+
+theorem b5498 (s : MachineState) (h : s.pc = 0x5498) :
+    fetch signImage s = some (.base (.LHU .x16 .x16 4)) := by
+  rw [CodeAt.fetch_at body_at 254 0x00485803#32 rfl s h];rfl
+
+def b549cCode : List (BitVec 32) := [
+  0x06028063#32]
+shrincs_block b549c := symRun {noAlias := true} b549cCode 0x549c#64 1
+theorem b549c_at : CodeAt signImage 0x549c#64 b549cCode :=
+  CodeAt.sub body_at 255 1 (by decide)
+
+def b54a0Code : List (BitVec 32) := [
+  0x00129893#32, 0x00329293#32, 0x411288b3#32, 0x011508b3#32]
+shrincs_block b54a0 := symRun {noAlias := true} b54a0Code 0x54a0#64 4
+theorem b54a0_at : CodeAt signImage 0x54a0#64 b54a0Code :=
+  CodeAt.sub body_at 256 4 (by decide)
+
+theorem b54b0 (s : MachineState) (h : s.pc = 0x54b0) :
+    fetch signImage s = some (.base (.LHU .x17 .x17 4)) := by
+  rw [CodeAt.fetch_at body_at 260 0x0048d883#32 rfl s h];rfl
+
+def b54fcCode : List (BitVec 32) := [
+  0x00000893#32]
+shrincs_block b54fc := symRun {noAlias := true} b54fcCode 0x54fc#64 1
+theorem b54fc_at : CodeAt signImage 0x54fc#64 b54fcCode :=
+  CodeAt.sub body_at 279 1 (by decide)
+
+def b54dcCode : List (BitVec 32) := [
+  0x00068c63#32]
+shrincs_block b54dc := symRun {noAlias := true} b54dcCode 0x54dc#64 1
+theorem b54dc_at : CodeAt signImage 0x54dc#64 b54dcCode :=
+  CodeAt.sub body_at 271 1 (by decide)
+
+def b54e0Code : List (BitVec 32) := [
+  0x00169793#32, 0x00369693#32, 0x40f686b3#32, 0x00d506b3#32]
+shrincs_block b54e0 := symRun {noAlias := true} b54e0Code 0x54e0#64 4
+theorem b54e0_at : CodeAt signImage 0x54e0#64 b54e0Code :=
+  CodeAt.sub body_at 272 4 (by decide)
+
+theorem b54f0 (s : MachineState) (h : s.pc = 0x54f0) :
+    fetch signImage s = some (.base (.LHU .x13 .x13 4)) := by
+  rw [CodeAt.fetch_at body_at 276 0x0046d683#32 rfl s h];rfl
+
+def b5178Code : List (BitVec 32) := [
+  0x1a060663#32]
+shrincs_block b5178 := symRun {noAlias := true} b5178Code 0x5178#64 1
+theorem b5178_at : CodeAt signImage 0x5178#64 b5178Code :=
+  CodeAt.sub body_at 54 1 (by decide)
+
+def b517cCode : List (BitVec 32) := [
+  0x00161893#32, 0x00361613#32, 0x41160633#32, 0x00c50633#32]
+shrincs_block b517c := symRun {noAlias := true} b517cCode 0x517c#64 4
+theorem b517c_at : CodeAt signImage 0x517c#64 b517cCode :=
+  CodeAt.sub body_at 55 4 (by decide)
+
+theorem b518c (s : MachineState) (h : s.pc = 0x518c) :
+    fetch signImage s = some (.base (.LHU .x17 .x12 4)) := by
+  rw [CodeAt.fetch_at body_at 59 0x00465883#32 rfl s h];rfl
+
+def b5324Code : List (BitVec 32) := [
+  0x00000893#32]
+shrincs_block b5324 := symRun {noAlias := true} b5324Code 0x5324#64 1
+theorem b5324_at : CodeAt signImage 0x5324#64 b5324Code :=
+  CodeAt.sub body_at 161 1 (by decide)
+
+def b526cCode : List (BitVec 32) := [
+  0x18060c63#32]
+shrincs_block b526c := symRun {noAlias := true} b526cCode 0x526c#64 1
+theorem b526c_at : CodeAt signImage 0x526c#64 b526cCode :=
+  CodeAt.sub body_at 115 1 (by decide)
+
+def b5270Code : List (BitVec 32) := [
+  0x00161893#32, 0x00361613#32, 0x41160633#32, 0x00c50633#32]
+shrincs_block b5270 := symRun {noAlias := true} b5270Code 0x5270#64 4
+theorem b5270_at : CodeAt signImage 0x5270#64 b5270Code :=
+  CodeAt.sub body_at 116 4 (by decide)
+
+theorem b5280 (s : MachineState) (h : s.pc = 0x5280) :
+    fetch signImage s = some (.base (.LHU .x17 .x12 4)) := by
+  rw [CodeAt.fetch_at body_at 120 0x00465883#32 rfl s h];rfl
+
+def b5404Code : List (BitVec 32) := [
+  0x00000893#32]
+shrincs_block b5404 := symRun {noAlias := true} b5404Code 0x5404#64 1
+theorem b5404_at : CodeAt signImage 0x5404#64 b5404Code :=
+  CodeAt.sub body_at 217 1 (by decide)
+
+theorem height51d0 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x51d0)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x5 = addr j) :
+    ∃ u, Readonly s u [.x5,.x7] 6 ∧ u.pc = 0x51e8 ∧
+      u.getReg .x5 = addr (Links.ht z.2 j) := by
+  let a := b51d0.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b51d0 b51d0_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x51e8 else 0x51d4 := by
+    change (if s.getReg .x5 == 0#64 then 0x51e8 else 0x51d4) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    rw [empty] at ix
+    exact ⟨a,sa.lift (by decide) (by simp),pa,ix⟩
+  · rw [if_neg empty] at pa
+    let b := b51d4.res.toState a
+    have sb : Readonly a b [.x5,.x7] 4 :=
+      .pure (symRun_sound b51d4 b51d4_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x5 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x5 <<< 3) - (s.getReg .x5 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x5 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x5] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b51e4 b rfl) ptr
+    have ab : Readonly s b [.x5,.x7] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),rfl,rfl⟩
+
+theorem height51e8 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x51e8)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x6 = addr j) :
+    ∃ u, Readonly s u [.x6,.x7] 6 ∧ u.pc = 0x5200 ∧
+      u.getReg .x6 = addr (Links.ht z.2 j) := by
+  let a := b51e8.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b51e8 b51e8_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x5200 else 0x51ec := by
+    change (if s.getReg .x6 == 0#64 then 0x5200 else 0x51ec) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    rw [empty] at ix
+    exact ⟨a,sa.lift (by decide) (by simp),pa,ix⟩
+  · rw [if_neg empty] at pa
+    let b := b51ec.res.toState a
+    have sb : Readonly a b [.x6,.x7] 4 :=
+      .pure (symRun_sound b51ec b51ec_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x6 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x6 <<< 3) - (s.getReg .x6 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x6 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x6] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b51fc b rfl) ptr
+    have ab : Readonly s b [.x6,.x7] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),rfl,rfl⟩
+
+theorem height5228 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x5228)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x5 = addr j) :
+    ∃ u, Readonly s u [.x5,.x16] 6 ∧ (u.pc = 0x5240 ∨ (u.pc = 0x5424 ∧ u.getReg .x16 = 0#64)) ∧
+      u.getReg .x16 = addr (Links.ht z.2 j) := by
+  let a := b5228.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5228 b5228_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x5420 else 0x522c := by
+    change (if s.getReg .x5 == 0#64 then 0x5420 else 0x522c) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    let u := b5420.res.toState a
+    have su : Readonly a u [.x16] 1 := .pure (symRun_sound b5420 b5420_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨u,sa.join su (by decide) (by simp) (by simp),.inr ⟨rfl,rfl⟩,rfl⟩
+  · rw [if_neg empty] at pa
+    let b := b522c.res.toState a
+    have sb : Readonly a b [.x5,.x16] 4 :=
+      .pure (symRun_sound b522c b522c_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x16 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x5 <<< 3) - (s.getReg .x5 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x16 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x16] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b523c b rfl) ptr
+    have ab : Readonly s b [.x5,.x16] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),.inl rfl,rfl⟩
+
+theorem height52c0 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x52c0)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x5 = addr j) :
+    ∃ u, Readonly s u [.x5,.x6] 6 ∧ (u.pc = 0x52d8 ∨ (u.pc = 0x5430 ∧ u.getReg .x6 = 0#64)) ∧
+      u.getReg .x6 = addr (Links.ht z.2 j) := by
+  let a := b52c0.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b52c0 b52c0_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x542c else 0x52c4 := by
+    change (if s.getReg .x5 == 0#64 then 0x542c else 0x52c4) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    let u := b542c.res.toState a
+    have su : Readonly a u [.x6] 1 := .pure (symRun_sound b542c b542c_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨u,sa.join su (by decide) (by simp) (by simp),.inr ⟨rfl,rfl⟩,rfl⟩
+  · rw [if_neg empty] at pa
+    let b := b52c4.res.toState a
+    have sb : Readonly a b [.x5,.x6] 4 :=
+      .pure (symRun_sound b52c4 b52c4_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x5 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x5 <<< 3) - (s.getReg .x5 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x6 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x6] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b52d4 b rfl) ptr
+    have ab : Readonly s b [.x5,.x6] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),.inl rfl,rfl⟩
+
+theorem height5308 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x5308)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x5 = addr j) :
+    ∃ u, Readonly s u [.x7,.x16] 7 ∧ u.pc = 0x5440 ∧
+      u.getReg .x16 = addr (Links.ht z.2 j) := by
+  let a := b5308.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5308 b5308_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x543c else 0x530c := by
+    change (if s.getReg .x5 == 0#64 then 0x543c else 0x530c) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    let u := b543c.res.toState a
+    have su : Readonly a u [.x16] 1 := .pure (symRun_sound b543c b543c_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨u,sa.join su (by decide) (by simp) (by simp),rfl,rfl⟩
+  · rw [if_neg empty] at pa
+    let b := b530c.res.toState a
+    have sb : Readonly a b [.x7,.x16] 4 :=
+      .pure (symRun_sound b530c b530c_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x16 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x5 <<< 3) - (s.getReg .x5 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x16 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x16] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b531c b rfl) ptr
+    have ab : Readonly s b [.x7,.x16] 5 := sa.join sb le_rfl (by simp) (by simp)
+    have ac : Readonly s c [.x7,.x16] 6 := ab.join sc le_rfl (by simp) (by simp)
+    let u := b5320.res.toState c
+    have su : Readonly c u [] 1 :=
+      .pure (symRun_sound b5320 b5320_at c rfl (by trivial)) rfl (SymState.regsPreserved rfl c _)
+    exact ⟨u,ac.join su le_rfl (by simp) (by simp),rfl,rfl⟩
+
+theorem height5354 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x5354)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x16 = addr j) :
+    ∃ u, Readonly s u [.x16,.x17] 6 ∧ u.pc = 0x536c ∧
+      u.getReg .x16 = addr (Links.ht z.2 j) := by
+  let a := b5354.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5354 b5354_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x536c else 0x5358 := by
+    change (if s.getReg .x16 == 0#64 then 0x536c else 0x5358) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    rw [empty] at ix
+    exact ⟨a,sa.lift (by decide) (by simp),pa,ix⟩
+  · rw [if_neg empty] at pa
+    let b := b5358.res.toState a
+    have sb : Readonly a b [.x16,.x17] 4 :=
+      .pure (symRun_sound b5358 b5358_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x16 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x16 <<< 3) - (s.getReg .x16 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x16 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x16] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b5368 b rfl) ptr
+    have ab : Readonly s b [.x16,.x17] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),rfl,rfl⟩
+
+theorem height5370 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x5370)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x17 = addr j) :
+    ∃ u, Readonly s u [.x5,.x17] 6 ∧ u.pc = 0x5388 ∧
+      u.getReg .x17 = addr (Links.ht z.2 j) := by
+  let a := b5370.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5370 b5370_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x5388 else 0x5374 := by
+    change (if s.getReg .x17 == 0#64 then 0x5388 else 0x5374) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    rw [empty] at ix
+    exact ⟨a,sa.lift (by decide) (by simp),pa,ix⟩
+  · rw [if_neg empty] at pa
+    let b := b5374.res.toState a
+    have sb : Readonly a b [.x5,.x17] 4 :=
+      .pure (symRun_sound b5374 b5374_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x17 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x17 <<< 3) - (s.getReg .x17 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x17 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x17] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b5384 b rfl) ptr
+    have ab : Readonly s b [.x5,.x17] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),rfl,rfl⟩
+
+theorem height539c {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x539c)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x15 = addr j) :
+    ∃ u, Readonly s u [.x14,.x15] 7 ∧ u.pc = 0x53bc ∧
+      u.getReg .x14 = addr (Links.ht z.2 j) := by
+  let a := b539c.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b539c b539c_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x53b8 else 0x53a0 := by
+    change (if s.getReg .x15 == 0#64 then 0x53b8 else 0x53a0) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    let u := b53b8.res.toState a
+    have su : Readonly a u [.x14] 1 := .pure (symRun_sound b53b8 b53b8_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨u,sa.join su (by decide) (by simp) (by simp),rfl,rfl⟩
+  · rw [if_neg empty] at pa
+    let b := b53a0.res.toState a
+    have sb : Readonly a b [.x14,.x15] 4 :=
+      .pure (symRun_sound b53a0 b53a0_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x15 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x15 <<< 3) - (s.getReg .x15 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x14 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x14] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b53b0 b rfl) ptr
+    have ab : Readonly s b [.x14,.x15] 5 := sa.join sb le_rfl (by simp) (by simp)
+    have ac : Readonly s c [.x14,.x15] 6 := ab.join sc le_rfl (by simp) (by simp)
+    let u := b53b4.res.toState c
+    have su : Readonly c u [] 1 :=
+      .pure (symRun_sound b53b4 b53b4_at c rfl (by trivial)) rfl (SymState.regsPreserved rfl c _)
+    exact ⟨u,ac.join su le_rfl (by simp) (by simp),rfl,rfl⟩
+
+theorem height5484 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x5484)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x16 = addr j) :
+    ∃ u, Readonly s u [.x16,.x17] 6 ∧ u.pc = 0x549c ∧
+      u.getReg .x16 = addr (Links.ht z.2 j) := by
+  let a := b5484.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5484 b5484_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x549c else 0x5488 := by
+    change (if s.getReg .x16 == 0#64 then 0x549c else 0x5488) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    rw [empty] at ix
+    exact ⟨a,sa.lift (by decide) (by simp),pa,ix⟩
+  · rw [if_neg empty] at pa
+    let b := b5488.res.toState a
+    have sb : Readonly a b [.x16,.x17] 4 :=
+      .pure (symRun_sound b5488 b5488_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x16 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x16 <<< 3) - (s.getReg .x16 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x16 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x16] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b5498 b rfl) ptr
+    have ab : Readonly s b [.x16,.x17] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),rfl,rfl⟩
+
+theorem height549c {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x549c)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x5 = addr j) :
+    ∃ u, Readonly s u [.x5,.x17] 6 ∧ (u.pc = 0x54b4 ∨ (u.pc = 0x5500 ∧ u.getReg .x17 = 0#64)) ∧
+      u.getReg .x17 = addr (Links.ht z.2 j) := by
+  let a := b549c.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b549c b549c_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x54fc else 0x54a0 := by
+    change (if s.getReg .x5 == 0#64 then 0x54fc else 0x54a0) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    let u := b54fc.res.toState a
+    have su : Readonly a u [.x17] 1 := .pure (symRun_sound b54fc b54fc_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨u,sa.join su (by decide) (by simp) (by simp),.inr ⟨rfl,rfl⟩,rfl⟩
+  · rw [if_neg empty] at pa
+    let b := b54a0.res.toState a
+    have sb : Readonly a b [.x5,.x17] 4 :=
+      .pure (symRun_sound b54a0 b54a0_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x17 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x5 <<< 3) - (s.getReg .x5 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x17 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x17] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b54b0 b rfl) ptr
+    have ab : Readonly s b [.x5,.x17] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),.inl rfl,rfl⟩
+
+theorem height54dc {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x54dc)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x13 = addr j) :
+    ∃ u, Readonly s u [.x13,.x15] 6 ∧ u.pc = 0x54f4 ∧
+      u.getReg .x13 = addr (Links.ht z.2 j) := by
+  let a := b54dc.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b54dc b54dc_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x54f4 else 0x54e0 := by
+    change (if s.getReg .x13 == 0#64 then 0x54f4 else 0x54e0) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    rw [empty] at ix
+    exact ⟨a,sa.lift (by decide) (by simp),pa,ix⟩
+  · rw [if_neg empty] at pa
+    let b := b54e0.res.toState a
+    have sb : Readonly a b [.x13,.x15] 4 :=
+      .pure (symRun_sound b54e0 b54e0_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x13 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x13 <<< 3) - (s.getReg .x13 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x13 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x13] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b54f0 b rfl) ptr
+    have ab : Readonly s b [.x13,.x15] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),rfl,rfl⟩
+
+theorem height5178 {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x5178)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x12 = addr j) :
+    ∃ u, Readonly s u [.x12,.x17] 6 ∧ (u.pc = 0x5190 ∨ (u.pc = 0x5328 ∧ u.getReg .x17 = 0#64)) ∧
+      u.getReg .x17 = addr (Links.ht z.2 j) := by
+  let a := b5178.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5178 b5178_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x5324 else 0x517c := by
+    change (if s.getReg .x12 == 0#64 then 0x5324 else 0x517c) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    let u := b5324.res.toState a
+    have su : Readonly a u [.x17] 1 := .pure (symRun_sound b5324 b5324_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨u,sa.join su (by decide) (by simp) (by simp),.inr ⟨rfl,rfl⟩,rfl⟩
+  · rw [if_neg empty] at pa
+    let b := b517c.res.toState a
+    have sb : Readonly a b [.x12,.x17] 4 :=
+      .pure (symRun_sound b517c b517c_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x12 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x12 <<< 3) - (s.getReg .x12 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x17 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x17] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b518c b rfl) ptr
+    have ab : Readonly s b [.x12,.x17] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),.inl rfl,rfl⟩
+
+theorem height526c {s : MachineState} {d : Table} {n j : ℕ} {z : Store}
+    (h : Realizes s d n z) (hi : j ≤ n) (pc : s.pc = 0x526c)
+    (base : s.getReg .x10 = addr d.links) (ix : s.getReg .x12 = addr j) :
+    ∃ u, Readonly s u [.x12,.x17] 6 ∧ (u.pc = 0x5284 ∨ (u.pc = 0x5408 ∧ u.getReg .x17 = 0#64)) ∧
+      u.getReg .x17 = addr (Links.ht z.2 j) := by
+  let a := b526c.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b526c b526c_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if j = 0 then 0x5404 else 0x5270 := by
+    change (if s.getReg .x12 == 0#64 then 0x5404 else 0x5270) = _
+    simp only [ix,bit_true (h.short hi)]
+  by_cases empty : j = 0
+  · rw [if_pos empty] at pa
+    rw [Links.ht,if_pos empty]
+    let u := b5404.res.toState a
+    have su : Readonly a u [.x17] 1 := .pure (symRun_sound b5404 b5404_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨u,sa.join su (by decide) (by simp) (by simp),.inr ⟨rfl,rfl⟩,rfl⟩
+  · rw [if_neg empty] at pa
+    let b := b5270.res.toState a
+    have sb : Readonly a b [.x12,.x17] 4 :=
+      .pure (symRun_sound b5270 b5270_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x12 = addr (Memory.link d j .low) := by
+      change s.getReg .x10 + ((s.getReg .x12 <<< 3) - (s.getReg .x12 <<< 1)) = _
+      rw [base,ix,link_base]
+    let c := (b.setReg .x17 (addr (Links.ht z.2 j))).setPC (b.pc+4#64)
+    have sc : Readonly b c [.x17] 1 := readHeight (h.congr (sb.mem.trans sa.mem))
+      ⟨by omega,hi⟩ (b5280 b rfl) ptr
+    have ab : Readonly s b [.x12,.x17] 5 := sa.join sb le_rfl (by simp) (by simp)
+    exact ⟨c,ab.join sc le_rfl (by simp) (by simp),.inl rfl,rfl⟩
+
+def b5204Code : List (BitVec 32) := [
+  0x00536463#32]
+shrincs_block b5204 := symRun {noAlias := true} b5204Code 0x5204#64 1
+theorem b5204_at : CodeAt signImage 0x5204#64 b5204Code :=
+  CodeAt.sub body_at 89 1 (by decide)
+
+def b5208Code : List (BitVec 32) := [
+  0x00030293#32]
+shrincs_block b5208 := symRun {noAlias := true} b5208Code 0x5208#64 1
+theorem b5208_at : CodeAt signImage 0x5208#64 b5208Code :=
+  CodeAt.sub body_at 90 1 (by decide)
+
+def b5240Code : List (BitVec 32) := [
+  0x00f86463#32]
+shrincs_block b5240 := symRun {noAlias := true} b5240Code 0x5240#64 1
+theorem b5240_at : CodeAt signImage 0x5240#64 b5240Code :=
+  CodeAt.sub body_at 104 1 (by decide)
+
+def b5244Code : List (BitVec 32) := [
+  0x00080793#32]
+shrincs_block b5244 := symRun {noAlias := true} b5244Code 0x5244#64 1
+theorem b5244_at : CodeAt signImage 0x5244#64 b5244Code :=
+  CodeAt.sub body_at 105 1 (by decide)
+
+def b5424Code : List (BitVec 32) := [
+  0xe2f070e3#32]
+shrincs_block b5424 := symRun {noAlias := true} b5424Code 0x5424#64 1
+theorem b5424_at : CodeAt signImage 0x5424#64 b5424Code :=
+  CodeAt.sub body_at 225 1 (by decide)
+
+def b5428Code : List (BitVec 32) := [
+  0xe21ff06f#32]
+shrincs_block b5428 := symRun {noAlias := true} b5428Code 0x5428#64 1
+theorem b5428_at : CodeAt signImage 0x5428#64 b5428Code :=
+  CodeAt.sub body_at 226 1 (by decide)
+
+def b52f4Code : List (BitVec 32) := [
+  0x0062e463#32]
+shrincs_block b52f4 := symRun {noAlias := true} b52f4Code 0x52f4#64 1
+theorem b52f4_at : CodeAt signImage 0x52f4#64 b52f4Code :=
+  CodeAt.sub body_at 149 1 (by decide)
+
+def b52f8Code : List (BitVec 32) := [
+  0x00028313#32]
+shrincs_block b52f8 := symRun {noAlias := true} b52f8Code 0x52f8#64 1
+theorem b52f8_at : CodeAt signImage 0x52f8#64 b52f8Code :=
+  CodeAt.sub body_at 150 1 (by decide)
+
+def b5454Code : List (BitVec 32) := [
+  0x0107e463#32]
+shrincs_block b5454 := symRun {noAlias := true} b5454Code 0x5454#64 1
+theorem b5454_at : CodeAt signImage 0x5454#64 b5454Code :=
+  CodeAt.sub body_at 237 1 (by decide)
+
+def b5458Code : List (BitVec 32) := [
+  0x00078813#32]
+shrincs_block b5458 := symRun {noAlias := true} b5458Code 0x5458#64 1
+theorem b5458_at : CodeAt signImage 0x5458#64 b5458Code :=
+  CodeAt.sub body_at 238 1 (by decide)
+
+def b5388Code : List (BitVec 32) := [
+  0x0108e463#32]
+shrincs_block b5388 := symRun {noAlias := true} b5388Code 0x5388#64 1
+theorem b5388_at : CodeAt signImage 0x5388#64 b5388Code :=
+  CodeAt.sub body_at 186 1 (by decide)
+
+def b538cCode : List (BitVec 32) := [
+  0x00088813#32]
+shrincs_block b538c := symRun {noAlias := true} b538cCode 0x538c#64 1
+theorem b538c_at : CodeAt signImage 0x538c#64 b538cCode :=
+  CodeAt.sub body_at 187 1 (by decide)
+
+def b53d0Code : List (BitVec 32) := [
+  0x00e6e463#32]
+shrincs_block b53d0 := symRun {noAlias := true} b53d0Code 0x53d0#64 1
+theorem b53d0_at : CodeAt signImage 0x53d0#64 b53d0Code :=
+  CodeAt.sub body_at 204 1 (by decide)
+
+def b53d4Code : List (BitVec 32) := [
+  0x00068713#32]
+shrincs_block b53d4 := symRun {noAlias := true} b53d4Code 0x53d4#64 1
+theorem b53d4_at : CodeAt signImage 0x53d4#64 b53d4Code :=
+  CodeAt.sub body_at 205 1 (by decide)
+
+def b54b4Code : List (BitVec 32) := [
+  0x0108e463#32]
+shrincs_block b54b4 := symRun {noAlias := true} b54b4Code 0x54b4#64 1
+theorem b54b4_at : CodeAt signImage 0x54b4#64 b54b4Code :=
+  CodeAt.sub body_at 261 1 (by decide)
+
+def b54b8Code : List (BitVec 32) := [
+  0x00088813#32]
+shrincs_block b54b8 := symRun {noAlias := true} b54b8Code 0x54b8#64 1
+theorem b54b8_at : CodeAt signImage 0x54b8#64 b54b8Code :=
+  CodeAt.sub body_at 262 1 (by decide)
+
+def b5500Code : List (BitVec 32) := [
+  0xfb007ce3#32]
+shrincs_block b5500 := symRun {noAlias := true} b5500Code 0x5500#64 1
+theorem b5500_at : CodeAt signImage 0x5500#64 b5500Code :=
+  CodeAt.sub body_at 280 1 (by decide)
+
+def b5504Code : List (BitVec 32) := [
+  0xfb9ff06f#32]
+shrincs_block b5504 := symRun {noAlias := true} b5504Code 0x5504#64 1
+theorem b5504_at : CodeAt signImage 0x5504#64 b5504Code :=
+  CodeAt.sub body_at 281 1 (by decide)
+
+def b54f4Code : List (BitVec 32) := [
+  0xeee6f0e3#32]
+shrincs_block b54f4 := symRun {noAlias := true} b54f4Code 0x54f4#64 1
+theorem b54f4_at : CodeAt signImage 0x54f4#64 b54f4Code :=
+  CodeAt.sub body_at 277 1 (by decide)
+
+def b54f8Code : List (BitVec 32) := [
+  0xee1ff06f#32]
+shrincs_block b54f8 := symRun {noAlias := true} b54f8Code 0x54f8#64 1
+theorem b54f8_at : CodeAt signImage 0x54f8#64 b54f8Code :=
+  CodeAt.sub body_at 278 1 (by decide)
+theorem max5204 {s : MachineState} {x y : ℕ} (pc : s.pc = 0x5204)
+    (hx : s.getReg .x5 = addr x) (hy : s.getReg .x6 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) :
+    ∃ u, Readonly s u [.x5] 2 ∧ u.pc = 0x520c ∧ u.getReg .x5 = addr (max x y) := by
+  let a := b5204.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5204 b5204_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if y < x then 0x520c else 0x5208 := by
+    change (if (s.getReg .x6).ult (s.getReg .x5) then 0x520c else 0x5208) = _
+    simp only [hx,hy,branch_lt ys xs]
+  by_cases lt : y < x
+  · rw [if_pos lt] at pa
+    rw [max_eq_left lt.le]
+    exact ⟨a,sa.lift (by decide) (by simp),pa,hx⟩
+  · rw [if_neg lt] at pa
+    rw [max_eq_right (Nat.le_of_not_lt lt)]
+    let b := b5208.res.toState a
+    have sb : Readonly a b [.x5] 1 := .pure (symRun_sound b5208 b5208_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hy⟩
+
+theorem max5240 {s : MachineState} {x y : ℕ} (pc : s.pc = 0x5240)
+    (hx : s.getReg .x15 = addr x) (hy : s.getReg .x16 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) :
+    ∃ u, Readonly s u [.x15] 2 ∧ u.pc = 0x5248 ∧ u.getReg .x15 = addr (max x y) := by
+  let a := b5240.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5240 b5240_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if y < x then 0x5248 else 0x5244 := by
+    change (if (s.getReg .x16).ult (s.getReg .x15) then 0x5248 else 0x5244) = _
+    simp only [hx,hy,branch_lt ys xs]
+  by_cases lt : y < x
+  · rw [if_pos lt] at pa
+    rw [max_eq_left lt.le]
+    exact ⟨a,sa.lift (by decide) (by simp),pa,hx⟩
+  · rw [if_neg lt] at pa
+    rw [max_eq_right (Nat.le_of_not_lt lt)]
+    let b := b5244.res.toState a
+    have sb : Readonly a b [.x15] 1 := .pure (symRun_sound b5244 b5244_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hy⟩
+
+
+theorem both5240 {s : MachineState} {x y : ℕ}
+    (pc : s.pc = 0x5240 ∨ (s.pc = 0x5424 ∧ s.getReg .x16 = 0#64))
+    (hx : s.getReg .x15 = addr x) (hy : s.getReg .x16 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) (pos : 0 < x) :
+    ∃ u, Readonly s u [.x15] 2 ∧ u.pc = 0x5248 ∧ u.getReg .x15 = addr (max x y) := by
+  rcases pc with pc|⟨pc,zero⟩
+  · exact max5240 pc hx hy xs ys
+  · have eq := (addr_zero ys).mp (hy.symm.trans zero)
+    rw [eq,max_eq_left (Nat.zero_le _)]
+    let a := b5424.res.toState s
+    have sa : Readonly s a [] 1 := .pure (symRun_sound b5424 b5424_at s pc (by trivial))
+      rfl (SymState.regsPreserved rfl s _)
+    have pa : a.pc = 0x5428 := by
+      change (if (!(addr 0).ult (s.getReg .x15)) then 0x5244 else 0x5428) = _
+      simp only [hx,branch_ge (by decide : 0 ≤ 65536) xs,if_neg (Nat.not_le_of_lt pos)]
+    let b := b5428.res.toState a
+    have sb : Readonly a b [] 1 := .pure
+      (symRun_sound b5428 b5428_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hx⟩
+
+theorem max52f4 {s : MachineState} {x y : ℕ} (pc : s.pc = 0x52f4)
+    (hx : s.getReg .x6 = addr x) (hy : s.getReg .x5 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) :
+    ∃ u, Readonly s u [.x6] 2 ∧ u.pc = 0x52fc ∧ u.getReg .x6 = addr (max x y) := by
+  let a := b52f4.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b52f4 b52f4_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if y < x then 0x52fc else 0x52f8 := by
+    change (if (s.getReg .x5).ult (s.getReg .x6) then 0x52fc else 0x52f8) = _
+    simp only [hx,hy,branch_lt ys xs]
+  by_cases lt : y < x
+  · rw [if_pos lt] at pa
+    rw [max_eq_left lt.le]
+    exact ⟨a,sa.lift (by decide) (by simp),pa,hx⟩
+  · rw [if_neg lt] at pa
+    rw [max_eq_right (Nat.le_of_not_lt lt)]
+    let b := b52f8.res.toState a
+    have sb : Readonly a b [.x6] 1 := .pure (symRun_sound b52f8 b52f8_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hy⟩
+
+theorem max5454 {s : MachineState} {x y : ℕ} (pc : s.pc = 0x5454)
+    (hx : s.getReg .x16 = addr x) (hy : s.getReg .x15 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) :
+    ∃ u, Readonly s u [.x16] 2 ∧ u.pc = 0x545c ∧ u.getReg .x16 = addr (max x y) := by
+  let a := b5454.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5454 b5454_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if y < x then 0x545c else 0x5458 := by
+    change (if (s.getReg .x15).ult (s.getReg .x16) then 0x545c else 0x5458) = _
+    simp only [hx,hy,branch_lt ys xs]
+  by_cases lt : y < x
+  · rw [if_pos lt] at pa
+    rw [max_eq_left lt.le]
+    exact ⟨a,sa.lift (by decide) (by simp),pa,hx⟩
+  · rw [if_neg lt] at pa
+    rw [max_eq_right (Nat.le_of_not_lt lt)]
+    let b := b5458.res.toState a
+    have sb : Readonly a b [.x16] 1 := .pure (symRun_sound b5458 b5458_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hy⟩
+
+theorem max5388 {s : MachineState} {x y : ℕ} (pc : s.pc = 0x5388)
+    (hx : s.getReg .x16 = addr x) (hy : s.getReg .x17 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) :
+    ∃ u, Readonly s u [.x16] 2 ∧ u.pc = 0x5390 ∧ u.getReg .x16 = addr (max x y) := by
+  let a := b5388.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b5388 b5388_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if y < x then 0x5390 else 0x538c := by
+    change (if (s.getReg .x17).ult (s.getReg .x16) then 0x5390 else 0x538c) = _
+    simp only [hx,hy,branch_lt ys xs]
+  by_cases lt : y < x
+  · rw [if_pos lt] at pa
+    rw [max_eq_left lt.le]
+    exact ⟨a,sa.lift (by decide) (by simp),pa,hx⟩
+  · rw [if_neg lt] at pa
+    rw [max_eq_right (Nat.le_of_not_lt lt)]
+    let b := b538c.res.toState a
+    have sb : Readonly a b [.x16] 1 := .pure (symRun_sound b538c b538c_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hy⟩
+
+theorem max53d0 {s : MachineState} {x y : ℕ} (pc : s.pc = 0x53d0)
+    (hx : s.getReg .x14 = addr x) (hy : s.getReg .x13 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) :
+    ∃ u, Readonly s u [.x14] 2 ∧ u.pc = 0x53d8 ∧ u.getReg .x14 = addr (max x y) := by
+  let a := b53d0.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b53d0 b53d0_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if y < x then 0x53d8 else 0x53d4 := by
+    change (if (s.getReg .x13).ult (s.getReg .x14) then 0x53d8 else 0x53d4) = _
+    simp only [hx,hy,branch_lt ys xs]
+  by_cases lt : y < x
+  · rw [if_pos lt] at pa
+    rw [max_eq_left lt.le]
+    exact ⟨a,sa.lift (by decide) (by simp),pa,hx⟩
+  · rw [if_neg lt] at pa
+    rw [max_eq_right (Nat.le_of_not_lt lt)]
+    let b := b53d4.res.toState a
+    have sb : Readonly a b [.x14] 1 := .pure (symRun_sound b53d4 b53d4_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hy⟩
+
+theorem max54b4 {s : MachineState} {x y : ℕ} (pc : s.pc = 0x54b4)
+    (hx : s.getReg .x16 = addr x) (hy : s.getReg .x17 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) :
+    ∃ u, Readonly s u [.x16] 2 ∧ u.pc = 0x54bc ∧ u.getReg .x16 = addr (max x y) := by
+  let a := b54b4.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b54b4 b54b4_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if y < x then 0x54bc else 0x54b8 := by
+    change (if (s.getReg .x17).ult (s.getReg .x16) then 0x54bc else 0x54b8) = _
+    simp only [hx,hy,branch_lt ys xs]
+  by_cases lt : y < x
+  · rw [if_pos lt] at pa
+    rw [max_eq_left lt.le]
+    exact ⟨a,sa.lift (by decide) (by simp),pa,hx⟩
+  · rw [if_neg lt] at pa
+    rw [max_eq_right (Nat.le_of_not_lt lt)]
+    let b := b54b8.res.toState a
+    have sb : Readonly a b [.x16] 1 := .pure (symRun_sound b54b8 b54b8_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hy⟩
+
+
+theorem both54b4 {s : MachineState} {x y : ℕ}
+    (pc : s.pc = 0x54b4 ∨ (s.pc = 0x5500 ∧ s.getReg .x17 = 0#64))
+    (hx : s.getReg .x16 = addr x) (hy : s.getReg .x17 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) (pos : 0 < x) :
+    ∃ u, Readonly s u [.x16] 2 ∧ u.pc = 0x54bc ∧ u.getReg .x16 = addr (max x y) := by
+  rcases pc with pc|⟨pc,zero⟩
+  · exact max54b4 pc hx hy xs ys
+  · have eq := (addr_zero ys).mp (hy.symm.trans zero)
+    rw [eq,max_eq_left (Nat.zero_le _)]
+    let a := b5500.res.toState s
+    have sa : Readonly s a [] 1 := .pure (symRun_sound b5500 b5500_at s pc (by trivial))
+      rfl (SymState.regsPreserved rfl s _)
+    have pa : a.pc = 0x5504 := by
+      change (if (!(addr 0).ult (s.getReg .x16)) then 0x54b8 else 0x5504) = _
+      simp only [hx,branch_ge (by decide : 0 ≤ 65536) xs,if_neg (Nat.not_le_of_lt pos)]
+    let b := b5504.res.toState a
+    have sb : Readonly a b [] 1 := .pure
+      (symRun_sound b5504 b5504_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hx⟩
+
+
+theorem max54f4 {s : MachineState} {x y : ℕ} (pc : s.pc = 0x54f4)
+    (hx : s.getReg .x14 = addr x) (hy : s.getReg .x13 = addr y)
+    (xs : x ≤ 65536) (ys : y ≤ 65536) :
+    ∃ u, Readonly s u [.x14] 2 ∧ u.pc = 0x53d8 ∧ u.getReg .x14 = addr (max x y) := by
+  let a := b54f4.res.toState s
+  have sa : Readonly s a [] 1 := .pure (symRun_sound b54f4 b54f4_at s pc (by trivial))
+    rfl (SymState.regsPreserved rfl s _)
+  have pa : a.pc = if x ≤ y then 0x53d4 else 0x54f8 := by
+    change (if (!(s.getReg .x13).ult (s.getReg .x14)) then 0x53d4 else 0x54f8) = _
+    simp only [hx,hy,branch_ge ys xs]
+  by_cases le : x ≤ y
+  · rw [if_pos le] at pa
+    rw [max_eq_right le]
+    let b := b53d4.res.toState a
+    have sb : Readonly a b [.x14] 1 := .pure (symRun_sound b53d4 b53d4_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hy⟩
+  · rw [if_neg le] at pa
+    rw [max_eq_left (Nat.le_of_not_ge le)]
+    let b := b54f8.res.toState a
+    have sb : Readonly a b [] 1 := .pure (symRun_sound b54f8 b54f8_at a pa (by trivial))
+      rfl (SymState.regsPreserved rfl a _)
+    exact ⟨b,sa.join sb le_rfl (by simp) (by simp),rfl,hx⟩
+
+theorem nonnull {n i : ℕ} (hi : Index n i) (hn : n ≤ 15718) :
+    (if (addr i).ult 1#64 then 1#64 else 0#64) = 0#64 := by
+  obtain ⟨pos,le⟩ := hi
+  change (if (addr i).ult (addr 1) then 1#64 else 0#64) = _
+  simp only [branch_lt (by omega : i ≤ 65536) (by decide : 1 ≤ 65536),if_neg (by omega : ¬ i < 1)]
+
+theorem restored {h : ℕ} (hh : h < 2^16) :
+    masked ((0#64 + (-1#64)) &&& addr h) = addr h := by
+  rw [show 0#64 + (-1#64) = BitVec.allOnes 64 from rfl,BitVec.and_comm,BitVec.and_allOnes]
+  exact masked_id hh
+
+theorem Action.lift {s u : MachineState} {d : Table} {n a b : ℕ}
+    (h : Action d n s u a) (le : a ≤ b) : Action d n s u b := by
+  obtain ⟨k,run,cost⟩ := h.steps
+  exact ⟨⟨k,run,cost.trans le⟩,h.pres,h.edits⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
