@@ -2413,3 +2413,323 @@ end Field
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+open S2769 (P_F)
+namespace Field
+
+def bottomDigit (w : Word) := (w <<< 32) >>> 32
+def secondNum (n : ℕ) (w : Word) := n%P_F*2^32 + (bottomDigit w).toNat
+
+theorem bottom_data (w : Word) : (bottomDigit w).toNat < 2^32 := upper_data _
+theorem second_size (n : ℕ) (w : Word) : secondNum n w < P_F*2^32 :=
+  half_size (Nat.mod_lt n (by decide)) (bottom_data w)
+
+def secondPC (m : ℕ) : Word := if hi64 (rough m) = mask57 then 0x1674 else 0x1530
+structure RoughSecond (s : MachineState) (n m : ℕ) : Prop where
+  pc : s.pc = secondPC m
+  prior : (s.getReg .x7 + s.getReg .x29).toNat = n/P_F
+  input : (s.getReg .x30).toNat = m / 2^121
+  q : (s.getReg .x28).toNat = shiftQ m
+  lo : s.getReg .x31 = lo64 (rough m)
+  mid : s.getReg .x9 = hi64 (rough m)
+
+theorem rough_second {s : MachineState} {n : ℕ} {w : Word} (z : Constants s) (h : FirstDone s n w) :
+    ∃ u, Steps keygenImage s 19 22 u ∧ Same s u ∧ RoughSecond u n (secondNum n w) := by
+  have hu := symRun_sound readBottomRun readBottom_at s h.pc (by trivial)
+  let u := readBottomRun.res.toState s
+  have hv : Same s u := by
+    refine ⟨?_,rfl⟩
+    intro r hr;cases r <;> simp [changing] at hr <;> rfl
+  let m := secondNum n w
+  have hd := bottom_data w
+  have hq : (u.getReg .x30).toNat = m / 2^121 := by
+    change (((s.getReg .x30 >>> 7) <<< 39) ||| (s.getReg .x31 >>> 25)).toNat = _
+    rw [h.hi,h.midHigh]
+    unfold m;rw [secondNum,shift32_high _ _ hd]
+    exact highIn_eq (Nat.mod_lt _ (by decide))
+  have eq : u.getReg .x28 = rv64_divu (u.getReg .x30) 135#64 := by
+    simp only [u,Result.toState,SymState.toState_getReg,readBottomRun.res,RegFile.get,
+      E.eval,BinOp.eval,z.radix]
+  have hn : (u.getReg .x28).toNat = shiftQ m := by rw [eq];exact (quotient hq).1
+  let a := lowIn (s.getReg .x18) (bottomDigit w)
+  let b := midInAlt (s.getReg .x18) (s.getReg .x9)
+  have ha : a = lo64 (m % 2^121) := by unfold a;rw [h.lo];exact lowIn_eq _ _ hd
+  have hb : b = hi64 (m % 2^121) := by
+    unfold b midInAlt;rw [h.lo,h.midLow,← midInAlt,mid_alt];exact midIn_eq _ _ hd
+  have hl : u.getReg .x31 = a + (((u.getReg .x28) <<< 3) - u.getReg .x28) := by
+    rw [← order_seven]
+    simp only [u,Result.toState,SymState.toState_getReg,readBottomRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.word]
+    rfl
+  have hm : u.getReg .x9 = b + borrow (u.getReg .x31) a := by
+    simp only [u,Result.toState,SymState.toState_getReg,readBottomRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.word,z.low,borrow]
+    rfl
+  have ht := rough_words (n:=m) (second_size n w) hn
+  rw [hl,ha,hb] at hm
+  rw [ha] at hl
+  have em := hm.trans ht.2
+  refine ⟨u,hu,hv,?_,h.q,hq,hn,hl.trans ht.1,em⟩
+  have ep : u.pc = if u.getReg .x9 ≠ s.getReg .x16 then 0x1530 else 0x1674 := by
+    simp only [u,Result.toState,SymState.toState_pc,SymState.toState_getReg,
+      readBottomRun.res,RegFile.get,E.eval,CmpOp.eval,bne_iff_ne]
+    rfl
+  rw [ep,em,z.low,ite_not];rfl
+
+structure FlagSecond (s : MachineState) (n m : ℕ) : Prop where
+  pc : s.pc = 0x1534
+  prior : (s.getReg .x7 + s.getReg .x29).toNat = n/P_F
+  input : (s.getReg .x30).toNat = m / 2^121
+  q : (s.getReg .x28).toNat = shiftQ m
+  lo : s.getReg .x31 = lo64 (rough m)
+  mid : s.getReg .x9 = hi64 (rough m)
+  test : s.getReg .x18 = flag (rough m)
+
+theorem flag_second {s : MachineState} {n m : ℕ} (hn : m < P_F*2^32)
+    (h : RoughSecond s n m) :
+    ∃ u k, k ≤ 3 ∧ Steps keygenImage s k k u ∧ Same s u ∧ FlagSecond u n m := by
+  have hx : rough m < 2^122 := by have := (rough_size hn).2.1;omega
+  by_cases hh : hi64 (rough m) = mask57
+  · have hu := symRun_sound leftLargeRun leftLarge_at s (h.pc.trans (if_pos hh)) (by trivial)
+    refine ⟨_,3,by decide,hu,⟨?_,rfl⟩,rfl,h.prior,h.input,h.q,h.lo,h.mid,?_⟩
+    · intro r hr;cases r <;> simp [changing] at hr <;> rfl
+    · simp only [Result.toState,SymState.toState_getReg,leftLargeRun.res,RegFile.get,
+        E.eval,BinOp.eval,h.lo]
+      exact large_flag hx hh
+  · have hu := symRun_sound leftSmallRun leftSmall_at s (h.pc.trans (if_neg hh)) (by trivial)
+    refine ⟨_,1,by decide,hu,⟨?_,rfl⟩,rfl,h.prior,h.input,h.q,h.lo,h.mid,?_⟩
+    · intro r hr;cases r <;> simp [changing] at hr <;> rfl
+    · simp only [Result.toState,SymState.toState_getReg,leftSmallRun.res,RegFile.get,
+        E.eval,BinOp.eval,h.mid]
+      exact small_flag hx hh
+
+
+structure SecondDone (s : MachineState) (n m : ℕ) : Prop where
+  pc : s.pc = 0x157c
+  upperQ : (s.getReg .x7).toNat = n/P_F
+  lowerQ : (s.getReg .x28).toNat = m/P_F
+  lo : s.getReg .x29 = lo64 (m%P_F)
+  mid : s.getReg .x30 = hi64 (m%P_F)
+  hi : s.getReg .x31 >>> 7 = highBit (m%P_F)
+
+theorem pack_second {s : MachineState} {n m : ℕ} (hm : m < P_F*2^32)
+    (z : Constants s) (h : FlagSecond s n m) :
+    ∃ u, Steps keygenImage s 18 21 u ∧ Same s u ∧ SecondDone u n m := by
+  let v := adjustLastRun.res.toState s
+  let u := packLastRun.res.toState v
+  have hv := symRun_sound adjustLastRun adjustLast_at s h.pc (by trivial)
+  have hu := symRun_sound packLastRun packLast_at v rfl (by trivial)
+  have hs : Same s v := by
+    refine ⟨?_,rfl⟩
+    intro r hr;cases r <;> simp [changing] at hr <;> rfl
+  have he : v.getReg .x29 = rv64_remu (s.getReg .x30) 135#64 := by
+    simp only [v,Result.toState,SymState.toState_getReg,adjustLastRun.res,RegFile.get,
+      E.eval,BinOp.eval,z.radix]
+  have hr := (congrArg BitVec.toNat he).trans (quotient h.input).2
+  let b := bumpFlag (v.getReg .x29) (flag (rough m))
+  have hq : v.getReg .x28 = s.getReg .x28 + b := by
+    unfold b
+    simp only [v,Result.toState,SymState.toState_getReg,adjustLastRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.test]
+    rfl
+  have hn : v.getReg .x30 = 0#64 - b := by
+    unfold b
+    simp only [v,Result.toState,SymState.toState_getReg,adjustLastRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.test]
+    rfl
+  have hp := correct hm hr h.q
+  dsimp only at hp
+  have hva : v.getReg .x31 = lo64 (rough m) := h.lo
+  have hvb : v.getReg .x9 = hi64 (rough m) := h.mid
+  have hl : u.getReg .x29 = lo64 (rough m) + ((0#64 - b) &&& 7#64) := by
+    simp only [u,Result.toState,SymState.toState_getReg,packLastRun.res,RegFile.get,
+      E.eval,BinOp.eval,hva,hn]
+  let c := hi64 (rough m) + borrow (u.getReg .x29) (lo64 (rough m))
+  have ht : u.getReg .x31 = upperWord (v.getReg .x29) b c := by
+    simp only [c,u,Result.toState,SymState.toState_getReg,packLastRun.res,RegFile.get,
+      E.eval,BinOp.eval,upperWord,hn,hva,hvb,borrow]
+    rfl
+  have ha : u.getReg .x30 = attach c (u.getReg .x31) := by
+    have hd := (hs.constants z).shift
+    simp only [c,u,Result.toState,SymState.toState_getReg,packLastRun.res,RegFile.get,
+      E.eval,BinOp.eval,hva,hvb,hd,borrow,attach]
+    rfl
+  refine ⟨u,hv.trans hu,hs.trans ⟨?_,rfl⟩,rfl,h.prior,?_,hl.trans hp.1,?_,?_⟩
+  · intro r hreg;cases r <;> simp [changing] at hreg <;> rfl
+  · change (v.getReg .x28).toNat = _
+    rw [hq];exact hp.2.2.2
+  · rw [ha,ht];unfold c;rw [hl];exact hp.2.1
+  · rw [ht];unfold c;rw [hl];exact hp.2.2.1
+
+end Field
+
+open S2769 (P_F)
+open VerifyInput (limbAt chunk chunk_div chunk_next)
+namespace Field
+
+def fullNum (x : ℕ) (w : Word) := x*2^64 + w.toNat
+theorem two_halves {x : ℕ} {w : Word} {q₀ q₁ : Word} (hx : x < P_F)
+    (h₁ : q₁.toNat = firstNum x w/P_F) (h₀ : q₀.toNat = secondNum (firstNum x w) w/P_F) :
+    q₀ ||| (q₁ <<< 32) = lo64 (fullNum x w / P_F) ∧
+      secondNum (firstNum x w) w % P_F = fullNum x w % P_F := by
+  have hb : (bottomDigit w).toNat = w.toNat%2^32 := bv_shl_shr_toNat w 32 (by decide)
+  have ha : firstNum x w < P_F*2^32 := half_size hx (upper_data w)
+  have hc := second_size (firstNum x w) w
+  have hs : q₀.toNat < 2^32 := by rw [h₀,Nat.div_lt_iff_lt_mul (by decide),Nat.mul_comm];exact hc
+  have hu : q₁.toNat < 2^32 := by rw [h₁,Nat.div_lt_iff_lt_mul (by decide),Nat.mul_comm];exact ha
+  have e : fullNum x w = (firstNum x w / P_F)*2^32 * P_F + secondNum (firstNum x w) w := by
+    rw [secondNum,hb,fullNum,firstNum,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+    unfold P_F;omega
+  rw [BitVec.toNat_eq,concatenate _ _ 32 32 rfl hs,Nat.mod_eq_of_lt hu,h₀,h₁,lo_nat,e]
+  unfold P_F at *
+  omega
+
+theorem limb_step (n i : ℕ) :
+    let y := fullNum (chunk n (i+1)%P_F) (limbAt n i)
+    lo64 (y / P_F) = limbAt (n/P_F) i ∧ y % P_F = chunk n i % P_F := by
+  dsimp only
+  rw [fullNum,chunk_next,limbAt,lo_nat,Nat.mul_comm (_ % P_F) (2^64),Nat.add_comm,
+    ← Nat.mod_mul,Nat.mul_comm (2^64) P_F,limbAt,chunk_div,Nat.mod_mul_right_div_self,
+    Nat.mod_mod_of_dvd _ (dvd_mul_right P_F (2^64))]
+  exact ⟨by rw [BitVec.toNat_eq,lo_nat,lo_nat,Nat.mod_mod],rfl⟩
+
+def touched := Reg.x6 :: changing
+structure WordOut (s u : MachineState) (x : ℕ) (w : Word) : Prop where
+  pc : u.pc = if u.getReg .x6 = s.getReg .x14 then 0x14f8 else 0x1594
+  cursor : u.getReg .x6 = s.getReg .x6 + 18446744073709551608#64
+  regs : RegsPreserved touched s u
+  lo : u.getReg .x29 = lo64 (fullNum x w % P_F)
+  mid : u.getReg .x30 = hi64 (fullNum x w % P_F)
+  hi : u.getReg .x7 = highBit (fullNum x w % P_F)
+  mem : ∀ a, u.getMem a = if a = s.getReg .x6 then lo64 (fullNum x w / P_F) else s.getMem a
+
+theorem run_word {s : MachineState} {x : ℕ} {w : Word} (hx : x < P_F) (h : WordIn s x w) :
+    ∃ u k c, k ≤ 81 ∧ c ≤ 93 ∧ Steps keygenImage s k c u ∧ WordOut s u x w := by
+  obtain ⟨a,ha,ma,ca⟩ := first_half hx h
+  obtain ⟨b,hb,mb,cb⟩ := rough_second (ma.constants h.consts) ca
+  have hn := second_size (firstNum x w) w
+  obtain ⟨d,k,hk,hd,md,cd⟩ := flag_second hn cb
+  have mm := (ma.trans mb).trans md
+  obtain ⟨v,hv,mv,cv⟩ := pack_second hn (mm.constants h.consts) cd
+  have m := mm.trans mv
+  have h6 := m.regs .x6 (by decide)
+  have h14 := m.regs .x14 (by decide)
+  have ho : putQuotRun.res.obligs v := by
+    simp only [Result.obligs,putQuotRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      show 0#64 = (0:Word) by rfl,add_zero,h6,h.valid]
+  let u := putQuotRun.res.toState v
+  have hu : Steps keygenImage v 6 6 u := symRun_sound putQuotRun putQuot_at v cv.pc ho
+  obtain ⟨hq,hr⟩ := two_halves hx cv.upperQ cv.lowerQ
+  have gr : RegsPreserved touched v u := by
+    intro r hr';cases r <;> simp [touched,changing] at hr' <;> rfl
+  refine ⟨u,_,_,?_,?_,(((ha.trans hb).trans hd).trans hv).trans hu,
+    ?_,?_,m.regs.trans gr (fun _ p => List.mem_cons_of_mem _ p) (fun _ p => p),?_,?_,?_,?_⟩
+  · omega
+  · omega
+  · simp only [u,Result.toState,SymState.toState_pc,SymState.toState_getReg,
+      putQuotRun.res,RegFile.get,E.eval,CmpOp.eval,beq_iff_eq,h14]
+    rfl
+  · change v.getReg .x6 + _ = _
+    rw [h6];rfl
+  · rw [← hr];exact cv.lo
+  · rw [← hr];exact cv.mid
+  · rw [← hr];exact cv.hi
+  · intro p
+    have hm : v.getMem p = s.getMem p := by unfold MachineState.getMem;rw [m.mem]
+    simp only [u,Result.toState,SymState.toState_getMem,putQuotRun.res,memEval,Addr.eval,
+      E.eval,BinOp.eval,show 0#64 = (0:Word) by rfl,add_zero,h6,hm,← hq]
+    rfl
+
+end Field
+
+open S2769 (P_F)
+open VerifyInput (limbAt chunk)
+namespace Field
+
+def ptr (i : ℕ) := cell 16776176 i
+theorem ptr_step (i : ℕ) : ptr (i+1) = cell seedBase i := by
+  rw [ptr,cell,cell,seedBase,show (16776176:Word) = BitVec.ofNat 64 16776176 by rfl,
+    show (16776184:Word) = BitVec.ofNat 64 16776184 by rfl,bv_ofNat_add,bv_ofNat_add,
+    show 16776176 + 8*(i+1) = 16776184+8*i by omega]
+
+theorem ptr_eq {i : ℕ} (hi : i ≤ 52) : ptr i = 16776176 ↔ i = 0 := by
+  rw [ptr,BitVec.toNat_eq,cell_nat (show room 16776176 52 by unfold room;decide) hi,
+    show (16776176:Word).toNat = 16776176 by rfl];omega
+
+structure Divide (s : MachineState) (n i : ℕ) : Prop where
+  pc : s.pc = if i = 0 then 0x14f8 else 0x1594
+  consts : Constants s
+  base : s.getReg .x14 = 16776176
+  cursor : s.getReg .x6 = ptr i
+  lo : s.getReg .x29 = lo64 (chunk n i % P_F)
+  mid : s.getReg .x30 = hi64 (chunk n i % P_F)
+  hi : s.getReg .x7 = highBit (chunk n i % P_F)
+
+def vec (s : MachineState) (n i : ℕ) :=
+  ∀ j, j < i → s.getMem (cell seedBase j) = limbAt n j
+def outside (i : ℕ) (a : Word) := a.toNat < 16776184 ∨ 16776184+8*i ≤ a.toNat
+def keep (s u : MachineState) (i : ℕ) := ∀ a, outside i a → u.getMem a = s.getMem a
+
+theorem descend {s : MachineState} {n i : ℕ} (hi : i < 52)
+    (h : Divide s n (i+1)) (hw : s.getMem (cell seedBase i) = limbAt n i) :
+    ∃ u k c, k ≤ 81 ∧ c ≤ 93 ∧ Steps keygenImage s k c u ∧ Divide u n i ∧
+      RegsPreserved touched s u ∧ ∀ a, u.getMem a =
+        if a = cell seedBase i then limbAt (n/P_F) i else s.getMem a := by
+  have hp := h.cursor.trans (ptr_step i)
+  have w : WordIn s (chunk n (i+1)%P_F) (limbAt n i) :=
+    ⟨h.pc.trans (if_neg i.succ_ne_zero),h.consts,by rw [hp];exact cell_valid seed_room (by omega),
+      by rw [hp,hw],h.lo,h.mid,h.hi⟩
+  obtain ⟨u,k,c,hk,hc,hs,hu⟩ := run_word (Nat.mod_lt _ (by decide)) w
+  obtain ⟨hq,hr⟩ := limb_step n i
+  have h6 : u.getReg .x6 = ptr i := by rw [hu.cursor,h.cursor];exact cell_prev _ _
+  have g := hu.regs
+  refine ⟨u,k,c,hk,hc,hs,⟨?_,⟨(g _ (by decide)).trans h.consts.radix,
+    (g _ (by decide)).trans h.consts.low,(g _ (by decide)).trans h.consts.mid,
+    (g _ (by decide)).trans h.consts.shift⟩,(g _ (by decide)).trans h.base,h6,?_,?_,?_⟩,g,?_⟩
+  · simp only [hu.pc,h6,h.base,ptr_eq (i:=i) (by omega)]
+  · rw [hu.lo,hr]
+  · rw [hu.mid,hr]
+  · rw [hu.hi,hr]
+  · intro a;rw [hu.mem,hp,hq]
+
+theorem divide {n : ℕ} (i : ℕ) (hi : i ≤ 52) {s : MachineState}
+    (h : Divide s n i) (hx : vec s n i) :
+    ∃ u k c, k ≤ 81*i ∧ c ≤ 93*i ∧ Steps keygenImage s k c u ∧ Divide u n 0 ∧
+      RegsPreserved touched s u ∧ vec u (n/P_F) i ∧ keep s u i := by
+  induction i generalizing s with
+  | zero =>
+    exact ⟨s,0,0,le_rfl,le_rfl,.refl _,h,fun _ _ => rfl,fun _ hj => False.elim (by omega),fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,k,c,hk,hc,hv,cv,gv,mv⟩ := descend hi h (hx i (by omega))
+    have hm : vec v n i := by
+      intro j hj
+      rw [mv,if_neg (cell_ne seed_room (by omega) (by omega) (by omega)),hx _ (by omega)]
+    obtain ⟨u,l,d,hl,hd,hu,cu,gu,xu,mu⟩ := ih (by omega) cv hm
+    refine ⟨u,k+l,c+d,by omega,by omega,hv.trans hu,cu,
+      gv.trans gu (fun _ p => p) (fun _ p => p),?_,?_⟩
+    · intro j hj
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+      · exact xu _ lt
+      · rw [mu _ (Or.inr (by rw [seed_addr (by omega)])),mv,if_pos rfl]
+    · intro a ha
+      unfold outside at ha
+      rw [mu a (by unfold outside;omega),mv,if_neg]
+      intro he
+      rw [he,seed_addr (by omega)] at ha
+      omega
+
+end Field
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
