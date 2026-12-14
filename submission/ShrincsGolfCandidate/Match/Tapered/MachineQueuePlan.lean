@@ -1145,6 +1145,36 @@ private theorem append_count {s : MachineState} {t id b opp cnt : ℕ}
   exact Init.word_next _
 
 
+def inChild (lo ro : ℕ) (h : Half) (i : ℕ) :=
+  (lo ≤ i ∧ i < lo+h.xs.length) ∨ (ro ≤ i ∧ i < ro+h.ys.length)
+
+/-- When comparisons remain, the two operands are in the delivered
+child prefixes. An empty chain does not dereference the offset. -/
+def Pending (lo ro : ℕ) (h : Half) (off : ℕ) (ids : List ℕ) :=
+  ids ≠ [] → inChild lo ro h off ∧ ∀ i ∈ ids, inChild lo ro h i
+
+theorem Pending.tail {lo ro off : ℕ} {ids ys : List ℕ} {h : Half} (p : Pending lo ro h off ids)
+    (hs : ys <:+ ids) : Pending lo ro h off ys := by
+  intro ne
+  have nn : ids ≠ [] := by
+    intro eq
+    have := hs.length_le
+    rw [eq] at this
+    exact ne (List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero this))
+  exact ⟨(p nn).1,fun i hi => (p nn).2 i (hs.subset hi)⟩
+
+private theorem match_tail {s : MachineState} {t i j : ℕ} {ids tail : List ℕ}
+    (h : Fill.firstMatch s t i ids = some (j,tail)) : tail <:+ ids := by
+  induction ids with
+  | nil => simp [Fill.firstMatch] at h
+  | cons r ids ih =>
+    rw [Fill.firstMatch] at h
+    split at h
+    · obtain ⟨_,rfl⟩ := Prod.mk.inj (Option.some.inj h)
+      exact List.suffix_cons _ _
+    · exact (ih h).trans (List.suffix_cons _ _)
+
+
 /-- A delivered left record extends its own bucket partition and prepares
 the opposite cursor from the freshly accepted ideal queue. -/
 theorem append_left_memory {s : MachineState} {t b lo ro baseL baseR mL mR : ℕ}
@@ -1166,7 +1196,8 @@ theorem append_left_memory {s : MachineState} {t b lo ro baseL baseR mL mR : ℕ
     let u := Fill.enqueue s t id own opp
     BucketTable u (2*t) baseL mL lo (h.xs.length+1) ∧
       BucketTable u (2*t+1) baseR mR ro h.ys.length ∧
-      ∃ ids, CursorMemory u t id ids (accept b h x a) (contiguousPick lo ro) ∧ ids.length ≤ h.ys.length := by
+      ∃ ids, CursorMemory u t id ids (accept b h x a) (contiguousPick lo ro) ∧ ids.length ≤ h.ys.length ∧
+        Pending lo ro (accept b h x a) id ids := by
   dsimp only
   let id := lo+h.xs.length
   let own := Fill.bucket s (2*t) (s.getMem (valPtr id))
@@ -1195,9 +1226,15 @@ theorem append_left_memory {s : MachineState} {t b lo ro baseL baseR mL mR : ℕ
   have hpos : 0 < id := by have := hl.first; omega
   have hcur := CursorMemory.of_append (a:=a) (x:=x) ht' ho hn ⟨hpos,hi⟩ hown hTail hne
     hr hCount hOther hqueue
-  refine ⟨hOwn,hOther,_,hcur,?_⟩
-  unfold partition
-  exact (List.length_filter_le _ _).trans (by simp)
+  refine ⟨hOwn,hOther,_,hcur,?_,?_⟩
+  · unfold partition
+    exact (List.length_filter_le _ _).trans (by simp)
+  intro _
+  simp only [inChild,accept,if_pos he,List.length_append,List.length_singleton]
+  refine ⟨by omega,?_⟩
+  intro j hj
+  have := mem_partition.mp hj
+  omega
 
 
 /-- A delivered right record extends its own bucket partition and prepares
@@ -1221,7 +1258,8 @@ theorem append_right_memory {s : MachineState} {t b lo ro baseL baseR mL mR : �
     let u := Fill.enqueue s t id own opp
     BucketTable u (2*t) baseL mL lo h.xs.length ∧
       BucketTable u (2*t+1) baseR mR ro (h.ys.length+1) ∧
-      ∃ ids, CursorMemory u t id ids (accept b h x a) (contiguousPick lo ro) ∧ ids.length ≤ h.xs.length := by
+      ∃ ids, CursorMemory u t id ids (accept b h x a) (contiguousPick lo ro) ∧ ids.length ≤ h.xs.length ∧
+        Pending lo ro (accept b h x a) id ids := by
   dsimp only
   let id := ro+h.ys.length
   let own := Fill.bucket s (2*t+1) (s.getMem (valPtr id))
@@ -1250,9 +1288,15 @@ theorem append_right_memory {s : MachineState} {t b lo ro baseL baseR mL mR : �
   have hpos : 0 < id := by have := hr.first; omega
   have hcur := CursorMemory.of_append (a:=a) (x:=x) ht' ho hn ⟨hpos,hi⟩ hown hTail hne
     hl hCount hOther hqueue
-  refine ⟨hOther,hOwn,_,hcur,?_⟩
-  unfold partition
-  exact (List.length_filter_le _ _).trans (by simp)
+  refine ⟨hOther,hOwn,_,hcur,?_,?_⟩
+  · unfold partition
+    exact (List.length_filter_le _ _).trans (by simp)
+  intro _
+  simp only [inChild,accept,if_neg (by omega : h.xs.length ≠ h.ys.length),List.length_append,List.length_singleton]
+  refine ⟨by omega,?_⟩
+  intro j hj
+  have := mem_partition.mp hj
+  omega
 
 
 theorem accept_balanced {b : ℕ} {h : Half} {x : VT} {a : St} (hb : Balanced h) :
@@ -1994,7 +2038,8 @@ theorem AppendInputs.memory {s u : MachineState} {t b id : ℕ} {g : BucketGeome
     (hm : u.mem = (enqueueChild s t id h).mem) :
     LocalBuckets u t g (accept b h x a) ∧ ∃ ids,
       CursorMemory u t id ids (accept b h x a) (contiguousPick g.leftRecords g.rightRecords) ∧
-      ids.length ≤ (if h.xs.length = h.ys.length then h.ys.length else h.xs.length) := by
+      ids.length ≤ (if h.xs.length = h.ys.length then h.ys.length else h.xs.length) ∧
+      Pending g.leftRecords g.rightRecords (accept b h x a) id ids := by
   obtain ⟨⟨hL,hR⟩,hsep,hrecords,hl,hr,hb,hmask,hcount,hbound,hcapL,hcapR,hid,hn,hvsL,hvsR,huL,huR⟩ := happ
   by_cases he : h.xs.length = h.ys.length
   · have hsep' : g.leftRecords+h.xs.length < g.rightRecords ∨ g.rightRecords+h.ys.length ≤ g.leftRecords := by
@@ -2005,7 +2050,7 @@ theorem AppendInputs.memory {s u : MachineState} {t b id : ℕ} {g : BucketGeome
     simp only [if_pos he] at hid
     subst id
     simp only [accept,if_pos he] at huL huR
-    obtain ⟨vL,vR,ids,hcursor,hw⟩ := append_left_memory (a:=a) ht he hL hR hsep hsep' hi hr hb
+    obtain ⟨vL,vR,ids,hcursor,hw,hpending⟩ := append_left_memory (a:=a) ht he hL hR hsep hsep' hi hr hb
       hmask hcount hbound hn hvsR huL huR
     have hm' : u.mem = (Fill.enqueue s t (g.leftRecords+h.xs.length)
         (Fill.bucket s (2*t) (s.getMem (valPtr (g.leftRecords+h.xs.length))))
@@ -2013,7 +2058,7 @@ theorem AppendInputs.memory {s u : MachineState} {t b id : ℕ} {g : BucketGeome
       simpa [enqueueChild,bucketHere,bucketThere,Queue.selected,Queue.opposite,he] using hm
     exact ⟨⟨by simpa [accept,he] using bucket_table_mem vL hm',
         by simpa [accept,he] using bucket_table_mem vR hm'⟩,
-      ids,hcursor.memEq hm',by simpa [he] using hw⟩
+      ids,hcursor.memEq hm',(by simpa [he] using hw),hpending⟩
   · have he' : h.xs.length = h.ys.length+1 := by unfold Balanced at hbalance;omega
     have hsep' : g.leftRecords+h.xs.length ≤ g.rightRecords ∨ g.rightRecords+h.ys.length < g.leftRecords := by
       simp only [accept,if_neg he,List.length_append,List.length_singleton] at hcapL hcapR
@@ -2023,7 +2068,7 @@ theorem AppendInputs.memory {s u : MachineState} {t b id : ℕ} {g : BucketGeome
     simp only [if_neg he] at hid
     subst id
     simp only [accept,if_neg he] at huL huR
-    obtain ⟨vL,vR,ids,hcursor,hw⟩ := append_right_memory (a:=a) ht he' hL hR hsep hsep' hi hl hb
+    obtain ⟨vL,vR,ids,hcursor,hw,hpending⟩ := append_right_memory (a:=a) ht he' hL hR hsep hsep' hi hl hb
       hmask hcount hbound hn hvsL huL huR
     have hm' : u.mem = (Fill.enqueue s t (g.rightRecords+h.ys.length)
         (Fill.bucket s (2*t+1) (s.getMem (valPtr (g.rightRecords+h.ys.length))))
@@ -2031,7 +2076,7 @@ theorem AppendInputs.memory {s u : MachineState} {t b id : ℕ} {g : BucketGeome
       simpa [enqueueChild,bucketHere,bucketThere,Queue.selected,Queue.opposite,he] using hm
     exact ⟨⟨by simpa [accept,he] using bucket_table_mem vL hm',
         by simpa [accept,he] using bucket_table_mem vR hm'⟩,
-      ids,hcursor.memEq hm',by simpa [he] using hw⟩
+      ids,hcursor.memEq hm',(by simpa [he] using hw),hpending⟩
 
 /-- The complete physical append transition, including the stored bucket
 world, frame, accepted queue and the remaining comparison credit. -/
@@ -2048,7 +2093,7 @@ theorem AppendInputs.physical {W : Type} {entry s u : MachineState} {p : Word}
         (contiguousPick g.leftRecords g.rightRecords) ⟨w,id,ids,rest+returned⟩ ∧
       50+(LoopData.budget (⟨w,id,ids,rest+returned⟩ : LoopData W) g.leftCap g.rightCap (accept b h x a)) ≤
         comparisonReserve g.leftCap g.rightCap h.xs.length h.ys.length 0+50+rest+returned := by
-  obtain ⟨hb,ids,hcursor,hw⟩ := ha.memory ht hdel.limit hbalance hm
+  obtain ⟨hb,ids,hcursor,hw,_⟩ := ha.memory ht hdel.limit hbalance hm
   have hc : (accept b h x a).xs.length+(accept b h x a).ys.length < 2^64 := by
     have hlim := ha.countBound
     unfold accept
@@ -2133,7 +2178,7 @@ structure RootPostModel (R : Search.Reserve) (s : MachineState) (xs : List Leaf)
   w : W
   policy : LoopPolicy W s rootFrame 1 19 (subTree 0).cap (subTree 1).cap rootLeftRecord rootRightRecord
     (nextM (ctx xs) (subTree 0) 8 0) (nextM (ctx xs) (subTree 1) 8 1)
-  boot : ∀ u, PhysicalLoop s u rootFrame 1 (subTree 0).cap (subTree 1).cap rootHalf
+  boot : ∀ u, Entered s u rootFrame 1 0 → PhysicalLoop s u rootFrame 1 (subTree 0).cap (subTree 1).cap rootHalf
       (contiguousPick rootLeftRecord rootRightRecord) ⟨w,0,[],rootExtraBudget⟩ →
     RuntimeForest u (fun _ => 0) (treeShape 3) Init.root →
     World.Tables u (recordOwner (treeShape 3) Init.root)
@@ -2150,7 +2195,7 @@ theorem measured_root_from_post {R : Search.Reserve} {s : MachineState} {xs : Li
   obtain ⟨v,k,hv,hk,he⟩ := enter_dispatch hf hpc hhead (by decide) hm
   obtain ⟨hforest,htables,henv,hl,hr⟩ := root_entered_storage hi he
   have hcore := native_measured M.policy.driver
-    (M.boot v (root_initial_loop hi he root_extra_fee.1) hforest htables henv hl hr)
+    (M.boot v he (root_initial_loop hi he root_extra_fee.1) hforest htables henv hl hr)
   have hrun := Reserves.prefix_steps (e:=33) (hu.trans hv) hcore (by omega) (by omega)
   rw [root_program] at hrun
   have hfits :
@@ -2335,6 +2380,7 @@ structure RecursiveLoop.State {M : RecursiveState} {xs : List Leaf} {owner : ℕ
     (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords) w
   order : Replay.Cursor b l r es true h
   fuel : FuelLedger l r n h
+  pending : Pending (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords h w.off w.ids
 
 private def loopReplyOrder (b : ℕ) (l r : Tr) (es : List Replay.Entry) (h : Half)
     (z : Option VT × St) : Prop :=
@@ -2356,7 +2402,8 @@ structure RecursiveLoop.Reply {M : RecursiveState} {xs : List Leaf} {owner : ℕ
   cursor : ∀ x, z.1 = some x → ∃ id, Delivery entry s p a.t id h z ∧ w.off = id ∧
     CursorMemory (enqueueChild s a.t id h) a.t id w.ids (accept b h x z.2)
       (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords) ∧
-    w.ids.length ≤ (if h.xs.length = h.ys.length then h.ys.length else h.xs.length)
+    w.ids.length ≤ (if h.xs.length = h.ys.length then h.ys.length else h.xs.length) ∧
+    Pending (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords (accept b h x z.2) id w.ids
 
 /-- The buffer advances beyond a returned pair while the pure caller still
 receives the pair as the head of its queue. -/
@@ -2372,7 +2419,8 @@ structure RecursiveLoop.Final {M : RecursiveState} {xs : List Leaf} {owner : ℕ
   order : Replay.Cursor b l r es z.1 z.2
   cursor : ∃ off ids, CursorMemory s a.t off ids (afterReturn z)
     (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords) ∧
-    comparisonReserve l.cap r.cap z.2.xs.length z.2.ys.length ids.length + (w.remaining-32) ≤ d
+    comparisonReserve l.cap r.cap z.2.xs.length z.2.ys.length ids.length + (w.remaining-32) ≤ d ∧
+    Pending (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords z.2 off ids
 
 private theorem delivered_id {entry s : MachineState} {p : Word} {t i j : ℕ}
     {h : Half} {z : Option VT × St} (hi : Delivery entry s p t i h z)
@@ -2419,35 +2467,36 @@ def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → 
       · intro x hx;cases hx
     · have ha := L.lift w' w h s u v (some x,st) q marks now id child rest hs.storage hc hm hs.physical hs.order he hbudget hrest halloc hpre htables hpost htab hdelta hdel
       have hinputs := L.inputs w' h x st v id (rest+q) ha hdel hord
-      obtain ⟨_,ids,hcur,hw⟩ := hinputs.memory L.tree hdel.limit hs.physical.balance rfl
+      obtain ⟨_,ids,hcur,hw,hpend⟩ := hinputs.memory L.tree hdel.limit hs.physical.balance rfl
       let wd : LoopData M.W := ⟨w',id,ids,rest+q⟩
       refine ⟨d',⟨wd,⟨ha,he,hord,hs.fuel,hs.physical.balance,?_,by dsimp [wd];omega,?_⟩,id,hdel⟩,hv,hcost⟩
       · dsimp only [wd];omega
       · intro y hy
         cases hy
-        exact ⟨id,hdel,rfl,hcur,hw⟩
+        exact ⟨id,hdel,rfl,hcur,hw,hpend⟩
   noChild := by
     intro w h s u hs _ _ hm
     obtain ⟨hL,hR⟩ := L.rows w.world h s _ hs.storage
     exact no_child_at_zero L.tree.2 rfl rfl hL hR hs.order hs.fuel hm
   found := by
-    intro w n h s u y ys hd tl hs hq _ _ hm hmem
+    intro w n h s u y ys hd tl hs hq hmatch _ hm hmem
     exact ⟨L.stable _ _ _ _ _ _ hs.storage hm,by simp [hq],hs.order,w.off,ys,
-      by simpa [afterReturn,hq] using hmem, Nat.add_le_add_left (Nat.sub_le_sub_left (by decide : 21 ≤ 32) _) _⟩
+      by simpa [afterReturn,hq] using hmem, Nat.add_le_add_left (Nat.sub_le_sub_left (by decide : 21 ≤ 32) _) _,
+      hs.pending.tail (match_tail hmatch)⟩
   zero := by
     intro w h s u hs he _ hm hmem
-    exact ⟨L.stable _ _ _ _ _ _ (L.stop _ _ _ _ hs.storage) hm,by simp [he],hs.order.stop,w.off,[],by simpa [afterReturn] using hmem,le_rfl⟩
+    exact ⟨L.stable _ _ _ _ _ _ (L.stop _ _ _ _ hs.storage) hm,by simp [he],hs.order.stop,w.off,[],by simpa [afterReturn] using hmem,le_rfl,fun ne => False.elim (ne rfl)⟩
   rejected := by
     intro w n h st s u d hs _ _ hm
     obtain ⟨hstore,off,hcur⟩ := L.rejectStorage w.world h st s u _ hs.storage hm
     have hd := hs.budget
-    refine ⟨by omega,⟨hstore,?_,hs.order,off,[],by simpa [afterReturn] using hcur,?_⟩⟩
+    refine ⟨by omega,⟨hstore,?_,hs.order,off,[],by simpa [afterReturn] using hcur,?_,fun ne => False.elim (ne rfl)⟩⟩
     · dsimp [reject]; split <;> simp [hs.empty]
     · dsimp [reject];split <;> dsimp <;> omega
   appended := by
     intro w n h x st s u id d hs hdel hpc hpos hctl hkeep hm
-    obtain ⟨id',hdel',hoff,hcur,hw⟩ := hs.cursor x rfl
-    rw [delivered_id hdel' hdel] at hoff hcur
+    obtain ⟨id',hdel',hoff,hcur,hw,hpend⟩ := hs.cursor x rfl
+    rw [delivered_id hdel' hdel] at hoff hcur hpend
     have ha := L.inputs w.world h x st s id _ hs.storage hdel hs.order
     obtain ⟨hb,_,_,_⟩ := ha.memory L.tree hdel.limit hs.balanced hm
     have hcur' := hcur.memEq hm
@@ -2457,7 +2506,7 @@ def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → 
       split <;> simp only [List.length_append,List.length_singleton] <;> omega
     have hf := physical_after_append (w:=w) (by have := L.tree.2;omega) L.above hdel hpc hpos hctl
       hkeep hm (hoff.symm ▸ hcur') hs.balanced hn ha.left ha.right hs.appendRoom
-    exact ⟨⟨L.appendStorage _ _ _ _ _ _ _ _ hs.storage hdel hm hb hs.order,hf,hs.order,hs.fuel.accept⟩,hw,
+    exact ⟨⟨L.appendStorage _ _ _ _ _ _ _ _ hs.storage hdel hm hb hs.order,hf,hs.order,hs.fuel.accept,hoff.symm ▸ hpend⟩,hw,
       by have := hs.budget;omega⟩
 
 /-- Supply the global storage at the checked root entry and project it at
@@ -2468,7 +2517,7 @@ def RootPostModel.of_recursive_loop {M : RecursiveState} {R : Search.Reserve} {s
       (subTree 0) (subTree 1) []) (w : M.W)
     (hl : RecursiveNext M xs (recordOwner (treeShape 3) Init.root) (subTree 0) rootLeftArgs)
     (hr : RecursiveNext M xs (recordOwner (treeShape 3) Init.root) (subTree 1) rootRightArgs)
-    (boot : ∀ u, RuntimeForest u (fun _ => 0) (treeShape 3) Init.root →
+    (boot : ∀ u, Entered s u rootFrame 1 0 → RuntimeForest u (fun _ => 0) (treeShape 3) Init.root →
       World.Tables u (recordOwner (treeShape 3) Init.root)
         ⟨RecordsUsed (treeShape 3) Init.root (fun _ => 0),fun _ => False⟩ →
       KeyEnvironment u xs → BucketTable u 2 rootLeftArgs.bid 10 rootLeftRecord 0 →
@@ -2477,8 +2526,8 @@ def RootPostModel.of_recursive_loop {M : RecursiveState} {R : Search.Reserve} {s
   W := M.W
   w := w
   policy := L.policy hl hr
-  boot u hp hf ht he hL hR := ⟨boot u hf ht he hL hR,hp,
-    Replay.cursor_init _ _ _,FuelLedger.initial _ _ _⟩
+  boot u hentry hp hf ht he hL hR := ⟨boot u hentry hf ht he hL hR,hp,
+    Replay.cursor_init _ _ _,FuelLedger.initial _ _ _,fun ne => False.elim (ne rfl)⟩
   ready := finish
 
 /-- The same policy handles non-root resumptions. A fresh invocation has
@@ -2492,6 +2541,8 @@ def measured_join_fill_of_recursive_loop {M : RecursiveState} {xs : List Leaf} {
     (w : LoopData M.W)
     (hcur : entry.getMem (rowAddr a.t 8) = word cur) (hbound : cur < 160000)
     (horder : Replay.Cursor j.b j.tl j.tr j.es true j.h)
+    (hpending : Pending (loopGeometry a j.b j.tl j.tr).leftRecords
+      (loopGeometry a j.b j.tl j.tr).rightRecords j.h w.off w.ids)
     (hboot : ∀ u, Entered entry u (fillStack p) a.t cur →
       L.storage w.world true j.h u w.remaining ∧ PhysicalLoop entry u (fillStack p) a.t j.tl.cap j.tr.cap j.h
         (contiguousPick (loopGeometry a j.b j.tl j.tr).leftRecords (loopGeometry a j.b j.tl j.tr).rightRecords) w)
@@ -2504,7 +2555,7 @@ def measured_join_fill_of_recursive_loop {M : RecursiveState} {xs : List Leaf} {
   measured_join_fill_from_loop (L.policy hl hr) w hcur hbound
     (fun u he => by
       obtain ⟨hs,hp⟩ := hboot u he
-      exact ⟨hs,hp,horder,FuelLedger.initial _ _ _⟩) hfinish hfee
+      exact ⟨hs,hp,horder,FuelLedger.initial _ _ _,hpending⟩) hfinish hfee
 
 end Plan
 end Queue
