@@ -2275,3 +2275,210 @@ end TopLeaf
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace TopLeaf
+open KWalk
+
+def head (s : MachineState) := (s.getReg .x9 <<< 47) + 774#64
+def packet (s : MachineState) := foldWords (head s) 0
+  (loadNode s (endAddr KWalk.fp 19)) (loadNode s (endAddr KWalk.fp 20))
+  (loadNode s (endAddr KWalk.fp 21))
+
+theorem endpoint {s u : MachineState} {g j : ℕ} {xs ts : List Chain}
+    (h : AllChains s u g j xs ts) (i : ℕ) (hi : i < 3) :
+    (loadNode u (endAddr KWalk.fp (19+i))).Holds ((ts.map Chain.last).getD i 0) := by
+  have h1 : (xs.map Chain.last).length = 19 := by simp [h.first]
+  have h2 : (ts.map Chain.last).length = 3 := by simp [h.last]
+  have he := h.row.ends (19+i) (by rw [List.length_append,h1,h2];omega)
+  rw [List.getD_eq_getElem?_getD,List.getElem?_append_right (by omega),h1,
+    show 19+i-19 = i by omega] at he
+  exact he
+
+theorem packet_value {s u : MachineState} {g j : ℕ} {xs ts : List Chain}
+    (hg : g < 35) (hj : j < S2769.grpLeaves 3 g) (h : AllChains s u g j xs ts) :
+    S2795.Wire.packWords 8 (packet u) = HT.leafBlock (pos g j) 3 (ts.map Chain.last) := by
+  have H := leaf_ok hg hj
+  unfold packet HT.leafBlock
+  apply fold_block (endpoint h 0 (by decide)) (endpoint h 1 (by decide))
+    (endpoint h 2 (by decide)) (by decide)
+  rw [head,h.row.regs.leaf,BitVec.toNat_add,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,
+    BitVec.toNat_ofNat,show (774#64).toNat = 774 by rfl,HT.tree_top,H.2.2,
+    show (0:Word).toNat = 0 by rfl]
+  omega
+
+def sending (s : MachineState) := leafPacketRun.res.toState s
+
+theorem packet_store {s : MachineState} (hf : s.getReg .x8 = 16776640) (a : Word) :
+    (sending s).getMem a = storeBlock s dst (packet s) a := by
+  simp only [sending,Result.toState,SymState.toState_getMem,leafPacketRun.res,memEval,
+    Addr.eval,E.eval,BinOp.eval,hf,storeBlock,packet,foldWords]
+  rw [BitVec.or_comm (mix40 _ _),show (0:Word) = 0#64 by rfl,BitVec.or_zero]
+  rfl
+
+structure Hashed (s u : MachineState) (ans : Answer) : Prop where
+  pc : u.pc = 0x1a88
+  sp : u.getReg .x2 = KWalk.fp
+  frame : u.getReg .x8 = 16776640
+  stack : Local s u
+  a0 : u.getMem 16776512 = ans.extractLsb' 0 64
+  a1 : u.getMem 16776520 = b ans
+  a2 : u.getMem 16776528 = c ans
+  a3 : u.getMem 16776536 = d ans
+
+theorem hash_leaf {s u : MachineState} {g j : ℕ} {xs ts : List Chain}
+    (hg : g < 35) (hj : j < S2769.grpLeaves 3 g) (h : AllChains s u g j xs ts) :
+    Within keygenImage u (ask (HT.leafBlock (pos g j) 3 (ts.map Chain.last))) 176 (Hashed s) := by
+  have hf := h.row.regs.frame
+  have hp := h.row.pc.trans (if_pos rfl)
+  have ho : leafPacketRun.res.obligs u := by
+    simp only [Result.obligs,leafPacketRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    decide
+  have step : Steps keygenImage u 46 46 (sending u) :=
+    symRun_sound leafPacketRun leafPacket_at u hp ho
+  have h₁ : (sending u).getReg .x10 = dst := by
+    simp only [sending,Result.toState,SymState.toState_getReg,leafPacketRun.res,RegFile.get,
+      E.eval,BinOp.eval,hf];rfl
+  have h₂ : (sending u).getReg .x11 = 64 := rfl
+  have h₃ : (sending u).getReg .x12 = src := by
+    simp only [sending,Result.toState,SymState.toState_getReg,leafPacketRun.res,RegFile.get,
+      E.eval,BinOp.eval,hf];rfl
+  have h₅ : (sending u).getReg .x5 = 0 := rfl
+  have hm := packet_store hf
+  have hv : hashArgumentsValid (sending u) = true := by
+    apply hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) <;> decide
+  have hx : hashInput (sending u) = asQuery (HT.leafBlock (pos g j) 3 (ts.map Chain.last)) := by
+    rw [read_block hm _ _ h₁ h₂,packet_value hg hj h] <;> decide
+  have he : fetch keygenImage (sending u) = some (.base .ECALL) := by
+    unfold fetch;rw [show (sending u).pc = 0x1a84 from rfl];rfl
+  refine (SimRun.steps_then step (SimRun.of_hash he h₅ hv hx)).conseq (by decide) ?_
+  rintro v ans cost ⟨fee,⟨rfl,rfl⟩,_,rfl⟩ _
+  have hw := writeHash_getMem_words (sending u) ans
+  rw [h₃] at hw
+  have safe : keep u (writeHash (sending u) ans) := by
+    intro a ha
+    rw [writeHash_getMem_ne,hm,storeBlock]
+    · repeat' rw [if_neg (by intro e;subst a;exact absurd ha (by decide))]
+    all_goals rw [h₃];intro e;subst a;exact absurd ha (by decide)
+  have hr := writeHash_getReg (sending u) ans
+  exact ⟨⟨(writeHash_pc _ _).trans rfl,(hr _).trans h.row.regs.sp,(hr _).trans hf,
+    h.row.stack.move safe,hw.1,hw.2.1,hw.2.2.1,hw.2.2.2⟩,le_rfl⟩
+
+end TopLeaf
+
+
+namespace TopLeaf
+open KWalk
+
+structure Returning (s u : MachineState) (x : Node) : Prop where
+  pc : u.pc = 0x1ac8
+  sp : u.getReg .x2 = KWalk.fp
+  stack : Local s u
+  node : (nodeRegs u).Holds x
+
+theorem merkle_leaf {s u : MachineState} {ans : Answer} (h : Hashed s u ans) :
+    ∃ v, Steps keygenImage u 16 25 v ∧ Returning s v (reduce merkleRadix ans) := by
+  let v := leafReduceRun.res.toState u
+  have ho : leafReduceRun.res.obligs u := by
+    simp only [Result.obligs,leafReduceRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.frame]
+    decide
+  have hv := symRun_sound leafReduceRun leafReduce_at u h.pc ho
+  have hm : v.getReg .x11 = (merkleHigh ans <<< 56) ||| (b ans &&& 0x00ffffffffffffff) := by
+    simp only [v,Result.toState,SymState.toState_getReg,leafReduceRun.res,RegFile.get,E.eval,
+      BinOp.eval,h.frame,show (16776640:Word)+18446744073709551496#64 = 16776520 by rfl,
+      show (16776640:Word)+18446744073709551504#64 = 16776528 by rfl,
+      show (16776640:Word)+18446744073709551512#64 = 16776536 by rfl,
+      h.a1,h.a2,h.a3,show (8#64).toNat % 64 = 8 from rfl,show (56#64).toNat % 64 = 56 from rfl,
+      show 135#64 = (135:Word) from rfl,merge_prefix,mask_mid]
+    rfl
+  have hl : v.getReg .x10 = ans.extractLsb' 0 64 := by
+    simp only [v,Result.toState,SymState.toState_getReg,leafReduceRun.res,RegFile.get,E.eval,h.frame]
+    exact h.a0
+  refine ⟨v,hv,⟨rfl,h.sp,h.stack.move (fun _ _ => rfl),?_,show (0:Word).toNat < 2 by decide⟩⟩
+  change registers (v.getReg .x10) (v.getReg .x11) 0 = _
+  rw [hl,hm,BitVec.or_comm];exact merkle ans
+
+theorem leaf_return {s u : MachineState} {seed : Seed} {g j : ℕ} {co : List ℕ} {xs : List Leaf}
+    {leaf : Leaf} (h : LeafCall s seed g j co xs) (hl : xs.length ≤ 412)
+    (z : Returning s u leaf.node) :
+    ∃ v, Steps keygenImage u 14 14 v ∧ RowDone v seed g j co xs leaf := by
+  let v := leafReturnRun.res.toState u
+  have ho : leafReturnRun.res.obligs u := by
+    simp only [Result.obligs,leafReturnRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,z.sp]
+    decide
+  have hv := symRun_sound leafReturnRun leafReturn_at u z.pc ho
+  have frame : Local s v := z.stack.move (fun _ _ => rfl)
+  have outside : preserveCoeff s v := by
+    intro a ha;exact frame.mem _ (by unfold outsideCoeff at ha;omega)
+  obtain ⟨stable,leaves⟩ := outside.shell h.stable h.leaves hl
+  have sp : v.getReg .x2 = 16776640 := by
+    simp only [v,Result.toState,SymState.toState_getReg,leafReturnRun.res,RegFile.get,E.eval,BinOp.eval,z.sp];rfl
+  have ra : v.getReg .x1 = s.getReg .x1 := by
+    simp only [v,Result.toState,SymState.toState_getReg,leafReturnRun.res,RegFile.get,E.eval,z.sp]
+    exact z.stack.ra
+  have pc : v.pc = 0x126c := by
+    change v.getReg .x1 &&& ~~~1#64 = _
+    rw [ra,h.ret];rfl
+  refine ⟨v,hv,⟨⟨sp,⟨⟨?_,?_,?_,?_⟩,?_,?_⟩,stable,frame.coeff h.coeff,?_,?_⟩,pc,leaves,?_⟩⟩
+  all_goals try simp only [v,Result.toState,SymState.toState_getReg,leafReturnRun.res,RegFile.get,E.eval,z.sp]
+  · exact z.stack.left.trans h.group.left
+  · exact z.stack.base.trans h.group.base
+  · exact z.stack.inv.trans h.group.inv
+  · exact z.stack.limit.trans h.group.limit
+  · exact z.stack.first.trans h.group.start
+  · exact z.stack.stop.trans h.group.stop
+  · exact z.stack.index.trans h.index
+  · exact z.stack.dest.trans h.dest
+  · exact z.node
+
+end TopLeaf
+
+
+namespace TopLeaf
+
+def finalNode (p : Pos) (pair : List Chain × List Chain) : OracleComp HashSpec Leaf := do
+  let ans ← ask (HT.leafBlock p 3 (pair.2.map Chain.last))
+  pure ⟨reduce merkleRadix ans,pair.1 ++ pair.2⟩
+
+theorem program (g j : ℕ) (co : List ℕ) :
+    leafProgram co g j = (Runs co g j >>= finalNode (pos g j)) := by
+  simp only [leafProgram,buildLeafM,Runs,bind_assoc,pure_bind,finalNode,pos,
+    show L 3-3 = 19 from rfl]
+
+theorem build_spec : BuildSpec 263743 := by
+  intro s seed g j co xs hg hj hl h
+  have len : xs.length ≤ 412 := by have := (leaf_ok hg hj).1;omega
+  rw [program]
+  refine (run_chains hg hj h).bind (e:=215) ?_
+  rintro u ⟨as,ts⟩ hc
+  unfold finalNode
+  refine (hash_leaf hg hj hc).bind (e:=39) ?_
+  intro v ans hv
+  obtain ⟨w,hw,cw⟩ := merkle_leaf hv
+  let leaf : Leaf := ⟨reduce merkleRadix ans,as++ts⟩
+  obtain ⟨z,hz,cz⟩ := leaf_return (leaf:=leaf) h len cw
+  exact Within.prefix_steps (hw.trans hz) (Within.ret _ cz) (by decide : 16+14 ≤ 39) le_rfl
+
+end TopLeaf
+
+/-- All 35 groups and 412 leaves, including PRF generation, field
+arithmetic, every walk, the final leaf compression and the stores. -/
+theorem leaves_verified : LeafSpec 115095431 :=
+  leaf_spec coeff_spec TopLeaf.build_spec
+
+theorem keygen_of_search {d : ℕ} (hs : SearchSpec d)
+    (bound : 115095431 + d + 217 < CYCLE_LIMIT) (sk : SecretKey) : Body .keygen sk :=
+  keygen_body leaves_verified hs bound sk
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
