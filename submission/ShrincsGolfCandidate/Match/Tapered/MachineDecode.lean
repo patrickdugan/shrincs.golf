@@ -2282,3 +2282,589 @@ theorem put_keeps {s u : MachineState} {i : ℕ} {x : Word} (hi : i < 166)
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 130000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 2 instructions, 5 ordinary cycles. -/
+def headRemCode : List (BitVec 32) := [
+  0x031ef9b3#32, 0xff22e4e3#32]
+
+shrincs_block headRemRun := symRun {noAlias := true} headRemCode 0x1000#64 2
+
+theorem headRem_at : CodeAt verifyImage 0x1d2c#64 headRemCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def headSelectCode : List (BitVec 32) := [
+  0x00200a13#32, 0x00696463#32]
+
+shrincs_block headSelectRun := symRun {noAlias := true} headSelectCode 0x1000#64 2
+
+theorem headSelect_at : CodeAt verifyImage 0x1d34#64 headSelectCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def headEightCode : List (BitVec 32) := [
+  0x00800a13#32]
+
+shrincs_block headEightRun := symRun {noAlias := true} headEightCode 0x1000#64 1
+
+theorem headEight_at : CodeAt verifyImage 0x1d3c#64 headEightCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def headWriteCode : List (BitVec 32) := [
+  0x012a0a33#32, 0x003a1a93#32, 0x005a1a13#32, 0x415a0a33#32, 0x01448a33#32,
+  0x008a3a83#32, 0x03999b13#32, 0x016aeab3#32, 0x015a3423#32, 0x0079d993#32,
+  0x013a3823#32, 0xfb1ff06f#32]
+
+shrincs_block headWriteRun := symRun {noAlias := true} headWriteCode 0x1000#64 12
+
+theorem headWrite_at : CodeAt verifyImage 0x1d40#64 headWriteCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def headSmallCode : List (BitVec 32) := [
+  0x013fb023#32]
+
+shrincs_block headSmallRun := symRun {noAlias := true} headSmallCode 0x1000#64 1
+
+theorem headSmall_at : CodeAt verifyImage 0x1d18#64 headSmallCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 7 ordinary cycles. -/
+def headNextCode : List (BitVec 32) := [
+  0x031edeb3#32, 0x00190913#32, 0x018f8f93#32, 0xf7e908e3#32]
+
+shrincs_block headNextRun := symRun {noAlias := true} headNextCode 0x1000#64 4
+
+theorem headNext_at : CodeAt verifyImage 0x1d1c#64 headNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def headBias (i : ℕ) : Word := if i < 49 then 2 else 8
+def scaled (x : Word) := (x <<< 5) - (x <<< 3)
+def unshifted (i : ℕ) := FtsVerify.digit (i+8)
+def headRegs : List Reg := [.x19,.x20,.x21,.x22]
+
+theorem head_address {i : ℕ} (hi : i < 166) :
+    65552#64 + scaled (headBias i + BitVec.ofNat 64 i) = headAddr i := by
+  rw [BitVec.toNat_eq,headAddr_nat hi,scaled,BitVec.toNat_add,BitVec.toNat_sub,
+    BitVec.toNat_shiftLeft,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,Nat.shiftLeft_eq,
+    BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  unfold headBias headSlot
+  split
+  · rw [show (2 : Word).toNat = 2 by rfl];omega
+  · rw [show (8 : Word).toNat = 8 by rfl];omega
+
+theorem store_big {s : MachineState} {i : ℕ} (hi : i < 134) (hp : s.pc = 0x1d40)
+    (hs : s.getReg .x9 = 65552#64) (hj : s.getReg .x18 = BitVec.ofNat 64 i)
+    (hb : s.getReg .x20 = headBias i) :
+    ∃ u, Steps verifyImage s 12 12 u ∧ u.pc = 0x1d1c ∧ RegsPreserved headRegs s u ∧
+      ∀ a, u.getMem a = putHead s i (s.getReg .x19) a := by
+  have ha := head_address (i:=i) (by omega)
+  unfold scaled at ha
+  have hu := head_valid (i:=i) (by omega) 8#64 (by decide) (by decide)
+  have hv := head_valid (i:=i) (by omega) 16#64 (by decide) (by decide)
+  have ho : headWriteRun.res.obligs s := by
+    simp only [Result.obligs,headWriteRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      hs,hb,hj,show (5#64).toNat % 64 = 5 by rfl,show (3#64).toNat % 64 = 3 by rfl,ha,hu,hv,and_self]
+  have hh := symRun_reloc headWriteRun rfl headWrite_at s hp ho
+  refine ⟨_,hh,rfl,SymState.regsPreserved rfl _ _,?_⟩
+  intro a
+  simp only [SymState.toState_getMem,headWriteRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+    hs,hb,hj,show (5#64).toNat % 64 = 5 by rfl,show (3#64).toNat % 64 = 3 by rfl,ha,
+    putHead,if_pos hi]
+  rw [BitVec.or_comm (s.getMem (headAddr i + 8#64))];rfl
+
+
+theorem store_small {s : MachineState} {i : ℕ} (hi : i < 166) (hl : 134 ≤ i)
+    (hp : s.pc = 0x1d18) (hs : s.getReg .x31 = unshifted i) :
+    ∃ u, Steps verifyImage s 1 1 u ∧ u.pc = 0x1d1c ∧ RegsPreserved headRegs s u ∧
+      ∀ a, u.getMem a = putHead s i (s.getReg .x19) a := by
+  have hb : s.getReg .x31 = headAddr i := by
+    rw [hs,unshifted,headAddr,headSlot,if_neg (by omega)]
+  have hv : accessValid (headAddr i) 8 = true := by
+    simpa using head_valid hi 0 (by decide) (by decide)
+  have ho : headSmallRun.res.obligs s := by
+    simp only [Result.obligs,headSmallRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hb,
+      show 0#64 = (0 : Word) from rfl,add_zero,hv]
+  have hh := symRun_reloc headSmallRun rfl headSmall_at s hp ho
+  refine ⟨_,hh,rfl,SymState.regsPreserved rfl _ _,?_⟩
+  intro a
+  simp only [SymState.toState_getMem,headSmallRun.res,memEval,Addr.eval,E.eval,hb,
+    show 0#64 = (0 : Word) from rfl,add_zero,putHead,if_neg (not_lt.mpr hl)]
+
+theorem select_bias {s : MachineState} {i : ℕ} (hi : i < 134)
+    (hp : s.pc = 0x1d34) (hj : s.getReg .x18 = BitVec.ofNat 64 i) (hb : s.getReg .x6 = 49) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 3 ∧ u.pc = 0x1d40 ∧ u.getReg .x20 = headBias i ∧
+      RegsPreserved [.x20] s u ∧ u.mem = s.mem := by
+  have hv := symRun_reloc headSelectRun rfl headSelect_at s hp (by trivial)
+  have he : ((s.getReg .x18).ult (s.getReg .x6) = true) ↔ i < 49 := by
+    rw [hj,hb,BitVec.ult_iff_toNat_lt,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];rfl
+  by_cases h : i < 49
+  · refine ⟨_,2,hv,by decide,?_,by rw [headBias,if_pos h];rfl,SymState.regsPreserved rfl _ _,rfl⟩
+    simp only [SymState.toState_pc,headSelectRun.res,E.eval,CmpOp.eval,he,if_pos h]
+    rfl
+  · let t := headSelectRun.res.st.toState s 0x1d3c
+    have ht : Steps verifyImage s 2 2 t := by
+      simp only [headSelectRun.res,E.eval,CmpOp.eval,he,if_neg h] at hv
+      exact hv
+    have hu := symRun_reloc headEightRun rfl headEight_at t rfl (by trivial)
+    have hg : RegsPreserved [.x20] s t := SymState.regsPreserved rfl _ _
+    exact ⟨_,3,ht.trans hu,by decide,rfl,by rw [headBias,if_neg h];rfl,
+      hg.trans (SymState.regsPreserved (clob:=[.x20]) rfl _ _) (fun _ g => g) (fun _ g => g),rfl⟩
+
+
+theorem write_digit {s : MachineState} {i : ℕ} (hi : i < 166)
+    (hp : s.pc = if i < 134 then 0x1d34 else 0x1d18)
+    (hs : s.getReg .x9 = 65552#64) (hj : s.getReg .x18 = BitVec.ofNat 64 i)
+    (hb : s.getReg .x6 = 49) (ha : s.getReg .x31 = unshifted i) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 15 ∧ u.pc = 0x1d1c ∧ RegsPreserved headRegs s u ∧
+      ∀ a, u.getMem a = putHead s i (s.getReg .x19) a := by
+  by_cases h : i < 134
+  · obtain ⟨v,k,hv,hk,pv,bv,gv,mv⟩ := select_bias h (hp.trans (if_pos h)) hj hb
+    obtain ⟨u,hu,pu,gu,mu⟩ := store_big h pv ((gv _ (by decide)).trans hs)
+      ((gv _ (by decide)).trans hj) bv
+    refine ⟨u,_,hv.trans hu,by omega,pu,gv.trans gu (by simp [headRegs]) (fun _ g => g),?_⟩
+    intro a
+    rw [mu,gv .x19 (by decide)];simp only [putHead,MachineState.getMem,mv]
+  · obtain ⟨u,hu,pu,gu,mu⟩ := store_small hi (not_lt.mp h) (hp.trans (if_neg h)) ha
+    exact ⟨u,1,hu,by decide,pu,gu,mu⟩
+
+def groupRest (n i e : ℕ) := headInput n i % 135^(e-i)
+
+theorem group_step (n i e : ℕ) (hi : i < e) :
+    groupRest n i e % 135 = headDigit n i ∧ groupRest n i e / 135 = groupRest n (i+1) e := by
+  have hx : e-i = e-(i+1)+1 := by omega
+  unfold groupRest headDigit headInput
+  rw [hx,pow_succ',Nat.mod_mod_of_dvd _ (dvd_mul_right ..),Nat.mod_mul_right_div_self,
+    Nat.div_div_eq_div_mul,pow_succ]
+  exact ⟨rfl,rfl⟩
+
+structure HeadFixed (s : MachineState) : Prop where
+  first : s.getReg .x9 = 65552#64
+  threshold : s.getReg .x5 = 133
+  split : s.getReg .x6 = 49
+  base : s.getReg .x17 = 135
+
+structure HeadRun (s : MachineState) (n i e : ℕ) : Prop extends HeadFixed s where
+  pc : s.pc = if i = e then 0x1c98 else 0x1d2c
+  index : s.getReg .x18 = BitVec.ofNat 64 i
+  rest : (s.getReg .x29).toNat = groupRest n i e
+  stop : s.getReg .x30 = BitVec.ofNat 64 e
+  ptr : s.getReg .x31 = unshifted i
+
+theorem head_rem {s : MachineState} {n i e : ℕ} (hi : i < e) (he : e ≤ 166)
+    (h : HeadRun s n i e) :
+    ∃ u, Steps verifyImage s 2 5 u ∧ u.pc = (if i < 134 then 0x1d34 else 0x1d18) ∧
+      (u.getReg .x19).toNat = headDigit n i ∧ RegsPreserved [.x19] s u ∧ u.mem = s.mem := by
+  have hh := symRun_reloc headRemRun rfl headRem_at s (h.pc.trans (if_neg hi.ne)) (by trivial)
+  refine ⟨_,hh,?_,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [SymState.toState_pc,headRemRun.res,E.eval,CmpOp.eval,h.threshold,h.index,
+      BitVec.ult_iff_toNat_lt,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (show i < 2^64 by omega),
+      show (133 : Word).toNat = 133 from rfl]
+    split_ifs <;> first | rfl | omega
+  · change (rv64_remu (s.getReg .x29) (s.getReg .x17)).toNat = _
+    rw [h.base,rv64_remu_toNat _ _ (by decide),h.rest]
+    exact (group_step n i e hi).1
+
+
+def innerWrites : List Reg := [.x18,.x19,.x20,.x21,.x22,.x29,.x31]
+
+theorem advance_digit {s v : MachineState} {n i e : ℕ} (hi : i < e) (he : e ≤ 166)
+    (h : HeadRun s n i e) (g : RegsPreserved headRegs s v) (hp : v.pc = 0x1d1c) :
+    ∃ u, Steps verifyImage v 4 7 u ∧ HeadRun u n (i+1) e ∧ RegsPreserved innerWrites v u ∧
+      u.mem = v.mem := by
+  have hh := symRun_reloc headNextRun rfl headNext_at v hp (by trivial)
+  have hj := (g .x18 (by decide)).trans h.index
+  have hs := (g .x30 (by decide)).trans h.stop
+  have hk : v.getReg .x18 + 1#64 = BitVec.ofNat 64 (i+1) := by rw [hj];exact bv_ofNat_add ..
+  have heq : v.getReg .x18 + 1#64 = v.getReg .x30 ↔ i+1=e := by
+    rw [hk,hs,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega),Nat.mod_eq_of_lt (by omega)]
+  have ha := (g .x31 (by decide)).trans h.ptr
+  refine ⟨_,hh,⟨⟨(g _ (by decide)).trans h.first,(g _ (by decide)).trans h.threshold,
+    (g _ (by decide)).trans h.split,(g _ (by decide)).trans h.base⟩,?_,hk,?_,hs,?_⟩,
+    SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [SymState.toState_pc,headNextRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,heq]
+    split <;> rfl
+  · change (rv64_divu (v.getReg .x29) (v.getReg .x17)).toNat = _
+    rw [g _ (by decide),g .x17 (by decide),h.base,rv64_divu_toNat _ _ (by decide),h.rest]
+    exact (group_step n i e hi).2
+  · change v.getReg .x31 + 24#64 = _
+    rw [ha,unshifted,unshifted,FtsVerify.digit,FtsVerify.digit,
+      show 24#64 = BitVec.ofNat 64 24 by rfl,bv_ofNat_add]
+    congr 1
+
+theorem digit_step {s : MachineState} {n i e : ℕ} (hi : i < e) (he : e ≤ 166)
+    (h : HeadRun s n i e) (hd : HeadData s n i) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 21 ∧ c ≤ 27 ∧ HeadRun u n (i+1) e ∧
+      RegsPreserved innerWrites s u ∧ HeadData u n (i+1) ∧ sameHead s u := by
+  have hu : i < 166 := by omega
+  obtain ⟨v,hv,pv,rv,gv,mv⟩ := head_rem hi he h
+  obtain ⟨t,k,ht,hk,pt,gt,mt⟩ := write_digit hu pv ((gv _ (by decide)).trans h.first)
+    ((gv _ (by decide)).trans h.index) ((gv _ (by decide)).trans h.split)
+    ((gv _ (by decide)).trans h.ptr)
+  have gm : RegsPreserved headRegs s t := gv.trans gt (by simp [headRegs]) (fun _ h => h)
+  obtain ⟨u,hstep,cu,gu,mu⟩ := advance_digit hi he h gm pt
+  have hm (a : Word) : u.getMem a = putHead s i (v.getReg .x19) a := by
+    rw [show u.getMem a = t.getMem a from congrFun mu a,mt]
+    simp only [putHead,MachineState.getMem,mv]
+  refine ⟨u,_,_,(hv.trans ht).trans hstep,by omega,by omega,cu,?_,
+    put_progress hu rv hd hm,put_keeps hu hm⟩
+  exact gm.trans gu (by simp [headRegs,innerWrites]) (fun _ h => h)
+
+
+theorem write_group {s : MachineState} {n i e : ℕ} (h : HeadRun s n i e)
+    (hd : HeadData s n i) (hi : i ≤ e) (he : e ≤ 166) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 21*(e-i) ∧ c ≤ 27*(e-i) ∧
+      u.pc = 0x1c98 ∧ RegsPreserved innerWrites s u ∧ HeadData u n e ∧ sameHead s u := by
+  induction hi using Nat.decreasingInduction generalizing s with
+  | self =>
+    exact ⟨s,0,0,.refl _,Nat.zero_le _,Nat.zero_le _,h.pc.trans (if_pos rfl),
+      fun _ _ => rfl,hd,fun _ _ => rfl⟩
+  | of_succ i hi ih =>
+    obtain ⟨v,a,b,hv,ha,hb,cv,gv,dv,mv⟩ := digit_step hi he h hd
+    obtain ⟨u,k,c,hu,hk,hc,pu,gu,du,mu⟩ := ih cv dv
+    exact ⟨_,_,_,hv.trans hu,by omega,by omega,pu,gv.trans gu (fun _ g => g) (fun _ g => g),
+      du,fun a ha => (mu a ha).trans (mv a ha)⟩
+
+/-- 13 instructions, 13 ordinary cycles. -/
+def grpInitCode : List (BitVec 32) := [
+  0x00000e93#32, 0xf3040613#32, 0x0c048693#32, 0x13cc3737#32, 0x7617071b#32,
+  0x000047b7#32, 0x7317879b#32, 0x0a400813#32, 0x08700893#32, 0x08500293#32,
+  0x03100313#32, 0x0a200393#32, 0x0100006f#32]
+
+shrincs_block grpInitRun := symRun {noAlias := true} grpInitCode 0x1000#64 13
+
+theorem grpInit_at : CodeAt verifyImage 0x1c64#64 grpInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def grpBeginCode : List (BitVec 32) := [
+  0x000e8e13#32, 0x00078f13#32, 0x010e8463#32]
+
+shrincs_block grpBeginRun := symRun {noAlias := true} grpBeginCode 0x1000#64 3
+
+theorem grpBegin_at : CodeAt verifyImage 0x1ca4#64 grpBeginCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def grpFullCode : List (BitVec 32) := [
+  0x00070f13#32]
+
+shrincs_block grpFullRun := symRun {noAlias := true} grpFullCode 0x1000#64 1
+
+theorem grpFull_at : CodeAt verifyImage 0x1cb0#64 grpFullCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def grpCursorCode : List (BitVec 32) := [
+  0x00000e93#32, 0x00060f93#32]
+
+shrincs_block grpCursorRun := symRun {noAlias := true} grpCursorCode 0x1000#64 2
+
+theorem grpCursor_at : CodeAt verifyImage 0x1cb4#64 grpCursorCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def grpCountCode : List (BitVec 32) := [
+  0x00200f13#32, 0x010e0463#32]
+
+shrincs_block grpCountRun := symRun {noAlias := true} grpCountCode 0x1000#64 2
+
+theorem grpCount_at : CodeAt verifyImage 0x1cfc#64 grpCountCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def grpFourCode : List (BitVec 32) := [
+  0x00400f13#32]
+
+shrincs_block grpFourRun := symRun {noAlias := true} grpFourCode 0x1000#64 1
+
+theorem grpFour_at : CodeAt verifyImage 0x1d04#64 grpFourCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def grpStartCode : List (BitVec 32) := [
+  0x01cf0f33#32, 0x00068f93#32, 0x000e0913#32, 0x0180006f#32]
+
+shrincs_block grpStartRun := symRun {noAlias := true} grpStartCode 0x1000#64 4
+
+theorem grpStart_at : CodeAt verifyImage 0x1d08#64 grpStartCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def grpEndCode : List (BitVec 32) := [
+  0x004e0e93#32, 0x06068693#32, 0x0c7e7863#32]
+
+shrincs_block grpEndRun := symRun {noAlias := true} grpEndCode 0x1000#64 3
+
+theorem grpEnd_at : CodeAt verifyImage 0x1c98#64 grpEndCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def groupSize (j : ℕ) := if 4*j = 164 then 2 else 4
+def groupPos (j : ℕ) := min (4*j) 166
+def groupDiv (j : ℕ) := BitVec.ofNat 64 (135^groupSize j)
+
+theorem group_bounds {j : ℕ} (hj : j < 42) :
+    groupPos j = 4*j ∧ groupPos (j+1) = 4*j + groupSize j ∧
+    0 < groupSize j ∧ groupSize j ≤ 4 ∧ groupPos (j+1) ≤ 166 := by
+  unfold groupPos groupSize
+  split <;> omega
+
+theorem div_bounds (j : ℕ) :
+    (groupDiv j).toNat = 135^groupSize j ∧ 0 < (groupDiv j).toNat ∧ (groupDiv j).toNat ≤ 2^32 := by
+  unfold groupDiv groupSize
+  split <;> decide
+
+def groupTemps : List Reg := [.x18,.x19,.x20,.x21,.x22,.x29,.x30,.x31]
+structure GroupFixed (s : MachineState) : Prop extends HeadFixed s where
+  mask : s.getReg .x10 = 0xffffffff
+  bottom : s.getReg .x11 = 16319968
+  high : s.getReg .x12 = divPtr 20
+  many : s.getReg .x14 = 332150625
+  few : s.getReg .x15 = 18225
+  last : s.getReg .x16 = 164
+  stop : s.getReg .x7 = 162
+
+structure GroupIndex (s : MachineState) (j : ℕ) : Prop extends GroupFixed s where
+  index : s.getReg .x28 = BitVec.ofNat 64 (4*j)
+  dst : s.getReg .x13 = unshifted (4*j)
+
+structure GroupIn (s : MachineState) (j : ℕ) : Prop extends GroupFixed s where
+  pc : s.pc = if j = 42 then 0x1d70 else 0x1ca4
+  index : s.getReg .x29 = BitVec.ofNat 64 (4*j)
+  dst : s.getReg .x13 = unshifted (4*j)
+
+theorem GroupIndex.keep {s u : MachineState} {j : ℕ} (h : GroupIndex s j)
+    (g : RegsPreserved groupTemps s u) : GroupIndex u j :=
+  ⟨⟨⟨(g _ (by decide)).trans h.first,(g _ (by decide)).trans h.threshold,
+    (g _ (by decide)).trans h.split,(g _ (by decide)).trans h.base⟩,
+    (g _ (by decide)).trans h.mask,(g _ (by decide)).trans h.bottom,(g _ (by decide)).trans h.high,
+    (g _ (by decide)).trans h.many,(g _ (by decide)).trans h.few,(g _ (by decide)).trans h.last,
+    (g _ (by decide)).trans h.stop⟩,(g _ (by decide)).trans h.index,(g _ (by decide)).trans h.dst⟩
+
+theorem group_select {s : MachineState} {j : ℕ} (hj : j < 42) (h : GroupIn s j) :
+    ∃ v k, Steps verifyImage s k k v ∧ k ≤ 4 ∧ GroupIndex v j ∧ v.pc = 0x1cb4 ∧
+      v.getReg .x30 = groupDiv j ∧ v.mem = s.mem ∧ v.getReg .x2 = s.getReg .x2 ∧
+      v.getReg .x8 = s.getReg .x8 := by
+  have hv := symRun_reloc grpBeginRun rfl grpBegin_at s (h.pc.trans (if_neg hj.ne)) (by trivial)
+  have he : s.getReg .x29 = s.getReg .x16 ↔ 4*j=164 := by
+    rw [h.index,h.last,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];rfl
+  by_cases hl : 4*j=164
+  · refine ⟨_,3,hv,by decide,⟨⟨⟨h.first,h.threshold,h.split,h.base⟩,
+      h.mask,h.bottom,h.high,h.many,h.few,h.last,h.stop⟩,h.index,h.dst⟩,?_,?_,rfl,rfl,rfl⟩
+    · simp only [SymState.toState_pc,grpBeginRun.res,E.eval,CmpOp.eval,beq_iff_eq,he,if_pos hl]
+      rfl
+    · rw [groupDiv,groupSize,if_pos hl];exact h.few
+  · let t := grpBeginRun.res.st.toState s 0x1cb0
+    have ht : Steps verifyImage s 3 3 t := by
+      simp only [grpBeginRun.res,E.eval,CmpOp.eval,beq_iff_eq,he,if_neg hl] at hv
+      exact hv
+    have hu := symRun_reloc grpFullRun rfl grpFull_at t rfl (by trivial)
+    refine ⟨_,4,ht.trans hu,by decide,⟨⟨⟨h.first,h.threshold,h.split,h.base⟩,
+      h.mask,h.bottom,h.high,h.many,h.few,h.last,h.stop⟩,h.index,h.dst⟩,rfl,?_,rfl,rfl,rfl⟩
+    rw [groupDiv,groupSize,if_neg hl];exact h.many
+
+set_option exponentiation.threshold 24000 in
+theorem group_divide {s : MachineState} {j : ℕ} {sig : Sig} (hj : j < 42)
+    (h : GroupIndex s j) (hp : s.pc = 0x1cb4) (hd : s.getReg .x30 = groupDiv j)
+    (hx : vectorAt s (headInput sig.toNat (4*j)) 20) :
+    ∃ u, Steps verifyImage s 322 562 u ∧ u.pc = 0x1cfc ∧ GroupIndex u j ∧
+      (u.getReg .x29).toNat = groupRest sig.toNat (4*j) (groupPos (j+1)) ∧
+      vectorAt u (headInput sig.toNat (groupPos (j+1))) 20 ∧ beyond s u 20 ∧
+      u.getReg .x2 = s.getReg .x2 ∧ u.getReg .x8 = s.getReg .x8 := by
+  let t := grpCursorRun.res.st.toState s 0x1cbc
+  have ht : Steps verifyImage s 2 2 t :=
+    symRun_reloc grpCursorRun rfl grpCursor_at s hp (by trivial)
+  obtain ⟨hn,ha,hb⟩ := div_bounds j
+  obtain ⟨u,hu,pu,ru,gu,xu,mu⟩ := run_division (w:=false) (s:=t) (i:=20)
+    (by decide) (by decide) ha hb (head_bound sig (4*j)) rfl h.mask h.bottom hd h.high rfl hx
+  have gs : RegsPreserved groupTemps s u :=
+    (show RegsPreserved groupTemps s t from SymState.regsPreserved rfl _ _).trans gu
+      (fun _ g => g) (by simp [divWrites,groupTemps])
+  refine ⟨u,ht.trans hu,pu,h.keep gs,?_,?_,mu,gs _ (by decide),gs _ (by decide)⟩
+  · change (u.getReg .x29).toNat = _ at ru
+    rw [ru,groupRest,(group_bounds hj).2.1,Nat.add_sub_cancel_left,hn]
+  · rw [(group_bounds hj).2.1,headInput,pow_add,← Nat.div_div_eq_div_mul,← hn]
+    exact xu
+
+
+theorem group_count {s : MachineState} {j : ℕ} (hj : j < 42) (h : GroupIndex s j)
+    (hp : s.pc = 0x1cfc) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 3 ∧ u.pc = 0x1d08 ∧
+      u.getReg .x30 = BitVec.ofNat 64 (groupSize j) ∧ RegsPreserved [.x30] s u ∧
+      u.mem = s.mem := by
+  have hv := symRun_reloc grpCountRun rfl grpCount_at s hp (by trivial)
+  have he : s.getReg .x28 = s.getReg .x16 ↔ 4*j=164 := by
+    rw [h.index,h.last,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];rfl
+  by_cases hl : 4*j=164
+  · refine ⟨_,2,hv,by decide,?_,by rw [groupSize,if_pos hl];rfl,
+      SymState.regsPreserved rfl _ _,rfl⟩
+    simp only [SymState.toState_pc,grpCountRun.res,E.eval,CmpOp.eval,beq_iff_eq,he,if_pos hl]
+    rfl
+  · let t := grpCountRun.res.st.toState s 0x1d04
+    have ht : Steps verifyImage s 2 2 t := by
+      simp only [grpCountRun.res,E.eval,CmpOp.eval,beq_iff_eq,he,if_neg hl] at hv
+      exact hv
+    have hu := symRun_reloc grpFourRun rfl grpFour_at t rfl (by trivial)
+    have hg : RegsPreserved [.x30] s t := SymState.regsPreserved rfl _ _
+    exact ⟨_,3,ht.trans hu,by decide,rfl,by rw [groupSize,if_neg hl];rfl,
+      hg.trans (SymState.regsPreserved (clob:=[.x30]) rfl _ _) (fun _ g => g) (fun _ g => g),rfl⟩
+
+theorem group_start {s : MachineState} {j n : ℕ} (hj : j < 42) (h : GroupIndex s j)
+    (hp : s.pc = 0x1d08) (hk : s.getReg .x30 = BitVec.ofNat 64 (groupSize j))
+    (hr : (s.getReg .x29).toNat = groupRest n (4*j) (groupPos (j+1))) :
+    ∃ u, Steps verifyImage s 4 4 u ∧ HeadRun u n (4*j) (groupPos (j+1)) ∧
+      RegsPreserved groupTemps s u ∧ u.mem = s.mem := by
+  have ht := symRun_reloc grpStartRun rfl grpStart_at s hp (by trivial)
+  obtain ⟨_,he,hpos,_⟩ := group_bounds hj
+  refine ⟨_,ht,⟨⟨h.first,h.threshold,h.split,h.base⟩,?_,h.index,hr,?_,h.dst⟩,
+    SymState.regsPreserved rfl _ _,rfl⟩
+  · rw [if_neg (by omega)];rfl
+  · change s.getReg .x30 + s.getReg .x28 = _
+    rw [hk,h.index,bv_ofNat_add,he,Nat.add_comm]
+
+theorem group_end {s : MachineState} {j : ℕ} (hj : j < 42) (h : GroupIndex s j)
+    (hp : s.pc = 0x1c98) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ GroupIn u (j+1) ∧ u.mem = s.mem ∧
+      u.getReg .x2 = s.getReg .x2 ∧ u.getReg .x8 = s.getReg .x8 := by
+  have ht := symRun_reloc grpEndRun rfl grpEnd_at s hp (by trivial)
+  refine ⟨_,ht,⟨⟨⟨h.first,h.threshold,h.split,h.base⟩,h.mask,h.bottom,h.high,
+    h.many,h.few,h.last,h.stop⟩,?_,?_,?_⟩,rfl,rfl,rfl⟩
+  · simp only [SymState.toState_pc,grpEndRun.res,E.eval,CmpOp.eval,h.stop,h.index]
+    interval_cases j <;> decide
+  · change s.getReg .x28 + 4#64 = _
+    rw [h.index,show 4#64 = BitVec.ofNat 64 4 by rfl,bv_ofNat_add,Nat.mul_succ]
+  · change s.getReg .x13 + 96#64 = _
+    rw [h.dst,unshifted,unshifted,FtsVerify.digit,FtsVerify.digit,
+      show 96#64 = BitVec.ofNat 64 96 by rfl,bv_ofNat_add]
+    congr 1
+
+structure HeadPreserved (s u : MachineState) : Prop where
+  sp : u.getReg .x2 = s.getReg .x2
+  fp : u.getReg .x8 = s.getReg .x8
+  mem : ∀ a, keepHead a → outBuffer 20 a → u.getMem a = s.getMem a
+
+theorem HeadPreserved.trans {s v u : MachineState} (h : HeadPreserved s v) (g : HeadPreserved v u) :
+    HeadPreserved s u :=
+  ⟨g.sp.trans h.sp,g.fp.trans h.fp,fun a ha he => (g.mem a ha he).trans (h.mem a ha he)⟩
+
+theorem HeadPreserved.frame {s u : MachineState} (h : HeadPreserved s u)
+    (hf : UnpackFrame s) : UnpackFrame u := by
+  refine ⟨h.sp.trans hf.sp,h.fp.trans hf.fp,?_,?_,?_⟩
+  · rw [h.mem _ (by unfold keepHead;decide) (by unfold outBuffer;decide),hf.link]
+  · rw [h.mem _ (by unfold keepHead;decide) (by unfold outBuffer;decide),hf.saved]
+  · rw [h.mem _ (by unfold keepHead;decide) (by unfold outBuffer;decide),hf.outer]
+
+structure GroupState (s : MachineState) (sig : Sig) (j : ℕ) : Prop extends GroupIn s j where
+  digits : HeadData s sig.toNat (groupPos j)
+  value : vectorAt s (headInput sig.toNat (groupPos j)) 20
+
+theorem HeadData.after_div {s u : MachineState} {n i : ℕ} (h : HeadData s n i)
+    (hm : beyond s u 20) : HeadData u n i := by
+  intro j hj
+  apply h.copy hj
+  intro a ha
+  apply hm
+  left
+  rw [headAddr_inc hj a ha]
+  unfold headSlot
+  split <;> omega
+
+theorem vectorAt.after_write {s u : MachineState} {n : ℕ} (h : vectorAt s n 20)
+    (hm : sameHead s u) : vectorAt u n 20 := by
+  intro j hj
+  rw [hm _ (by unfold keepHead;rw [limb_nat (by omega)];omega),h _ hj]
+
+theorem group_step_run {s : MachineState} {sig : Sig} {j : ℕ}
+    (hj : j < 42) (h : GroupState s sig j) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 420 ∧ c ≤ 684 ∧
+      GroupState u sig (j+1) ∧ HeadPreserved s u := by
+  obtain ⟨hpos,hend,hsize,hmax,hfinal⟩ := group_bounds hj
+  obtain ⟨v,a,hv,ha,cv,pv,dv,mv,sv,fv⟩ := group_select hj h.toGroupIn
+  have hx : vectorAt v (headInput sig.toNat (4*j)) 20 := by
+    rw [← hpos]
+    intro i hi;exact (congrFun mv _).trans (h.value _ hi)
+  obtain ⟨t,ht,pt,ct,rt,xt,mt,st,ft⟩ := group_divide hj cv pv dv hx
+  obtain ⟨w,b,hw,hb,pw,bw,gw,mw⟩ := group_count hj ct pt
+  have cw := ct.keep (gw.mono (by simp [groupTemps]))
+  obtain ⟨y,hy,cy,gy,my⟩ := group_start hj cw pw bw
+    (by rw [gw _ (by decide),rt])
+  have hm : beyond s y 20 := by
+    intro i hi
+    exact (congrFun my _).trans ((congrFun mw _).trans ((mt i hi).trans (congrFun mv _)))
+  have hd := h.digits.after_div hm
+  rw [hpos] at hd
+  obtain ⟨z,k,c,hz,hk,hc,pz,gz,dz,mz⟩ := write_group cy hd (by omega) hfinal
+  have cz := (cw.keep gy).keep (gz.mono (by simp [groupTemps,innerWrites]))
+  obtain ⟨u,hu,cu,mu,su,fu⟩ := group_end hj cz pz
+  have hzu : sameHead y u := fun i hi => (congrFun mu i).trans (mz i hi)
+  have htu : sameHead t u := fun i hi =>
+    (hzu i hi).trans ((congrFun my _).trans (congrFun mw _))
+  refine ⟨u,_,_,(((((hv.trans ht).trans hw).trans hy).trans hz).trans hu),by omega,by omega,
+    ⟨cu,dz.after_div (fun i _ => congrFun mu i),xt.after_write htu⟩,⟨?_,?_,?_⟩⟩
+  · rw [su,gz _ (by decide),gy _ (by decide),gw _ (by decide),st,sv]
+  · rw [fu,gz _ (by decide),gy _ (by decide),gw _ (by decide),ft,fv]
+  · exact fun a e f => (hzu a e).trans (hm a f)
+
+
+theorem group_loop {s : MachineState} {sig : Sig} (h : GroupState s sig 0)
+    (j : ℕ) (hj : j ≤ 42) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 420*j ∧ c ≤ 684*j ∧
+      GroupState u sig j ∧ HeadPreserved s u := by
+  induction j with
+  | zero => exact ⟨s,0,0,.refl _,le_rfl,le_rfl,h,⟨rfl,rfl,fun _ _ _ => rfl⟩⟩
+  | succ j ih =>
+    obtain ⟨v,a,b,hv,ha,hb,cv,pv⟩ := ih (by omega)
+    obtain ⟨u,k,c,hu,hk,hc,cu,pu⟩ := group_step_run hj cv
+    exact ⟨_,_,_,hv.trans hu,by omega,by omega,cu,pv.trans pu⟩
+
+structure BeforeHeads (s : MachineState) (sig : Sig) : Prop where
+  pc : s.pc = 0x1c64
+  frame : UnpackFrame s
+  first : s.getReg .x9 = 65552#64
+  mask : s.getReg .x10 = 0xffffffff
+  base : s.getReg .x11 = 16319968
+  words : vectorAt s (headInput sig.toNat 0) 20
+  low : ∀ i, i < 134 → lowPair s sig.toNat i
+
+theorem begin_groups {s : MachineState} {sig : Sig} (h : BeforeHeads s sig) :
+    ∃ u, Steps verifyImage s 13 13 u ∧ GroupState u sig 0 ∧ HeadPreserved s u := by
+  have hv := symRun_reloc grpInitRun rfl grpInit_at s h.pc (by trivial)
+  have hd : HeadData s sig.toNat 0 :=
+    fun i _ => ⟨fun hi => False.elim (by omega),fun _ => h.low i⟩
+  refine ⟨_,hv,⟨⟨⟨⟨h.first,rfl,rfl,rfl⟩,h.mask,h.base,?_,rfl,rfl,rfl,rfl⟩,rfl,rfl,?_⟩,
+    hd.after_div (fun _ _ => rfl),h.words⟩,⟨rfl,rfl,fun _ _ _ => rfl⟩⟩
+  · change s.getReg .x8 + 18446744073709551408#64 = _
+    rw [h.frame.fp];rfl
+  · change s.getReg .x9 + 192#64 = _
+    rw [h.first];rfl
+
+/-- Forty-one four-digit divisions and the final two-digit division, then
+the full residual check and return to the verifier. -/
+theorem unpack_heads {s : MachineState} {sig : Sig} (h : BeforeHeads s sig) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 17706 ∧ c ≤ 28794 ∧ u.pc = 0x10dc ∧
+      Frame .verify u ∧ u.getReg .x8 = 16320800 ∧ (u.getReg .x10 ≠ 0 ↔ sig.toNat < layout.size) ∧
+      HeadData u sig.toNat 166 ∧ ∀ a, keepHead a → outBuffer 20 a → u.getMem a = s.getMem a := by
+  obtain ⟨v,hv,cv,pv⟩ := begin_groups h
+  obtain ⟨t,k,c,ht,hk,hc,ct,pt⟩ := group_loop cv 42 le_rfl
+  have hp := pv.trans pt
+  obtain ⟨u,hu,pu,fu,gu,zu,mu⟩ := residual_return (ct.pc.trans (if_pos rfl)) (hp.frame h.frame)
+  have he : cleared t ↔ sig.toNat < layout.size := cleared_wire (sig:=sig) ct.value
+  have hd : HeadData u sig.toNat 166 := ct.digits.after_div (fun a _ => mu a)
+  exact ⟨u,_,_,(hv.trans ht).trans hu,by omega,by omega,pu,fu,gu,zu.trans he,hd,
+    fun a e f => (mu a).trans (hp.mem a e f)⟩
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
