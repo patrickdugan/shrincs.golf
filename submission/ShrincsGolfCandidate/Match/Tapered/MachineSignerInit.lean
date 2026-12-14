@@ -1,5 +1,6 @@
 import ShrincsGolfCandidate.Match.Tapered.MachineSigner
 import ShrincsGolfCandidate.Match.Tapered.MachineHT
+import ShrincsGolfCandidate.Match.Tapered.UnsentBud60Gen
 
 /-!
 # Initialization of the signer
@@ -2462,3 +2463,260 @@ theorem signer {sk : SecretKey} {m : Message} {T A : ℕ}
     Body .sign (sk,m) := sign_body top (initialization sk m) att bound
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Init
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.CycleBudget
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv
+open ShrincsGolfCandidate.S2795.Machine.Base
+open ShrincsGolfCandidate.S2795 (skSeedOf REJ_CAP)
+open Contest ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def used (T A : ℕ) := T + 673138 + 190 + scanLimit A + 42
+def fixed := 673138 + 190 + 258 * 2^CAP_POW + 3014 * (REJ_CAP+1) + 1 + 42
+def available := CYCLE_LIMIT - 1 - fixed
+def allowance (T : ℕ) := (available - T) / (REJ_CAP+1)
+
+theorem numbers :
+    REJ_CAP+1 = 26 ∧ 2^CAP_POW = 67108864 ∧ CYCLE_LIMIT = 68719476736 ∧
+    fixed = 17314838647 ∧ available = 51404638088 := by decide
+
+theorem used_exact (T A : ℕ) :
+    used T A = fixed + T + (REJ_CAP+1)*A := by
+  rw [used,scanLimit_exact,numbers.1,numbers.2.2.2.1]
+  omega
+
+theorem fits_iff (T A : ℕ) :
+    used T A < CYCLE_LIMIT ↔ T + 26*A ≤ 51404638088 := by
+  rw [used_exact,numbers.1,numbers.2.2.2.1,numbers.2.2.1]
+  omega
+
+/-- The first conjunct is necessary. Natural subtraction truncates to zero
+when T alone has exceeded the available budget. -/
+theorem allowance_iff (T A : ℕ) :
+    used T A < CYCLE_LIMIT ↔ T ≤ available ∧ A ≤ allowance T := by
+  rw [fits_iff,allowance,numbers.2.2.2.2,numbers.1]
+  omega
+
+theorem allowance_sharp {T : ℕ} (hT : T ≤ available) :
+    used T (allowance T) < CYCLE_LIMIT ∧
+    CYCLE_LIMIT ≤ used T (allowance T + 1) ∧
+    1 ≤ CYCLE_LIMIT - used T (allowance T) ∧
+    CYCLE_LIMIT - used T (allowance T) ≤ REJ_CAP+1 := by
+  have f := (allowance_iff _ _).mpr ⟨hT,le_rfl⟩
+  have g : ¬used T (allowance T + 1) < CYCLE_LIMIT := by rw [allowance_iff];omega
+  rw [used_exact,numbers.1] at f g
+  rw [used_exact,used_exact,numbers.1]
+  omega
+
+theorem absolute_max :
+    allowance 0 = 1977101464 ∧ used 0 1977101464 + 25 = CYCLE_LIMIT ∧
+      CYCLE_LIMIT + 1 = used 0 1977101465 := by decide
+
+theorem body {sk : SecretKey} {m : Message} {T A : ℕ}
+    (top : TopSpec (Init.TopData sk m) sk m T)
+    (att : ∀ t, AttemptSpec (Init.region (skSeedOf sk) t) (skSeedOf sk) t m A)
+    (hT : T ≤ available) (hA : A ≤ allowance T) :
+    Body .sign (sk,m) :=
+  Init.signer top att ((allowance_iff T A).mpr ⟨hT,hA⟩)
+
+
+/-! Last-trial control flow on the concrete machine. -/
+section
+variable {R : Region} {t : Top} {m : Message} {r : Salt} {left l : ℕ}
+    {a : Tops} {b : Pairs} {s : MachineState} {d : Digest}
+
+theorem last_miss (h : Ready R t m r (2^26-1) left a b s) (hp : s.pc = 0x12d0) :
+    ∃ u, Steps signImage s 4 4 u ∧ Done u none := by
+  obtain ⟨v,hv,pv,cv⟩ := advance h hp (by decide)
+  obtain ⟨u,hu,cu⟩ := fail_steps v pv cv.frame
+  exact ⟨u,hv.trans hu,cu⟩
+
+theorem last_fail (h : Failed R t m r (2^26-1) left a b d s l) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ (if left = 0 then 7 else 34) ∧ Done u none := by
+  cases left with
+  | zero =>
+    obtain ⟨u,hu,cu⟩ := exhausted h
+    exact ⟨u,_,hu,le_rfl,cu⟩
+  | succ j =>
+    obtain ⟨v,k,hv,hk,pv,cv⟩ := restart h (by decide)
+    obtain ⟨u,hu,cu⟩ := fail_steps v pv cv.frame
+    exact ⟨u,_,hv.trans hu,Nat.add_le_add_right hk 1,cu⟩
+
+theorem last_success {x : Sig}
+    (h : AttemptResult R t m r (current 1) left a b d s (.inr x)) :
+    ∃ u, Steps signImage s 4 4 u ∧ Done u (some x) :=
+  accept_steps s h.1 h.2.1 h.2.2.1 x h.2.2.2
+
+end
+
+theorem last_index : (current 1).val = 67108863 := by rfl
+
+theorem retry_drop (A f j : ℕ) :
+    limit A (f+1) (j+1) = 258 + (A+3014) + limit A f j := by
+  unfold limit
+  rw [Nat.mul_succ (A + 3014) (j+1)]
+  omega
+
+theorem no_retries (A f : ℕ) : limit A f 0 = 258*f + (A+3014) + 1 := by
+  simp [limit]
+
+theorem last_covered (A : ℕ) :
+    255 + 4 ≤ limit A 1 0 ∧
+    255 + 2981 + A + 4 ≤ limit A 1 0 ∧
+    255 + 2981 + A + 7 ≤ limit A 1 0 ∧
+    255 + 2981 + A + 34 ≤ limit A 1 0 := by
+  rw [no_retries];omega
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.CycleBudget
+
+/-!
+Compression counts for fixed answer functions give a scale for the
+machine budget. They do not imply a machine simulation with arbitrary
+answers to repeated queries.
+-/
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.CycleBudget
+open ShrincsGolf OracleComp OracleComp.EvalDist
+open ShrincsGolfCandidate.S2795.Scheme (compBlocks compBlocks_bind compBlocks_pure
+  compBlocks_hQuery evalWithAnswerFn_hQuery searchSkipM)
+open ShrincsGolfCandidate.S2769 (fullU)
+open Contest
+set_option Elab.async false
+set_option maxRecDepth 18000
+set_option maxHeartbeats 900000
+set_option backward.isDefEq.respectTransparency false
+
+def layer (l : ℕ) := treeBase l + HB l + mT l + 1
+def attemptBlocks := FTS_BUILD + CR 0 + layer 0 + layer 1 + layer 2 + 154
+
+theorem block_numbers : layer 0 = 1700007 ∧ layer 1 = 2027471 ∧ layer 2 = 2038484 ∧
+    attemptBlocks = 7164177 ∧ 130 * attemptBlocks = 931343010 := by decide
+
+private theorem skip_cost (h : Hash) (inp : ℕ → Query) (one : ∀ i, (inp i).blocks = 1) (target : ℕ) :
+    ∀ fuel start k, compBlocks h
+       (searchSkipM inp (hit 0 target) (HT.validDigits 0) fuel start k) ≤ fuel
+  | 0, _, _ => by rw [searchSkipM,compBlocks_pure]
+  | fuel+1, start, k => by
+    rw [searchSkipM.eq_def]
+    dsimp only
+    rw [compBlocks_bind,compBlocks_hQuery,evalWithAnswerFn_hQuery,one,Nat.add_comm 1]
+    apply Nat.add_le_add_right
+    have next := skip_cost h inp one target fuel (start+1)
+    cases hh : hit 0 target (h (inp start)) with
+    | none => exact next k
+    | some word =>
+      dsimp only
+      split
+      · rw [compBlocks_pure]; exact Nat.zero_le _
+      · cases k with
+        | zero => rw [compBlocks_pure]; exact Nat.zero_le _
+        | succ k => exact next k
+
+theorem counter_cost (h : Hash) (p : Pos) (sib : Node) (roots : Node × Node) :
+    compBlocks h (counterM p sib roots) ≤ CR 0 := skip_cost h (fun i => asQuery (HT.wordBlock p 0 i roots)) (fun _ => rfl) _ _ _ _
+
+private theorem cache_step {h : Hash} {seed : Seed} {p : Pos} {l : ℕ} {s : Contest.Saved}
+    {ds : List ℕ} {above : Node} {x : Option (OpenLayer × List ℕ)}
+    (he : evalWithAnswerFn h (cachedTreeM seed p l s ds above) = x)
+    (hl : l < 3) (hd : DigitsLt l ds) :
+    compBlocks h (cachedTreeM seed p l s ds above) + savedBill p l ≤ layer l ∧
+    ∀ o ys, x = some (o,ys) → DigitsLt (l+1) ys := by
+  refine ⟨Offers.cached_hard h seed p hl s ds hd above,?_⟩
+  intro o ys e
+  apply valid_digits_lt
+  rw [← he, cachedTreeM, evalWithAnswerFn_bind, evalWithAnswerFn_bind] at e
+  generalize eq : evalWithAnswerFn h (fullU ..) = out at e
+  cases out with
+  | none => cases e
+  | some q =>
+    obtain ⟨-,zs,hy,hok⟩ := SearchProof.up_good h _ p l _ q eq
+    dsimp only at e
+    rw [evalWithAnswerFn_bind, evalWithAnswerFn_pure, ask, evalWithAnswerFn_hQuery, hy,
+      Option.getD_some, Option.some.injEq, Prod.mk.injEq] at e
+    exact e.2 ▸ hok
+
+private theorem save_le_layer (p : Pos) {l : ℕ} (hl : l < 3) :
+    savedBill p l ≤ layer l := by
+  refine (saved_bound p l).trans ?_
+  interval_cases l <;> decide
+
+attribute [local irreducible] attemptM saveM ftsSignM cachedTreeM siblingM openTopM counterM encode
+
+theorem attempt_blocks_le (h : Hash) (seed : Seed) (t : Top) (n : Nonce) (d : Digest) :
+    compBlocks h (attemptM seed t n d) ≤ attemptBlocks := by
+  have h0 := save_le_layer d.1 (l := 0) (by decide)
+  have h1 := save_le_layer d.1 (l := 1) (by decide)
+  have h2 := save_le_layer d.1 (l := 2) (by decide)
+  rw [attemptM, compBlocks_bind, saved_cost, compBlocks_bind, sign_compressions,
+    compBlocks_bind,attemptBlocks,FTS_BUILD]
+  have hctr := counter_cost h d.1 (evalWithAnswerFn h (saveM seed d.1 0)).leaf.node
+    (evalWithAnswerFn h (ftsSignM ask d.route seed)).roots
+  generalize hx : evalWithAnswerFn h (counterM ..) = x
+  rcases x with _|⟨ctr,ds⟩
+  · rw [compBlocks_pure];omega
+  have hd := valid_digits_lt (counter_spec h _ _ _ hx).2.1
+  dsimp only
+  rw [compBlocks_bind, saved_cost, compBlocks_bind]
+  generalize ha : evalWithAnswerFn h (cachedTreeM ..) = a
+  obtain ⟨ca,va⟩ := cache_step ha (by decide) hd
+  rcases a with _|⟨a,u⟩
+  · rw [compBlocks_pure];omega
+  dsimp only
+  rw [compBlocks_bind, saved_cost, compBlocks_bind]
+  generalize hb : evalWithAnswerFn h (cachedTreeM ..) = b
+  obtain ⟨cb,vb⟩ := cache_step hb (by decide) (va a u rfl)
+  rcases b with _|⟨b,v⟩
+  · rw [compBlocks_pure];omega
+  dsimp only
+  rw [compBlocks_bind,sibling_top_cost,compBlocks_bind]
+  generalize hc : evalWithAnswerFn h (cachedTreeM ..) = c
+  obtain ⟨cc,-⟩ := cache_step hc (by decide) (vb b v rfl)
+  rcases c with _|⟨c,z⟩
+  · rw [compBlocks_pure];omega
+  dsimp only
+  rw [compBlocks_bind,compBlocks_pure]
+  have ho := openTop_cost h t d.1 z
+  omega
+
+theorem remaining_iff (T ordinary : ℕ) :
+    used T (ordinary + ORACLE_QUERY_RISCV_CYCLES * attemptBlocks) < CYCLE_LIMIT ↔
+      T + 26 * ordinary ≤ 27189719828 := by
+  rw [fits_iff,ORACLE_QUERY_RISCV_CYCLES,block_numbers.2.2.2.2];omega
+
+open ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open ShrincsGolfCandidate.S2795 (skSeedOf REJ_CAP)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+
+/-- One way of supplying the cost part of the remaining machine proof.
+The ideal fixed-function theorem above gives a candidate block budget.
+The machine must still establish it along arbitrary oracle paths. -/
+theorem attempt_of_cost {R : Region} {seed : Seed} {t : Top} {m : Message}
+    {ordinary blocks steps : ℕ} (hs : steps ≤ ordinary + ORACLE_QUERY_RISCV_CYCLES * blocks)
+    (machine : ∀ (r : Salt) (i : Trial) (left : ℕ) (a : Tops) (b : Pairs)
+        (d : Digest) (s : MachineState),
+      left ≤ REJ_CAP → AttemptEntry R t m r i left a b d s →
+      SimRun signImage s (attemptM seed t (trialNonce r i) d) steps
+        (fun u y fee => AttemptResult R t m r i left a b d u y ∧
+          fee.cycles ≤ ORACLE_QUERY_RISCV_CYCLES * fee.blocks + ordinary ∧
+          fee.blocks ≤ blocks)) :
+    AttemptSpec R seed t m (ordinary + ORACLE_QUERY_RISCV_CYCLES * blocks) := by
+  intro r i left a b d s hp he
+  refine (machine r i left a b d s hp he).conseq hs ?_
+  rintro u y fee ⟨hy,hc,hb⟩ -
+  refine ⟨hy,hc.trans ?_⟩
+  rw [Nat.add_comm]
+  exact Nat.add_le_add_left (Nat.mul_le_mul_left _ hb) _
+
+theorem body_of_attempt_cap {sk : SecretKey} {m : Message} {T ordinary : ℕ}
+    (top : TopSpec (Init.TopData sk m) sk m T)
+    (att : ∀ t, AttemptSpec (Init.region (skSeedOf sk) t) (skSeedOf sk) t m
+      (ordinary + ORACLE_QUERY_RISCV_CYCLES * attemptBlocks))
+    (h : T + 26 * ordinary ≤ 27189719828) :
+    Body .sign (sk,m) :=
+  Init.signer top att ((remaining_iff T ordinary).mpr h)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.CycleBudget
