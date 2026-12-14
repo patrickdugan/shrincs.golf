@@ -490,3 +490,425 @@ theorem Ranked.carry {s u : MachineState} {l : ℕ} {x : Answer} (h : Ranked s u
 
 end CarryWord
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace CarryWord
+open Routing Limbs Contest RingWalk FtsVerify Levels
+
+theorem unrank_jump (s : MachineState) (hp : s.pc = 0x1738) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ u.pc = 0x24c8 ∧
+      u.getReg .x1 &&& ~~~1#64 = 0x1740 ∧ RegsPreserved [.x1] s u ∧ u.mem = s.mem := by
+  let v := execInstrBr s (.AUIPC .x1 1)
+  have hf : fetch verifyImage s = some (.base (.AUIPC .x1 1)) := by unfold fetch;rw [hp];rfl
+  have h : Steps verifyImage s 1 1 v := Steps.step hf rfl (.refl _)
+  have pv : v.pc = 0x173c := by change s.pc + 4 = _; rw [hp]; rfl
+  have hv : fetch verifyImage v = some (.base (.JALR .x1 .x1 0xd90)) := by unfold fetch;rw [pv];rfl
+  have h2 : Steps verifyImage v 1 1 (execInstrBr v (.JALR .x1 .x1 0xd90)) :=
+    Steps.step hv rfl (.refl _)
+  refine ⟨_,h.trans h2,?_,?_,?_,rfl⟩
+  · simp only [v,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_eq (by decide : Reg.x1 ≠ .x0),hp]
+    rfl
+  · change (v.pc + 4) &&& ~~~1#64 = _
+    rw [pv]; rfl
+  · intro r hr
+    have ne : r ≠ .x1 := by simpa using hr
+    simp only [v,execInstrBr,MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ (Ne.symm ne)]
+
+structure AtUnrank (s : MachineState) (l r : ℕ) : Prop where
+  pc : s.pc = 0x24c8
+  ret : s.getReg .x1 &&& ~~~1#64 = 0x1740
+  layer : (s.getReg .x10).toNat = l
+  lo : s.getReg .x11 = lo64 r
+  hi : s.getReg .x12 = hi64 r
+
+def Dispatched (s v : MachineState) (z : HTFields) (l : ℕ) : Option Answer → Prop
+  | none => Finished v false
+  | some x => AtUnrank v l (input x % NX l) ∧
+      ∃ u t, Screened s u z l (some x) ∧ Ranked u t l x ∧
+        RegsPreserved [.x1] t v ∧ v.mem = t.mem
+
+/-- Dispatch to the prefix table search, or reject at the 144-bit limit. -/
+theorem to_unrank {s : MachineState} {z : HTFields} {l k : ℕ} {p : Pos} {pair : Node × Node}
+    (h : AtLevel s z l pair) (hl : l < 4) (hk : k < 2^24) (hc : Coordinates s p l)
+    (hr : (s.getMem (nonceRad l)).toNat = R_nonce l) (hc₀ : (s.getMem 70288).toNat = k)
+    (hf : Frame .verify s) (hb : Bounds s l) (ht : Constants s l) :
+    SimRun verifyImage s (screen l <$> ask (HT.wordBlock p l k pair)) 112
+      (fun u result c => Dispatched s u z l result ∧ c.calls = 1 ∧
+        c.blocks = 1 ∧ c.cycles ≤ 256) := by
+  apply (screen_word h hl hk hc hr hc₀ hf hb).then_steps_var (M := 36)
+  rintro u (_|x) fee ⟨hu,h₁,h₂,h₃⟩ _
+  · refine ⟨0,0,u,by decide,.refl _,hu,?_,?_,?_⟩ <;> simp [ExecCost.add,h₁,h₂]
+    omega
+  · obtain ⟨v,n,m,hv,hn,hm,cv⟩ := rank_steps (from_screen hu hl ht) hl
+    obtain ⟨t,htt,pt,rt,gt,mt⟩ := unrank_jump v cv.pc
+    have hh : AtUnrank t l (input x % NX l) := by
+      refine ⟨pt,rt,?_,?_,?_⟩ <;> rw [gt _ (by decide)]
+      · exact cv.layer
+      · exact cv.lo
+      · exact cv.hi
+    refine ⟨_,_,t,?_,hv.trans htt,⟨hh,u,v,hu,cv,gt,mt⟩,?_,?_,?_⟩ <;>
+      simp [ExecCost.add,h₁,h₂] <;> omega
+
+/-- Read the coefficients of the packed integer starting at its constant term. -/
+def unpackCoefficients (base : ℕ) : ℕ → ℕ → List ℕ
+  | 0, _ => []
+  | n + 1, v => v % base :: unpackCoefficients base n (v / base)
+
+theorem coefficient_at (base : ℕ) : ∀ {n j : ℕ} (_hj : j < n) (v : ℕ),
+    (unpackCoefficients base n v).getD j 0 = v / base ^ j % base
+  | n + 1, 0, _, v => by simp [unpackCoefficients]
+  | n + 1, j + 1, hj, v => by
+    simp only [unpackCoefficients, List.getD_cons_succ]
+    rw [coefficient_at base (by omega : j < n), Nat.div_div_eq_div_mul, Nat.pow_succ,
+      Nat.mul_comm base (base ^ j)]
+
+def packedRow (w n V : ℕ) : List ℕ :=
+  unpackCoefficients (2 ^ 160) (V + 1) (((2 ^ (160 * w) - 1) / (2 ^ 160 - 1)) ^ n)
+
+def row (l n : ℕ) : List ℕ :=
+  ((packedRow (w l) n (V l)).scanl Nat.add 0).drop 1
+
+def diff (l n : ℕ) : List ℕ :=
+  (row l n).zipWith Nat.sub (List.replicate (w l) 0 ++ row l n)
+
+/-- Each cumulative row fits 128 bits. Its sliding differences are
+exactly the next coefficients extracted from the specification. -/
+def rowsOK (l : ℕ) : Prop :=
+  row l 0 = List.replicate (V l + 1) 1 ∧
+  coef (w l) (L l) (V l) = NX l ∧
+  ∀ n < L l, diff l n = packedRow (w l) (n+1) (V l) ∧
+    (row l n).all (fun x => decide (x < 2^128)) = true
+
+instance (l : ℕ) : Decidable (rowsOK l) := by unfold rowsOK; infer_instance
+
+set_option maxRecDepth 100000 in
+theorem rows₀ : rowsOK 0 := by decide +kernel
+
+set_option maxRecDepth 100000 in
+theorem rows₁ : rowsOK 1 := by decide +kernel
+
+set_option maxRecDepth 100000 in
+theorem rows₂ : rowsOK 2 := by decide +kernel
+
+theorem rows {l : ℕ} (hl : l < 4) : rowsOK l := by
+  interval_cases l
+  · exact rows₀
+  · exact rows₁
+  · exact rows₂
+  · exact rows₁
+
+theorem unpack_len (b k x : ℕ) : (unpackCoefficients b k x).length = k := by
+  induction k generalizing x <;> simp [unpackCoefficients, *]
+
+theorem packed_len (l n : ℕ) : (packedRow (w l) n (V l)).length = V l + 1 := by
+  rw [packedRow,unpack_len]
+
+theorem row_len (l n : ℕ) : (row l n).length = V l + 1 := by
+  simp [row,packed_len]
+
+def pref (l n i : ℕ) : ℕ :=
+  ((packedRow (w l) n (V l)).scanl Nat.add 0).getD i 0
+
+theorem pref_zero (l n : ℕ) : pref l n 0 = 0 := by simp [pref,List.getD_eq_getElem?_getD]
+
+theorem row_at (l n i : ℕ) : (row l n).getD i 0 = pref l n (i+1) := by
+  simp only [row,pref,List.getD_eq_getElem?_getD,List.getElem?_drop,Nat.add_comm 1]
+
+theorem row_lookup {l i : ℕ} (n : ℕ) (hi : i ≤ V l) :
+    (row l n)[i]? = some (pref l n (i+1)) := by
+  rw [← row_at,List.getD_eq_getElem?_getD,List.getElem?_eq_getElem (by rw [row_len];omega)]
+  rfl
+
+theorem packed_at {l i : ℕ} (n : ℕ) (hi : i ≤ V l) :
+    (packedRow (w l) n (V l)).getD i 0 = coef (w l) n i := by
+  rw [packedRow,coefficient_at _ (by omega),← pow_mul];rfl
+
+theorem pref_step {l i : ℕ} (n : ℕ) (hi : i ≤ V l) :
+    pref l n (i+1) = pref l n i + coef (w l) n i := by
+  rw [← packed_at n hi]
+  unfold pref
+  simp only [List.getD_eq_getElem?_getD,List.getElem?_eq_getElem
+    (by simp only [List.length_scanl,packed_len];omega : i+1 <
+      ((packedRow (w l) n (V l)).scanl Nat.add 0).length),
+    List.getElem?_eq_getElem (by rw [List.length_scanl,packed_len];omega :
+      i < ((packedRow (w l) n (V l)).scanl Nat.add 0).length),
+    List.getElem?_eq_getElem (by rw [packed_len];omega :
+      i < (packedRow (w l) n (V l)).length),Option.getD_some,List.getElem_succ_scanl]
+  rfl
+
+theorem pref_mono {l i j : ℕ} (n : ℕ) (he : i ≤ j) (hj : j ≤ V l + 1) :
+    pref l n i ≤ pref l n j := by
+  induction j with
+  | zero => have : i = 0 := by omega
+            rw [this]
+  | succ j ih =>
+    by_cases h : i = j+1
+    · rw [h]
+    · rw [pref_step _ (by omega)]
+      exact (ih (by omega) (by omega)).trans (Nat.le_add_right ..)
+
+theorem fits {l n i : ℕ} (hl : l < 4) (hn : n < L l) (hi : i ≤ V l) :
+    pref l n (i+1) < 2^128 := by
+  exact of_decide_eq_true (List.all_eq_true.mp ((rows hl).2.2 n hn).2 _
+    (List.mem_of_getElem? (row_lookup n hi)))
+
+theorem advancing {l n : ℕ} (hl : l < 4) (hn : n < L l) :
+    advance (w l) (row l n) = row l (n+1) := by
+  change ((diff l n).scanl Nat.add 0).drop 1 = _
+  rw [((rows hl).2.2 n hn).1];rfl
+
+theorem window {l n t : ℕ} (hl : l < 4) (hn : n < L l) (ht : t ≤ V l) :
+    coef (w l) (n+1) t = pref l n (t+1) - pref l n (t - (w l - 1)) := by
+  have hw : 1 ≤ w l := by interval_cases l <;> decide
+  have he : (List.replicate (w l) 0 ++ row l n)[t]? =
+      some (pref l n (t - (w l - 1))) := by
+    by_cases h : t < w l
+    · rw [List.getElem?_append_left (by simpa),show t - (w l - 1) = 0 by omega,pref_zero]
+      simp [h]
+    · rw [List.getElem?_append_right (by simp;omega),List.length_replicate,
+        show t - (w l - 1) = t - w l + 1 by omega]
+      exact row_lookup n (by omega)
+  rw [← packed_at _ ht,← ((rows hl).2.2 n hn).1,diff,
+    List.getD_eq_getElem?_getD,List.getElem?_zipWith,row_lookup _ ht,he]
+  rfl
+
+theorem origin_rank {l r : ℕ} (hl : l < 4) (hr : r < NX l) :
+    r < coef (w l) (L l) (V l) := by rw [(rows hl).2.1];exact hr
+
+theorem row_of_zero {l : ℕ} (hl : l < 4) {i : ℕ} (hi : i ≤ V l) :
+    pref l 0 (i+1) = 1 := by
+  have h := row_lookup 0 hi
+  rw [(rows hl).1,List.getElem?_replicate,if_pos (by omega)] at h
+  exact (Option.some.inj h).symm
+
+def need (l n t r : ℕ) : ℕ := pref l n (t+1) - r
+
+structure Bracket (l n target left right : ℕ) : Prop where
+  le : left ≤ right
+  left_lt : pref l n left < target
+  right_ge : target ≤ pref l n (right+1)
+
+theorem initial_bracket {l n t r : ℕ} (hl : l < 4) (hn : n < L l)
+    (ht : t ≤ V l) (hr : r < coef (w l) (n+1) t) :
+    Bracket l n (need l n t r) (t - (w l - 1)) t := by
+  rw [window hl hn ht] at hr
+  unfold need
+  exact ⟨by omega,by omega,by omega⟩
+
+theorem select_in_bracket {l n t i target : ℕ} (ht : t ≤ V l)
+    (hb : Bracket l n target i i) :
+    ∀ (k d r : ℕ), d + k ≤ t → d ≤ t-i → t-i ≤ d+k → i ≤ t →
+      r + target = pref l n (t-d+1) →
+      HT.selectDigit (w l) n t k d r = (t-i,pref l n (i+1)-target)
+  | 0,d,r,_,_,_,_,he => by
+    rw [HT.selectDigit,show t-i = d by omega,show i = t-d by omega]
+    simp [← he]
+  | k+1,d,r,hk,hd,hi,hit,he => by
+    have h := pref_step n (show t-d ≤ V l by omega)
+    rw [HT.selectDigit]
+    by_cases hd' : i = t-d
+    · have := hb.left_lt
+      rw [hd'] at this
+      rw [if_pos (by omega),show t-i = d by omega,hd']
+      simp [← he]
+    · have hle := (hb.right_ge).trans (pref_mono n (show i+1 ≤ t-d by omega) (by omega))
+      rw [if_neg (by omega)]
+      apply select_in_bracket ht hb k <;> try omega
+      rw [show t-(d+1)+1 = t-d by omega]
+      omega
+
+theorem digit_spec {l n t r i : ℕ} (hl : l < 4) (hn : n < L l) (ht : t ≤ V l)
+    (hr : r < coef (w l) (n+1) t) (hi : t - (w l - 1) ≤ i) (hit : i ≤ t)
+    (hb : Bracket l n (need l n t r) i i) :
+    let q := pref l n (i+1) - need l n t r
+    HT.unrank (w l) (n+1) t r = (t-i) :: HT.unrank (w l) n i q ∧
+    q < coef (w l) n i ∧ t-i < w l := by
+  have hw : 1 ≤ w l := by interval_cases l <;> decide
+  have h := select_in_bracket ht hb (min (w l - 1) t) 0 r (by omega) (by omega)
+    (by omega) hit (by rw [window hl hn ht] at hr;unfold need;rw [Nat.sub_zero];omega)
+  rw [HT.unrank,h]
+  dsimp only
+  rw [show t - (t-i) = i by omega]
+  have := hb.left_lt
+  have := pref_step n (show i ≤ V l by omega)
+  have := hb.right_ge
+  exact ⟨rfl,by omega,by omega⟩
+
+theorem done_spec {l t r : ℕ} (hl : l < 4) (ht : t ≤ V l) (hr : r < coef (w l) 0 t) :
+    t = 0 ∧ r = 0 := by
+  have h := row_of_zero hl ht
+  rw [pref_step _ ht] at h
+  cases t with
+  | zero => omega
+  | succ t =>
+    rw [row_of_zero hl (by omega)] at h
+    omega
+
+/-- A 128-bit entry at byte offset p in the image. -/
+def AtBytes (xs : List Byte) (p v : ℕ) : Prop :=
+  ∀ j < 16, xs[p+j]? = some (BitVec.ofNat 8 (v >>> (8*j)))
+
+theorem AtBytes.append {xs : List Byte} {p v : ℕ} (h : AtBytes xs p v) (ys : List Byte) :
+    AtBytes (xs ++ ys) p v := by
+  intro j hj
+  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp (h j hj)).choose]
+  exact h j hj
+
+theorem AtBytes.skip {xs : List Byte} {p v : ℕ} (h : AtBytes xs p v) (ys : List Byte) :
+    AtBytes (ys ++ xs) (ys.length + p) v := by
+  intro j hj
+  rw [List.getElem?_append_right (by omega),show ys.length+p+j-ys.length = p+j by omega]
+  exact h j hj
+
+theorem entry {xs : List ℕ} {i v : ℕ} (h : xs[i]? = some v) :
+    AtBytes (xs.flatMap (little 16)) (16*i) v := by
+  induction xs generalizing i with
+  | nil => simp at h
+  | cons a xs ih =>
+    rw [List.flatMap_cons]
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero,Option.some.injEq] at h
+      subst a
+      apply AtBytes.append
+      intro j hj
+      simp [little,hj]
+    | succ i =>
+      rw [Nat.mul_succ, Nat.add_comm,← little_length 16 a]
+      exact (ih h).skip _
+
+theorem prefix_entry {l i : ℕ} (hl : l < 4) (hi : i ≤ V l) :
+    ∀ (k m n : ℕ), n < k → m+k ≤ L l →
+      AtBytes (prefixData (w l) k (row l m)) (n*((V l+1)*16)+16*i)
+        (pref l (m+n) (i+1))
+  | 0,_,_,hn,_ => by omega
+  | k+1,m,0,_,_ => by
+    rw [prefixData,Nat.zero_mul,Nat.zero_add,Nat.add_zero]
+    exact (entry (row_lookup m hi)).append _
+  | k+1,m,n+1,hn,hm => by
+    rw [prefixData,advancing hl (by omega),show m+(n+1) = m+1+n by omega]
+    have h := (prefix_entry hl hi k (m+1) n (by omega) (by omega)).skip
+      ((row l m).flatMap (little 16))
+    rw [flatten_length,row_len] at h
+    rw [Nat.succ_mul,Nat.add_comm (n * _),Nat.add_assoc]
+    exact h
+
+
+def tableOffset : ℕ → ℕ
+  | 0 => 454
+  | 2 => 38486
+  | _ => 20974
+
+def cellIndex (l n i : ℕ) := tableOffset l + 2*(n*(V l+1)+i)
+
+theorem image_entry {l n i : ℕ} (hl : l < 4) (hn : n < L l) (hi : i ≤ V l) :
+    AtBytes verifyData (8 * cellIndex l n i) (pref l n (i+1)) := by
+  have h : AtBytes (wordTable l) (n*((V l+1)*16)+16*i) (pref l n (i+1)) := by
+    rw [wordTable,← (rows hl).1]
+    simpa only [Nat.zero_add] using prefix_entry hl hi (L l) 0 n hn (by omega)
+  have hv (xs : List Byte) (hx : xs.length = 3632) :
+      AtBytes (xs ++ wordTable 0 ++ wordTable 1 ++ wordTable 2)
+        (8 * cellIndex l n i) (pref l n (i+1)) := by
+    unfold cellIndex
+    rw [show 8 * (tableOffset l + 2*(n*(V l+1)+i)) =
+        tableOffset l * 8 + (n*((V l+1)*16)+16*i) by ring]
+    interval_cases l
+    · rw [show tableOffset 0 * 8 = xs.length by rw [hx];decide]
+      exact ((h.skip xs).append _).append _
+    · rw [show tableOffset 1 * 8 = (xs ++ wordTable 0).length by
+        rw [List.length_append,hx,wordTable_length];decide]
+      exact (h.skip _).append _
+    · rw [show tableOffset 2 * 8 = (xs ++ wordTable 0 ++ wordTable 1).length by
+        rw [List.length_append,List.length_append,hx,wordTable_length,wordTable_length];decide]
+      exact h.skip _
+    · rw [show tableOffset 3 * 8 = (xs ++ wordTable 0).length by
+        rw [List.length_append,hx,wordTable_length];decide]
+      rw [show wordTable 1 = wordTable 3 by rfl]
+      exact (h.skip _).append _
+  rw [verifyData]
+  apply hv
+  rw [flatten_length]; decide +kernel
+
+theorem AtBytes.half {xs : List Byte} {p v j : ℕ} (h : AtBytes xs p v) (hj : j ≤ 1) :
+    bytesToWordLE ((xs.drop (p+8*j)).take 8) = BitVec.ofNat 64 (v >>> (64*j)) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have hz := extractByte_bytesToWordLE ((xs.drop (p+8*j)).take 8) (i/8) (by omega)
+  rw [List.getElem?_take_of_lt (by omega),List.getElem?_drop,Nat.add_assoc,h _ (by omega)] at hz
+  have hx := congrArg (fun b : Byte => b.getLsbD (i%8)) hz
+  simp only [extractByte_getLsbD,show i%8 < 8 by omega,decide_true,Bool.true_and,
+    show i/8*8+i%8=i by omega,Option.getD_some,BitVec.getLsbD_ofNat,Nat.testBit_shiftRight,
+    show 8*(8*j+i/8)+i%8=64*j+i by omega] at hx
+  rw [hx,BitVec.getLsbD_ofNat,Nat.testBit_shiftRight,decide_eq_true hi,Bool.true_and]
+
+def rowPtr (l n : ℕ) := cell Caller.verifier.addr (tableOffset l + 2*(n*(V l+1)))
+def location (l n i : ℕ) := cell Caller.verifier.addr (cellIndex l n i)
+
+theorem row_address (l n i : ℕ) :
+    rowPtr l n + (BitVec.ofNat 64 i <<< 4) = location l n i := by
+  have he : BitVec.ofNat 64 i <<< 4 = BitVec.ofNat 64 (16*i) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_shiftLeft,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+      Nat.shiftLeft_eq,show 2^4=16 by rfl,Nat.mul_comm 16 i,Nat.mod_mul_mod]
+  rw [rowPtr,location,cell,cell,he,add_assoc,bv_ofNat_add,cellIndex]
+  congr 2
+  ring
+
+theorem data_room : room Caller.verifier.addr 57050 := by unfold room;decide
+
+theorem inside {l n i : ℕ} (hl : l < 4) (hn : n < L l) (hi : i ≤ V l) :
+    454 ≤ cellIndex l n i ∧ cellIndex l n i + 2 ≤ 57050 := by
+  unfold cellIndex
+  interval_cases l <;> norm_num [L,V,tableOffset] at * <;> omega
+
+theorem loadable {l n i : ℕ} (hl : l < 4) (hn : n < L l) (hi : i ≤ V l) :
+    accessValid (location l n i) 8 = true ∧ accessValid (location l n i + 8#64) 8 = true ∧
+    16324448 ≤ (location l n i).toNat ∧ 16324448 ≤ (location l n i + 8#64).toNat := by
+  have := inside hl hn hi
+  rw [location,cell_next,cell_nat data_room (by omega),cell_nat data_room (by omega),
+    show Caller.verifier.addr.toNat = 16320816 by rfl]
+  exact ⟨cell_valid data_room (by omega),cell_valid data_room (by omega),by omega,by omega⟩
+
+def PrefixRow (s : MachineState) (l n : ℕ) : Prop := ∀ i ≤ V l,
+  s.getMem (location l n i) = lo64 (pref l n (i+1)) ∧
+  s.getMem (location l n i + 8#64) = hi64 (pref l n (i+1))
+
+theorem loaded_row {l n : ℕ} (hl : l < 4) (hn : n < L l) :
+    PrefixRow Caller.verifier.loaded l n := by
+  intro i hi
+  have hin := inside hl hn hi
+  have h := image_entry hl hn hi
+  constructor
+  · apply image_word .verifier (cellIndex l n i) _ _ rfl
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    have hx := h.half (j:=0) (by decide)
+    simp only [Nat.mul_zero,Nat.add_zero,Nat.shiftRight_zero] at hx
+    change bytesToWordLE ((verifyData.drop _).take 8) = _
+    rw [hx,BitVec.toNat_eq,lo_nat,BitVec.toNat_ofNat]
+  · rw [location,cell_next]
+    apply image_word .verifier (cellIndex l n i+1) _ _ rfl
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    have hx := h.half (j:=1) (by decide)
+    change bytesToWordLE ((verifyData.drop _).take 8) = _
+    rw [Nat.mul_add,hx,BitVec.toNat_eq,hi_nat,BitVec.toNat_ofNat,Nat.shiftRight_eq_div_pow,
+      Nat.mul_one]
+
+
+theorem PrefixRow.keep {s u : MachineState} {l n : ℕ} (h : PrefixRow s l n)
+    (hl : l < 4) (hn : n < L l)
+    (hm : ∀ a : Word, 16324448 ≤ a.toNat → u.getMem a = s.getMem a) :
+    PrefixRow u l n := by
+  intro i hi
+  obtain ⟨_,_,h₀,h₁⟩ := loadable hl hn hi
+  rw [hm _ h₀,hm _ h₁]
+  exact h i hi
+
+end CarryWord
+end ShrincsGolfCandidate.Match.Tapered.Native
