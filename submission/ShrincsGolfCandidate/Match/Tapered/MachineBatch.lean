@@ -1,3 +1,4 @@
+import ShrincsGolfCandidate.Match.Tapered.MachineInsert
 import ShrincsGolfCandidate.Match.Tapered.MachineReplay
 
 namespace ShrincsGolfCandidate.Match.Tapered.Native
@@ -955,6 +956,493 @@ theorem tip_list_loop {s : MachineState} {t m k i n : ℕ}
       all_goals intro r e
       all_goals cases r <;> first | decide | simp at e
     · exact hum.trans (listItems_mem hm)
+
+end Batch
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace Batch
+open Init (word rowAddr row_valid row_offset row_nat address_math)
+open Search.Insert
+
+/-- A row is extended at consecutive IDs from idx to stop. Existing chains
+avoid the unallocated interval. Reserve sixteen steps per future local link,
+uniformly over the bucket selected by the oracle. -/
+def Spare (s : MachineState) (lo idx stop fee : ℕ) :=
+  ∀ z, z < 65536 → ∃ is,
+    s.getWord32 (ptr32 984216 z) = BitVec.ofNat 32 (headId is) ∧
+    Links s 6641064 is ∧
+    (∀ i ∈ is, i < idx ∨ stop ≤ i) ∧
+    Seen.totalFee ⟨lo,stop,0,0⟩ is + 16*(stop-idx) ≤ fee
+
+theorem Spare.move {s u : MachineState} {lo idx stop fee l r : ℕ}
+    (h : Spare s lo idx stop fee) (m : Stable s u l r)
+    (h1 : 1246360 ≤ l) (h2 : r ≤ 6641064 ∨ 7281064 ≤ l) :
+    Spare u lo idx stop fee := by
+  intro z hz
+  obtain ⟨is,head,links,rest⟩ := h z hz
+  exact ⟨is,(m.read32 Seen.roomHead hz (by omega)).trans head,
+    m.links Seen.roomNext (by omega) links,rest⟩
+
+theorem Spare.buckets {s : MachineState} {t lo idx stop fee : ℕ}
+    (h : Spare s lo idx stop fee) (le : idx ≤ stop) :
+    Buckets s t lo idx fee := by
+  intro x y
+  obtain ⟨is,hh,hl,hs,hb⟩ := h _ (Seen.hash_lt x t)
+  refine ⟨is,hh,hl,?_⟩
+  have he : Seen.totalFee ⟨lo,idx,x,y⟩ is = Seen.totalFee ⟨lo,stop,0,0⟩ is := by
+    unfold Seen.totalFee
+    congr 1
+    apply List.map_congr_left
+    intro i hi
+    have hv := hs i hi
+    have hc : i < idx ↔ i < stop := by omega
+    simp only [Seen.fee,hc]
+  omega
+
+theorem word_away {s : MachineState} {b n i j : ℕ} (hr : room32 b n)
+    (hi : i < n) (hj : j < n) (hn : j ≠ i) (w : BitVec 32) :
+    (s.setWord32 (ptr32 b i) w).getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) := by
+  have hb := hr.1
+  apply store32_other
+  · rw [ptr32_nat hr hi.le];omega
+  · rw [ptr32_nat hr hj.le];omega
+  · rw [ne_eq,BitVec.toNat_eq,ptr32_nat hr hj.le,ptr32_nat hr hi.le];omega
+
+theorem link_away {s : MachineState} {is : List ℕ} {idx : ℕ}
+    (h : Links s 6641064 is) (hi : idx < 160000) (ho : idx ∉ is) (w : BitVec 32) :
+    Links (s.setWord32 (ptr32 6641064 idx) w) 6641064 is := by
+  induction is with
+  | nil => trivial
+  | cons i is ih =>
+    simp only [List.mem_cons,not_or] at ho
+    rw [Links] at h ⊢
+    exact ⟨h.1,h.2.1,(word_away Seen.roomNext hi h.2.1 (Ne.symm ho.1) w).trans h.2.2.1,
+      ih h.2.2.2 ho.2⟩
+
+theorem write32_range {s : MachineState} {b n i : ℕ}
+    (hr : room32 b n) (hi : i < n) (w : BitVec 32) :
+    Stable s (s.setWord32 (ptr32 b i) w) b (b+4*n) := by
+  intro q hq
+  apply MachineState.getMem_setMem_ne
+  have hb := hr.1
+  rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat hr hi.le]
+  omega
+
+theorem Spare.prepend {s : MachineState} {lo idx stop fee z : ℕ} {ids : List ℕ}
+    (h : Spare s lo idx stop fee) (hl : lo ≤ idx) (hn : 0 < idx)
+    (hi : idx < 160000) (he : idx < stop) (hz : z < 65536)
+    (hd : s.getWord32 (ptr32 984216 z) = BitVec.ofNat 32 (headId ids)) :
+    Spare (Search.prepend s 6641064 984216 idx z (headId ids)) lo (idx+1) stop fee := by
+  let v := s.setWord32 (ptr32 6641064 idx) (BitVec.ofNat 32 (headId ids))
+  have hm : Stable s v 6641064 7281064 := write32_range Seen.roomNext hi _
+  have hw : Stable v (Search.prepend s 6641064 984216 idx z (headId ids)) 984216 1246360 :=
+    write32_range Seen.roomHead hz _
+  intro x hx
+  obtain ⟨is,head,links,free,charge⟩ := h x hx
+  have freshId : idx ∉ is := by intro hv;have := free idx hv;omega
+  have hv : Links v 6641064 is := link_away links hi freshId _
+  have hrest : ∀ i ∈ is, i < idx+1 ∨ stop ≤ i := by
+    intro i hi'
+    have := free i hi'
+    omega
+  by_cases eq : x = z
+  · subst x
+    have hnew : Links v 6641064 (idx :: is) := by
+      rw [Links]
+      exact ⟨hn,hi,(store32_same _ _ _).trans (hd.symm.trans head),hv⟩
+    refine ⟨idx::is,store32_same _ _ _,hw.links Seen.roomNext (by decide) hnew,?_,?_⟩
+    · intro i hi'
+      rcases List.mem_cons.mp hi' with rfl|hi'
+      · omega
+      · exact hrest i hi'
+    · rw [Seen.totalFee,List.map_cons,List.sum_cons,Seen.fee,if_neg (not_lt.mpr hl),if_pos he]
+      unfold Seen.totalFee at charge
+      omega
+  · refine ⟨is,?_,hw.links Seen.roomNext (by decide) hv,hrest,by omega⟩
+    rw [Search.prepend,word_away Seen.roomHead hz hx eq]
+    exact (hm.read32 Seen.roomHead hx (by decide)).trans head
+
+def flaggedState (s : MachineState) (a : Seen.Params) (is : List ℕ) :=
+  let v := checkedState s a
+  Seen.marked v a.hi (is.find? (Seen.twin v a))
+
+theorem flags_range (s : MachineState) {a : Seen.Params} (hi : a.hi < 160000)
+    (is : List ℕ) : Stable s (flaggedState s a is) 1361064 6001064 := by
+  let v := Seen.save s a (s.getReg .x15) (s.getReg .x14)
+  have hv : Stable s v (1361064+24*a.hi) (1361064+24*(a.hi+1)) :=
+    Seen.save_stable (a:=a) hi rfl
+  have hc : Stable v (checkedState s a) 5841064 6001064 := Seen.clear_stable hi rfl
+  have ha : Stable s (checkedState s a) 1361064 6001064 :=
+    fun q hq => (hc q (by omega)).trans (hv q (by omega))
+  change Stable s (Seen.marked (checkedState s a) a.hi
+    (is.find? (Seen.twin (checkedState s a) a))) _ _
+  cases he : is.find? (Seen.twin (checkedState s a) a) with
+  | none => exact ha
+  | some j =>
+    have hj := List.find?_some he
+    have hn : j < a.hi := (of_decide_eq_true (Bool.and_eq_true_iff.mp hj).1).2
+    exact fun q hq =>
+      (Seen.mark_stable _ hi (hn.trans hi) q (by omega)).trans (ha q hq)
+
+structure Installed (s u : MachineState) (t lo idx stop fee : ℕ) : Prop where
+  size : u.getMem (rowAddr t 7) = s.getMem (rowAddr t 7) + 1#64
+  rows : ∀ j, j < 14 → j ≠ 7 → u.getMem (rowAddr t j) = s.getMem (rowAddr t j)
+  spare : Spare u lo (idx+1) stop fee
+
+theorem installed {s u : MachineState} {a : Seen.Params} {t stop fee : ℕ} {is : List ℕ}
+    (h : Spare s a.lo a.hi stop fee)
+    (hl : a.lo ≤ a.hi) (hn : 0 < a.hi) (hi : a.hi < 160000) (he : a.hi < stop)
+    (ht : t < 1024)
+    (hd : s.getWord32 (ptr32 984216 (Seen.hash a.x t)) = BitVec.ofNat 32 (headId is))
+    (hm : u.mem = (Seen.install s a t is).mem) :
+    Installed s u t a.lo a.hi stop fee := by
+  let v := flaggedState s a is
+  let z := Seen.hash a.x t
+  let w := Search.prepend v 6641064 984216 a.hi z (headId is)
+  have hz := Seen.hash_lt a.x t
+  have hf : Stable s v 1361064 6001064 := flags_range _ hi _
+  have hq : Spare w a.lo (a.hi+1) stop fee :=
+    (h.move hf (by decide) (by decide)).prepend hl hn hi he hz
+      ((hf.read32 Seen.roomHead hz (by decide)).trans hd)
+  have hh : u.mem = (w.setMem (rowAddr t 7) (v.getMem (rowAddr t 7)+1#64)).mem := hm
+  have hu : Stable w u 1246360 1361064 := by
+    intro q hq
+    exact (congrFun hh q).trans (MachineState.getMem_setMem_ne (by
+      rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide : 7 < 14)];omega))
+  have hr (j : ℕ) (hj : j < 14) :
+      v.getMem (rowAddr t j) = s.getMem (rowAddr t j) :=
+    hf _ (Or.inl (by rw [row_nat ht hj];omega))
+  refine ⟨?_,?_,hq.move hu (by decide) (by decide)⟩
+  · exact (congrFun hh _).trans (MachineState.getMem_setMem_eq.trans
+      (congrArg (· + 1#64) (hr 7 (by decide))))
+  · intro j hj hne
+    have hn' : rowAddr t j ≠ rowAddr t 7 := by
+      rw [ne_eq,BitVec.toNat_eq,row_nat ht hj,row_nat ht (by decide : 7 < 14)]
+      omega
+    have h1 := write32_range (s:=v) Seen.roomNext hi (BitVec.ofNat 32 (headId is))
+    have h2 : Stable (v.setWord32 (ptr32 6641064 a.hi) (BitVec.ofNat 32 (headId is))) w
+        984216 1246360 := write32_range Seen.roomHead hz _
+    refine (congrFun hh _).trans ((MachineState.getMem_setMem_ne hn').trans ?_)
+    exact (h2 _ (by rw [row_nat ht hj];omega)).trans
+      ((h1 _ (by rw [row_nat ht hj];omega)).trans (hr j hj))
+
+theorem tip_installed {s w : MachineState} {p : Word} {a : Init.Args} {lo n stop fee : ℕ}
+    {x : Node} (h : TipResult s p a lo n w x)
+    (hs : Spare s lo (lo+n) stop fee) (hp : 7281064 ≤ p.toNat)
+    (hn : 0 < lo) (hi : lo+n < 160000) (he : lo+n < stop) (ht : a.t < 1024) :
+    Installed s w a.t lo (lo+n) stop fee ∧ Stable s w 722072 (p.toNat+160) := by
+  obtain ⟨v,hv,_,_,u,hu,hw⟩ := h
+  have mm : Stable s u (p.toNat+8) (p.toNat+160) :=
+    fun q hq => (hu.mem q (by omega)).trans (hv q (by omega))
+  have hs' := hs.move mm (by omega) (by omega)
+  have hr (j : ℕ) (hj : j < 14) :
+      u.getMem (rowAddr a.t j) = s.getMem (rowAddr a.t j) :=
+    mm _ (Or.inl (by rw [row_nat ht hj];omega))
+  refine ⟨?_,fun q hq => (hw.stable q (by omega)).trans (mm q (by omega))⟩
+  obtain ⟨z,is,hlo,hhi,_,hd,_,hm⟩ := hw.effect
+  have hc : Spare u z.lo z.hi stop fee := by rw [hlo,hhi];exact hs'
+  have he' := installed hc (by omega) (by omega) (by omega) (by omega) ht hd hm
+  rw [hlo,hhi] at he'
+  exact ⟨he'.size.trans (congrArg (· + 1#64) (hr 7 (by decide))),
+    fun j hj hn => (he'.rows j hj hn).trans (hr j hj),he'.spare⟩
+
+structure TipInput (s : MachineState) (p : Word) (a : Init.Args) (xs : List Leaf)
+    (lo n fee : ℕ) : Prop where
+  pc : s.pc = 0x2308
+  sp : s.getReg .x2 = cell (cell p 20) 16
+  tree : s.getReg .x10 = word a.t
+  link : Link (s.getReg .x1)
+  insertRoom : room p 20
+  batchRoom : room (cell p 20) 16
+  lower : 8609064 ≤ p.toNat
+  upper : p.toNat + 288 ≤ 16776888
+  ok : a.ok = true
+  pos : Horizontal a
+  tip : Init.tip a = true
+  nonzero : 0 < lo
+  limit : lo+12 ≤ 160000
+  count : n ≤ 12
+  cap : s.getMem (rowAddr a.t 0) = word 12
+  kind : s.getMem (rowAddr a.t 4) = 1
+  base : s.getMem (rowAddr a.t 5) = word lo
+  size : s.getMem (rowAddr a.t 7) = word n
+  height : s.getMem (rowAddr a.t 2) = word a.k
+  index : s.getMem (rowAddr a.t 3) = word a.i
+  level : s.getByte 82048 = 1
+  leaves : LeavesAt s xs
+  deep : s.getMem 16776888 = 312
+  first : s.getMem (rowAddr a.t 10) = 0
+  clean : s.getMem (rowAddr a.t 11) = 0
+  spare : Spare s lo (lo+n) (lo+12) fee
+
+/-- Chronological trace of native installations. This exposes the physical
+updates for the caller's list invariant, including duplicate flags. -/
+inductive Installs (entry : MachineState) (p : Word) (a : Init.Args) (lo n : ℕ) :
+    ℕ → List Node → MachineState → Prop
+  | start {u} : Stable entry u ((cell p 20).toNat+24) ((cell p 20).toNat+128) →
+      Installs entry p a lo n 0 [] u
+  | next {j vs v u w x} : Installs entry p a lo n j vs v → u.mem = v.mem →
+      TipInsert u a.t → TipResult u p a lo (n+j) w x →
+      Installs entry p a lo n (j+1) (vs++[x]) w
+
+structure Loop (s : MachineState) (p : Word) (a : Init.Args) (lo n fee j : ℕ)
+    (vs : List Node) (v : MachineState) : Prop where
+  trace : Installs s p a lo n j vs v
+  sp : v.getReg .x2 = cell p 20
+  mid : v.getReg .x18 = word (lo/2)
+  saved : Saved s v (cell p 20)
+  rest : Stable s v 722072 (p.toNat+288)
+  rows : ∀ k, k < 14 → k ≠ 7 → v.getMem (rowAddr a.t k) = s.getMem (rowAddr a.t k)
+  spare : Spare v lo (lo+(n+j)) (lo+12) fee
+
+theorem begin_tip {s : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {lo n fee : ℕ} (h : TipInput s p a xs lo n fee) :
+    ∃ v, Steps keygenImage s 26 26 v ∧ TipAt v a.t n 12 ∧ Loop s p a lo n fee 0 [] v := by
+  have hl := h.lower
+  have he := cell_nat h.insertRoom le_rfl
+  have ht := Init.Args.tree h.ok
+  obtain ⟨hs,hp,hsp,_,hg,hsv,hm⟩ := push_steps h.pc h.sp h.batchRoom
+  obtain ⟨v,hv,hv'⟩ := setup_steps hp ((hg _ (by decide)).trans h.tree) ht
+  have mv := stable_move hm hv'.mem
+  have hr (k : ℕ) (hk : k < 14) :
+      (pushed s).getMem (rowAddr a.t k) = s.getMem (rowAddr a.t k) :=
+    hm _ (Or.inl (by rw [row_nat ht hk];omega))
+  have hr' (k : ℕ) (hk : k < 14) :
+      v.getMem (rowAddr a.t k) = s.getMem (rowAddr a.t k) :=
+    (congrFun hv'.mem _).trans (hr k hk)
+  refine ⟨v,hs.trans hv,⟨?_,hv'.tree,hv'.row,(hr' 7 (by decide)).trans h.size,
+    (hr' 0 (by decide)).trans h.cap⟩,Installs.start mv,
+    (hv'.regs _ (by decide)).trans hsp,?_,?_,?_,fun k hk _ => hr' k hk,
+    h.spare.move mv (by omega) (by omega)⟩
+  · rw [hv'.pc,hr 4 (by decide),h.kind,if_neg (by decide : (1:Word) ≠ 0#64)]
+  · have := h.limit
+    rw [hv'.midpoint,Batch.mid,hr 5 (by decide),h.base,BitVec.toNat_eq,word,
+      BitVec.toNat_ushiftRight,BitVec.toNat_ofNat,Nat.shiftRight_eq_div_pow,word,
+      BitVec.toNat_ofNat]
+    omega
+  · exact hsv.move h.batchRoom (fun q _ => congrFun hv'.mem q)
+  · exact fun q hq => mv q (by omega)
+
+theorem batch_call {s v u : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {vs : List Node} {lo n fee j : ℕ}
+    (h : TipInput s p a xs lo n fee) (hj : j < 12-n)
+    (hv : TipAt v a.t (n+j) 12) (hi : Loop s p a lo n fee j vs v)
+    (call : TipInsert u a.t) (hg : RegsPreserved [.x1,.x10,.x11,.x12,.x13] v u)
+    (hm : u.mem = v.mem) :
+    Within keygenImage u (tipOracle xs a (n+j)) (fee+285) (fun w x =>
+      TipAt w a.t (n+(j+1)) 12 ∧ Loop s p a lo n fee (j+1) (vs++[x]) w) := by
+  have ht := Init.Args.tree h.ok
+  have hl := h.lower
+  have hu := h.upper
+  have hh := h.limit
+  have he := cell_nat h.insertRoom le_rfl
+  have hsp := (hg .x2 (by decide)).trans hi.sp
+  have rows (k : ℕ) (hk : k < 14) (hne : k ≠ 7) :
+      u.getMem (rowAddr a.t k) = s.getMem (rowAddr a.t k) :=
+    (congrFun hm _).trans (hi.rows k hk hne)
+  have rest := stable_move hi.rest hm
+  have spare : Spare u lo (lo+(n+j)) (lo+12) fee :=
+    hi.spare.move (l:=7281064) (r:=7281064) (fun q _ => congrFun hm q)
+      (by decide) (by decide)
+  have row : RowInfo u a.t lo (n+j) true :=
+    ⟨call.tree,(rows 4 (by decide) (by decide)).trans h.kind,
+      (rows 5 (by decide) (by decide)).trans h.base,(congrFun hm _).trans hv.seen,ht,by omega⟩
+  have hc : Insert.Call u p a.t lo (n+j) true :=
+    ⟨row,call.pc,hsp,h.insertRoom,by omega,Or.inr (Or.inl call.link)⟩
+  have src : Source u p a lo (n+j) fee true :=
+    ⟨hc,by omega,by omega,h.ok,(rows 2 (by decide) (by decide)).trans h.height,
+      (rows 3 (by decide) (by decide)).trans h.index,
+      by rw [MachineState.getByte,rest _ (Or.inl (by decide))];exact h.level,
+      spare.buckets (by omega)⟩
+  have leaves : LeavesAt u xs := by
+    refine ⟨h.leaves.len,?_⟩
+    intro i hi
+    rw [leafWords,rest _ (Or.inl (by rw [leaf_addr hi.le];omega)),
+      rest _ (Or.inl (by rw [leaf_mid hi];omega))]
+    exact h.leaves.data i hi
+  refine (tip_insert src h.pos h.tip leaves ((rest 16776888 (Or.inr hu)).trans h.deep)).weaken le_rfl ?_
+  intro w x hw
+  obtain ⟨eff,st⟩ := tip_installed hw spare (by omega) h.nonzero (by omega) (by omega) ht
+  have ret : Insert.Returned u w p (lo+(n+j)) := by
+    obtain ⟨_,_,_,_,hc⟩ := hw
+    exact hc.result
+  have regs (r : Reg) (hr : r ∈ calleeRegs) : w.getReg r = v.getReg r := by
+    refine (ret.keep _ hr).trans (hg r ?_)
+    cases r <;> first | decide | simp [calleeRegs] at hr
+  have same (k : ℕ) (hk : k < 14) (hne : k ≠ 7) :=
+    (eff.rows k hk hne).trans (rows k hk hne)
+  refine ⟨⟨ret.pc.trans call.link,(regs _ (by decide)).trans hv.tree,
+    (regs _ (by decide)).trans hv.row,?_,(same 0 (by decide) (by decide)).trans h.cap⟩,
+    hi.trace.next hm call hw,ret.sp,(regs _ (by decide)).trans hi.mid,
+    hi.saved.move h.batchRoom ?_,?_,same,eff.spare⟩
+  · rw [eff.size,row.size]
+    exact bv_ofNat_add _ _
+  · intro q hq
+    exact (st q (by omega)).trans (congrFun hm _)
+  · intro q hq
+    exact (st q (by omega)).trans (rest q hq)
+
+/-- Ordered batch queries start at the first unused salt. -/
+theorem for_range {α : Type} (f : ℕ → OracleComp HashSpec α) (n i : ℕ) :
+    S2769.forL f (List.range' i n) = S2795.Scheme.seqM f n i := by
+  induction n generalizing i with
+  | zero => rfl
+  | succ n ih => rw [List.range'_succ,S2769.forL,S2795.Scheme.seqM,ih]
+
+def tipList (vs : List Node) :=
+  (vs, S2769.lone vs ((List.range 12).map fun i => S2769.VT.low (vs.getD i 0) i))
+
+theorem tip_queries (xs : List Leaf) (a : Init.Args) (vs : List Node) :
+    S2769.batchM (ctx xs) (.tip 12) a.k a.i (.tip vs) =
+      (fun ys => tipList (vs++ys)) <$>
+        S2795.Scheme.seqM (tipOracle xs a) (12-vs.length) vs.length := by
+  rw [S2769.batchM,List.range_eq_range',List.drop_range',Nat.mul_one,Nat.zero_add,
+    for_range,map_eq_bind_pure_comp]
+  rfl
+
+theorem item_rest {s : MachineState} {t m k i : ℕ} (ht : t < 1024) (hk : m+k < 86000)
+    (hc : m+cleanCount s t < 86000) : Stable s (listItem s t m k i) 1246360 8609064 := by
+  have hf : Stable s (writeFirst s m k i) 7921064 8265064 := by
+    intro q hq
+    apply MachineState.getMem_setMem_ne
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat firstRoom hk.le]
+    unfold firstBase
+    omega
+  intro q hq
+  unfold listItem
+  split
+  · rw [writeClean,MachineState.setWord32,MachineState.getMem_setMem_ne _,
+      MachineState.getMem_setMem_ne _]
+    · exact hf q (by omega)
+    · rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide : 11 < 14)]
+      omega
+    · rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat cleanRoom hc.le]
+      unfold cleanBase
+      omega
+  · exact hf q (by omega)
+
+theorem list_rest {s : MachineState} {t m k i n : ℕ} (ht : t < 1024)
+    (hk : m+k+n ≤ 86000) (hc : m+cleanCount s t+n ≤ 86000) :
+    Stable s (listItems t m n k i s) 1246360 8609064 := by
+  induction n generalizing s k i with
+  | zero => exact fun _ _ => rfl
+  | succ n ih =>
+    rw [listItems]
+    refine (item_rest ht (by omega) (by omega)).trans (ih (by omega) ?_)
+    rw [listItem_count ht (by omega) (by omega)]
+    split <;> omega
+
+def tipState (s : MachineState) (t lo : ℕ) :=
+  (listItems t (lo/2) 12 0 lo s).setMem (rowAddr t 10) (word 12)
+
+theorem tipState_rest {s : MachineState} {t lo : ℕ} (ht : t < 1024)
+    (hl : lo+12 ≤ 160000) (hc : cleanCount s t = 0) :
+    Stable s (tipState s t lo) 1246360 8609064 := by
+  intro q hq
+  rw [tipState,MachineState.getMem_setMem_ne _]
+  · exact list_rest ht (by omega) (by omega) q hq
+  · rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide : 10 < 14)]
+    omega
+
+structure Filled (s : MachineState) (p : Word) (a : Init.Args) (n lo fee : ℕ)
+    (v : MachineState) (ys : List Node) : Prop where
+  length : ys.length = 12-n
+  pc : v.pc = 0x261c
+  endId : v.getReg .x13 = word 12
+  ready : ∃ u, TipAt u a.t 12 12 ∧ Loop s p a lo n fee (12-n) ys u ∧
+    RegsPreserved [.x10,.x13] u v ∧ v.mem = u.mem
+
+theorem fill_row {s : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {lo n fee : ℕ} (h : TipInput s p a xs lo n fee) :
+    Within keygenImage s (S2795.Scheme.seqM (tipOracle xs a) (12-n) n)
+      (26+((12-n)*(9+(fee+285))+3)) (Filled s p a n lo fee) := by
+  obtain ⟨v,hv,ht,hi⟩ := begin_tip h
+  have he := fill_tip (insert:=tipOracle xs a) (I:=Loop s p a lo n fee) (fee:=fee+285)
+    ht (Init.Args.tree h.ok) (by decide) h.count hi
+    (fun _ _ _ _ hj _ ha hb hc hd he => batch_call h hj ha hb hc hd he)
+  refine Within.prefix_steps hv (he.weaken le_rfl ?_) le_rfl le_rfl
+  rintro u ys ⟨hl,hp,hc,hr⟩
+  exact ⟨hl,hp,hc,hr⟩
+
+def TipDone (s : MachineState) (p : Word) (a : Init.Args) (lo n fee : ℕ)
+    (u : MachineState) (ys : List Node) : Prop :=
+  Returned s u ∧ u.getReg .x10 = 0 ∧
+  ∃ v, Filled s p a n lo fee v ys ∧ u.mem = (tipState v a.t lo).mem
+
+theorem finish_row {s v : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf}
+    {lo n fee : ℕ} {ys : List Node} (h : TipInput s p a xs lo n fee)
+    (hf : Filled s p a n lo fee v ys) :
+    ∃ u k, Steps keygenImage v k k u ∧ k ≤ 261 ∧ TipDone s p a lo n fee u ys := by
+  have ht := Init.Args.tree h.ok
+  have hl := h.lower
+  have he := cell_nat h.insertRoom le_rfl
+  have hi := h.limit
+  obtain ⟨w,hw,hw',hg,hm⟩ := hf.ready
+  have row := (hg .x19 (by decide)).trans hw.row
+  have hmid := (hg .x18 (by decide)).trans hw'.mid
+  have read (k : ℕ) (hk : k < 14) (hn : k ≠ 7) : v.getMem (rowAddr a.t k) = s.getMem (rowAddr a.t k) :=
+    (congrFun hm _).trans (hw'.rows k hk hn)
+  have clean : cleanCount v a.t = 0 := by
+    rw [cleanCount,read 11 (by decide) (by decide),h.clean]
+    rfl
+  obtain ⟨v₁,h₁,hp₁,r₁,g₁,m₁⟩ :=
+    tip_list_start (f:=0) hf.pc ht row hmid hf.endId (by decide) (by decide)
+      ((read 10 (by decide) (by decide)).trans h.first)
+      ((read 5 (by decide) (by decide)).trans h.base)
+  have clean' : cleanCount v₁ a.t = 0 := by
+    rw [cleanCount,MachineState.getMem,m₁]
+    exact clean
+  obtain ⟨v₂,l,h₂,hb,hp₂,r₂,g₂,m₂⟩ := tip_list_loop (n:=12)
+    hp₁ r₁ ht hi (by omega) (by omega)
+  obtain ⟨v₃,h₃,hp₃,hz,g₃,m₃⟩ := tip_list_finish hp₂ ht r₂.row r₂.pos
+  have mt : v₃.mem = (tipState v a.t lo).mem := by
+    have hmem : v₂.mem = (listItems a.t (lo/2) 12 0 lo v).mem :=
+      m₂.trans (listItems_mem m₁)
+    rw [m₃,tipState]
+    simp only [MachineState.setMem,hmem,zero_add]
+  have hsp : v₃.getReg .x2 = cell p 20 :=
+    (g₃ _ (by decide)).trans ((g₂ _ (by decide)).trans ((g₁ _ (by decide)).trans
+      ((hg _ (by decide)).trans hw'.sp)))
+  have sv : Saved s v₃ (cell p 20) := by
+    apply hw'.saved.move h.batchRoom
+    intro q hq
+    exact (congrFun mt q).trans ((tipState_rest ht hi clean q (Or.inr (by omega))).trans
+      (congrFun hm q))
+  obtain ⟨h₄,ret,ha,m₄⟩ := pop_steps hp₃ hsp h.batchRoom sv h.link h.sp
+  exact ⟨_,_,((h₁.trans h₂).trans h₃).trans h₄,by omega,ret,ha.trans hz,v,hf,m₄.trans mt⟩
+
+/-- The full batch leaf from 0x2308 through the shared return, including
+all the remaining salt trials and both list writes. -/
+theorem batch_tip {s : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf}
+    {vs : List Node} {lo fee : ℕ} (h : TipInput s p a xs lo vs.length fee) :
+    Within keygenImage s (S2769.batchM (ctx xs) (.tip 12) a.k a.i (.tip vs))
+      ((12-vs.length)*(fee+294)+290) (fun u z =>
+        ∃ ys, TipDone s p a lo vs.length fee u ys ∧ z = tipList (vs++ys)) := by
+  rw [tip_queries]
+  have hm := (fill_row h).suffix_steps (e:=261) (Q:=TipDone s p a lo vs.length fee)
+    (by
+      intro v ys hv
+      obtain ⟨u,k,hu,hk,hf⟩ := finish_row h hv
+      exact ⟨u,k,k,hu,hk,hk,hf⟩)
+  rw [show 9+(fee+285) = fee+294 by omega] at hm
+  refine (hm.weaken (e:=(12-vs.length)*(fee+294)+290) (Q:=TipDone s p a lo vs.length fee)
+    (by omega) (fun _ _ hz => hz)).map _ ?_
+  intro u ys hu
+  exact ⟨ys,hu,rfl⟩
 
 end Batch
 end Search
