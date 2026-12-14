@@ -2559,6 +2559,7 @@ theorem Args.offer {α : Type} {f : Answer → OracleComp HashSpec α}
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Offer
 
+
 namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
 open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
@@ -2576,7 +2577,7 @@ variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Po
 variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
 
 def fixed (q : Word) :=
-  q.toNat < 362048 ∨ (364528 ≤ q.toNat ∧ q.toNat < 1887312) ∨
+  q.toNat < 339552 ∨ (355424 ≤ q.toNat ∧ q.toNat < 362048) ∨ (364528 ≤ q.toNat ∧ q.toNat < 1887312) ∨
   (11529648 ≤ q.toNat ∧ q.toNat < 12022128) ∨
   (12710128 ≤ q.toNat ∧ q.toNat < 12710200) ∨ 16769472 ≤ q.toNat
 
@@ -2605,7 +2606,7 @@ theorem Stable.counter {y : Option (ℕ × List ℕ)} (h : Counter.Finished s u 
   all_goals intro e;subst q;exact absurd hq (by decide)
 
 theorem Stable.tables (h : Stable s u) (hs : ReadyTables s t a b) : ReadyTables u t a b := by
-  have byte (q : Word) (hq : q.toNat < 362048) : u.getByte q = s.getByte q := by
+  have byte (q : Word) (hq : q.toNat < 339552) : u.getByte q = s.getByte q := by
     unfold MachineState.getByte
     rw [h _ (.inl (by rw [alignToDword_toNat];omega))]
   refine ⟨?_,?_,?_⟩
@@ -2643,7 +2644,7 @@ variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Po
 variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
 
 def callerKept (q : Word) :=
-  q.toNat < 362016 ∨ (364560 ≤ q.toNat ∧ q.toNat < 1887312) ∨
+  q.toNat < 339552 ∨ (355424 ≤ q.toNat ∧ q.toNat < 362016) ∨ (364560 ≤ q.toNat ∧ q.toNat < 1887312) ∨
   (11529648 ≤ q.toNat ∧ q.toNat < 12022128) ∨
   (16769480 ≤ q.toNat ∧ q.toNat < 16769512) ∨ 16769552 ≤ q.toNat
 def CallerMem (s u : MachineState) := ∀ q : Word, callerKept q → u.getMem q = s.getMem q
@@ -2673,7 +2674,7 @@ theorem before_route (h : Digits.RouteEntry v w x d) : CallerMem v w := by
   · unfold Digits.protectedAddr;omega
 
 theorem caller_tables (h : CallerMem s u) (hs : ReadyTables s t a b) : ReadyTables u t a b := by
-  have byte (q : Word) (hq : q.toNat < 362016) : u.getByte q = s.getByte q := by
+  have byte (q : Word) (hq : q.toNat < 339552) : u.getByte q = s.getByte q := by
     unfold MachineState.getByte
     rw [h _ (by unfold callerKept;rw [alignToDword_toNat];omega)]
   refine ⟨?_,?_,?_⟩
@@ -3130,5 +3131,227 @@ theorem first_save (h : AttemptEntry (Init.region seed t) t m r i left a b d s) 
     route_saved c stable sv,?_⟩,(sv.regs _ (by decide)).trans high,(sv.regs _ (by decide)).trans low⟩
   · rw [sv.pc,link];rfl
   · rw [data.lowSeed,data.highSeed];exact KeyRoot.seed_value seed
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+
+variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
+variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
+variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
+open RingBuild (attemptRingState digitAt)
+
+def ringDst : Word := sp+232#64
+structure RingFields (s : MachineState) (f : Signed) : Prop where
+  other : NodeAt s (digitAt 0) f.other
+  privateCut : NodeAt s (digitAt 1) f.proof.privateCut
+  edge : ∀ l < 49, NodeAt s (digitAt (l+2)) (f.proof.edge l)
+
+theorem RingFields.keep (h : RingFields s f)
+    (hm : ∀ q : Word, 1887488 ≤ q.toNat → q.toNat < 1888712 → u.getMem q = s.getMem q) :
+    RingFields u f := by
+  have hold (i : ℕ) (hi : i < 51) (n : Node) (hn : NodeAt s (digitAt i) n) :
+      NodeAt u (digitAt i) n := by
+    have m (b : ℕ) (hb : b < 3) : u.getMem (digitAt i+BitVec.ofNat 64 (8*b)) =
+        s.getMem (digitAt i+BitVec.ofNat 64 (8*b)) := by
+      have := RingBuild.digit_nat hi hb
+      apply hm <;> omega
+    have m0 : u.getMem (digitAt i) = s.getMem (digitAt i) := by
+      simpa only [Nat.mul_zero,show BitVec.ofNat 64 0 = (0:Word) by rfl,add_zero] using m 0 (by decide)
+    have m1 : u.getMem (digitAt i+8#64) = s.getMem (digitAt i+8#64) := m 1 (by decide)
+    have m2 : u.getMem (digitAt i+16#64) = s.getMem (digitAt i+16#64) := m 2 (by decide)
+    rw [NodeAt,m0,m1,m2]
+    exact hn
+  exact ⟨hold _ (by decide) _ h.other,hold _ (by decide) _ h.privateCut,
+    fun l hl => hold _ (by omega) _ (h.edge l hl)⟩
+
+theorem ring_mem (h : RingBuild.Returned (attemptRingState u) v sp ringDst f) (q : Word)
+    (hn : q.toNat < 1887488 ∨ 1888712 ≤ q.toNat)
+    (hr : q.toNat < 12712416 ∨ 12853424 ≤ q.toNat)
+    (hu : q.toNat < 16768592 ∨ 16769368 ≤ q.toNat) :
+    v.getMem q = u.getMem q := by
+  apply h.mem q _ hn hr
+  · change q.toNat < 16769320 ∨ 16769368 ≤ q.toNat;omega
+  · change q.toNat < 16768592 ∨ 16769088 ≤ q.toNat;omega
+
+theorem ring_stable (h : RingBuild.Returned (attemptRingState u) v sp ringDst f) :
+    Stable u v ∧ slots u v := by
+  constructor
+  · intro q hq
+    unfold fixed at hq
+    apply ring_mem h <;> omega
+  · intro q hl hh
+    apply ring_mem h <;> omega
+
+structure AfterRing (s v : MachineState) (o : Contest.Saved) (p : Pos) (f : Signed) : Prop where
+  setup : Counter.Entry v p o.leaf.node f.roots
+  stable : Stable s v
+  stack : Pushed s v
+  fields : RingFields v f
+  memory : ∃ u, LowerSave.Returned (start s) u 0 sp o ∧
+    ∀ q : Word, 362656 ≤ q.toNat → q.toNat < 364480 → v.getMem q = u.getMem q
+
+theorem after_ring (c : State s seed t m r i left a b d) (h : FirstSave s u seed d o)
+    (pc : v.pc = 0x1e98) (post : RingBuild.Returned (attemptRingState u) v sp ringDst f) :
+    AfterRing s v o d.1 f := by
+  obtain ⟨st,sl⟩ := ring_stable post
+  have fr := h.stable.trans st
+  have data := fr.data (show Init.Data seed t s from c.core.mem)
+  have path := fr.path c.path
+  have hold (q : Word) (hl : 362656 ≤ q.toNat) (hh : q.toNat < 364480) :
+      v.getMem q = u.getMem q := by apply ring_mem post <;> omega
+  refine ⟨⟨pc,post.stack,?_,?_,?_,path.trees 0 (by decide),path.leaves 0 (by decide),?_,
+    post.fst,post.snd,data.pre.high,data.books⟩,fr,h.stack.keep sl,
+    ⟨post.other,post.privateCut,post.edge⟩,⟨u,h.result,hold⟩⟩
+  · exact (post.regs _ (by decide)).trans h.ring.frame
+  · exact (post.regs _ (by decide)).trans h.high
+  · exact (post.regs _ (by decide)).trans h.low
+  · rw [hold _ (by decide) (by decide),hold _ (by decide) (by decide)]
+    exact h.result.sibling
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
+variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
+variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
+open RingBuild (attemptRingState digitAt)
+
+theorem untouched {y : Option (ℕ × List ℕ)} (h : Counter.Finished v w y) (q : Word)
+    (hq : (362656 ≤ q.toNat ∧ q.toNat < 364480) ∨ (1887488 ≤ q.toNat ∧ q.toNat < 1888712) ∨
+      (16769368 ≤ q.toNat ∧ q.toNat < 16769472)) :
+    w.getMem q = v.getMem q := by
+  apply h.1
+  refine ⟨⟨⟨by omega,by omega,by omega⟩,?_,?_⟩,by omega,?_,?_⟩
+  all_goals intro e;subst q;exact absurd hq (by decide)
+
+theorem no_hit (entry : AttemptEntry (Init.region seed t) t m r i left a b d s)
+    (h : AfterRing s v o d.1 f) (hw : Counter.Finished v w none) :
+    Within signImage w (pure (Sum.inl 0 : ℕ ⊕ Sig)) 18
+      (AttemptResult (Init.region seed t) t m r i left a b d) := by
+  have hs := symRun_sound noCounterRun noCounter_at w hw.2.2.2 (by trivial)
+  have ex : Exit s (noCounterRun.res.toState w) 0 :=
+    ⟨rfl,hw.2.1,rfl,h.stack.keep (fun q hl hh => untouched hw q (.inr (.inr ⟨hl,hh⟩))),
+      fun q hq => (h.stable.trans (Stable.counter hw)) q hq⟩
+  obtain ⟨leave,post⟩ := failure entry ex (by decide)
+  exact Within.prefix_steps (hs.trans leave) (Within.ret (P:=AttemptResult (Init.region seed t) t m r i left a b d) (.inl 0) post) (e:=18) le_rfl le_rfl
+
+structure FirstHit (s w : MachineState) (p : Pos) (o : Contest.Saved) (f : Signed) (j : ℕ)
+    (ds : List ℕ) : Prop where
+  pc : w.pc = 0x211c
+  stack : w.getReg .x2 = sp
+  frame : w.getReg .x8 = 16769472
+  bound : j < CR 0
+  count : w.getMem 12711792 = BitVec.ofNat 64 j
+  digits : LowerLeaf.Digits w 0 ds
+  stable : Stable s w
+  saved : Pushed s w
+  fields : RingFields w f
+  memory : ∃ u, LowerSave.Returned (start s) u 0 sp o ∧
+    ∀ q : Word, 362656 ≤ q.toNat → q.toNat < 364480 → w.getMem q = u.getMem q
+
+theorem first_hit (h : AfterRing s v o p f) (hw : Counter.Finished v w (some (j,ds))) :
+    FirstHit s w p o f j ds := by
+  obtain ⟨pc,hb,hc,hd⟩ := hw.2.2.2
+  obtain ⟨u,hu,mem⟩ := h.memory
+  exact ⟨pc,hw.2.1,hw.2.2.1,hb,hc,hd,h.stable.trans (.counter hw),
+    h.stack.keep (fun q hl hh => untouched hw q (.inr (.inr ⟨hl,hh⟩))),
+    h.fields.keep (fun q hl hh => untouched hw q (.inr (.inl ⟨hl,hh⟩))),
+    u,hu,fun q hl hh => (untouched hw q (.inl ⟨hl,hh⟩)).trans (mem q hl hh)⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
+variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
+variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
+open RingBuild (attemptRingState digitAt)
+
+def lowerM (seed : Seed) (t : Top) (p : Pos) (n : Nonce) (s0 : Contest.Saved) (f : Signed)
+    (ctr : ℕ) (ds : List ℕ) : OracleComp HashSpec (ℕ ⊕ Sig) := do
+    let s1 ← saveM seed p 1
+    match ← cachedTreeM seed p 0 s0 ds s1.leaf.node with
+    | none => pure (.inl 1)
+    | some (a,u) =>
+      let s2 ← saveM seed p 2
+      match ← cachedTreeM seed p 1 s1 u s2.leaf.node with
+      | none => pure (.inl 2)
+      | some (b,v) =>
+        let s3 ← siblingM seed t p 3
+        match ← cachedTreeM seed p 2 s2 v s3 with
+        | none => pure (.inl 3)
+        | some (c,z) =>
+          let o ← openTopM t p z
+          let hd : Header := (n.1,n.2,low (2^24) ctr)
+          pure (.inr (encode (hd,packFts f,packHT p a b c o)))
+
+def LowerSpec (seed : Seed) (t : Top) (m : Answer) (A : ℕ) :=
+  ∀ {s w : MachineState} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs} {d : Digest}
+    {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ},
+    left ≤ ShrincsGolfCandidate.S2795.REJ_CAP → AttemptEntry (Init.region seed t) t m r i left a b d s →
+    FirstHit s w d.1 o f j ds →
+    Within signImage w (lowerM seed t d.1 (trialNonce r i) o f j ds) A
+      (AttemptResult (Init.region seed t) t m r i left a b d)
+
+theorem attempt_of_lower {A : ℕ} (hl : 18 ≤ A) (lower : LowerSpec seed t m A) :
+    AttemptSpec (Init.region seed t) seed t m (287867299+A) := by
+  intro r i left a b d s cap entry
+  let P := AttemptResult (Init.region seed t) t m r i left a b d
+  let k (o : Contest.Saved) (f : Signed) : Option (ℕ × List ℕ) → OracleComp HashSpec (ℕ ⊕ Sig) :=
+    fun y => match y with
+    | none => pure (.inl 0)
+    | some (ctr,ds) => lowerM seed t d.1 (trialNonce r i) o f ctr ds
+  change Within signImage s (saveM seed d.1 0 >>= fun o =>
+    ftsSignM ask d.route seed >>= fun f => counterM d.1 o.leaf.node f.roots >>= k o f)
+    (287867299+A) P
+  have c := state entry
+  have eq : 287867299+A = 524422+(3+RingBuild.buildRingCycles+(149267221+A)) := by
+    rw [RingBuild.build_ring_cycles];omega
+  rw [eq]
+  refine Within.bind (first_save entry) ?_
+  intro u o ho
+  refine Within.bind (RingBuild.attempt_ring ho.ring) ?_
+  rintro v f ⟨pc,ret⟩
+  have hr := after_ring c ho pc ret
+  refine Within.bind (Counter.run_counter hr.setup) ?_
+  intro w y hw
+  cases y with
+  | none => exact (no_hit entry hr hw).weaken hl (fun _ _ z => z)
+  | some y =>
+    obtain ⟨j,ds⟩ := y
+    exact lower cap entry (first_hit hr hw)
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
