@@ -1079,3 +1079,544 @@ end KWalk
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def kwTestCode : List (BitVec 32) := [
+  0x1ae6fc63#32]
+
+shrincs_block kwTestRun := symRun {noAlias := true} kwTestCode 0x1c48#64 1
+
+theorem kwTest_at : CodeAt keygenImage 0x1c48#64 kwTestCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def kwEnterCode : List (BitVec 32) := [
+  0x00161513#32, 0x40d60633#32, 0x00c50533#32, 0xff050393#32, 0x03e69e13#32,
+  0x00a00e93#32, 0x01200f13#32, 0x08700f93#32, 0x00100493#32, 0x03e49493#32,
+  0x1340006f#32]
+
+shrincs_block kwEnterRun := symRun {noAlias := true} kwEnterCode 0x1c4c#64 11
+
+theorem kwEnter_at : CodeAt keygenImage 0x1c4c#64 kwEnterCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 6 ordinary cycles. -/
+def kwPairCode : List (BitVec 32) := [
+  0x03d3f2b3#32, 0x00129293#32, 0x025f6663#32]
+
+shrincs_block kwPairRun := symRun {noAlias := true} kwPairCode 0x1da8#64 3
+
+theorem kwPair_at : CodeAt keygenImage 0x1da8#64 kwPairCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def kwFirstCode : List (BitVec 32) := [
+  0x00329513#32, 0x00529593#32, 0x40a585b3#32, 0x00b78533#32, 0x00053603#32,
+  0x00853583#32, 0x01053503#32, 0x00128293#32, 0xea5f72e3#32]
+
+shrincs_block kwFirstRun := symRun {noAlias := true} kwFirstCode 0x1db4#64 9
+
+theorem kwFirst_at : CodeAt keygenImage 0x1db4#64 kwFirstCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def kwSecondCode : List (BitVec 32) := [
+  0x00329913#32, 0x00529293#32, 0x412282b3#32, 0x005782b3#32, 0x0002b983#32,
+  0x0082b903#32, 0x0102b283#32]
+
+shrincs_block kwSecondRun := symRun {noAlias := true} kwSecondCode 0x1c78#64 7
+
+theorem kwSecond_at : CodeAt keygenImage 0x1c78#64 kwSecondCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def kwPadJumpCode : List (BitVec 32) := [
+  0x0180006f#32]
+
+shrincs_block kwPadJumpRun := symRun {noAlias := true} kwPadJumpCode 0x1dd8#64 1
+
+theorem kwPadJump_at : CodeAt keygenImage 0x1dd8#64 kwPadJumpCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def kwPadCode : List (BitVec 32) := [
+  0x00000293#32, 0x00000913#32, 0x00000993#32, 0xe99ff06f#32]
+
+shrincs_block kwPadRun := symRun {noAlias := true} kwPadCode 0x1df0#64 4
+
+theorem kwPad_at : CodeAt keygenImage 0x1df0#64 kwPadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 41 instructions, 41 ordinary cycles. -/
+def kwSendCode : List (BitVec 32) := [
+  0x006e6a33#32, 0x0026da93#32, 0x00083b03#32, 0x00883b83#32, 0x01083c03#32,
+  0xef443823#32, 0x028b1a13#32, 0x015a6a33#32, 0xef443c23#32, 0x018b5a13#32,
+  0x028b9a93#32, 0x014aea33#32, 0xf1443023#32, 0x018bda13#32, 0x028c1c13#32,
+  0x014c6a33#32, 0x02961a93#32, 0x015a6a33#32, 0xf1443423#32, 0x01765613#32,
+  0x02959a13#32, 0x00ca6633#32, 0xf0c43823#32, 0x0175d593#32, 0x02951513#32,
+  0x00b56533#32, 0x02a99593#32, 0x00a5e533#32, 0xf0a43c23#32, 0x0169d513#32,
+  0x02a91593#32, 0x00a5e533#32, 0xf2a43023#32, 0x01695513#32, 0x02a29293#32,
+  0x00a2e533#32, 0xf2a43423#32, 0xef040513#32, 0x04000593#32, 0xf3040613#32,
+  0x00000293#32]
+
+shrincs_block kwSendRun := symRun {noAlias := true} kwSendCode 0x1c94#64 41
+
+theorem kwSend_at : CodeAt keygenImage 0x1c94#64 kwSendCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 27 instructions, 33 ordinary cycles. -/
+def kwReadCode : List (BitVec 32) := [
+  0xf4043503#32, 0xf3043583#32, 0xf3843603#32, 0xf4843283#32, 0x03f57533#32,
+  0x00751513#32, 0x03965913#32, 0x01256533#32, 0x0012d913#32, 0x01250533#32,
+  0x03f29293#32, 0x43f2d293#32, 0x0442f293#32, 0x00550533#32, 0x03f57533#32,
+  0x00761613#32, 0x00765613#32, 0x03951293#32, 0x00c2e633#32, 0x00755513#32,
+  0x00b83023#32, 0x00c83423#32, 0x00a83823#32, 0x00168693#32, 0xfff38393#32,
+  0x009e0e33#32, 0x04d70e63#32]
+
+shrincs_block kwReadRun := symRun {noAlias := true} kwReadCode 0x1d3c#64 27
+
+theorem kwRead_at : CodeAt keygenImage 0x1d3c#64 kwReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace KWalk
+
+def EndTable (s : MachineState) (es : List Node) :=
+  es.length = 19 ∧ ∀ i, i < 19 → NodeAt s (endAddr fp i) (es.getD i 0)
+
+theorem ep_addr {i : ℕ} (hi : i < 22) : (endAddr fp i).toNat = 16775920+24*i := by
+  rw [endAddr,BitVec.toNat_add,show fp.toNat = 16775920 by rfl,BitVec.toNat_ofNat];omega
+theorem ep_mid {i : ℕ} (hi : i < 22) : (endAddr fp i+8#64).toNat = 16775928+24*i := by
+  rw [BitVec.toNat_add,ep_addr hi,show (8#64).toNat = 8 by rfl];omega
+theorem ep_high {i : ℕ} (hi : i < 22) : (endAddr fp i+16#64).toNat = 16775936+24*i := by
+  rw [BitVec.toNat_add,ep_addr hi,show (16#64).toNat = 16 by rfl];omega
+
+theorem ep_valid {i : ℕ} (hi : i < 22) : accessible (endAddr fp i) := by
+  refine ⟨?_,?_,?_⟩
+  · apply accessValid_of_nat <;> rw [ep_addr hi] <;> (try unfold MEMORY_BYTES) <;> omega
+  · apply accessValid_of_nat <;> rw [ep_mid hi] <;> (try unfold MEMORY_BYTES) <;> omega
+  · apply accessValid_of_nat <;> rw [ep_high hi] <;> (try unfold MEMORY_BYTES) <;> omega
+
+theorem away {a : Word} (ha : a.toNat < 16776448) : untouched a src ∧ untouched a dst := by
+  have ne (p : Word) (hp : 16776448 ≤ p.toNat) : a ≠ p :=
+    fun e => by rw [e] at ha;omega
+  exact ⟨⟨ne _ (by decide),ne _ (by decide),ne _ (by decide)⟩,
+    ne _ (by decide),ne _ (by decide),ne _ (by decide)⟩
+
+theorem Keep.table {s u : MachineState} {es : List Node} (h : Keep s u) (he : EndTable s es) :
+    EndTable u es := by
+  refine ⟨he.1,?_⟩
+  intro i hi
+  have eq (a : Word) (ha : 16775920 ≤ a.toNat ∧ a.toNat < 16776448) :=
+    h a (Or.inr ha.1) (away ha.2).1
+  rw [NodeAt,eq _ (by rw [ep_addr (by omega)];omega),eq _ (by rw [ep_mid (by omega)];omega),
+    eq _ (by rw [ep_high (by omega)];omega)]
+  exact he.2 i hi
+
+structure FoldRegs (s : MachineState) (p : Pos) (j i last : ℕ) : Prop where
+  head : (s.getReg .x6).toNat = Fast.headerWord p 3 j 0
+  ctr : (s.getReg .x13).toNat = i
+  stop : (s.getReg .x14).toNat = last
+  index : (s.getReg .x7).toNat = countAt 3 j i
+  shift : s.getReg .x28 = s.getReg .x13 <<< 62
+  modulus : s.getReg .x29 = 10#64
+  limit : s.getReg .x30 = 18#64
+  radix : s.getReg .x31 = 135#64
+  inc : s.getReg .x9 = 1#64 <<< 62
+  table : s.getReg .x15 = fp
+  ptr : s.getReg .x16 = src
+
+structure Fold (s u : MachineState) (p : Pos) (j i last : ℕ) (x : Node) : Prop extends Active s u where
+  pc : u.pc = 0x1da8
+  ctl : FoldRegs u p j i last
+  input : NodeAt u src x
+  mem : Keep s u
+
+theorem fold_index {a b : Word} {j i : ℕ} (hc : a.toNat = j) (hd : b.toNat = i)
+    (hj : 19 ≤ j) (hb : j < 22) (hi : i < 42) :
+    ((a <<< 1) + (a-b) + 18446744073709551600#64).toNat = countAt 3 j i := by
+  rw [BitVec.toNat_add,BitVec.toNat_add,BitVec.toNat_sub,BitVec.toNat_shiftLeft,
+    Nat.shiftLeft_eq,hc,hd,show (18446744073709551600#64).toNat = 2^64-16 from rfl,
+    countAt,show L 3 = 22 by rfl,show w 3 = 43 by rfl]
+  omega
+
+theorem enter_fold {s u : MachineState} {p : Pos} {j i last : ℕ} {x : Node}
+    (h : Begin s u p j i last x) (hj : 19 ≤ j) (hb : j < 22) (hi : i < last) (hn : last ≤ 42) :
+    ∃ t, Steps keygenImage u 12 12 t ∧ Fold s t p j i last x := by
+  let v := kwTestRun.res.toState u
+  have hv := symRun_sound kwTestRun kwTest_at u (h.pc.trans (if_neg (not_lt_of_ge hj))) (by trivial)
+  have pv : v.pc = 0x1c4c := by
+    simp only [v,Result.toState,SymState.toState_pc,kwTestRun.res,E.eval,CmpOp.eval,
+      Bool.not_eq_true',← Bool.not_eq_true,BitVec.ult_iff_toNat_lt,h.ctr,h.stop,hi];rfl
+  let t := kwEnterRun.res.toState v
+  have ht := symRun_sound kwEnterRun kwEnter_at v pv (by trivial)
+  have hc : (v.getReg .x12).toNat = j := h.chain
+  have hd : (v.getReg .x13).toNat = i := h.ctr
+  have ix : (t.getReg .x7).toNat = countAt 3 j i := by
+    simp only [t,Result.toState,SymState.toState_getReg,kwEnterRun.res,RegFile.get,E.eval,BinOp.eval]
+    exact fold_index hc hd hj hb (hi.trans_le hn)
+  refine ⟨t,hv.trans ht,⟨⟨⟨h.sp,?_,h.saved⟩,h.frame,h.dest⟩,rfl,
+    ⟨h.header,h.ctr,h.stop,ix,rfl,rfl,rfl,rfl,rfl,h.table,h.ptr⟩,h.input,fun a ha _ => h.mem a ha⟩⟩
+  intro r hr;refine Eq.trans ?_ (h.regs _ hr)
+  cases r <;> simp [liveRegs] at hr <;> rfl
+
+end KWalk
+
+namespace KWalk
+
+theorem select_row {s : MachineState} {p : Pos} {j i last : ℕ}
+    (hp : s.pc = 0x1da8) (h : FoldRegs s p j i last) :
+    ∃ u, Steps keygenImage s 3 6 u ∧ u.pc = 0x1db4 ∧ (u.getReg .x5).toNat = rowAt 3 j i ∧
+      RegsPreserved [.x5] s u ∧ u.mem = s.mem := by
+  have ht : rowAt 3 j i < 19 := by
+    rw [rowAt,show fM 3 = 10 by rfl];omega
+  have hv : (rv64_remu (s.getReg .x7) (s.getReg .x29) <<< 1).toNat = rowAt 3 j i := by
+    rw [BitVec.toNat_shiftLeft,rv64_remu_toNat _ _ (by rw [h.modulus];decide),h.index,h.modulus,
+      show (10#64).toNat = 10 by rfl,Nat.shiftLeft_eq,rowAt,show fM 3 = 10 by rfl]
+    omega
+  have he : ¬ 18 < rowAt 3 j i := by omega
+  refine ⟨_,symRun_sound kwPairRun kwPair_at s hp (by trivial),?_,hv,SymState.regsPreserved rfl _ _,rfl⟩
+  simp only [Result.toState,SymState.toState_pc,kwPairRun.res,E.eval,BinOp.eval,CmpOp.eval,
+    show (1#64).toNat % 64 = 1 by rfl,BitVec.ult_iff_toNat_lt,hv,h.limit,
+    show (18#64).toNat = 18 by rfl,if_neg he]
+  rfl
+
+theorem first {s : MachineState} {d : ℕ} {x : Node}
+    (hp : s.pc = 0x1db4) (ha : s.getReg .x15 = fp) (hd : (s.getReg .x5).toNat = d)
+    (hb : s.getReg .x30 = 18#64) (hr : d < 19) (hx : NodeAt s (endAddr fp d) x) :
+    ∃ u, Steps keygenImage s 9 9 u ∧ u.pc = (if d+1 < 19 then 0x1c78 else 0x1dd8) ∧
+      (u.getReg .x5).toNat = d+1 ∧ (firstEnd u).Holds x ∧
+      RegsPreserved [.x5,.x10,.x11,.x12] s u ∧ u.mem = s.mem := by
+  have he := end_offset hd (by omega)
+  have hv := ep_valid (show d<22 by omega)
+  have ho : kwFirstRun.res.obligs s := by
+    simp only [Result.obligs,kwFirstRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,ha,
+      show 0#64 = (0:Word) by rfl,add_zero]
+    exact ⟨hv.2.2,hv.2.1,hv.1⟩
+  have hi : (s.getReg .x5 + 1#64).toNat = d+1 := by
+    rw [BitVec.toNat_add,hd,show (1#64).toNat = 1 by rfl];omega
+  refine ⟨_,symRun_sound kwFirstRun kwFirst_at s hp ho,?_,hi,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [Result.toState,SymState.toState_pc,kwFirstRun.res,E.eval,BinOp.eval,CmpOp.eval,
+      Bool.not_eq_true',← Bool.not_eq_true,BitVec.ult_iff_toNat_lt,hi,hb,show (18#64).toNat = 18 by rfl,
+      show ¬ 18 < d+1 ↔ d+1 < 19 by omega]
+    split <;> rfl
+  · simp only [firstEnd,Result.toState,SymState.toState_getReg,kwFirstRun.res,RegFile.get,E.eval,BinOp.eval,
+      show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,ha]
+    exact hx
+
+theorem second {s : MachineState} {d : ℕ} {x : Node}
+    (hp : s.pc = 0x1c78) (ha : s.getReg .x15 = fp) (hd : (s.getReg .x5).toNat = d)
+    (hn : d < 19) (hx : NodeAt s (endAddr fp d) x) :
+    ∃ u, Steps keygenImage s 7 7 u ∧ u.pc = 0x1c94 ∧ (secondEnd u).Holds x ∧
+      RegsPreserved pairRegs s u ∧ u.mem = s.mem := by
+  have he := end_offset hd (by omega)
+  have hv := ep_valid (show d<22 by omega)
+  have ho : kwSecondRun.res.obligs s := by
+    simp only [Result.obligs,kwSecondRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,ha,
+      show 0#64 = (0:Word) by rfl,add_zero]
+    exact ⟨hv.2.2,hv.2.1,hv.1⟩
+  refine ⟨_,symRun_sound kwSecondRun kwSecond_at s hp ho,rfl,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  simp only [secondEnd,Result.toState,SymState.toState_getReg,kwSecondRun.res,RegFile.get,E.eval,BinOp.eval,
+    show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,ha]
+  exact hx
+
+theorem pad {s : MachineState} (hp : s.pc = 0x1dd8) :
+    ∃ u, Steps keygenImage s 5 5 u ∧ u.pc = 0x1c94 ∧ (secondEnd u).Holds 0 ∧
+      RegsPreserved pairRegs s u ∧ u.mem = s.mem := by
+  have hv := symRun_sound kwPadJumpRun kwPadJump_at s hp (by trivial)
+  let v := kwPadJumpRun.res.toState s
+  have hu := symRun_sound kwPadRun kwPad_at v rfl (by trivial)
+  refine ⟨_,hv.trans hu,rfl,?_,?_,rfl⟩
+  · change (FtsVerify.Triple.mk 0 0 0).Holds 0
+    exact ⟨by decide +kernel,by decide⟩
+  · intro r hr;cases r <;> simp [pairRegs] at hr <;> rfl
+
+
+def message (u : MachineState) :=
+  foldWords (u.getReg .x28 ||| u.getReg .x6) (u.getReg .x13 >>> 2)
+    (loadNode u (u.getReg .x16)) (firstEnd u) (secondEnd u)
+
+theorem query {s u : MachineState} {j i last : ℕ} {p : Pos} {x : Node} {es : List Node}
+    (h : Fold s u p j i last x) (hj : 19 ≤ j) (hb : j < 22) (hi : i < 42) (he : EndTable s es) :
+    ∃ t k, Steps keygenImage u k (k+3) t ∧ k ≤ 19 ∧ t.pc = 0x1c94 ∧
+      S2795.Wire.packWords 8 (message t) = HT.step p 3 j i es x ∧
+      RegsPreserved loadRegs u t ∧ t.mem = u.mem := by
+  have table := h.mem.table he
+  let d := rowAt 3 j i
+  have hr : d < 19 := by unfold d;rw [rowAt,show fM 3 = 10 by rfl];omega
+  obtain ⟨v,hv,pv,iv,gv,mv⟩ := select_row h.pc h.ctl
+  have tv : EndTable v es := by
+    refine ⟨he.1,?_⟩
+    intro m hm;unfold NodeAt MachineState.getMem;rw [mv];exact table.2 _ hm
+  obtain ⟨w,hw,pw,iw,xw,gw,mw⟩ := first pv ((gv _ (by decide)).trans h.ctl.table)
+    iv ((gv _ (by decide)).trans h.ctl.limit) hr (tv.2 _ hr)
+  obtain ⟨t,m,ht,bt,pt,yt,gt,mt⟩ : ∃ t m, Steps keygenImage w m m t ∧ m ≤ 7 ∧
+      t.pc = 0x1c94 ∧ (secondEnd t).Holds (es.getD (d+1) 0) ∧
+      RegsPreserved pairRegs w t ∧ t.mem = w.mem := by
+    split at pw
+    · rename_i hy
+      have hy' : NodeAt w (endAddr fp (d+1)) (es.getD (d+1) 0) := by
+        unfold NodeAt MachineState.getMem;rw [mw];exact tv.2 _ hy
+      obtain ⟨t,ht,ct⟩ := second pw ((gw _ (by decide)).trans ((gv _ (by decide)).trans h.ctl.table))
+        iw hy hy'
+      exact ⟨t,7,ht,le_rfl,ct⟩
+    · rename_i hy
+      rw [List.getD_eq_getElem?_getD,List.getElem?_eq_none (by rw [he.1];exact not_lt.mp hy)]
+      obtain ⟨t,ht,ct⟩ := pad pw
+      exact ⟨t,5,ht,by decide,ct⟩
+  have gt' : RegsPreserved loadRegs u t := by
+    intro r hreg
+    refine (gt r ?_).trans ((gw r ?_).trans (gv r ?_))
+    all_goals cases r <;> simp [loadRegs] at hreg <;> decide
+  have mt' := mt.trans (mw.trans mv)
+  have xf : (firstEnd t).Holds (es.getD d 0) := by
+    rw [firstEnd,gt _ (by decide),gt _ (by decide),gt _ (by decide)];exact xw
+  have xx : (loadNode t (t.getReg .x16)).Holds x := by
+    rw [gt' _ (by decide),h.ctl.ptr]
+    change NodeAt t src x
+    unfold NodeAt MachineState.getMem;rw [mt'];exact h.input
+  have ctr : (t.getReg .x13).toNat = i := by rw [gt' _ (by decide),h.ctl.ctr]
+  have head : (t.getReg .x6).toNat = Fast.headerWord p 3 j 0 := by rw [gt' _ (by decide),h.ctl.head]
+  have stage : t.getReg .x28 = t.getReg .x13 <<< 62 := by
+    rw [gt' _ (by decide),gt' _ (by decide),h.ctl.shift]
+  have hd : (t.getReg .x13 >>> 2).toNat = i/4 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,ctr]
+  have hrun := (hv.trans hw).trans ht
+  rw [show 6+9+m = 3+9+m+3 by omega] at hrun
+  refine ⟨_,_,hrun,by omega,pt,?_,gt',mt'⟩
+  simp only [HT.step,if_neg (not_lt_of_ge (show L 3-3 ≤ j from hj))]
+  apply fold_block xx xf yt (by rw [hd];omega)
+  rw [stage,BitVec.or_comm,with_stage (by decide) (by omega) head ctr,BitVec.toNat_ofNat,
+    hd,Fast.header_split _ _ _ _ (by decide) (by omega)]
+  simp [Fast.headerWord]
+
+end KWalk
+
+namespace KWalk
+
+def sent (s : MachineState) := kwSendRun.res.toState s
+
+theorem packet {s : MachineState} (hf : s.getReg .x8 = fp) (a : Word) :
+    (sent s).getMem a = storeBlock s (back fp 272) (message s) a := by
+  rw [sent,Result.toState,SymState.toState_getMem]
+  simp only [kwSendRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf,
+    show 0#64 = (0 : Word) from rfl]
+  unfold storeBlock
+  rw [back_plus fp 272 56 (by decide) (by decide)]
+  rw [back_plus fp 272 48 (by decide) (by decide)]
+  rw [back_plus fp 272 40 (by decide) (by decide)]
+  rw [back_plus fp 272 32 (by decide) (by decide)]
+  rw [back_plus fp 272 24 (by decide) (by decide)]
+  rw [back_plus fp 272 16 (by decide) (by decide)]
+  rw [back_plus fp 272 8 (by decide) (by decide)]
+  rw [back_plus fp 272 0 (by decide) (by decide)]
+  rfl
+
+structure Reply (s v : MachineState) (ans : Answer) : Prop where
+  pc : v.pc = 0x1d3c
+  reply : FoldReply v fp ans
+  regs : RegsPreserved sendRegs s v
+  mem : scratchOnly fp s v
+
+theorem send {s : MachineState} {q : Block} (hp : s.pc = 0x1c94) (hf : s.getReg .x8 = fp)
+    (ha : s.getReg .x16 = src) (hq : S2795.Wire.packWords 8 (message s) = q) :
+    Within keygenImage s (ask q) 171 (Reply s) := by
+  have ho : kwSendRun.res.obligs s := by
+    simp only [Result.obligs,kwSendRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf,ha]
+    decide
+  have hs : Steps keygenImage s 41 41 (sent s) := symRun_sound kwSendRun kwSend_at s hp ho
+  have hg : RegsPreserved sendRegs s (sent s) := SymState.regsPreserved rfl s _
+  have h₁ : (sent s).getReg .x10 = back fp 272 := by
+    simp only [sent,Result.toState,SymState.toState_getReg,kwSendRun.res,RegFile.get,E.eval,BinOp.eval,hf];rfl
+  have h₂ : (sent s).getReg .x11 = 64 := rfl
+  have h₃ : (sent s).getReg .x12 = back fp 208 := by
+    simp only [sent,Result.toState,SymState.toState_getReg,kwSendRun.res,RegFile.get,E.eval,BinOp.eval,hf];rfl
+  have h₅ : (sent s).getReg .x5 = 0 := rfl
+  have hm := packet hf
+  have hv : hashArgumentsValid (sent s) = true := by
+    apply hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) <;> decide
+  have hx : hashInput (sent s) = asQuery q := by
+    rw [read_block hm _ _ h₁ h₂,hq] <;> decide
+  have he : fetch keygenImage (sent s) = some (.base .ECALL) := by
+    unfold fetch;rw [show (sent s).pc = 0x1d38 from rfl];rfl
+  refine (SimRun.steps_then hs (SimRun.of_hash he h₅ hv hx)).conseq (by decide) ?_
+  rintro v ans cost ⟨fee,⟨rfl,rfl⟩,_,rfl⟩ _
+  have hw := writeHash_getMem_words (sent s) ans
+  rw [h₃,back_plus fp 208 8 (by decide) (by decide),back_plus fp 208 16 (by decide) (by decide),
+    back_plus fp 208 24 (by decide) (by decide)] at hw
+  exact ⟨⟨(writeHash_pc _ _).trans rfl,⟨hw.1,hw.2.1,hw.2.2.1,hw.2.2.2⟩,
+    fun r h => (writeHash_getReg _ _ _).trans (hg r h),sent_safe stack h₃ hm ans⟩,le_rfl⟩
+
+def advanced (s : MachineState) := kwReadRun.res.toState s
+
+theorem read_mem {s : MachineState} {ans : Answer}
+    (hf : s.getReg .x8 = fp) (hm : s.getReg .x31 = 135#64) (hr : FoldReply s fp ans)
+    (a : Word) :
+    (advanced s).getMem a = storeNode s (s.getReg .x16) (chainNode ans) a := by
+  rw [advanced,Result.toState,SymState.toState_getMem]
+  simp only [kwReadRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf,hm,
+    show fp+18446744073709551408#64 = back fp 208 by rfl,
+    show fp+18446744073709551416#64 = back fp 200 by rfl,
+    show fp+18446744073709551424#64 = back fp 192 by rfl,
+    show fp+18446744073709551432#64 = back fp 184 by rfl,
+    hr.first,hr.second,hr.third,hr.fourth,
+    show (63#64).toNat % 64 = 63 from rfl,parity,show (7#64).toNat % 64 = 7 from rfl,mask_low,
+    show 0#64 = (0 : Word) from rfl,add_zero]
+  rw [add_right_comm _ (d ans >>> ((1#64).toNat % 64))]
+  rfl
+
+end KWalk
+
+namespace KWalk
+
+def readChanged : List Reg := [.x5,.x10,.x11,.x12,.x13,.x7,.x18,.x28]
+def changed := Reg.x13 :: Reg.x7 :: Reg.x28 :: beforeRead
+
+theorem read_step {s : MachineState} {i last : ℕ} (hp : s.pc = 0x1d3c)
+    (hf : s.getReg .x8 = fp) (ha : s.getReg .x16 = src)
+    (hi : (s.getReg .x13).toNat = i) (hl : (s.getReg .x14).toNat = last) (hb : i < last) :
+    Steps keygenImage s 27 33 (advanced s) ∧ RegsPreserved readChanged s (advanced s) ∧
+    (advanced s).pc = (if i+1 = last then 0x1e00 else 0x1da8) ∧
+    ((advanced s).getReg .x13).toNat = i+1 ∧
+    (advanced s).getReg .x7 = s.getReg .x7 + 18446744073709551615#64 ∧
+    (advanced s).getReg .x28 = s.getReg .x28 + s.getReg .x9 := by
+  have ho : kwReadRun.res.obligs s := by
+    simp only [Result.obligs,kwReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf,ha]
+    decide
+  have hx : (s.getReg .x13 + 1#64).toNat = i+1 := by
+    have := (s.getReg .x14).isLt
+    rw [BitVec.toNat_add,hi,show (1#64).toNat = 1 by rfl];omega
+  have he : s.getReg .x14 = s.getReg .x13 + 1#64 ↔ i+1 = last := by
+    rw [BitVec.toNat_eq,hx,hl,eq_comm]
+  refine ⟨symRun_sound kwReadRun kwRead_at s hp ho,SymState.regsPreserved rfl _ _,?_,hx,rfl,rfl⟩
+  simp only [advanced,Result.toState,SymState.toState_pc,kwReadRun.res,E.eval,
+    BinOp.eval,CmpOp.eval,beq_iff_eq,he]
+  split <;> rfl
+
+structure Copy (s u : MachineState) (x : Node) : Prop extends Active s u where
+  pc : u.pc = 0x1e00
+  source : u.getReg .x16 = src
+  input : NodeAt u src x
+  mem : Keep s u
+
+def At (s u : MachineState) (p : Pos) (j i last : ℕ) (x : Node) :=
+  if i=last then Copy s u x else Fold s u p j i last x
+
+theorem advance {s u v t : MachineState} {j i last : ℕ} {p : Pos} {x : Node} {ans : Answer}
+    (hj : j < 22) (hb : last ≤ 42) (hi : i < last) (hu : Fold s u p j i last x)
+    (gv : RegsPreserved loadRegs u v) (mv : v.mem = u.mem) (ht : Reply v t ans) :
+    Steps keygenImage t 27 33 (advanced t) ∧
+    At s (advanced t) p j (i+1) last (reduce chainRadix ans) := by
+  have gt : RegsPreserved beforeRead u t :=
+    gv.trans ht.regs (by simp [loadRegs,beforeRead]) (by simp [sendRegs,beforeRead])
+  have hs := (gt _ (by decide)).trans hu.ctl.ptr
+  have hf := (gt _ (by decide)).trans hu.frame
+  have ctr : (t.getReg .x13).toNat = i := by rw [gt _ (by decide),hu.ctl.ctr]
+  have stop : (t.getReg .x14).toNat = last := by rw [gt _ (by decide),hu.ctl.stop]
+  have mod := (gt _ (by decide)).trans hu.ctl.radix
+  obtain ⟨hz,gz,pz,iz,dz,sz⟩ := read_step ht.pc hf hs ctr stop hi
+  have g : RegsPreserved changed u (advanced t) := gt.trans gz
+    (by simp [changed,beforeRead]) (by simp [changed,readChanged,beforeRead])
+  have hm := read_mem hf mod ht.reply
+  rw [hs] at hm
+  obtain ⟨hx,mz⟩ := store_spec hm (chain_node ans)
+  have mt : scratchOnly fp u t := fun a ha => (ht.mem a ha).trans (congrFun mv a)
+  have saved := (mt.saved stack hu.saved).keep stack (v:=advanced t)
+    (fun a ha hb => mz a (not_spilled stack in_far ha hb))
+  have gg : keeps s (advanced t) := by
+    intro r hr
+    refine (g _ ?_).trans (hu.regs r hr)
+    cases r <;> simp [liveRegs] at hr <;> decide
+  have frame : Active s (advanced t) :=
+    ⟨⟨(g _ (by decide)).trans hu.sp,gg,saved⟩,(g _ (by decide)).trans hu.frame,
+      (g _ (by decide)).trans hu.dest⟩
+  have keep : Keep s (advanced t) := fun a ha hn =>
+    (mz a hn).trans ((mt a ha.out).trans (hu.mem a ha hn))
+  have ptr := (g _ (by decide)).trans hu.ctl.ptr
+  refine ⟨hz,?_⟩
+  by_cases he : i+1=last
+  · rw [At,if_pos he]
+    exact ⟨frame,pz.trans (if_pos he),ptr,hx,keep⟩
+  rw [At,if_neg he]
+  refine ⟨frame,pz.trans (if_neg he),⟨?_,iz,?_,?_,?_,
+    (g _ (by decide)).trans hu.ctl.modulus,(g _ (by decide)).trans hu.ctl.limit,
+    (g _ (by decide)).trans hu.ctl.radix,(g _ (by decide)).trans hu.ctl.inc,
+    (g _ (by decide)).trans hu.ctl.table,ptr⟩,hx,keep⟩
+  · rw [g _ (by decide),hu.ctl.head]
+  · rw [g _ (by decide),hu.ctl.stop]
+  · rw [dz,gt _ (by decide)]
+    exact count_down (by decide) hj (show i+1 < 42 by omega) hu.ctl.index
+  · rw [sz,gt _ (by decide),gt _ (by decide),hu.ctl.shift,hu.ctl.inc]
+    exact inc_stage hu.ctl.ctr iz
+
+
+theorem one_fold {s u : MachineState} {j i last : ℕ} {p : Pos} {x : Node} {es : List Node}
+    (hj : 19 ≤ j) (hj' : j < 22) (hb : last ≤ 42) (hi : i < last)
+    (h : Fold s u p j i last x) (he : EndTable s es) :
+    Within keygenImage u (ask (HT.step p 3 j i es x)) 226
+      (fun t y => At s t p j (i+1) last (reduce chainRadix y)) := by
+  obtain ⟨v,k,hv,hk,pv,qv,gv,mv⟩ := query h hj hj' (by omega) he
+  have hs := send pv ((gv _ (by decide)).trans h.frame) ((gv _ (by decide)).trans h.ctl.ptr) qv
+  refine (Within.prefix_steps hv hs (by omega : k ≤ 22) (by omega)).suffix_steps (e:=33) ?_
+  intro t ans ht
+  obtain ⟨hz,cz⟩ := advance hj' hb hi h gv mv ht
+  exact ⟨_,_,_,hz,by decide,le_rfl,cz⟩
+
+theorem fold_loop {s : MachineState} {j last : ℕ} {p : Pos} {es : List Node}
+    (hj : 19 ≤ j) (hj' : j < 22) (hb : last ≤ 42) (he : EndTable s es)
+    (n i : ℕ) {u : MachineState} {x : Node} (hs : i+n = last) (h : At s u p j i last x) :
+    Within keygenImage u (HT.walkM ask p 3 j es n i x) (226*n) (Copy s) := by
+  induction n generalizing i u x with
+  | zero =>
+    rw [Nat.add_zero] at hs
+    rw [At,if_pos hs] at h
+    rw [HT.walkM]
+    exact Within.ret x h
+  | succ n ih =>
+    have hi : i < last := by omega
+    rw [At,if_neg hi.ne] at h
+    rw [HT.walkM,Nat.mul_succ,Nat.add_comm (226*n) 226]
+    exact (one_fold hj hj' hb hi h he).bind (fun _ _ hv => ih (i+1) (by omega) hv)
+
+theorem folded {s : MachineState} {p : Pos} {j i last n : ℕ} {x : Node} {es : List Node}
+    (h : Args s p j i last x) (hj : 19 ≤ j) (hj' : j < 22) (hi : i < last) (hb : last ≤ 42)
+    (hs : i+n = last) (he : EndTable s es) :
+    Within keygenImage s (HT.walkM ask p 3 j es n i x) (49+226*n) (fun u y => Returned s u y) := by
+  obtain ⟨v,hv,cv⟩ := enter h hj'
+  obtain ⟨t,ht,ct⟩ := enter_fold cv hj hj' hi hb
+  have ha : At s t p j i last x := by rw [At,if_neg hi.ne];exact ct
+  have hm := fold_loop hj hj' hb he n i hs ha
+  have hf := hm.suffix_steps (e:=18) (Q:=fun u y => Returned s u y) (by
+    intro u y hu
+    obtain ⟨w,hw,cw⟩ := copy_out hu.toActive hu.pc hu.source hu.input hu.mem
+    obtain ⟨z,hz,cz⟩ := pop h.sp cw
+    exact ⟨z,_,_,hw.trans hz,le_rfl,le_rfl,cz⟩)
+  exact (Within.prefix_steps (hv.trans ht) hf le_rfl le_rfl).weaken (by omega) (fun _ _ k => k)
+
+/-- The six calls in a top-layer chain have positive length, ending at
+steps 8, 16, 24, 32, 40 and 42. The last three chains read the original
+19 endpoints, with the missing twentieth endpoint supplied as zero. -/
+theorem run {s : MachineState} {p : Pos} {j i last n : ℕ} {x : Node} {es : List Node}
+    (h : Args s p j i last x) (hj : j < 22) (hi : i < last) (hb : last ≤ 42)
+    (hs : i+n = last) (he : 19 ≤ j → EndTable s es) :
+    Within keygenImage s (HT.walkM ask p 3 j es n i x) (58+226*n) (fun u y => Returned s u y) := by
+  rcases lt_or_ge j 19 with h0|h0
+  · exact (ordinary h h0 hi hb hs es).weaken (by omega) (fun _ _ hh => hh)
+  · exact (folded h h0 hj hi hb hs (he h0)).weaken (by omega) (fun _ _ hh => hh)
+
+end KWalk
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
