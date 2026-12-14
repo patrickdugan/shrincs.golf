@@ -2812,3 +2812,359 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- A run that reserves a result-dependent number of steps and cycles for
+its continuation. This lets lazy insertion and batch completion share a bound. -/
+def Reserves {α : Type} (img : Image) (s : MachineState) (p : OracleComp HashSpec α)
+    (d : ℕ) (P : MachineState → α → ℕ → Prop) :=
+  SimRun img s p d (fun u x c =>
+    ∃ r, P u x r ∧ c.steps + r ≤ d ∧ c.cycles + r ≤ d)
+
+namespace Reserves
+variable {α β : Type} {img : Image} {s t : MachineState}
+  {p : OracleComp HashSpec α} {d e k c : ℕ} {P : MachineState → α → ℕ → Prop}
+
+theorem bind {f : α → OracleComp HashSpec β} {Q : MachineState → β → ℕ → Prop}
+    (h : Reserves img s p d P)
+    (g : ∀ u x r, P u x r → Reserves img u (f x) r Q) :
+    Reserves img s (p >>= f) d Q := by
+  intro fuel hfuel γ cont R hcont
+  rw [bind_assoc]
+  apply h fuel hfuel (fun x => f x >>= cont) R
+  rintro u x c1 ⟨⟨r,hp,h1,h2⟩,hx⟩ _
+  apply g u x r hp (fuel-c1.steps) (by omega) cont
+    (fun e b blks calls =>
+      R (e.charge c1.cycles c1.blocks) b (c1.blocks + blks) (c1.calls + calls))
+  rintro v y c2 ⟨⟨r',hq,h3,h4⟩,hy⟩ _
+  have hc := hcont v y (c1.add c2)
+    ⟨⟨r',hq,by simp only [ExecCost.add];omega,by simp only [ExecCost.add];omega⟩,
+      hx.bind hy⟩ (by simp only [ExecCost.add];omega)
+  rw [Nat.sub_sub]
+  refine hc.conseq ?_
+  intro e b blocks calls hr
+  simpa [ExecCost.add,charge_charge,Nat.add_assoc] using hr
+
+theorem spend {Q : MachineState → α → ℕ → Prop} (h : Reserves img s p d P)
+    (he : d ≤ e) (g : ∀ u x r, P u x r → ∃ b, Q u x b ∧ d+b ≤ e+r) :
+    Reserves img s p e Q := by
+  refine SimRun.conseq h he ?_
+  rintro u x c ⟨r,hp,hs,hc⟩ _
+  obtain ⟨b,hb,hl⟩ := g u x r hp
+  exact ⟨b,hb,by omega,by omega⟩
+
+theorem of_within {Q : MachineState → α → Prop} (h : Within img s p d Q)
+    (g : ∀ u x, Q u x → P u x e) : Reserves img s p (d+e) P := by
+  refine SimRun.conseq h (by omega) ?_
+  rintro u x c ⟨hq,hc⟩ hs
+  exact ⟨e,g u x hq,by omega,by omega⟩
+
+theorem finish {Q : MachineState → α → Prop} (h : Reserves img s p d P)
+    (g : ∀ u x r, P u x r → Q u x) : Within img s p d Q := by
+  refine SimRun.conseq h le_rfl ?_
+  rintro u x c ⟨r,hp,_,hc⟩ _
+  exact ⟨g u x r hp,by omega⟩
+
+theorem prefix_steps (st : Steps img s k c t) (h : Reserves img t p d P)
+    (hs : k ≤ e) (hc : c ≤ e) : Reserves img s p (e+d) P := by
+  refine (SimRun.steps_then st h).conseq (Nat.add_le_add_right hs _) ?_
+  rintro u x _ ⟨c',⟨r,hp,h1,h2⟩,_,rfl⟩ _
+  exact ⟨r,hp,by simp only [ExecCost.add];omega,by simp only [ExecCost.add];omega⟩
+
+theorem pure_result (x : α) (hp : P s x d) : Reserves img s (pure x) d P := by
+  refine (SimRun.of_steps_val x (Steps.refl (image:=img) s)).conseq (by omega) ?_
+  rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+  exact ⟨d,hp,by simp,by simp⟩
+
+end Reserves
+
+namespace Search
+open S2769 (Half VT)
+
+abbrev Reserve := MachineState → List Leaf → Half → ℕ → Prop
+
+def Remaining (R : Reserve) (xs : List Leaf) (s : MachineState) (v : Bool × Half)
+    (r : ℕ) : Prop :=
+  ∃ d, r = 21+d ∧ LazyEnd (fun u ys h => R u ys h d) xs s v
+
+def SharedLazy (R : Reserve) (budget : ℕ) :=
+  ∀ s xs, FillStart s → Init.Ready s xs →
+    Reserves keygenImage s (lazyTop xs) (21+budget) (Remaining R xs)
+
+def SharedBatch (R : Reserve) :=
+  ∀ (s : MachineState) (xs : List Leaf) (h : Half) (d : ℕ), R s xs h d → h.q = [] →
+    BatchStart (toBatch s) → Within keygenImage (toBatch s) (batchTop xs h) d BatchEnd
+
+theorem shared_search {R : Reserve} {budget : ℕ}
+    (hl : SharedLazy R budget) (hb : SharedBatch R) : SearchSpec (425914+(21+budget)) := by
+  intro s xs h
+  obtain ⟨u,k,c,st,hk,hc,hu,hp⟩ := Init.setup_verified s xs h
+  rw [split_top]
+  have hm := (hl u xs hu hp).bind (f:=resume xs)
+    (Q:=fun v y _ => Returned xs v y) (by
+      rintro v x _ ⟨d,rfl,hx⟩
+      have hbd : BatchSpec (fun t ys z => R t ys z d) d :=
+        fun t ys z => hb t ys z d
+      exact Reserves.of_within (e:=0) (resume_spec hbd hx) (fun _ _ g => g))
+  exact Within.prefix_steps st (hm.finish (Q:=Returned xs) (fun _ _ _ g => g)) hk hc
+
+theorem keygen_shared {R : Reserve} {budget : ℕ}
+    (hl : SharedLazy R budget) (hb : SharedBatch R)
+    (limit : 115521583 + budget < CYCLE_LIMIT) (sk : SecretKey) : Body .keygen sk :=
+  keygen_of_search (shared_search hl hb) (by omega) sk
+
+end Search
+
+namespace Search
+namespace Budget
+open S2769 (Tr)
+
+/-- The number of pairs of distinct positions in a list of length n. -/
+def tri (n : ℕ) := n*(n-1)/2
+
+theorem tri_succ (n : ℕ) : tri (n+1) = tri n + n := by
+  cases n with
+  | zero => decide
+  | succ n =>
+    unfold tri
+    simp only [Nat.succ_sub_one]
+    have e : (n+1+1)*(n+1) = (n+1)*n+2*(n+1) := by ring
+    rw [e]
+    omega
+
+theorem tri_mono {m n : ℕ} (h : m ≤ n) : tri m ≤ tri n := by
+  induction n, h using Nat.le_induction with
+  | base => exact le_rfl
+  | succ n h ih => rw [tri_succ];omega
+
+theorem tri_add (m n : ℕ) : tri (m+n) = tri m + tri n + m*n := by
+  induction n with
+  | zero => simp [tri]
+  | succ n ih =>
+    rw [← Nat.add_assoc,tri_succ,ih,tri_succ,Nat.mul_succ]
+    omega
+
+/-- Pair tags from positive-width matches have the parity of the tree index.
+Zero-width matches can contribute to either parity. -/
+structure Tags where
+  even : ℕ
+  odd : ℕ
+  free : ℕ
+
+def Tags.total (t : Tags) := t.even+t.odd+t.free
+def Tags.plus (a b : Tags) : Tags := ⟨a.even+b.even,a.odd+b.odd,a.free+b.free⟩
+def cross (a b : Tags) :=
+  a.even * (b.even+b.free) + a.odd * (b.odd+b.free) + a.free * b.total
+
+theorem cross_split (a b : Tags) :
+    cross a b + a.even*b.odd + a.odd*b.even = a.total*b.total := by
+  unfold cross Tags.total
+  ring
+
+theorem tag_parity {b x y t : ℕ} (hb : 0 < b) (h : x % 2^b = y % 2^b) :
+    (x+293*y+37*t)%65536%2 = t%2 := by
+  have hd : 2 ∣ (2:ℕ)^b := dvd_pow_self _ (by omega)
+  have he := congrArg (· % 2) h
+  simp only [Nat.mod_mod_of_dvd _ hd] at he
+  omega
+
+/-- Capacities in postorder. `later` counts earlier value slots paired with
+one possible lazy entry at a later node. `between` counts compatible pairs
+of lookup positions from distinct nodes. -/
+structure Profile where
+  values : ℕ
+  lazySlots : ℕ
+  tags : Tags
+  localSeen : ℕ
+  later : ℕ
+  localMap : ℕ
+  between : ℕ
+  products : ℕ
+
+def append (a b : Profile) : Profile :=
+  ⟨a.values+b.values,a.lazySlots+b.lazySlots,a.tags.plus b.tags,a.localSeen+b.localSeen,
+    a.later+b.later+a.values*b.lazySlots,a.localMap+b.localMap,
+    a.between+b.between+cross a.tags b.tags,a.products+b.products⟩
+
+def tagsFor (side : Bool) (b n : ℕ) : Tags :=
+  if b = 0 then ⟨0,0,2*n⟩ else if side then ⟨0,2*n,0⟩ else ⟨2*n,0,0⟩
+
+def record (side : Bool) (b n prod : ℕ) : Profile :=
+  ⟨2*n,n,tagsFor side b n,tri (2*n),0,tri (2*n)+n,0,prod⟩
+
+def profile : Tr → Bool → Profile
+  | .tip n, _ => ⟨n,n,⟨0,0,0⟩,tri n,0,0,0,0⟩
+  | .join b n l r, side =>
+    append (append (profile l false) (profile r true)) (record side b n (l.cap*r.cap))
+
+def top := append (profile (subTree 0) false) (profile (subTree 1) true)
+
+theorem profile_values (tr : Tr) (side : Bool) : (profile tr side).values = tr.hardAt := by
+  induction tr generalizing side with
+  | tip => rfl
+  | join b n l r il ir =>
+    simp only [profile,append,record,Tr.hardAt,il,ir]
+    omega
+
+theorem total_values : top.values = (treeShape 3).hard := by
+  rw [root_shape,Tr.hard,top,append,profile_values,profile_values]
+
+def seenBudget (a : Profile) := 5*tri a.values + 11*a.localSeen + a.later
+def mapBudget (a : Profile) := 8*a.between + 32*a.localMap
+def scanBudget (a : Profile) (rootPairs : ℕ) := 55*(rootPairs+a.products) + 40*a.products
+def total (a : Profile) (rootPairs : ℕ) :=
+  seenBudget a + mapBudget a + scanBudget a rootPairs + 8000*a.values
+def traversal := total top ((subTree 0).cap*(subTree 1).cap)
+
+set_option maxHeartbeats 2400000 in
+theorem top_numbers :
+    top.values = 101364 ∧ top.localSeen = 236073482 ∧
+    top.tags.even = 37950 ∧ top.tags.odd = 37720 ∧ top.tags.total = 98892 ∧
+    top.between = 3222230500 ∧ top.products = 7446676 ∧
+    seenBudget top = 30780029358 ∧ traversal = 68469470097 := by decide +kernel
+
+theorem fits : 115521583 + traversal < CYCLE_LIMIT := by
+  have ht := top_numbers
+  obtain ⟨_,_,_,_,_,_,_,_,he⟩ := ht
+  rw [he]
+  decide
+
+theorem keygen {R : Reserve}
+    (hl : SharedLazy R traversal) (hb : SharedBatch R) (sk : SecretKey) :
+    Body .keygen sk := keygen_shared hl hb fits sk
+
+end Budget
+end Search
+
+namespace Search
+namespace Budget
+open S2769 (Tr)
+
+def empty : Profile := ⟨0,0,⟨0,0,0⟩,0,0,0,0,0⟩
+
+theorem cross_left (a b c : Tags) :
+    cross (a.plus b) c = cross a c + cross b c := by
+  simp only [cross,Tags.plus]
+  ring
+
+theorem cross_right (a b c : Tags) :
+    cross a (b.plus c) = cross a b + cross a c := by
+  simp only [cross,Tags.plus,Tags.total]
+  ring
+
+/-- The external terms distinguish completed records from later records
+which have only their lazy prefix. The global triangular term for the
+seen-value list is tracked separately by the total number of insertions. -/
+def share (pre x post : Profile) :=
+  11*x.localSeen + x.later + x.values*post.lazySlots +
+  mapBudget x + 5*cross pre.tags x.tags + 3*cross x.tags post.tags +
+  95*x.products + 8000*x.values
+
+theorem share_append (pre x y post : Profile) :
+    share pre (append x y) post =
+    share pre x (append y post) + share (append pre x) y post := by
+  simp only [share,mapBudget,append,cross_left,cross_right]
+  ring
+
+theorem split_total (x : Profile) (p : ℕ) :
+    total x p = 5*tri x.values + share empty x empty + 55*p := by
+  simp [share,total,seenBudget,mapBudget,scanBudget,empty,cross,Tags.total]
+  ring
+
+theorem split_root :
+    traversal = 5*tri top.values +
+      (share empty (profile (subTree 0) false) (append (profile (subTree 1) true) empty) +
+       share (append empty (profile (subTree 0) false)) (profile (subTree 1) true) empty) +
+      55*((subTree 0).cap*(subTree 1).cap) := by
+  rw [traversal,split_total,top,share_append]
+
+def compatible (side : Bool) (b : ℕ) (a : Tags) :=
+  if b = 0 then a.total else (if side then a.odd else a.even) + a.free
+
+theorem cross_record (side : Bool) (b n : ℕ) (a : Tags) :
+    cross a (tagsFor side b n) = 2*n*compatible side b a ∧
+    cross (tagsFor side b n) a = 2*n*compatible side b a := by
+  cases side <;> by_cases he : b = 0 <;>
+    simp [cross,tagsFor,compatible,Tags.total,he] <;> ring
+
+def mapFixed (pre post : Profile) (side : Bool) (b : ℕ) :=
+  5*compatible side b pre.tags + 3*compatible side b post.tags
+
+theorem share_record (pre post : Profile) (side : Bool) (b n p : ℕ) :
+    share pre (record side b n p) post =
+    11*tri (2*n) + 2*n*post.lazySlots +
+    32*(tri (2*n)+n) + 2*n*mapFixed pre post side b + 95*p + 8000*(2*n) := by
+  simp only [share,record,mapBudget,mapFixed,(cross_record side b n pre.tags).1,
+    (cross_record side b n post.tags).2]
+  ring
+
+theorem share_tip (pre post : Profile) (side : Bool) (n : ℕ) :
+    share pre (profile (.tip n) side) post =
+    11*tri n + n*post.lazySlots + 8000*n := by
+  simp [share,profile,cross,Tags.total,mapBudget]
+
+/-- A miss that traverses the full chain, or a hit at any earlier position. -/
+def seenCharge (totalSeen localSeen later : ℕ) := 5*totalSeen + 11*localSeen + later
+
+theorem seen_charge {earlier here later n j m : ℕ}
+    (count : earlier + here + later ≤ n) (same : here ≤ j) (future : later ≤ m) :
+    5*earlier + 16*here + 6*later ≤ seenCharge n j m := by
+  unfold seenCharge
+  omega
+
+def seenSpent (n j m : ℕ) := 5*tri n + 11*tri j + j*m
+
+theorem seen_next (n j m : ℕ) :
+    seenSpent (n+1) (j+1) m = seenSpent n j m + seenCharge n j m := by
+  simp only [seenSpent,seenCharge,tri_succ,Nat.succ_mul]
+  omega
+
+/-- In the replayed prefix, the j-th entry is L-j links from the head.
+Subsequently at most j positions can precede the current probe. -/
+def localLimit (L j : ℕ) := if j < L then L-j else j
+def pairsSpent (L j : ℕ) :=
+  if j < L then tri (L+1) - tri (L-j+1) else tri j + L
+
+theorem pairs_zero (L : ℕ) : pairsSpent L 0 = 0 := by simp [pairsSpent,tri]
+
+theorem pairs_next (L j : ℕ) :
+    pairsSpent L (j+1) = pairsSpent L j + localLimit L j := by
+  unfold pairsSpent localLimit
+  by_cases hl : j < L
+  · rw [if_pos hl,if_pos hl,tri_succ (L-j)]
+    by_cases he : j+1 < L
+    · rw [if_pos he,show L-(j+1)+1 = L-j by omega]
+      have := tri_mono (m:=L-j+1) (n:=L+1) (by omega)
+      rw [tri_succ (L-j)] at this
+      omega
+    · rw [if_neg he,show j+1=L by omega,show L-j=1 by omega,show tri 1 = 0 by decide,
+        tri_succ L]
+      omega
+  · rw [if_neg hl,if_neg hl,if_neg (by omega),tri_succ];omega
+
+theorem pairs_total {L n : ℕ} (h : L ≤ n) : pairsSpent L (2*n) ≤ tri (2*n) + n := by
+  rw [pairsSpent,if_neg (by omega)];omega
+
+theorem pair_charge {earlier here later L j : ℕ} {pre post : Profile} {side : Bool} {b : ℕ}
+    (past : earlier ≤ compatible side b pre.tags)
+    (same : here ≤ localLimit L j)
+    (future : 2*later ≤ compatible side b post.tags) :
+    5*earlier + 32*here + 6*later ≤ mapFixed pre post side b + 32*localLimit L j := by
+  unfold mapFixed
+  omega
+
+end Budget
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
