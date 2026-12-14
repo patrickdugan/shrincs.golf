@@ -1668,3 +1668,528 @@ theorem BatchArgs.dispatch {s : MachineState} {sp ix base n x y : ℕ} {t : Tree
   exact h.finish st le hit m out pc regs left right
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links Walk AVL.Tree
+
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def b4dd0Code : List (BitVec 32) := [
+  0x028ab603#32, 0x01460633#32, 0x00c50533#32, 0x00100613#32]
+shrincs_block b4dd0Run := symRun {noAlias := true} b4dd0Code 0x4dd0#64 4
+theorem b4dd0_at : CodeAt signImage 0x4dd0#64 b4dd0Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4de0Code : List (BitVec 32) := [
+  0xfec50fa3#32]
+theorem b4de0_at : CodeAt signImage 0x4de0#64 b4de0Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem b4de0_fetch (s : MachineState) (h : s.pc = 0x4de0) :
+    fetch signImage s = some (.base (.SB .x10 .x12 4095)) := by
+  rw [CodeAt.fetch_at b4de0_at 0 0xfec50fa3#32 rfl s h];rfl
+
+def b4de4Code : List (BitVec 32) := [
+  0x00c98023#32]
+theorem b4de4_at : CodeAt signImage 0x4de4#64 b4de4Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem b4de4_fetch (s : MachineState) (h : s.pc = 0x4de4) :
+    fetch signImage s = some (.base (.SB .x19 .x12 0)) := by
+  rw [CodeAt.fetch_at b4de4_at 0 0x00c98023#32 rfl s h];rfl
+
+def b4de8Code : List (BitVec 32) := [
+  0x001ce537#32]
+shrincs_block b4de8Run := symRun {noAlias := true} b4de8Code 0x4de8#64 1
+theorem b4de8_at : CodeAt signImage 0x4de8#64 b4de8Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4decCode : List (BitVec 32) := [
+  0xd6c50423#32]
+theorem b4dec_at : CodeAt signImage 0x4dec#64 b4decCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem b4dec_fetch (s : MachineState) (h : s.pc = 0x4dec) :
+    fetch signImage s = some (.base (.SB .x10 .x12 3432)) := by
+  rw [CodeAt.fetch_at b4dec_at 0 0xd6c50423#32 rfl s h];rfl
+
+def flag (s : MachineState) (p v : ℕ) := s.setByte (addr p) (BitVec.ofNat 8 v)
+
+theorem storeFlag {s : MachineState} {p v : ℕ} {a b : Reg} {off : BitVec 12}
+    (hf : fetch signImage s = some (.base (.SB a b off)))
+    (ha : s.getReg a + signExtend12 off = addr p) (hp : p < 16777216)
+    (hb : (s.getReg b).toNat % 2^8 = v) :
+    Steps signImage s 1 1 ((flag s p v).setPC (s.pc+4#64)) := by
+  have eq : (s.getReg b).truncate 8 = BitVec.ofNat 8 v := by
+    rw [← hb,BitVec.toNat_eq,BitVec.truncate,BitVec.toNat_setWidth,
+      BitVec.toNat_ofNat,Nat.mod_mod]
+  have valid : Aligned p 1 := ⟨by omega,by omega⟩
+  have hs : ordinaryStep s (.base (.SB a b off)) =
+      some ((flag s p v).setPC (s.pc+4#64)) := by
+    simp [ordinaryStep,memoryArgumentsValid,memAccess,ha,valid.valid,execInstrBr,flag,eq]
+  exact Steps.step hf hs (Steps.refl _)
+
+def dupAt (i : ℕ) := 9225616 + i
+def dirtyFlag : ℕ := 1891688
+
+def mark (s : MachineState) (old fresh : ℕ) :=
+  flag (flag (flag s (dupAt old) 1) (dupAt fresh) 1) dirtyFlag 1
+
+def rememberTemps : List Reg :=
+  [.x1,.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x28,.x29]
+
+theorem dupAddr {base j : ℕ} (hb : 2 ≤ base) :
+    addr j + (addr base + 9225616#64) + signExtend12 4095 =
+      addr (dupAt (globalSlot base j)) := by
+  rw [show 9225616#64 = addr 9225616 from rfl,plus,plus,
+    show signExtend12 4095 = -addr 1 by decide]
+  have eq := minus_offset (sp := j+(base+9225616)) (a := 0) (b := 1) (by omega) (by decide)
+  rw [show dupAt (globalSlot base j) = j+(base+9225616)-1 by unfold dupAt globalSlot;omega]
+  exact eq
+
+theorem doMark {s : MachineState} {ix base n j : ℕ}
+    (h : Layout (.seen ix base) (n+1)) (le : j ≤ n+1)
+    (pc : s.pc = 0x4dd0) (src : s.getReg .x10 = addr j)
+    (row : s.getReg .x21 = addr (treeAt ix 0))
+    (val : s.getMem (addr (treeAt ix 5)) = addr base)
+    (dup : s.getReg .x20 = 9225616) (atId : s.getReg .x19 = addr (dupAt (base+n))) :
+    ∃ u, Steps signImage s 8 8 u ∧ u.pc = 0x4df0 ∧
+      RegsPreserved [.x10,.x12] s u ∧
+      u.mem = (mark s (globalSlot base j) (base+n)).mem := by
+  have ob : b4dd0Run.res.obligs s := by
+    change accessValid (s.getReg .x21 + 40#64) 8 = true
+    rw [row5 row]; exact (tree_valid h.2.2.1 (by decide)).1.valid
+  let a := b4dd0Run.res.toState s
+  have sa : Steps signImage s 4 4 a := symRun_sound b4dd0Run b4dd0_at s pc ob
+  have ra : RegsPreserved [.x10,.x12] s a := SymState.regsPreserved rfl s _
+  have cap := h.2.2.2.2
+  have k : a.getReg .x10 + signExtend12 4095 = addr (dupAt (globalSlot base j)) := by
+    change s.getReg .x10 + (s.getMem (s.getReg .x21 + 40#64) + s.getReg .x20) + _ = _
+    rw [row5 row,val,src,dup];exact dupAddr h.2.2.2.1
+  let b := (flag a (dupAt (globalSlot base j)) 1).setPC 0x4de4
+  have sb : Steps signImage a 1 1 b :=
+    storeFlag (b4de0_fetch a rfl) k (by unfold dupAt globalSlot;omega) rfl
+  have q : b.getReg .x19 + signExtend12 0 = addr (dupAt (base+n)) := by
+    change s.getReg .x19 + 0#64 = _
+    rw [atId,BitVec.add_zero]
+  let c := (flag b (dupAt (base+n)) 1).setPC 0x4de8
+  have sc : Steps signImage b 1 1 c :=
+    storeFlag (b4de4_fetch b rfl) q (by unfold dupAt;omega) rfl
+  let d := b4de8Run.res.toState c
+  have sd : Steps signImage c 1 1 d := symRun_sound b4de8Run b4de8_at c rfl (by trivial)
+  have rd : RegsPreserved [.x10,.x12] c d := SymState.regsPreserved rfl c _
+  let u := (flag d dirtyFlag 1).setPC 0x4df0
+  have su : Steps signImage d 1 1 u :=
+    storeFlag (p := dirtyFlag) (v := 1) (b4dec_fetch d rfl) (by change 0x1ce000#64 + signExtend12 3432 = _;decide) (by decide : dirtyFlag < 16777216) rfl
+  refine ⟨u,(((sa.trans sb).trans sc).trans sd).trans su,rfl,?_,rfl⟩
+  intro r hr
+  have eq : u.getReg r = d.getReg r := by cases r <;> rfl
+  have eq' : c.getReg r = a.getReg r := by cases r <;> rfl
+  rw [eq,rd r hr,eq',ra r hr]
+
+theorem dupValid {i : ℕ} (h : i < 160000) : Aligned (dupAt i) 1 :=
+  ⟨by omega,by unfold dupAt;omega⟩
+
+theorem dirtyValid : Aligned dirtyFlag 1 := ⟨by decide,by decide⟩
+
+theorem mark_read (s : MachineState) {i j z : ℕ}
+    (hi : i < 160000) (hj : j < 160000) (hz : z < 160000) :
+    (mark s i j).getByte (addr (dupAt z)) =
+      if z = i ∨ z = j then 1 else s.getByte (addr (dupAt z)) := by
+  unfold mark flag
+  rw [getByte_setByte_ne _ _ _ _ (by
+    rw [ne_eq,BitVec.toNat_eq,(dupValid hz).nat,dirtyValid.nat];unfold dupAt dirtyFlag;omega)]
+  by_cases h : z = j
+  · rw [h,getByte_setByte_eq,if_pos (Or.inr rfl)];rfl
+  rw [getByte_setByte_ne _ _ _ _ (by
+    rw [ne_eq,BitVec.toNat_eq,(dupValid hj).nat,(dupValid hz).nat];unfold dupAt;omega)]
+  by_cases g : z = i
+  · rw [g,getByte_setByte_eq,if_pos (Or.inl rfl)];rfl
+  rw [if_neg (not_or.mpr ⟨g,h⟩),getByte_setByte_ne _ _ _ _ (by
+    rw [ne_eq,BitVec.toNat_eq,(dupValid hi).nat,(dupValid hz).nat];unfold dupAt;omega)]
+
+theorem mark_dirty (s : MachineState) (i j : ℕ) :
+    (mark s i j).getByte (addr dirtyFlag) = 1 := by
+  unfold mark flag;rw [getByte_setByte_eq];rfl
+
+theorem mark_keep (s : MachineState) {i j : ℕ} (hi : i < 160000) (hj : j < 160000)
+    (q : Word) (d : q.toNat ≠ dirtyFlag) (off : q.toNat < 9225616 ∨ 9385616 ≤ q.toNat) :
+    (mark s i j).getMem q = s.getMem q := by
+  have ne (k : ℕ) (hk : k < 160000) : q ≠ alignToDword (addr (dupAt k)) := by
+    rw [ne_eq,BitVec.toNat_eq,(dupValid hk).floor];unfold dupAt;omega
+  have nd : q ≠ alignToDword (addr dirtyFlag) := by
+    rw [ne_eq,BitVec.toNat_eq,dirtyValid.floor,show dirtyFlag%8 = 0 by decide,Nat.sub_zero]
+    exact d
+  unfold mark flag
+  rw [getMem_setByte_ne _ _ _ _ nd,getMem_setByte_ne _ _ _ _ (ne j hj),
+    getMem_setByte_ne _ _ _ _ (ne i hi)]
+
+def marked (s : MachineState) (base n j : ℕ) :=
+  if j = n+1 then s else mark s (globalSlot base j) (base+n)
+
+theorem marked_keep (s : MachineState) {base n j : ℕ} (cap : base+(n+1) ≤ 160000)
+    (le : j ≤ n+1) (q : Word) (d : q.toNat ≠ dirtyFlag)
+    (off : q.toNat < 9225616 ∨ 9385616 ≤ q.toNat) :
+    (marked s base n j).getMem q = s.getMem q := by
+  unfold marked
+  split
+  · rfl
+  · exact mark_keep s (by unfold globalSlot;omega) (by omega) q d off
+
+theorem chooseMark {s : MachineState} {ix base n j : ℕ}
+    (h : Layout (.seen ix base) (n+1)) (le : j ≤ n+1)
+    (pc : s.pc = 0x4dcc) (src : s.getReg .x10 = addr j)
+    (next : s.getReg .x11 = addr (n+1))
+    (row : s.getReg .x21 = addr (treeAt ix 0))
+    (val : s.getMem (addr (treeAt ix 5)) = addr base)
+    (dup : s.getReg .x20 = 9225616) (atId : s.getReg .x19 = addr (dupAt (base+n))) :
+    ∃ u c, Steps signImage s c c u ∧ c ≤ 9 ∧ (j = n+1 → c ≤ 1) ∧ u.pc = 0x4df0 ∧
+      RegsPreserved [.x10,.x12] s u ∧ u.mem = (marked s base n j).mem := by
+  let a := b4dccRun.res.toState s
+  have sa : Steps signImage s 1 1 a := symRun_sound b4dccRun b4dcc_at s pc (by trivial)
+  have ra : RegsPreserved [.x10,.x12] s a := SymState.regsPreserved rfl s _
+  have pa : a.pc = if j = n+1 then 0x4df0 else 0x4dd0 := by
+    change (if s.getReg .x11 == s.getReg .x10 then 0x4df0 else 0x4dd0) = _
+    have eq : addr (n+1) = addr j ↔ j = n+1 := by
+      have := h.1
+      simp only [BitVec.toNat_eq,addr,BitVec.toNat_ofNat];omega
+    simp only [next,src,beq_iff_eq,eq]
+  by_cases fresh : j = n+1
+  · rw [if_pos fresh] at pa
+    exact ⟨a,1,sa,by decide,fun _ => le_rfl,pa,ra,by rw [marked,if_pos fresh];rfl⟩
+  · rw [if_neg fresh] at pa
+    obtain ⟨u,st,p,r,m⟩ := doMark h le pa src row val dup atId
+    exact ⟨u,_,sa.trans st,by decide,fun e => False.elim (fresh e),p,
+      ra.trans r (by simp) (by simp),by rw [marked,if_neg fresh];exact m⟩
+
+theorem countStore {s : MachineState} {ix base n : ℕ} (hi : ix < 1024)
+    (pc : s.pc = 0x4df0) (slot : s.getReg .x9 = addr (base+n))
+    (row : s.getReg .x21 = addr (treeAt ix 0))
+    (next : s.getReg .x11 = addr (n+1)) :
+    ∃ u, Steps signImage s 2 2 u ∧ u.pc = 0x4df8 ∧ u.getReg .x10 = addr (base+n) ∧
+      RegsPreserved [.x10] s u ∧ u.mem = (writeW s (treeAt ix 7) (n+1)).mem := by
+  have ob : b4df0Run.res.obligs s := by
+    change accessValid (s.getReg .x21 + 56#64) 8 = true
+    rw [row7 row]; exact (tree_valid hi (by decide)).1.valid
+  let u := b4df0Run.res.toState s
+  have st : Steps signImage s 2 2 u := symRun_sound b4df0Run b4df0_at s pc ob
+  refine ⟨u,st,rfl,slot,SymState.regsPreserved rfl s _,?_⟩
+  funext q
+  change (if q = (s.getReg .x21 + 56#64) then s.getReg .x11 else s.getMem q) = _
+  rw [row7 row,next];exact mem_store s _ _ q
+
+/-! ## Effects of remember on the caller's metadata and flags -/
+
+def publishSeen (s : MachineState) (ix base n j : ℕ) :=
+  writeW (marked (writeH s (ownerAt (base+n)) j) base n j) (treeAt ix 7) (n+1)
+
+theorem publishSeen_count (s : MachineState) (ix base n j : ℕ) :
+    (publishSeen s ix base n j).getMem (addr (treeAt ix 7)) = addr (n+1) := by
+  exact MachineState.getMem_setMem_eq ..
+
+theorem publishSeen_keep (s : MachineState) {ix base n j : ℕ}
+    (h : Layout (.seen ix base) (n+1)) (le : j ≤ n+1)
+    (q : Word) (offRow : q ≠ addr (treeAt ix 7)) (dirty : q.toNat ≠ dirtyFlag)
+    (off : q.toNat < 9225616 ∨ 9705616 ≤ q.toNat) :
+    (publishSeen s ix base n j).getMem q = s.getMem q := by
+  have cap := h.2.2.2.2
+  have ok := owner_valid (i := base+n) (by omega)
+  have ne : q ≠ alignToDword (addr (ownerAt (base+n))) := by
+    rw [ne_eq,BitVec.toNat_eq,ok.1.floor];omega
+  rw [publishSeen,writeW,MachineState.getMem_setMem_ne offRow,
+    marked_keep _ cap le q dirty (by omega),writeH,MachineState.setHalfword,
+    MachineState.getMem_setMem_ne ne]
+
+theorem publishSeen_sparse (s : MachineState) {ix base n j : ℕ}
+    (h : Layout (.seen ix base) (n+1)) (le : j ≤ n+1) (q : Word) (hq : TableWord q) :
+    (publishSeen s ix base n j).getMem q = s.getMem q := by
+  have a := tree_valid h.2.2.1 (f := 7) (by decide)
+  unfold TableWord at hq
+  exact publishSeen_keep s h le q (by rw [ne_eq,BitVec.toNat_eq,a.1.nat];omega)
+    (by unfold dirtyFlag;omega) (by omega)
+
+theorem publishSeen_owner (s : MachineState) {ix base n j i : ℕ}
+    (h : Layout (.seen ix base) (n+1)) (le : j ≤ n+1) (hi : i < 160000) :
+    half (publishSeen s ix base n j) (ownerAt i) =
+      if i = base+n then j else half s (ownerAt i) := by
+  have cap := h.2.2.2.2
+  have ok := owner_valid hi
+  have atQ := ok.1.floor
+  have a := tree_valid h.2.2.1 (f := 7) (by decide)
+  have ne : alignToDword (addr (ownerAt i)) ≠ addr (treeAt ix 7) := by
+    rw [ne_eq,BitVec.toNat_eq,a.1.nat];omega
+  have eq : half (publishSeen s ix base n j) (ownerAt i) =
+      half (writeH s (ownerAt (base+n)) j) (ownerAt i) := by
+    unfold half MachineState.getHalfword publishSeen writeW
+    rw [MachineState.getMem_setMem_ne ne,
+      marked_keep _ cap le _ (by unfold dirtyFlag;omega) (by omega)]
+  simp only [eq,half_write s (owner_valid (i := base+n) (by omega)).1 ok.1 j
+    (by have := h.1;omega),owner_eq]
+
+theorem publishSeen_dup (s : MachineState) {ix base n j i : ℕ}
+    (h : Layout (.seen ix base) (n+1)) (le : j ≤ n+1) (hi : i < 160000) :
+    (publishSeen s ix base n j).getByte (addr (dupAt i)) =
+      if j ≠ n+1 ∧ (i = globalSlot base j ∨ i = base+n) then 1
+      else s.getByte (addr (dupAt i)) := by
+  have cap := h.2.2.2.2
+  have atQ := (dupValid hi).floor
+  have a := tree_valid h.2.2.1 (f := 7) (by decide)
+  have ne : alignToDword (addr (dupAt i)) ≠ addr (treeAt ix 7) := by
+    rw [ne_eq,BitVec.toNat_eq,a.1.nat,atQ];unfold dupAt;omega
+  have ok := owner_valid (i := base+n) (by omega)
+  have sep : alignToDword (addr (dupAt i)) ≠ alignToDword (addr (ownerAt (base+n))) := by
+    rw [ne_eq,BitVec.toNat_eq,ok.1.floor,atQ];unfold dupAt;omega
+  let w := writeH s (ownerAt (base+n)) j
+  have eq : (publishSeen s ix base n j).getByte (addr (dupAt i)) =
+      (marked w base n j).getByte (addr (dupAt i)) := by
+    rw [MachineState.getByte,publishSeen,writeW,MachineState.getMem_setMem_ne ne];rfl
+  have old : w.getByte (addr (dupAt i)) = s.getByte (addr (dupAt i)) := by
+    unfold w
+    rw [MachineState.getByte,
+      writeH,MachineState.setHalfword,MachineState.getMem_setMem_ne sep];rfl
+  rw [eq,marked]
+  by_cases fresh : j = n+1
+  · rw [if_pos fresh,old,if_neg (fun a => a.1 fresh)]
+  · rw [if_neg fresh,mark_read _ (by unfold globalSlot;omega) (by omega) hi,old]
+    simp only [fresh,ne_eq,not_false_eq_true,true_and]
+
+theorem publishSeen_dirty (s : MachineState) {ix base n j : ℕ}
+    (h : Layout (.seen ix base) (n+1)) :
+    (publishSeen s ix base n j).getByte (addr dirtyFlag) =
+      if j = n+1 then s.getByte (addr dirtyFlag) else 1 := by
+  have cap := h.2.2.2.2
+  have atQ := dirtyValid.floor
+  have a := tree_valid h.2.2.1 (f := 7) (by decide)
+  have ne : alignToDword (addr dirtyFlag) ≠ addr (treeAt ix 7) := by
+    rw [ne_eq,BitVec.toNat_eq,a.1.nat,atQ];unfold dirtyFlag;omega
+  have ok := owner_valid (i := base+n) (by omega)
+  have sep : alignToDword (addr dirtyFlag) ≠ alignToDword (addr (ownerAt (base+n))) := by
+    rw [ne_eq,BitVec.toNat_eq,ok.1.floor,atQ];unfold dirtyFlag;omega
+  have eq : (publishSeen s ix base n j).getByte (addr dirtyFlag) =
+      (marked (writeH s (ownerAt (base+n)) j) base n j).getByte (addr dirtyFlag) := by
+    rw [MachineState.getByte,publishSeen,writeW,MachineState.getMem_setMem_ne ne];rfl
+  rw [eq,marked]
+  split
+  · rw [MachineState.getByte,writeH,MachineState.setHalfword,MachineState.getMem_setMem_ne sep];rfl
+  · exact mark_dirty ..
+
+structure SeenExit (s : MachineState) (ix base n j : ℕ) : Prop where
+  pc : s.pc = 0x4db8
+  id : s.getReg .x10 = addr j
+  slot : s.getReg .x9 = addr (base+n)
+  row : s.getReg .x21 = addr (treeAt ix 0)
+  owners : s.getReg .x22 = 9385616
+  shifted : s.getReg .x24 = addr (base+n) <<< 32
+  dup : s.getReg .x20 = 9225616
+  atId : s.getReg .x19 = addr (dupAt (base+n))
+  baseMem : s.getMem (addr (treeAt ix 5)) = addr base
+  count : s.getMem (addr (treeAt ix 7)) = addr n
+
+theorem SeenExit.assign {s : MachineState} {ix base n j : ℕ}
+    (h : SeenExit s ix base n j) (layout : Layout (.seen ix base) (n+1))
+    (le : j ≤ n+1) :
+    ∃ u, Steps signImage s 5 5 u ∧ u.pc = 0x4dcc ∧ u.getReg .x10 = addr j ∧
+      u.getReg .x11 = addr (n+1) ∧ RegsPreserved [.x11,.x12] s u ∧
+      u.mem = (writeH s (ownerAt (base+n)) j).mem := by
+  have ob : b4db8Run.res.obligs s := by
+    change accessValid (s.getReg .x21 + 56#64) 8 = true
+    rw [row7 h.row];exact (tree_valid layout.2.2.1 (by decide)).1.valid
+  let a := b4db8Run.res.toState s
+  have sa : Steps signImage s 4 4 a := symRun_sound b4db8Run b4db8_at s h.pc ob
+  have ra : RegsPreserved [.x11,.x12] s a := SymState.regsPreserved rfl s _
+  have cap := layout.2.2.2.2
+  have bound := layout.1
+  have count : a.getReg .x11 = addr (n+1) := by
+    change s.getMem (s.getReg .x21 + 56#64) + 1#64 = _
+    rw [row7 h.row,h.count,add1]
+  have atId : a.getReg .x12 = addr (ownerAt (base+n)) := by
+    change s.getReg .x22 + (s.getReg .x24 >>> 31) = _
+    rw [h.owners,h.shifted]
+    exact Image.owner_index _ _ (by omega) (by rw [addr,BitVec.toNat_ofNat];omega)
+  have data : (a.getReg .x10).toNat = j := by
+    rw [ra .x10 (by decide),h.id,addr,BitVec.toNat_ofNat];omega
+  have st := Image.owner_store (by omega) rfl atId data (by omega)
+  refine ⟨_,sa.trans st,rfl,h.id,count,?_,rfl⟩
+  intro r hr
+  have eq : ((writeH a (ownerAt (base+n)) j).setPC 0x4dcc).getReg r = a.getReg r := by
+    cases r <;> rfl
+  exact eq.trans (ra _ hr)
+
+theorem marked_congr {s v : MachineState} (m : v.mem = s.mem) (base n j : ℕ) :
+    (marked v base n j).mem = (marked s base n j).mem := by
+  unfold marked
+  split
+  · exact m
+  · simp only [mark,flag,MachineState.setByte,MachineState.setMem,MachineState.getMem,m]
+
+theorem SeenExit.finish {s : MachineState} {ix base n j : ℕ}
+    (h : SeenExit s ix base n j) (layout : Layout (.seen ix base) (n+1))
+    (le : j ≤ n+1) :
+    ∃ u c, Steps signImage s c c u ∧ c ≤ 16 ∧ (j = n+1 → c ≤ 8) ∧ u.pc = 0x4df8 ∧
+      u.getReg .x10 = addr (base+n) ∧ RegsPreserved rememberTemps s u ∧
+      u.mem = (publishSeen s ix base n j).mem := by
+  obtain ⟨a,st,pc,src,next,regs,m⟩ := h.assign layout le
+  have cap := layout.2.2.2.2
+  have val : a.getMem (addr (treeAt ix 5)) = addr base := by
+    have old := owner_valid (i := base+n) (by omega)
+    have row := tree_valid layout.2.2.1 (f := 5) (by decide)
+    have sep : addr (treeAt ix 5) ≠ alignToDword (addr (ownerAt (base+n))) := by
+      rw [ne_eq,BitVec.toNat_eq,row.1.nat,old.1.floor];omega
+    change a.mem _ = _
+    rw [m];exact (MachineState.getMem_setMem_ne sep).trans h.baseMem
+  have row := (regs .x21 (by decide)).trans h.row
+  have slot := (regs .x9 (by decide)).trans h.slot
+  obtain ⟨b,c,sb,cb,tight,pb,rb,mb⟩ := chooseMark layout le pc src next row val
+    ((regs .x20 (by decide)).trans h.dup) ((regs .x19 (by decide)).trans h.atId)
+  obtain ⟨u,su,pu,id,ru,mu⟩ := countStore layout.2.2.1 pb
+    ((rb .x9 (by decide)).trans slot) ((rb .x21 (by decide)).trans row)
+    ((rb .x11 (by decide)).trans next)
+  have together : RegsPreserved rememberTemps s b :=
+    regs.trans rb (by simp [rememberTemps]) (by simp [rememberTemps])
+  refine ⟨u,_,(st.trans sb).trans su,by omega,fun eq => by have := tight eq;omega,pu,id,
+    together.trans ru (by simp) (by simp [rememberTemps]),?_⟩
+  exact mu.trans (writeW_congr (mb.trans (marked_congr m _ _ _)) _ _)
+
+theorem Changes.dup {s v : MachineState} {ix base n i sp : ℕ}
+    (ch : Changes (.seen ix base) n sp sp s v) (layout : Layout (.seen ix base) n)
+    (room : Room sp) (hi : i < 160000) :
+    v.getByte (addr (dupAt i)) = s.getByte (addr (dupAt i)) := by
+  have a := (dupValid hi).floor
+  have stack := room.extra
+  have root := layout.root.2.2
+  have link : 9833624 ≤ (Table.seen ix base).links := by
+    simp only [Table.links];omega
+  have eq : dupAt i = 9225616 + i := rfl
+  rw [MachineState.getByte,ch.frame layout
+    ⟨by omega,by omega,by omega,by intro e;cases e⟩];rfl
+
+theorem Changes.dirty {s v : MachineState} {d : Table} {n sp : ℕ}
+    (ch : Changes d n sp sp s v) (layout : Layout d n) (room : Room sp) :
+    v.getByte (addr dirtyFlag) = s.getByte (addr dirtyFlag) := by
+  have a := dirtyValid.floor
+  have stack := room.extra
+  have eq : dirtyFlag = 1891688 := rfl
+  rw [MachineState.getByte,ch.word layout _ (.inl (by omega)) (.inl (by omega))];rfl
+
+structure RememberArgs (s : MachineState) (sp ix base n k : ℕ) (t : Tree) : Prop where
+  room : Room sp
+  layout : Layout (.seen ix base) (n+1)
+  seen : Rep s (.seen ix base) n t
+  payload : key s (.seen ix base) (n+1) = k
+  pc : s.pc = 0x4da8
+  rsp : s.getReg .x2 = addr sp
+  slot : s.getReg .x9 = addr (base+n)
+  tree : s.getReg .x18 = addr ix
+  row : s.getReg .x21 = addr (treeAt ix 0)
+  owners : s.getReg .x22 = 9385616
+  shifted : s.getReg .x24 = addr (base+n) <<< 32
+  dup : s.getReg .x20 = 9225616
+  atId : s.getReg .x19 = addr (dupAt (base+n))
+  baseMem : s.getMem (addr (treeAt ix 5)) = addr base
+  count : s.getMem (addr (treeAt ix 7)) = addr n
+
+structure Remembered (s w : MachineState) (sp ix base n k c : ℕ) (t : Tree)
+    (u : Links.Run) : Prop where
+  steps : Steps signImage s c c w
+  cost : c ≤ 1395
+  hit : lookup t k ≠ none → c ≤ 600
+  exit : SeenExit w ix base n u.owner
+  regs : RegsPreserved rememberTemps s w
+  verified : Verified n (Memory.read s (.seen ix base)) t ⟨k,n+1⟩ u
+  array : Realizes w (.seen ix base) (n+1) u.result
+  writes : Changes (.seen ix base) (n+1) sp sp s w
+  owners : ∀ i, i < 160000 → half w (ownerAt i) = half s (ownerAt i)
+
+theorem RememberArgs.query {s : MachineState} {sp ix base n k : ℕ} {t : Tree}
+    (h : RememberArgs s sp ix base n k t) :
+    let u := Links.run 32 (Memory.read s (.seen ix base)) (root t) ⟨k,n+1⟩
+    ∃ w c, Remembered s w sp ix base n k c t u := by
+  let v := b4da8Run.res.toState s
+  have st : Steps signImage s 4 4 v := symRun_sound b4da8Run b4da8_at s h.pc (by trivial)
+  have regs : RegsPreserved rememberTemps s v := SymState.regsPreserved rfl s _
+  have m : v.mem = s.mem := rfl
+  have ra : v.getReg .x1 = 0x4db8 := rfl
+  obtain ⟨w,c,run,le,hit,out⟩ := remember_call (s := v) h.room rfl h.rsp
+    h.tree h.slot h.baseMem (payload := h.payload) h.layout (rep_mem h.seen m)
+  rw [read_mem m] at out
+  have reg : RegsPreserved rememberTemps s w :=
+    regs.trans out.kept (by simp) (by simp [rememberTemps,clobbers])
+  have ch : Changes (.seen ix base) (n+1) sp sp s w := .trans (.same m) out.writes
+  have cert := out.verified
+  rw [read_mem m] at cert
+  exact ⟨w,_,st.trans run,by omega,fun old => by have := hit old;omega,
+    ⟨by rw [out.pc,ra];decide,out.id,(reg _ (by decide)).trans h.slot,
+      (reg _ (by decide)).trans h.row,(reg _ (by decide)).trans h.owners,
+      (reg _ (by decide)).trans h.shifted,(reg _ (by decide)).trans h.dup,
+      (reg _ (by decide)).trans h.atId,
+      (ch.row h.layout h.room h.layout.2.2.1 (by decide)).trans h.baseMem,
+      (ch.row h.layout h.room h.layout.2.2.1 (by decide)).trans h.count⟩,
+    reg,cert,out.array,ch,fun i hi => out.owner h.room hi⟩
+
+/-- The seen counter advances even on a duplicate. The real owner stays
+in the table, and the stored value is returned at the new global slot. -/
+structure SeenResult (s f : MachineState) (sp ix base n k c : ℕ) (t : Tree)
+    (u : Links.Run) : Prop where
+  steps : Steps signImage s c c f
+  cost : c ≤ 1403
+  hit : lookup t k ≠ none → c ≤ 616
+  pc : f.pc = 0x4df8
+  id : f.getReg .x10 = addr (base+n)
+  regs : RegsPreserved rememberTemps s f
+  verified : Verified n (Memory.read s (.seen ix base)) t ⟨k,n+1⟩ u
+  array : Realizes f (.seen ix base) (n+1) u.result
+  dictionary : Rep f (.seen ix base) (n+1) (insert t ⟨k,n+1⟩).tree
+  payload : key f (.seen ix base) u.owner = k
+  count : f.getMem (addr (treeAt ix 7)) = addr (n+1)
+  owners : ∀ i, i < 160000 → half f (ownerAt i) =
+    if i = base+n then u.owner else half s (ownerAt i)
+  dirty : f.getByte (addr dirtyFlag) =
+    if lookup t k = none then s.getByte (addr dirtyFlag) else 1
+  flags : ∀ i, i < 160000 → f.getByte (addr (dupAt i)) =
+    if lookup t k ≠ none ∧ (i = globalSlot base u.owner ∨ i = base+n)
+    then 1 else s.getByte (addr (dupAt i))
+  writes : ∃ w, Changes (.seen ix base) (n+1) sp sp s w ∧
+    f.mem = (publishSeen w ix base n u.owner).mem
+
+theorem Remembered.finish {s w : MachineState} {sp ix base n k c : ℕ} {t : Tree}
+    {u : Links.Run} (r : Remembered s w sp ix base n k c t u) (room : Room sp) :
+    ∃ f z, SeenResult s f sp ix base n k z t u := by
+  have layout := r.array.layout
+  have le := r.verified.owner.2.1
+  obtain ⟨f,l,st,cost,fresh,pc,id,reg,mem⟩ := r.exit.finish layout le
+  have bound := r.cost
+  have reused : u.owner ≠ n+1 ↔ lookup t k ≠ none := r.verified.reused
+  have eq : u.owner = n+1 ↔ lookup t k = none := not_iff_not.mp reused
+  have arr := (r.array.sparse (publishSeen_sparse w layout le)).congr mem
+  obtain ⟨rep,payload⟩ := arr.publish r.verified
+  have byte (q : Word) : f.getByte q = (publishSeen w ix base n u.owner).getByte q := by
+    unfold MachineState.getByte MachineState.getMem;rw [mem]
+  refine ⟨f,_,r.steps.trans st,?_,fun seen => by have := r.hit seen;omega,pc,id,
+    r.regs.trans reg (by simp) (by simp),r.verified,arr,rep,payload,?_,?_,?_,?_,w,r.writes,mem⟩
+  · by_cases old : lookup t k = none
+    · have := fresh (eq.mpr old);omega
+    · have := r.hit old;omega
+  · change f.mem _ = _
+    rw [mem];exact publishSeen_count ..
+  · intro i hi
+    have halfmem : half f (ownerAt i) = half (publishSeen w ix base n u.owner) (ownerAt i) := by
+      unfold half MachineState.getHalfword MachineState.getMem;rw [mem]
+    rw [halfmem,publishSeen_owner w layout le hi,r.owners i hi]
+  · rw [byte,publishSeen_dirty w layout,r.writes.dirty layout room]
+    simp only [eq]
+  · intro i hi
+    rw [byte,publishSeen_dup w layout le hi,r.writes.dup layout room hi]
+    simp only [reused]
+
+theorem RememberArgs.dispatch {s : MachineState} {sp ix base n k : ℕ} {t : Tree}
+    (h : RememberArgs s sp ix base n k t) :
+    let u := Links.run 32 (Memory.read s (.seen ix base)) (root t) ⟨k,n+1⟩
+    ∃ f c, SeenResult s f sp ix base n k c t u := by
+  obtain ⟨w,c,r⟩ := h.query
+  exact r.finish h.room
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
