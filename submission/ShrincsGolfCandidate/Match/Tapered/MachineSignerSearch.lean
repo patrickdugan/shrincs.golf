@@ -834,9 +834,10 @@ theorem Book.empty (old : History s ix base []) : Book s ix base [] := by
   exact ⟨⟨fun _ hj => (Nat.not_lt_zero _ hj).elim,fun _ hj => (Nat.not_lt_zero _ hj).elim⟩,
     .nil,First.empty,rep⟩
 
-def dirty (s : MachineState) := s.getByte (addr dirtyFlag)
+def dirty (s : MachineState) := s.getByte (addr dirtyFlag) &&& 1#8
 
 theorem dirtyEq (m : f.getMem 1891688 = s.getMem 1891688) : dirty f = dirty s := by
+  apply congrArg (fun x : BitVec 8 => x &&& 1#8)
   change extractByte (f.getMem 1891688) 0 = extractByte (s.getMem 1891688) 0
   rw [m]
 
@@ -877,7 +878,7 @@ theorem Publish.ofOutcome (out : SignerMore.Outcome s v sp ix base n x y t f nod
     subst n
     exact (bookFresh ok valid (old.low m).toFlags first).low atF
   · rw [dirtyLow atF,← dirtyLow m]
-    exact ok.dirty
+    unfold dirty;rw [ok.dirty];split <;> rfl
 
 theorem Publish.clean (out : Publish s f ix base n t node) (h : First t vs)
     (nodup : vs.Nodup) :
@@ -999,7 +1000,7 @@ def Stored (s : MachineState) (base : ℕ) (vs : List Node) :=
 
 structure Data (s : MachineState) (pos : Pos) (l : ℕ) (tree : Tr)
     (a : Args) (st : St) : Prop extends Static s pos l tree a where
-  header : Header s a.t tree st
+  header : a.t ≠ 1 → Header s a.t tree st
   history : a.t ≠ 1 → History s a.t (Search.Init.base tree a) (seen st)
   stored : a.t ≠ 1 → Stored s (Search.Init.base tree a) (seen st)
   examined : a.t ≠ 1 → Examined s a.t (Search.Init.base tree a) st
@@ -1097,7 +1098,7 @@ structure Initial (s : MachineState) (pos : Pos) (l : ℕ) : Prop where
 variable {tree lt rt : Tr} {a : Args} {pos : Pos} {st : St}
 
 theorem Empty.data (e : Empty s pos l tree a) : Data s pos l tree a (St.init tree) := by
-  refine ⟨e.toStatic,e.header,?_,?_,fun _ => Examined.init _ _ _ _,?_⟩
+  refine ⟨e.toStatic,fun _ => e.header,?_,?_,fun _ => Examined.init _ _ _ _,?_⟩
   · rw [Search.Replay.empty_seen];exact e.history
   · rw [Search.Replay.empty_seen]
     intro _ j hj
@@ -1208,11 +1209,29 @@ structure Inside (small large : Area) : Prop where
 
 def Plain (j : ℕ) := j ≠ 6 ∧ j ≠ 7 ∧ j ≠ 8 ∧ j ≠ 9
 
+/-- The caller's global variables and output cells.  Row zero is never
+allocated, so that disjoint row frames also account for these locations.
+The temporary unrank digits are not a dependency of any live subtree. -/
+def SearchPin (q : Word) : Prop :=
+  q.toNat < 1891688 ∨ q.toNat = 2531696 ∨ q.toNat = 2646392 ∨
+  q.toNat = 3286400 ∨ q.toNat = 3286408 ∨
+  11529624 ≤ q.toNat ∧ q.toNat < 12022128 ∨ 12710128 ≤ q.toNat ∧ q.toNat < 12859520
+
+theorem SearchPin.away {q : Word} {g : ℕ} (h : SearchPin q) (hi : ix < 1024)
+    (hg : g < 160000) : SignerInsert.Away ix g q := by
+  have a := tree_valid hi (f:=7) (by decide)
+  unfold SearchPin at h
+  refine ⟨by omega,?_,by unfold dirtyFlag;omega,by omega,?_,by omega,by omega⟩
+  · rw [ne_eq,BitVec.toNat_eq,a.1.nat];omega
+  · unfold valueAt;omega
+
 structure Same (s u : MachineState) (z : Area) : Prop where
   archive : Archive s u
   marks : ∀ i, i < 160000 → z.val i → MarkedAt s u i
   clear : (∀ i, z.val i) → dirty u = dirty s
-  globals : ∀ q : Word, q.toNat < 1891688 → u.getMem q = s.getMem q
+  globals : ∀ q : Word, q.toNat < 1887312 ∨ 1887488 ≤ q.toNat ∧ q.toNat < 1891688 →
+    u.getMem q = s.getMem q
+  pins : z.row 0 → ∀ q : Word, SearchPin q → u.getMem q = s.getMem q
   row : ∀ i j, i < 1024 → j < 14 → (z.row i ∨ Plain j) →
     u.getMem (field i j) = s.getMem (field i j)
   values : ∀ i x, i < 160000 → z.val i →
@@ -1230,7 +1249,8 @@ variable {tree lt rt : Tr} {a : Args} {pos : Pos} {st : St} {z z' : Area}
 
 theorem Same.restrict (h : Same s u z) (le : Inside z' z) : Same s u z' :=
   ⟨h.archive,fun i hi ok => h.marks i hi (le.val i ok),
-   fun all => h.clear (fun i => le.val i (all i)),h.globals,fun i j hi hj ok => h.row i j hi hj (ok.imp_left (le.row _)),
+   fun all => h.clear (fun i => le.val i (all i)),h.globals,
+   fun ok => h.pins (le.row 0 ok),fun i j hi hj ok => h.row i j hi hj (ok.imp_left (le.row _)),
    fun i x hi ok => h.values i x hi (le.val _ ok),
    fun i base n t row vals => h.rep i base n t (le.row _ row)
      (fun j lo up => le.val _ (vals j lo up)),
@@ -1240,6 +1260,7 @@ theorem Same.restrict (h : Same s u z) (le : Inside z' z) : Same s u z' :=
 theorem Same.trans (h : Same s u z) (k : Same u v z) : Same s v z :=
   ⟨h.archive.trans k.archive,fun i hi ok => (h.marks i hi ok).trans (k.marks i hi ok),
    fun all => (k.clear all).trans (h.clear all),fun q lo => (k.globals q lo).trans (h.globals q lo),
+   fun ok q hq => (k.pins ok q hq).trans (h.pins ok q hq),
    fun i j hi hj ok => (k.row i j hi hj ok).trans (h.row i j hi hj ok),
    fun i x hi ok a => k.values i x hi ok (h.values i x hi ok a),
    fun i base n t row vals r => k.rep i base n t row vals (h.rep i base n t row vals r),
@@ -1283,7 +1304,8 @@ theorem rightApart (h : 1 ≤ a.t) (b : ℕ) (lt rt : Tr) :
 theorem Same.low (m : ∀ q : Word, q.toNat < 12859520 → u.getMem q = s.getMem q) :
     Same s u z := by
   refine ⟨Archive.low m,fun i hi _ => .isolated hi (fun _ _ up => m _ (by omega)),
-    fun _ => dirtyLow m,fun q lo => m _ (by omega),?_,?_,?_,?_,?_,?_,?_⟩
+    fun _ => dirtyLow m,fun q lo => m _ (by omega),
+    fun _ q lo => m _ (by unfold SearchPin at lo;omega),?_,?_,?_,?_,?_,?_,?_⟩
   · intro i j hi hj _
     have ok := tree_valid hi hj
     exact m _ (by rw [field,ok.1.nat];omega)
@@ -1393,7 +1415,7 @@ theorem Data.move (d : Data s pos l tree a st) (site : Site l tree a)
   have count := same.row _ 7 site.high (by decide) (.inl row)
   have cap := same.row _ 0 site.high (by decide) (.inl row)
   refine ⟨d.toStatic.move site.high same,
-    ⟨by rw [count,d.header.count],by rw [cap,d.header.cap]⟩,?_,?_,fun p => (d.examined p).move same.archive,?_⟩
+    fun ne => ⟨by rw [count,(d.header ne).count],by rw [cap,(d.header ne).cap]⟩,?_,?_,fun p => (d.examined p).move same.archive,?_⟩
   · intro ne
     obtain ⟨old,t,c,r⟩ := d.history ne
     exact ⟨count.trans old,t,c,same.rep _ _ _ _ row (kept ne) r⟩
@@ -2776,7 +2798,8 @@ theorem installSame (out : SignerInsert.Inserted s sp ix base n x y t f node)
   refine ⟨installArchive out space ok,fun _ ihi e => untouchedMarks full vt ihi e,
     fun all => False.elim (by
       have e : base < base ∨ base+(n+1) ≤ base := all base
-      omega),sparse.globals hi,?_,?_,?_,fun j hj _ => sparse.entry hi (out.first space) hj,
+      omega),fun _ lo => sparse.globals hi _ (by omega),
+    fun _ q pin => sparse q (pin.away hi hg),?_,?_,?_,fun j hj _ => sparse.entry hi (out.first space) hj,
     fun j hj _ => sparse.lastId hi hg hj,fun j hj _ => sparse.next hi hj,
     fun _ d tag hd ht => sparse.compressed hi hg hd ht⟩
   · intro j k hj hk ok
@@ -2908,10 +2931,10 @@ theorem Data.after {st' : St} (d : Data s pos l tree a st) (site : Site l tree a
   have cap := room.last
   have high := room.limit
   have same := out.same
-  refine ⟨d.toStatic.move site.high same,⟨?_,?_⟩,fun _ => hist,?_,fun _ => examined,fun _ => by rw [eq];exact log⟩
+  refine ⟨d.toStatic.move site.high same,fun _ => ⟨?_,?_⟩,fun _ => hist,?_,fun _ => examined,fun _ => by rw [eq];exact log⟩
   · rw [hist.count,addr,BitVec.toNat_ofNat,eq,List.length_append,List.length_cons,List.length_nil]
     exact Nat.mod_eq_of_lt (by omega)
-  · rw [out.row 0 (by decide) (by decide),d.header.cap]
+  · rw [out.row 0 (by decide) (by decide),(d.header ne).cap]
   · intro _
     rw [eq]
     exact out.stored (by omega) (d.stored ne)
@@ -3429,7 +3452,8 @@ def OffRows (s f : MachineState) :=
 theorem cells (keep : Keeps ix s f) (hi : ix < 1024) (m : OffRows s f) :
     Same s f (exceptRow ix) := by
   refine ⟨Archive.keeps keep hi,fun _ hj _ => .keeps keep hi hj,
-    fun _ => dirtyEq (m _ (.inl (by decide))),fun q lo => m _ (.inl (by omega)),?_,fun j _ hj _ => keep.value hi hj,
+    fun _ => dirtyEq (m _ (.inl (by decide))),fun q lo => m _ (.inl (by omega)),
+    fun _ q pin => m _ (by unfold SearchPin at pin;omega),?_,fun j _ hj _ => keep.value hi hj,
     fun _ _ _ _ _ _ => keep.rep hi,?_,?_,?_,?_⟩
   · intro i j hi' hj e
     exact keep.row hi hi' hj (e.imp_right (fun h => ⟨h.1,h.2.2⟩))
@@ -3500,10 +3524,10 @@ theorem Static.keep (d : Static s pos l tree a) (hi : a.t < 1024)
 theorem Data.keep (d : Data s pos l tree a st) (site : Site l tree a)
     (len : (seen st).length ≤ tree.cap) (m : Keeps a.t s u) : Data u pos l tree a st := by
   have hi := site.high
-  refine ⟨d.toStatic.keep hi m,⟨?_,?_⟩,fun p => m.history hi hi (d.history p),?_,
+  refine ⟨d.toStatic.keep hi m,fun ne => ⟨?_,?_⟩,fun p => m.history hi hi (d.history p),?_,
     fun p => (d.examined p).move (Archive.keeps m hi),?_⟩
-  · rw [m.row hi hi (by decide : 7 < 14) (.inr (by decide)),d.header.count]
-  · rw [m.row hi hi (by decide : 0 < 14) (.inr (by decide)),d.header.cap]
+  · rw [m.row hi hi (by decide : 7 < 14) (.inr (by decide)),(d.header ne).count]
+  · rw [m.row hi hi (by decide : 0 < 14) (.inr (by decide)),(d.header ne).cap]
   · intro p j hj
     have cap := (site.room p).last
     exact m.value hi (by omega) (d.stored p j hj)
@@ -3513,7 +3537,7 @@ theorem Data.keep (d : Data s pos l tree a st) (site : Site l tree a)
 
 theorem Data.half {h' : Half} (d : Data s pos l tree a (waiting es h)) :
     Data s pos l tree a (waiting es h') :=
-  ⟨d.toStatic,⟨d.header.count,d.header.cap⟩,d.history,d.stored,d.examined,d.book⟩
+  ⟨d.toStatic,fun ne => ⟨(d.header ne).count,(d.header ne).cap⟩,d.history,d.stored,d.examined,d.book⟩
 
 theorem Cursor.zero (c : Cursor s tree a h) (q : h.q = []) : s.getMem (field a.t 8) = 0 := by
   obtain ⟨x,ids,eq,_,_,_,matchRel⟩ := c
@@ -3921,7 +3945,7 @@ theorem LiveAt.counts (live : LiveAt s pos l xs b n lt rt a es t h u)
   obtain ⟨_,lhs,rhs⟩ := live.children
   have := (site.first.room site.childIndices.1).limit
   have := (site.second.room site.childIndices.2).limit
-  exact Counts.ofCursor live.cursor (by omega) lhs.data.header rhs.data.header
+  exact Counts.ofCursor live.cursor (by omega) (lhs.data.header site.childIndices.1) (rhs.data.header site.childIndices.2)
 
 theorem LiveAt.updated {hl hr : St} (live : LiveAt s pos l xs b n lt rt a es t h u)
     (site : Site l (.join b n lt rt) a) (len : es.length ≤ n) (q : h.q = [])
@@ -5131,12 +5155,12 @@ theorem filled_state {s a u : MachineState} {z : Bool × Half} {r : ℕ} (h : At
     (ret : Ended a (fillSP 3) (Done (subTree 0) (subTree 1) (rootEffect a)) u z r) :
     Filled s u z := by
   have data := ret.post.1
-  have g := data.writes.globals
+  have g := data.writes.pins (by change ¬ Below 1 0;intro h;have := h.le;omega)
   have m (q : Word) (hq : 16769248 ≤ q.toNat) := ret.keep q hq
   have pc := ret.pc
   rw [h.ret] at pc
   refine ⟨⟨pc,(ret.regs _ (by decide)).trans h.sp,(ret.regs _ (by decide)).trans h.fp,
-    (ret.regs _ (by decide)).trans h.table,(g _ (by decide)).trans h.level,
+    (ret.regs _ (by decide)).trans h.table,(g _ (.inl (by decide))).trans h.level,
     (m _ (by decide)).trans h.localLevel,?_,?_⟩,a,h,data⟩
   · intro j lo hi
     exact (m _ (by rw [frame_nat 3 (by omega)];change 16769248 ≤ 16769248+8*j;omega)).trans
@@ -5144,7 +5168,7 @@ theorem filled_state {s a u : MachineState} {z : Bool × Half} {r : ℕ} (h : At
   · intro q hq
     refine Eq.trans ?_ (h.outer q hq)
     rcases hq with l|r
-    · exact g _ (by omega)
+    · exact g _ (.inl (by omega))
     · exact m _ (by change 16769472 ≤ q.toNat at r;omega)
 
 theorem run_fill {sk : SecretKey} {m : Message} {xs : List Leaf} {s : MachineState}
@@ -6061,7 +6085,8 @@ variable {tree lt rt : Tr} {a : Args} {pos : Pos} {st : St} {z : Area}
 variable {w p : MachineState} {g slotId op : ℕ} {x : VT}
 
 theorem enqueueFree {q : Word} (hb : b < 160000) (hg : g < 160000) (ht : BoundedTail s b)
-    (h : 2531696 ≤ q.toNat ∧ (q.toNat < 2646400 ∨ 3286400 ≤ q.toNat) ∧ q.toNat < 10889624) :
+    (h : 2531696 ≤ q.toNat ∧ (q.toNat < 2646400 ∨ 3286400 ≤ q.toNat) ∧
+      (q.toNat < 10889624 ∨ 11529624 ≤ q.toNat)) :
     (enqueue s b g).getMem q = s.getMem q := by
   have ne (j : ℕ) (hj : j < 160000) : q ≠ alignToDword (linkAt j) := by
     have ok := linkBounds hj
@@ -6086,7 +6111,7 @@ theorem enqueueRow {j : ℕ} (hb : b < 160000) (hg : g < 160000) (ht : BoundedTa
   exact enqueueFree hb hg ht (by rw [field,ok.1.nat];omega)
 
 theorem dirtyKey (s : MachineState) (x : BitVec 32) :
-    dirty (s.setWord32 (key 0) x) = dirty s := by
+    (s.setWord32 (key 0) x).getByte 1891688 = s.getByte 1891688 := by
   change extractByte (replaceWord32 (s.getMem 1891688) 1 x) 0 =
     extractByte (s.getMem 1891688) 0
   generalize s.getMem 1891688 = w
@@ -6094,7 +6119,7 @@ theorem dirtyKey (s : MachineState) (x : BitVec 32) :
   interval_cases i <;> simp [extractByte,replaceWord32,BitVec.truncate,BitVec.zeroExtend]
 
 theorem dirtyEnqueue (hb : b < 160000) (hg : g < 160000) (ht : BoundedTail s b) :
-    dirty (enqueue s b g) = dirty s := by
+    (enqueue s b g).getByte 1891688 = s.getByte 1891688 := by
   have away (j : ℕ) (hj : j < 160000) : (1891688 : Word) ≠ alignToDword (linkAt j) := by
     have bounds := linkBounds hj
     rw [ne_eq,BitVec.toNat_eq,linkAt,bounds.1.floor]
@@ -6105,8 +6130,12 @@ theorem dirtyEnqueue (hb : b < 160000) (hg : g < 160000) (ht : BoundedTail s b) 
     rw [ne_eq,BitVec.toNat_eq,tail,bounds.1.floor]
     change 1891688 ≠ _
     omega
-  have rest : dirty (enqueue s b g) = dirty (SignerFill.link s b g) := by
-    apply dirtyEq
+  have raw {u v : MachineState} (m : u.getMem 1891688 = v.getMem 1891688) :
+      u.getByte 1891688 = v.getByte 1891688 := by
+    change extractByte (u.getMem 1891688) 0 = extractByte (v.getMem 1891688) 0
+    rw [m]
+  have rest : (enqueue s b g).getByte 1891688 = (SignerFill.link s b g).getByte 1891688 := by
+    apply raw
     simp only [enqueue,clearLink,setTail,MachineState.setWord32,
       MachineState.getMem_setMem_ne (away g hg),MachineState.getMem_setMem_ne tailAway]
   rw [rest,SignerFill.link,dest]
@@ -6118,8 +6147,8 @@ theorem dirtyEnqueue (hb : b < 160000) (hg : g < 160000) (ht : BoundedTail s b) 
       rw [ne_eq,BitVec.toNat_eq,key,bounds.1.floor]
       change 1891688 ≠ _
       unfold keysBase;omega
-    exact dirtyEq (MachineState.getMem_setMem_ne sep)
-  · next ne => exact dirtyEq (MachineState.getMem_setMem_ne (away _ (ht ne)))
+    exact raw (MachineState.getMem_setMem_ne sep)
+  · next ne => exact raw (MachineState.getMem_setMem_ne (away _ (ht ne)))
 
 theorem Same.enqueued {ids : List ℕ}
     (hi : a.t < 1024) (hb : slotId < 160000) (hg : g < 160000)
@@ -6128,10 +6157,15 @@ theorem Same.enqueued {ids : List ℕ}
     Same s (enqueue s slotId g) (untouched a b n lt rt) := by
   have ht := chain.tail_bound
   have keep := Keeps.enqueue (ix:=a.t) hb hg ht
-  refine ⟨Archive.keeps keep hi,fun _ hj _ => .keeps keep hi hj,fun _ => dirtyEnqueue hb hg ht,
-    fun q lo => keep q (.outside hi (.inl lo)),
+  refine ⟨Archive.keeps keep hi,fun _ hj _ => .keeps keep hi hj,fun _ =>
+      congrArg (fun x : BitVec 8 => x &&& 1#8) (dirtyEnqueue hb hg ht),
+    fun q lo => keep q (.outside hi (.inl (by omega))),?_,
     fun i j hi hj _ => enqueueRow hb hg ht hi hj,fun i _ h _ => keep.value hi h,
     fun _ _ _ _ _ _ => keep.rep hi,?_,?_,?_,?_⟩
+  · intro _ q pin
+    rcases pin with low|hp
+    · exact keep q (.outside hi (.inl low))
+    · exact enqueueFree hb hg ht (by omega)
   · intro j hj no
     have ne : j ≠ slotId := fun e => no (e.symm ▸ slotOK)
     rw [enqueue_keys hg hb hj ht,if_neg (fun e => ne e.2)]
@@ -6546,7 +6580,8 @@ theorem Same.saved {j : ℕ} (root : a.t = 1) (hd : d < 2) (ht : tag < 2^19)
   have keep : Keeps a.t p f := fun q h => clearWord hd ht m q h.2.2.1
   have hi : a.t < 1024 := by omega
   refine ⟨Archive.keeps keep hi,fun _ hj _ => .keeps keep hi hj,
-    fun _ => dirtyEq (clearWord hd ht m _ (.inl (by decide))),fun q lo => keep q (.outside hi (.inl lo)),
+    fun _ => dirtyEq (clearWord hd ht m _ (.inl (by decide))),fun q lo => keep q (.outside hi (.inl (by omega))),
+    fun _ q pin => clearWord hd ht m q (by unfold SearchPin at pin;omega),
     fun i k hi hk _ => clearWord hd ht m _ (.inl ?_),fun i _ h _ => keep.value hi h,
     fun _ _ _ _ _ _ => keep.rep hi,?_,?_,?_,fun ne => (ne root).elim⟩
   · have ok := tree_valid hi hk
@@ -11448,7 +11483,7 @@ theorem enter_tip (call : Call s a.t link) (space : BatchRoom sp)
   refine ⟨v,sv,⟨pc,id,tree,?_,?_⟩,rsp,save,?_,(cells _ (by decide)).trans fc,
     (cells _ (by decide)).trans cc,buf.stable site.layer move (by omega) high,d,move⟩
   · rw [row_at]
-    exact (SignerFill.ofNat_addr _).symm.trans (congrArg addr d.header.count)
+    exact (SignerFill.ofNat_addr _).symm.trans (congrArg addr (d.header ne).count)
   · rw [row_at];exact d.cap
   · have b : s.getMem (rowAddr a.t 5) = word (tipBase a n) := by rw [row_at];exact row.base
     have lim := room.last

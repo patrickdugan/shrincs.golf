@@ -8206,6 +8206,7 @@ def ConstantField (i : ℕ) := i < 6 ∨ 12 ≤ i
 /-- The caller keeps the rows of the other subtree and all prior list slots. -/
 structure BatchFrame (s u : MachineState) (ix lo hi : ℕ) : Prop where
   globals : ∀ p : Word, p.toNat < 1891688 → u.getMem p = s.getMem p
+  pins : ∀ p : Word, SignerFill.Model.SearchPin p → u.getMem p = s.getMem p
   row : ∀ {t j}, t < 1024 → j < 14 → (¬ Below ix t ∨ ConstantField j) →
     u.getMem (rowAddr t j) = s.getMem (rowAddr t j)
   value : ∀ {i x}, i < 160000 → (i < lo ∨ hi ≤ i) →
@@ -8225,6 +8226,7 @@ abbrev BatchScope (s u : MachineState) (tree : Tr) (a : KeyRoot.Search.Init.Args
 theorem BatchFrame.trans (h : BatchFrame s u ix lo stop) (g : BatchFrame u v ix lo stop) :
     BatchFrame s v ix lo stop :=
   ⟨fun p hp => (g.globals p hp).trans (h.globals p hp),
+    fun p hp => (g.pins p hp).trans (h.pins p hp),
     fun a b c => (g.row a b c).trans (h.row a b c),
     fun a b v => g.value a b (h.value a b v),
     fun a b => (g.links a b).trans (h.links a b),
@@ -8236,7 +8238,7 @@ theorem BatchFrame.trans (h : BatchFrame s u ix lo stop) (g : BatchFrame u v ix 
 theorem BatchFrame.expand (h : BatchFrame s u ix lo stop)
     (incl : ∀ j, Below ix j → Below t j) (lower : base ≤ lo) (upper : stop ≤ endId) :
     BatchFrame s u t base endId :=
-  ⟨h.globals,fun a b c => h.row a b (c.imp_left (fun n r => n (incl _ r))),
+  ⟨h.globals,h.pins,fun a b c => h.row a b (c.imp_left (fun n r => n (incl _ r))),
     fun a b => h.value a (by omega),fun a b => h.links a (by omega),
     fun a b => h.mark a (by omega),fun n b => h.rep (fun r => n (incl _ r)) (by omega),
     fun n => h.record (fun j r e => n j r (incl _ e)),
@@ -8328,7 +8330,9 @@ open Memory (Rep)
 variable {sz hi' t₀ beginId mid' : ℕ} {out : Lists} {st : St}
 
 theorem PairMemory.frame (h : PairMemory s u) : BatchFrame s u ix lo stop := by
-  refine ⟨fun _ low => h.before _ (by omega),fun a b _ => h.row a b,fun a _ => h.value a,
+  refine ⟨fun _ low => h.before _ (by omega),fun p pin => h.off p
+    (by unfold OffPairs SignerFill.Model.SearchPin at *;omega)
+    (by unfold SignerFill.Model.SearchPin at pin;omega),fun a b _ => h.row a b,fun a _ => h.value a,
     ?_, fun a _ => h.mark a,fun _ _ => h.other,fun _ => h.archive _ _ _,fun p _ hi _ => h.discArray p hi⟩
   intro i hi _
   obtain ⟨_,_,kids,low,top,eq⟩ := Unwind.valueValid hi
@@ -8342,7 +8346,9 @@ theorem BatchFrame.low (h : ∀ p : Word, p.toNat < 12859520 → u.getMem p = s.
     BatchFrame s u ix lo stop := (PairMemory.low h).frame
 
 theorem BucketFrame.batch (h : BucketFrame s u start n base endId) : BatchFrame s u ix lo stop := by
-  refine ⟨fun _ low => h.mem _ (.inl low),fun a b _ => h.discRow a b,fun a _ => h.discValues a,
+  refine ⟨fun _ low => h.mem _ (.inl low),
+    fun p pin => h.mem _ (by unfold SignerFill.Model.SearchPin at pin;omega),
+    fun a b _ => h.discRow a b,fun a _ => h.discValues a,
     ?_,fun a _ => h.discMark a,fun _ _ r => r.stable (fun _ low high => h.mem _ (by omega)),
     fun _ => h.archive _ _ _,fun p _ hi _ => h.discArray p hi⟩
   intro i hi _
@@ -8351,11 +8357,15 @@ theorem BucketFrame.batch (h : BucketFrame s u start n base endId) : BatchFrame 
 
 theorem ArrayFrame.batch (h : ArrayFrame s u ix (lo/2)) (ht : ix < 1024) :
     BatchFrame s u ix lo stop := by
-  refine ⟨fun _ low => h.below ht _ (.inl (by omega)) (.inl (by omega)),?_,
+  refine ⟨fun _ low => h.below ht _ (.inl (by omega)) (.inl (by omega)),?_,?_,
     fun a _ => h.value ht a,?_,fun a _ => .isolated a
       (fun _ l r => h.below ht _ (.inr (by omega)) (.inl (by omega))),
     fun _ _ r => r.stable (fun _ l r => h.below ht _ (.inr (by omega)) (.inl (by omega))),
     fun _ => h.archive ht _ _ _,?_⟩
+  · intro p pin
+    unfold SignerFill.Model.SearchPin at pin
+    apply h.outside p (by omega)
+    all_goals rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide)];omega
   · intro t j hi hj off
     have a : t ≠ ix ∨ j ≠ 10 := off.imp (fun e eq => e (eq.symm ▸ Below.self _))
       (by unfold ConstantField;omega)
@@ -8488,7 +8498,7 @@ theorem Journal.batch (h : Journal pass sp arg.t (KeyRoot.Search.Init.base tree 
     (mid : m = KeyRoot.Search.Init.base tree arg/2) :
     BatchFrame s f arg.t (KeyRoot.Search.Init.base tree arg)
       (KeyRoot.Search.Init.base tree arg+2*tree.cap) := by
-  refine ⟨?_,?_,fun hi off v => (h.protect hi (by omega) v).1,
+  refine ⟨?_,?_,?_,fun hi off v => (h.protect hi (by omega) v).1,
     fun hi off => h.linkKeep hi (by omega),fun hi off => h.markKeep hi (by omega),
     fun diff sep => h.repKeep (fun e => diff (e.symm ▸ Below.self _)) (by omega),
     fun sep => h.recordKeep site ne level fit sep,fun p _ hi bound =>
@@ -8498,6 +8508,21 @@ theorem Journal.batch (h : Journal pass sp arg.t (KeyRoot.Search.Init.base tree 
     induction h with
     | nil => rfl
     | step valid out _ ih => exact ih.trans ((out.passage valid).globals q low)
+  · intro q pin
+    clear mid fit level
+    induction h with
+    | nil => rfl
+    | step valid out _ ih =>
+      have run := out.passage valid
+      obtain ⟨u,w,mu,frame,_,write⟩ := run.between
+      have fields := pass.field
+      have high := write.hi
+      have hg := run.slot.2.trans_le run.bound
+      have away := pin.away frame.hi hg
+      unfold SignerFill.Model.SearchPin at pin
+      refine ih.trans ((write.off q ?_ (by omega)).trans
+        ((frame.sparse q away (by unfold OffPairs;omega)).trans (congrFun mu _)))
+      rw [ne_eq,BitVec.toNat_eq,row_nat write.hi (by omega)];omega
   · intro t k hi hk off
     apply h.row hi hk
     rcases off with diff|fixed
@@ -8862,7 +8887,7 @@ variable {tree : Tr} {st : St} {es : Entries} {ws zs : List VT}
 /-- The fallback writes the two old-child cursors in the gap before the
 AVL arrays. All live subtree data survive, including the top buckets. -/
 theorem after_batching_same {z : Bool × Half} (fill : TopBatch.Filled s f z)
-    (area : Area) : Same f (TopBatch.batching f) area := by
+    (area : Area) (free : ¬ area.row 0) : Same f (TopBatch.batching f) area := by
   have keep (q : Word) (away : q.toNat < 3286400 ∨ 3286416 ≤ q.toNat) :
       (TopBatch.batching f).getMem q = f.getMem q := by
     apply TopBatch.batch_mem fill.control q
@@ -8884,7 +8909,7 @@ theorem after_batching_same {z : Bool × Half} (fill : TopBatch.Filled s f z)
     exact keep _ (by rw [kids.nat];omega)
   refine ⟨archive,fun i hi _ => .isolated hi (fun _ _ _ => keep _ (by omega)),
     fun _ => SignerFill.Model.dirtyEq (keep _ (.inl (by decide))),
-    fun _ _ => keep _ (by omega),fun _ _ hi hj _ => fieldEq _ _ hi hj,
+    fun _ _ => keep _ (by omega),fun z => (free z).elim,fun _ _ hi hj _ => fieldEq _ _ hi hj,
     fun _ _ hi _ old => vals _ _ hi old,
     fun _ _ _ _ _ _ rep => rep.stable (fun _ low _ => keep _ (.inr low)),?_,?_,?_,?_⟩
   · intro j hj _
@@ -8915,8 +8940,10 @@ theorem batched_sources {z : Bool × Half} (fill : TopBatch.Filled s f z) (miss 
     BatchSource (TopBatch.batching f) origin 3 (subTree 1)
       (Search.Init.right (Alloc.start 3) 19 (subTree 0)) z.2.r := by
   obtain ⟨lhs,rhs⟩ := top_batch_source fill miss
-  exact ⟨lhs.copy batch_top_site.first (after_batching_same fill _),
-    rhs.copy batch_top_site.second (after_batching_same fill _)⟩
+  exact ⟨lhs.copy batch_top_site.first (after_batching_same fill _
+      (by change ¬ Below 2 0;intro h;have := h.le;omega)),
+    rhs.copy batch_top_site.second (after_batching_same fill _
+      (by change ¬ Below 3 0;intro h;have := h.le;omega))⟩
 
 end Batch
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
@@ -9230,7 +9257,12 @@ theorem TipProgress.batch (h : TipProgress s sp pos l input arg n vs u)
   have val {i : ℕ} (off : i < arg.tid ∨ arg.tid+values (.tip n) ≤ i) :
       (SignerFill.Model.zone (.tip n) arg).complement.val i := by
     simp only [SignerFill.Model.zone,Area.complement];omega
-  refine ⟨h.writes.globals,?_,fun a b => h.writes.values _ _ a (val b),?_,
+  have pos : 1 ≤ arg.t := by
+    obtain ⟨tr,_,rep⟩ := (h.data.book ne).tree
+    have := rep.layout.2.1
+    omega
+  have pins := h.writes.pins (by change ¬ Below arg.t 0;intro h;have := h.le;omega)
+  refine ⟨fun p low => pins p (.inl low),pins,?_,fun a b => h.writes.values _ _ a (val b),?_,
     fun a b => h.writes.marks _ a (val b),?_,fun _ => h.writes.archive _ _ _,?_⟩
   · intro t j hi hj off
     rw [row_at]
@@ -9666,7 +9698,7 @@ theorem BatchFrame.data (h : BatchFrame s u ix lo stop) (site : SignerFill.Model
     rw [KeyRoot.Search.Init.base,if_neg ne,KeyRoot.Search.Init.before];omega
   have bank : RowLedger s arg.t (kBase tree arg) (seen st) := ⟨old.stored ne,old.book ne⟩
   have now := bank.move h diff (.inr up)
-  refine ⟨h.static site.high old.toStatic,⟨by rw [count,old.header.count],by rw [cap,old.header.cap]⟩,
+  refine ⟨h.static site.high old.toStatic,fun _ => ⟨by rw [count,(old.header ne).count],by rw [cap,(old.header ne).cap]⟩,
     ?_,fun _ => now.stored,fun _ => h.examined sep (old.examined ne),fun _ => now.book⟩
   intro _
   obtain ⟨old,t,c,r⟩ := old.history ne
@@ -12569,5 +12601,667 @@ theorem check_carry (h : Start s x) (hc : Context s t) (he : Estimated s u x) :
   simp only [Result.toState,SymState.toState_pc,checkResidRun.res,E.eval,BinOp.eval,
     CmpOp.eval,q,aw,p,c,ht,bne_iff_ne,ne_eq,matches_iff hc]
   by_cases ok : matchCarry x t <;> simp only [ok,not_true_eq_false,not_false_eq_true,if_true,if_false] <;> rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def callRankCode : List (BitVec 32) := [
+  0x00003097#32, 0x44c080e7#32]
+
+shrincs_block callRankRun := symRun {noAlias := true} callRankCode 0x20bc#64 2
+
+theorem callRank_at : CodeAt signImage 0x20bc#64 callRankCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+variable {s u v : MachineState} {x : Answer} {t : ℕ}
+
+def callRegs : List Reg := [.x1,.x10,.x11,.x12,.x13,.x14,.x19,.x22]
+
+structure AtCall (s v : MachineState) (x : Answer) : Prop where
+  entry : Rank.Start v 0 (input x % NX 0)
+  link : v.getReg .x1 = 0x20c4
+  keepHi : v.getReg .x19 = hi64 negative
+  keepLo : v.getReg .x22 = lo64 negative
+  regs : RegsPreserved callRegs s v
+  mem : v.mem = s.mem
+
+theorem to_call (h : Start s x) (hc : Context s t)
+    (pu : u.pc = 0x2080) (a : u.getReg .x10 = lo64 (residual 0 x))
+    (b : u.getReg .x11 = hi64 (residual 0 x)) (g : RegsPreserved scratch s u) (m : u.mem = s.mem) :
+    ∃ v, Steps signImage u 15 15 v ∧ AtCall s v x := by
+  have hv := symRun_sound testAgainRun testAgain_at u pu (by trivial)
+  let v := testAgainRun.res.toState u
+  have gv : RegsPreserved [] u v := SymState.regsPreserved rfl u _
+  have p : v.pc = if hi64 (residual 0 x) = hi64 below then 0x208c else 0x2084 := by
+    simp only [v,Result.toState,SymState.toState_pc,testAgainRun.res,E.eval,CmpOp.eval,
+      b,(g _ (by decide : Reg.x21 ∉ scratch)).trans h.pos,beq_iff_eq]
+    split <;> rfl
+  obtain ⟨w,hw,pw,gw,mw,aw⟩ := Again_compare p ((gv _ (by decide)).trans a)
+    ((gv _ (by decide)).trans b) ((gv _ (by decide)).trans ((g _ (by decide)).trans h.pos))
+    ((gv _ (by decide)).trans ((g _ (by decide)).trans hc.fp)) ((congrFun m _).trans hc.belowLo)
+  have gr : RegsPreserved scratch s w :=
+    (g.trans gv (fun _ => id) (by simp)).trans gw (fun _ => id) (by simp [scratch])
+  have high := (gr _ (by decide)).trans h.hi
+  have low := (gr _ (by decide)).trans h.lo
+  have al := (gw _ (by decide)).trans ((gv _ (by decide)).trans a)
+  have bl := (gw _ (by decide)).trans ((gv _ (by decide)).trans b)
+  let z := correctZeroRun.res.toState w
+  have hz : Steps signImage w 10 10 z := symRun_sound correctZeroRun correctZero_at w pw (by trivial)
+  have gz : RegsPreserved callRegs w z := SymState.regsPreserved rfl w _
+  have hk := symRun_sound callRankRun callRank_at z (show z.pc = 0x20bc#64 from rfl) (by trivial)
+  have gk : RegsPreserved [.x1] z (callRankRun.res.toState z) := SymState.regsPreserved rfl _ _
+  refine ⟨_,((hv.trans hw).trans hz).trans hk,
+    ⟨rfl,rfl,(gk _ (by decide)).trans ?_,(gk _ (by decide)).trans ?_⟩,rfl,
+    (gk _ (by decide)).trans ?_,(gk _ (by decide)).trans ?_,
+    (gr.trans gz (by simp [scratch,callRegs]) (fun _ => id)).trans gk (fun _ => id)
+      (by simp [callRegs]),mw.trans m⟩
+  all_goals simp only [z,Result.toState,SymState.toState_getReg,correctZeroRun.res,RegFile.get,
+    E.eval,BinOp.eval,high,low,al,bl,aw,show 0#64 = (0:Word) by rfl,zero_sub]
+  · exact (second_addition x).1
+  · exact (second_addition x).2
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+theorem unrank_length (w n t r : ℕ) : (HT.unrank w n t r).length = n := by
+  induction n generalizing t r with
+  | zero => rfl
+  | succ n ih =>
+    rw [HT.unrank]
+    cases HT.selectDigit w n t (min (w-1) t) 0 r
+    exact congrArg Nat.succ (ih _ _)
+
+def ConstantData (s : MachineState) :=
+  ∀ a : Word, 16773168 ≤ a.toNat → s.getMem a = Caller.signer.loaded.getMem a
+
+variable {s u v : MachineState} {l r : ℕ} {base : Word}
+
+theorem params (h : ConstantData s) (hl : l < 4) : Rank.RankParams s l := by
+  have hp := Rank.params_loaded hl
+  exact ⟨(h _ (by interval_cases l <;> decide)).trans hp.len,
+    (h _ (by interval_cases l <;> decide)).trans hp.width,
+    (h _ (by interval_cases l <;> decide)).trans hp.sum⟩
+
+theorem digits_at (h : Rank.ReturnedWord s u base l (wordDigits l r))
+    (hl : l < 4) (hdata : ConstantData u) : LowerLeaf.Digits u l (wordDigits l r) := by
+  refine ⟨unrank_length _ _ _ _,fun i hi => (h.read i hi).2,?_,?_⟩
+  · intro i hi
+    have eq : LowerLeaf.digitsAt i = Rank.digs i := by
+      unfold LowerLeaf.digitsAt Rank.digs Rank.digsBase cell
+      rw [← bv_ofNat_add]
+      rfl
+    rw [eq,← (h.read i hi).1,BitVec.ofNat_toNat,BitVec.setWidth_eq]
+  · rw [hdata _ (by interval_cases l <;> decide)]
+    apply image_word .signer (49+l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ signData.length;rw [signData_length];omega)
+    interval_cases l <;> decide +kernel
+
+theorem ranks_preserve (h : Rank.ReturnedWord s u base l (wordDigits l r))
+    (hb : Rank.FrameBase base) (data : ConstantData s) : ConstantData u := by
+  intro a ha
+  exact (h.mem a (.inr (by apply le_trans _ ha;rcases hb with rfl|rfl|rfl <;> decide))
+    (.inr (by omega))).trans (data a ha)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v : MachineState} {x : Answer} {t : ℕ}
+
+def ds (x : Answer) := wordDigits 0 (input x % NX 0)
+
+structure AtReturn (s v : MachineState) (x : Answer) : Prop where
+  pc : v.pc = 0x20c4
+  result : v.getReg .x10 = Rank.resultWord (HT.validDigits 0 (ds x))
+  digits : LowerLeaf.Digits v 0 (ds x)
+  high : v.getReg .x19 = hi64 negative
+  low : v.getReg .x22 = lo64 negative
+  regs : ∀ r ∈ preserved, r ≠ .x1 → r ≠ .x19 → r ≠ .x22 → v.getReg r = s.getReg r
+  mem : ∀ a : Word, (a.toNat < 16769024 ∨ 16769088 ≤ a.toNat) →
+    (a.toNat < 1887312 ∨ 1887488 ≤ a.toNat) → v.getMem a = s.getMem a
+
+theorem invoke (h : AtCall s v x) (sp : s.getReg .x2 = 16769088)
+    (books : Init.Books s) (data : ConstantData s) :
+    ∃ u n k, Steps signImage v n k u ∧ n ≤ 2770 ∧ k ≤ 2776 ∧ AtReturn s u x := by
+  have c : ConstantData v := fun a ha => (congrFun h.mem a).trans (data a ha)
+  have b : Init.Books v := books.keep (fun a _ _ => congrFun h.mem a)
+  have room : Rank.FrameBase 16769024 := Or.inl rfl
+  have ps : v.getReg .x2 = (16769024:Word)+64#64 := (h.regs _ (by decide)).trans sp
+  obtain ⟨u,n,k,hu,hn,hk,r⟩ := Rank.unrank_run h.entry (by decide) (params c (by decide)) ps
+    room (Nat.mod_lt _ (by decide)) b
+  refine ⟨_,_,_,hu,hn,hk,by rw [r.pc,h.link];rfl,r.ok,
+    digits_at r (by decide) (ranks_preserve r room c),
+    (r.regs _ (by decide)).trans h.keepHi,(r.regs _ (by decide)).trans h.keepLo,?_,?_⟩
+  · intro w hw ne₁ ne₂ ne₃
+    apply (r.regs w hw).trans
+    apply h.regs
+    simp only [preserved,List.mem_cons,List.not_mem_nil,or_false] at hw
+    rcases hw with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;>
+      first | contradiction | decide
+  · intro a ha hd
+    exact (r.mem a ha hd).trans (congrFun h.mem a)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def sieveHiCode : List (BitVec 32) := [
+  0xf5843603#32, 0xf4843503#32, 0xf5043583#32, 0x009676b3#32, 0x00969863#32]
+
+shrincs_block sieveHiRun := symRun {noAlias := true} sieveHiCode 0x2008#64 5
+
+theorem sieveHi_at : CodeAt signImage 0x2008#64 sieveHiCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def sieveEqCode : List (BitVec 32) := [
+  0xf7458ee3#32]
+
+shrincs_block sieveEqRun := symRun {noAlias := true} sieveEqCode 0x201c#64 1
+
+theorem sieveEq_at : CodeAt signImage 0x201c#64 sieveEqCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def sieveMidCode : List (BitVec 32) := [
+  0x00ba36b3#32, 0xf80690e3#32]
+
+shrincs_block sieveMidRun := symRun {noAlias := true} sieveMidCode 0x2020#64 2
+
+theorem sieveMid_at : CodeAt signImage 0x2020#64 sieveMidCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def sieveLowCode : List (BitVec 32) := [
+  0xe9843683#32, 0x00a6b6b3#32, 0x08068463#32]
+
+shrincs_block sieveLowRun := symRun {noAlias := true} sieveLowCode 0x1f98#64 3
+
+theorem sieveLow_at : CodeAt signImage 0x1f98#64 sieveLowCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+variable {s u v : MachineState} {x : Answer} {t : ℕ}
+
+def lastLow : Word := lower 0 - 1
+def siftPC (x : Answer) : Word := if input x < Levels.limit 0 then 0x2028 else 0x1fa4
+
+theorem hi_and (x : Answer) : c x &&& upper 0 = highWord x := by
+  rw [BitVec.toNat_eq,BitVec.toNat_and,show (upper 0).toNat = 2^16-1 by decide,
+    Nat.and_two_pow_sub_one_eq_mod,highWord,bv_shl_shr_toNat _ _ (by decide)]
+
+theorem low_test (x : Answer) (he : highWord x = upper 0) (eq : b x = medium 0) :
+    input x < Levels.limit 0 ↔ ¬ lastLow.toNat < (lowWord x).toNat := by
+  change input x < KH * CT 0 * NX 0 ↔ _
+  rw [Rank.offer_ok 0 (by decide),if_pos he,if_pos eq]
+  have hh : lastLow.toNat + 1 = (lower 0).toNat := by decide
+  omega
+
+theorem mid_test (x : Answer) (he : highWord x = upper 0) (ne : b x ≠ medium 0) :
+    input x < Levels.limit 0 ↔ ¬ (medium 0).toNat < (b x).toNat := by
+  change input x < KH * CT 0 * NX 0 ↔ _
+  rw [Rank.offer_ok 0 (by decide),if_pos he,if_neg ne]
+  rw [Ne,BitVec.toNat_eq] at ne
+  omega
+
+theorem hi_test (x : Answer) (he : highWord x ≠ upper 0) : siftPC x = 0x2028 := by
+  unfold siftPC
+  apply if_pos
+  change input x < KH * CT 0 * NX 0
+  rw [Rank.offer_ok 0 (by decide),if_neg he]
+  rw [Ne,BitVec.toNat_eq] at he
+  rw [highWord,bv_shl_shr_toNat _ _ (by decide)] at he ⊢
+  have : (upper 0).toNat = 65535 := by decide
+  omega
+
+structure Received (s : MachineState) (x : Answer) : Prop where
+  pc : s.pc = 0x2008
+  fp : s.getReg .x8 = 16769472
+  mask : s.getReg .x9 = upper 0
+  mediumReg : s.getReg .x20 = medium 0
+  lowVal : s.getMem 16769112 = lastLow
+  low : s.getMem 16769288 = lowWord x
+  middle : s.getMem 16769296 = b x
+  top : s.getMem 16769304 = c x
+
+structure Words (s u : MachineState) (x : Answer) : Prop where
+  a : u.getReg .x10 = lowWord x
+  mid : u.getReg .x11 = b x
+  top : u.getReg .x12 = c x
+  regs : RegsPreserved scratch s u
+  mem : u.mem = s.mem
+
+theorem sieve_hi (h : Received s x) :
+    ∃ u, Steps signImage s 5 5 u ∧ Words s u x ∧
+      u.pc = if highWord x = upper 0 then 0x201c else 0x2028 := by
+  have ho : sieveHiRun.res.obligs s := by
+    simp only [Result.obligs,sieveHiRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp]
+    decide
+  have hs := symRun_sound sieveHiRun sieveHi_at s h.pc ho
+  have hc : s.getMem ((16769472:Word)+18446744073709551448#64) = c x := h.top
+  refine ⟨_,hs,⟨?_,?_,?_,SymState.regsPreserved rfl s _,rfl⟩,?_⟩
+  all_goals simp only [Result.toState,SymState.toState_pc,SymState.toState_getReg,sieveHiRun.res,
+    RegFile.get,E.eval,BinOp.eval,CmpOp.eval,h.fp,h.mask,hc,hi_and,bne_iff_ne,ne_eq]
+  · exact h.low
+  · exact h.middle
+  · by_cases he : highWord x = upper 0 <;>
+      simp only [he,not_true_eq_false,not_false_eq_true,if_true,if_false] <;> rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v : MachineState} {x : Answer} {t : ℕ}
+
+theorem Words.keep (hu : Words s u x) (rg : RegsPreserved [.x13] u v) (me : v.mem = u.mem) :
+    Words s v x :=
+  ⟨(rg _ (by decide)).trans hu.a,(rg _ (by decide)).trans hu.mid,(rg _ (by decide)).trans hu.top,
+    hu.regs.trans rg (fun _ => id) (by simp [scratch]),me.trans hu.mem⟩
+
+theorem sieve_lo (h : Received s x) (w : Words s u x) (he : highWord x = upper 0)
+    (hp : u.pc = if b x = medium 0 then 0x1f98 else 0x2020) :
+    ∃ v n, Steps signImage u n n v ∧ n ≤ 3 ∧ Words s v x ∧ v.pc = siftPC x := by
+  split at hp
+  · rename_i eq
+    have fp := (w.regs _ (by decide)).trans h.fp
+    have ho : sieveLowRun.res.obligs u := by
+      simp only [Result.obligs,sieveLowRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,fp]
+      decide
+    have hm : u.getMem ((16769472:Word)+18446744073709551256#64) = lastLow :=
+      (congrFun w.mem _).trans h.lowVal
+    have hh := symRun_sound sieveLowRun sieveLow_at u hp ho
+    refine ⟨_,_,hh,by decide,w.keep (SymState.regsPreserved rfl u _) rfl,?_⟩
+    simp only [Result.toState,SymState.toState_pc,sieveLowRun.res,E.eval,BinOp.eval,CmpOp.eval,
+      fp,hm,w.a,BitVec.ult_iff_toNat_lt,beq_iff_eq,siftPC,low_test x he eq]
+    split <;> simp
+  · rename_i ne
+    have m := (w.regs _ (by decide)).trans h.mediumReg
+    have hh := symRun_sound sieveMidRun sieveMid_at u hp (by trivial)
+    refine ⟨_,_,hh,by decide,w.keep (SymState.regsPreserved rfl u _) rfl,?_⟩
+    simp only [Result.toState,SymState.toState_pc,sieveMidRun.res,E.eval,BinOp.eval,CmpOp.eval,
+      m,w.mid,BitVec.ult_iff_toNat_lt,bne_iff_ne,siftPC,mid_test x he ne]
+    split <;> simp
+
+theorem sift (h : Received s x) :
+    ∃ v n, Steps signImage s n n v ∧ n ≤ 9 ∧ Words s v x ∧ v.pc = siftPC x := by
+  obtain ⟨u,hu,w,p⟩ := sieve_hi h
+  split at p
+  · rename_i eq
+    let r := sieveEqRun.res.toState u
+    have hr : Steps signImage u 1 1 r := symRun_sound sieveEqRun sieveEq_at u p (by trivial)
+    have m := (w.regs _ (by decide)).trans h.mediumReg
+    have pr : r.pc = if b x = medium 0 then 0x1f98 else 0x2020 := by
+      simp only [r,Result.toState,SymState.toState_pc,sieveEqRun.res,E.eval,CmpOp.eval,
+        w.mid,m,beq_iff_eq]
+      split <;> rfl
+    obtain ⟨v,n,hv,hn,wv,pv⟩ := sieve_lo h (w.keep (SymState.regsPreserved rfl u _) rfl) eq pr
+    exact ⟨_,_,(hu.trans hr).trans hv,by omega,wv,pv⟩
+  · rename_i ne
+    exact ⟨_,_,hu,by decide,w,p.trans (hi_test x ne).symm⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v : MachineState} {x : Answer} {t : ℕ}
+
+structure MachineParams (s : MachineState) (t : ℕ) : Prop extends Context s t where
+  inv : s.getReg .x29 = BitVec.ofNat 64 (inverse 0)
+  pos : s.getReg .x21 = hi64 below
+  lo : s.getReg .x16 = lo64 negative
+  hi : s.getReg .x15 = hi64 negative
+  sp : s.getReg .x2 = 16769088
+  books : Init.Books s
+  data : ConstantData s
+
+inductive Classified (s v : MachineState) (t : ℕ) (x : Answer) (k : ℕ) : Prop
+  | miss (hn : hit 0 t x = none) (pc : v.pc = 0x1fa4)
+      (regs : RegsPreserved scratch s v) (mem : v.mem = s.mem) (cost : k ≤ 44)
+  | matched (he : hit 0 t x = some (ds x)) (post : AtReturn s v x) (cost : k ≤ 2835)
+
+theorem classify (h : Received s x) (mp : MachineParams s t) :
+    ∃ v n k, Steps signImage s n k v ∧ Classified s v t x (max n k) := by
+  obtain ⟨u,n,hu,hn,w,pu⟩ := sift h
+  let (x : Answer) (t : ℕ) : Decidable (matchCarry x t) := by unfold matchCarry;infer_instance
+  have result : hit 0 t x = if input x < Levels.limit 0 ∧ matchCarry x t
+      then some (ds x) else none := by rfl
+  unfold siftPC at pu
+  split at pu
+  · rename_i ok
+    have g := w.regs
+    have hs : Start u x := ⟨pu,w.a,w.mid,w.top,(g _ (by decide)).trans mp.inv,
+      (g _ (by decide)).trans mp.pos,(g _ (by decide)).trans mp.lo,(g _ (by decide)).trans mp.hi⟩
+    have hc : Context u t := ⟨(g _ (by decide)).trans mp.fp,(congrFun w.mem _).trans mp.belowLo,
+      (g _ (by decide)).trans mp.ptr,(congrFun w.mem _).trans mp.target,
+      (g _ (by decide)).trans mp.ct,mp.bound⟩
+    obtain ⟨a,ha,ea⟩ := estimate hs
+    obtain ⟨b,hb,pb,lb,mb,gb,eb⟩ := check_carry hs hc ea
+    have gr : RegsPreserved scratch u b := ea.regs.trans gb (fun _ => id) (fun _ => id)
+    have me : b.mem = u.mem := eb.trans ea.mem
+    have run := (hu.trans ha).trans hb
+    split at pb
+    · rename_i ht
+      obtain ⟨v,hv,cv⟩ := to_call hs hc pb lb mb gr me
+      have hc' : AtCall s v x :=
+        ⟨cv.entry,cv.link,cv.keepHi,cv.keepLo,
+          g.trans cv.regs (by simp [scratch,callRegs]) (fun _ => id),cv.mem.trans w.mem⟩
+      obtain ⟨z,i,j,hz,hi,hj,cz⟩ := invoke hc' mp.sp mp.books mp.data
+      exact ⟨_,_,_,(run.trans hv).trans hz,
+        .matched (result.trans (if_pos ⟨ok,ht⟩)) cz (by omega)⟩
+    · rename_i bad
+      exact ⟨_,_,_,run,.miss (result.trans (if_neg (fun r => bad r.2))) pb
+        (g.trans gr (fun _ => id) (fun _ => id)) (me.trans w.mem) (by omega)⟩
+  · rename_i bad
+    exact ⟨_,_,_,hu,.miss (result.trans (if_neg (fun r => bad r.1))) pu
+      w.regs w.mem (by omega)⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 20 instructions, 20 ordinary cycles. -/
+def counterAskCode : List (BitVec 32) := [
+  0xff0e3503#32, 0x6208b603#32, 0x00a51513#32, 0x02f61613#32, 0x00a66533#32,
+  0x00850513#32, 0x00559593#32, 0xf0a43423#32, 0x00b3e533#32, 0xf0a43823#32,
+  0xf1743c23#32, 0xf3843023#32, 0xf3943423#32, 0xf3a43823#32, 0xf2043c23#32,
+  0xf4043023#32, 0xf0840513#32, 0x04000593#32, 0xf4840613#32, 0x00000293#32]
+
+shrincs_block counterAskRun := symRun {noAlias := true} counterAskCode 0x1fb4#64 20
+
+theorem counterAsk_at : CodeAt signImage 0x1fb4#64 counterAskCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+structure BatchInputs (s : MachineState) (p : Pos) (a b : Triple) : Prop where
+  tree : (s.getMem 364528).toNat = HT.tree p 0
+  leaf : (s.getMem 362016).toNat = HT.leaf p 0
+  tr : s.getReg .x28 = 0x59000
+  lf : s.getReg .x17 = 0x58000
+  r0 : s.getReg .x7 = a.low <<< 40
+  r1 : s.getReg .x23 = mix40 a.low a.middle
+  r2 : s.getReg .x24 = (b.low <<< 41) ||| mix40 a.middle a.high
+  r3 : s.getReg .x25 = mix41 b.low b.middle
+  r4 : s.getReg .x26 = mix41 b.middle b.high
+
+structure HashStart (s : MachineState) (p : Pos) (a b : Triple) (i : ℕ) : Prop extends BatchInputs s p a b where
+  pc : s.pc = 0x1fb4
+  fp : s.getReg .x8 = 16769472
+  counter : s.getReg .x11 = BitVec.ofNat 64 i
+
+def sent (s : MachineState) := counterAskRun.res.toState s
+
+def blockData (s : MachineState) (a b : Triple) (i : ℕ) :=
+  words (wordHead 0 (s.getMem 364528) (s.getMem 362016)) (BitVec.ofNat 64 i <<< 5) a b
+
+theorem store (h : HashStart s p a b i) (q : Word) :
+    (sent s).getMem q = storeBlock s 16769224 (blockData s a b i) q := by
+  rw [sent,Result.toState,SymState.toState_getMem]
+  simp only [counterAskRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.fp,h.tr,h.lf,h.r0,h.r1,h.r2,
+    h.r3,h.r4,h.counter,blockData,storeBlock,words,wordHead,zero_add]
+  rfl
+
+theorem send (h : HashStart s p a b i) (hi : i < CR 0)
+    (ha : a.Holds roots.1) (hb : b.Holds roots.2) :
+    Steps signImage s 20 20 (sent s) ∧ hashArgumentsValid (sent s) = true ∧
+    hashInput (sent s) = asQuery (HT.wordBlock p 0 i roots) ∧
+    (sent s).getReg .x12 = 16769288 ∧ (sent s).getReg .x5 = 0 ∧
+    RegsPreserved [.x5,.x10,.x11,.x12] s (sent s) := by
+  have ho : counterAskRun.res.obligs s := by
+    simp only [Result.obligs,counterAskRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp,h.tr,h.lf]
+    decide
+  have hh := symRun_sound counterAskRun counterAsk_at s h.pc ho
+  have h₁ : (sent s).getReg .x10 = 16769224 := by
+    simp only [sent,Result.toState,SymState.toState_getReg,counterAskRun.res,RegFile.get,E.eval,BinOp.eval,h.fp]
+    rfl
+  have h₂ : (sent s).getReg .x11 = 64 := rfl
+  have h₃ : (sent s).getReg .x12 = 16769288 := by
+    simp only [sent,Result.toState,SymState.toState_getReg,counterAskRun.res,RegFile.get,E.eval,BinOp.eval,h.fp]
+    rfl
+  refine ⟨hh,hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) (by decide) (by decide)
+    (by decide) (by decide),?_,h₃,rfl,SymState.regsPreserved rfl s _⟩
+  rw [read_block (store h) (by decide) (by decide) h₁ h₂]
+  have e : wordExtra 0 (BitVec.ofNat 64 i) = BitVec.ofNat 64 i <<< 5 := by
+    change BitVec.allOnes 64 &&& _ = _
+    rw [BitVec.and_comm,BitVec.and_allOnes]
+  have small : i < 2^24 := hi.trans (by decide)
+  have val : (BitVec.ofNat 64 i).toNat = i := bv_ofNat_toNat_of_lt (small.trans (by decide))
+  unfold blockData
+  rw [← e]
+  exact congrArg asQuery (word_block (pair:=roots) (a:=a) (b:=b) (layer:=0) (off:=0)
+    (by decide : 0 < 4) rfl h.tree h.leaf rfl val small ha hb)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+open KeyRoot (Within)
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+def free (q : Word) : Prop :=
+  (q.toNat < 16769024 ∨ 16769088 ≤ q.toNat) ∧ (q.toNat < 16769224 ∨ 16769320 ≤ q.toNat) ∧
+  (q.toNat < 1887312 ∨ 1887488 ≤ q.toNat)
+def fixed (q : Word) : Prop := free q ∧ q ≠ 12711792 ∧ q ≠ 2531696
+
+def Frame (s u : MachineState) := ∀ q, fixed q → u.getMem q = s.getMem q
+theorem Frame.trans (h : Frame s u) (h' : Frame u v) : Frame s v :=
+  fun q hq => (h' q hq).trans (h q hq)
+
+structure Memory (s : MachineState) (p : Pos) (a : Triple) (t : ℕ) : Prop where
+  tree : (s.getMem 364528).toNat = HT.tree p 0
+  leaf : (s.getMem 362016).toNat = HT.leaf p 0
+  data : ConstantData s
+  books : Init.Books s
+  lowVal : s.getMem 16769112 = lastLow
+  belowLo : s.getMem 16769120 = lo64 below
+  target : s.getMem 11529632 = BitVec.ofNat 64 t
+  savedCt : s.getMem 16769104 = BitVec.ofNat 64 (CT 0)
+  savedR : s.getMem 16769096 = a.low <<< 40
+  savedInv : s.getMem 16769088 = BitVec.ofNat 64 (inverse 0)
+
+theorem Memory.keep (h : Memory s p a t) (fr : Frame s u) : Memory u p a t := by
+  have eff (q : Word) (hq : 16773168 ≤ q.toNat) : fixed q := by
+    unfold fixed free
+    refine ⟨⟨.inr (by omega),.inr (by omega),.inr (by omega)⟩,?_,?_⟩
+    all_goals intro eq;subst q;exact absurd hq (by decide)
+  refine ⟨?_,?_,fun q hq => (fr q (eff q hq)).trans (h.data q hq),h.books.keep ?_,?_,?_,?_,?_,?_,?_⟩
+  · rw [fr _ (by unfold fixed free;decide)];exact h.tree
+  · rw [fr _ (by unfold fixed free;decide)];exact h.leaf
+  · intro q hq hl
+    apply fr
+    refine ⟨⟨.inl (by omega),.inl (by omega),.inr (by omega)⟩,?_,?_⟩
+    · intro eq;subst q;exact absurd hl (by decide)
+    · intro eq;subst q;exact absurd hq (by decide)
+  all_goals rw [fr _ (by unfold fixed free;decide)]
+  exact h.lowVal
+  exact h.belowLo
+  exact h.target
+  exact h.savedCt
+  exact h.savedR
+  exact h.savedInv
+
+structure Constants (s : MachineState) (a b : Triple) : Prop where
+  sp : s.getReg .x2 = 16769088
+  fp : s.getReg .x8 = 16769472
+  mask : s.getReg .x9 = upper 0
+  count : s.getReg .x18 = BitVec.ofNat 64 (CR 0)
+  mediumReg : s.getReg .x20 = medium 0
+  pos : s.getReg .x21 = hi64 below
+  r1 : s.getReg .x23 = mix40 a.low a.middle
+  r2 : s.getReg .x24 = (b.low <<< 41) ||| mix40 a.middle a.high
+  r3 : s.getReg .x25 = mix41 b.low b.middle
+  r4 : s.getReg .x26 = mix41 b.middle b.high
+  ctr : s.getReg .x27 = 0xc1f000
+
+structure Volatile (s : MachineState) (a : Triple) : Prop where
+  tr : s.getReg .x28 = 0x59000
+  lf : s.getReg .x17 = 0x58000
+  r0 : s.getReg .x7 = a.low <<< 40
+  ptr : s.getReg .x6 = 0xaff000
+  ct : s.getReg .x19 = BitVec.ofNat 64 (CT 0)
+  inv : s.getReg .x29 = BitVec.ofNat 64 (inverse 0)
+  lo : s.getReg .x16 = lo64 negative
+  hi : s.getReg .x15 = hi64 negative
+
+structure Core (s : MachineState) (p : Pos) (a b : Triple) (t i k : ℕ) : Prop where
+  mem : Memory s p a t
+  const : Constants s a b
+  num : s.getMem 12711792 = BitVec.ofNat 64 i
+  skip : s.getMem 2531696 = BitVec.ofNat 64 k
+  kt : k ≤ 13
+  bound : t < CT 0
+  limit : i < CR 0
+
+structure Ready (s : MachineState) (p : Pos) (a b : Triple) (t i k : ℕ) : Prop extends Core s p a b t i k where
+  temps : Volatile s a
+  pc : s.pc = 0x1fb4
+  counter : s.getReg .x11 = BitVec.ofNat 64 i
+
+theorem Ready.start (h : Ready s p a b t i k) : HashStart s p a b i :=
+  ⟨⟨h.mem.tree,h.mem.leaf,h.temps.tr,h.temps.lf,h.temps.r0,h.const.r1,h.const.r2,h.const.r3,
+    h.const.r4⟩,h.pc,h.const.fp,h.counter⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+open KeyRoot (Within)
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+def tempRegs : List Reg := [.x5,.x10,.x11,.x12,.x13,.x14]
+
+def preservedCore : List Reg :=
+  [.x1,.x3,.x4,.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x19,.x22,.x28,.x29,.x30,.x31]
+
+theorem Constants.keep (h : Constants s a b) (g : RegsPreserved preservedCore s u) : Constants u a b := by
+  cases h
+  constructor
+  all_goals rw [g _ (by decide)];assumption
+
+
+theorem Volatile.keep (h : Volatile s a) (g : RegsPreserved tempRegs s u) : Volatile u a := by
+  cases h
+  constructor
+  all_goals rw [g _ (by decide)];assumption
+
+
+theorem Core.keep (h : Core s p a b t i k) (g : RegsPreserved preservedCore s u)
+    (m : ∀ q, free q → u.getMem q = s.getMem q) : Core u p a b t i k :=
+  ⟨h.mem.keep (fun q hq => m q hq.1),h.const.keep g,
+    (m _ (by unfold free;decide)).trans h.num,(m _ (by unfold free;decide)).trans h.skip,
+    h.kt,h.bound,h.limit⟩
+
+structure AfterHash (s u : MachineState) (p : Pos) (a b : Triple) (t i k : ℕ) (x : Answer) : Prop where
+  received : Received u x
+  core : Core u p a b t i k
+  temps : Volatile u a
+  frame : Frame s u
+
+theorem AfterHash.params (h : AfterHash s u p a b t i k x) : MachineParams u t :=
+  ⟨⟨h.core.const.fp,h.core.mem.belowLo,h.temps.ptr,h.core.mem.target,h.temps.ct,h.core.bound⟩,
+    h.temps.inv,h.core.const.pos,h.temps.lo,h.temps.hi,h.core.const.sp,h.core.mem.books,h.core.mem.data⟩
+
+theorem counter_hash (h : Ready s p a b t i k) (ha : a.Holds roots.1) (hb : b.Holds roots.2) :
+    Within signImage s (ask (HT.wordBlock p 0 i roots)) 150 (fun u x => AfterHash s u p a b t i k x) := by
+  obtain ⟨ss,hv,hq,hd,h5,rv⟩ := send h.start h.limit ha hb
+  have hf : fetch signImage (sent s) = some (.base .ECALL) := by
+    unfold fetch;rw [show (sent s).pc = 0x2004 from rfl];rfl
+  refine (SimRun.steps_then ss (SimRun.of_hash hf h5 hv hq)).conseq (by decide) ?_
+  rintro _ x _ ⟨fee,⟨rfl,rfl⟩,_,rfl⟩ _
+  have hw := writeHash_getMem_words (sent s) x
+  rw [hd] at hw
+  have hm (q : Word) (hq : free q) : (writeHash (sent s) x).getMem q = s.getMem q := by
+    rw [writeHash_getMem_ne,store h.start,storeBlock]
+    · repeat' rw [if_neg (by intro e;subst q;exact absurd hq (by unfold free;decide))]
+    all_goals rw [hd];intro e;subst q;exact absurd hq (by unfold free;decide)
+  have gr : RegsPreserved tempRegs s (writeHash (sent s) x) := by
+    intro r hr
+    rw [writeHash_getReg]
+    exact rv.mono (by simp [tempRegs]) r hr
+  have core := h.toCore.keep (gr.mono (by simp [tempRegs,preservedCore])) hm
+  exact ⟨⟨⟨(writeHash_pc _ _).trans (by rfl),core.const.fp,core.const.mask,
+    core.const.mediumReg,core.mem.lowVal,hw.1,hw.2.1,hw.2.2.1⟩,core,h.temps.keep gr,
+    fun q hq => hm q hq.1⟩,le_rfl⟩
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
