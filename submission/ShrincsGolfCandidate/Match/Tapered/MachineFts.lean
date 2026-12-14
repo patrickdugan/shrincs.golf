@@ -762,3 +762,388 @@ theorem base_round {s : MachineState} {r : Route} {o : Opening} {y : Node}
 
 end FtsVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace FtsVerify
+open Routing Limbs Contest RingWalk
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def alongCode : List (BitVec 32) := [
+  0xf3043503#32, 0xf2843583#32, 0xf2043683#32, 0x000ab603#32, 0xf4a43423#32,
+  0xf4b43023#32, 0xf2d43c23#32, 0xf2040513#32, 0x00100693#32, 0xf3840793#32,
+  0x00090593#32, 0x00000713#32]
+
+shrincs_block alongRun := symRun {noAlias := true} alongCode 0x1000#64 12
+
+theorem along_at : CodeAt verifyImage 0x2204#64 alongCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 13 instructions, 13 ordinary cycles. -/
+def acrossCode : List (BitVec 32) := [
+  0x000db603#32, 0x000d3503#32, 0x010cb583#32, 0x008cb683#32, 0x000cb783#32,
+  0x40ab0733#32, 0xf4b43423#32, 0xf4d43023#32, 0xf2f43c23#32, 0xf0840513#32,
+  0x00100693#32, 0xf3840793#32, 0x00090593#32]
+
+shrincs_block acrossRun := symRun {noAlias := true} acrossCode 0x1000#64 13
+
+theorem across_at : CodeAt verifyImage 0x223c#64 acrossCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def rowTemps : List Reg := [.x1,.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,
+  .x16,.x17,.x28,.x29,.x30,.x31]
+
+theorem LoopRegs.keep {s u : MachineState} {l : ℕ}
+    (h : LoopRegs s l) (r : RegsPreserved rowTemps s u) : LoopRegs u l := by
+  constructor <;> rw [r _ (by decide)]
+  exact h.sp
+  exact h.fp
+  exact h.bit
+  exact h.layer
+  exact h.tag
+  exact h.mask
+  exact h.ptr
+  exact h.six
+  exact h.globalPtr
+  exact h.modulus
+  exact h.edge
+  exact h.dep
+  exact h.sibling
+
+theorem LoopRegs.after_walk {s u : MachineState} {l : ℕ} (h : LoopRegs s l)
+    (r : RegsPreserved temps s u) : LoopRegs u l :=
+  h.keep (r.mono (by simp [temps,clobbers,rowTemps]))
+
+def putTmp (s : MachineState) (p a : Word) :=
+  if a = tmp then s.getMem p else if a = tmp+8#64 then s.getMem (p+8#64) else
+  if a = tmp+16#64 then s.getMem (p+16#64) else s.getMem a
+
+theorem put_tmp {s u : MachineState} {p : Word} {x : Node} (h : NodeAt s p x)
+    (hm : ∀ a, u.getMem a = putTmp s p a) :
+    NodeAt u tmp x ∧ Quiet s u ∧ ∀ z, NodeAt s workA z → NodeAt u workA z := by
+  refine ⟨copy_node h ?_,?_,?_⟩
+  · rw [hm,hm,hm];exact ⟨rfl,rfl,rfl⟩
+  · intro a ha
+    rw [hm,putTmp]
+    repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold Safe;decide))]
+  · intro z hz
+    apply copy_node hz
+    rw [hm,hm,hm];exact ⟨rfl,rfl,rfl⟩
+
+theorem table_room : room 0x11df0 199 := by unfold room;decide
+
+theorem digit_valid {j : ℕ} (hj : j ≤ 50) : accessible (digit j) := by
+  have hp := digit_nat hj
+  have h8 : (digit j+8#64).toNat = 65560 + 24*j := by
+    rw [BitVec.toNat_add,hp,show (8#64).toNat = 8 from rfl];omega
+  have h16 : (digit j+16#64).toNat = 65568 + 24*j := by
+    rw [BitVec.toNat_add,hp,show (16#64).toNat = 16 from rfl];omega
+  refine ⟨?_,?_,?_⟩ <;> apply accessValid_of_nat <;> (try unfold MEMORY_BYTES) <;> omega
+
+def alongState (s : MachineState) := alongRun.res.st.toState s 0x2234
+def acrossState (s : MachineState) := acrossRun.res.st.toState s 0x2270
+
+theorem along_mem {s : MachineState} {l : ℕ} (h : LoopRegs s l) (a : Word) :
+    (alongState s).getMem a = putTmp s workA a := by
+  rw [alongState,SymState.toState_getMem]
+  simp only [alongRun.res,memEval,Addr.eval,E.eval,h.fp]
+  rfl
+
+theorem across_mem {s : MachineState} {l : ℕ} (h : LoopRegs s l) (a : Word) :
+    (acrossState s).getMem a = putTmp s (digit (l+2)) a := by
+  rw [acrossState,SymState.toState_getMem]
+  simp only [acrossRun.res,memEval,Addr.eval,E.eval,h.fp,h.edge,
+    show 0#64 = (0 : Word) from rfl]
+  rfl
+
+theorem along_steps {s : MachineState} {r : Route} {o : Opening} {x y : Node} {l : ℕ}
+    (h : Given s r o y) (hr : LoopRegs s l) (hp : s.pc = 0x2204) (hl : l < 49)
+    (hx : NodeAt s workA x) :
+    Steps verifyImage s 12 12 (alongState s) ∧ LoopRegs (alongState s) l ∧
+    Quiet s (alongState s) ∧
+    Prepared (alongState s) workA (incoming r (l+1) (r.index (l+1))) 6 x := by
+  have ho : alongRun.res.obligs s := by
+    simp only [Result.obligs,alongRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hr.fp,
+      hr.ptr,show 0#64 = (0 : Word) from rfl,add_zero]
+    repeat' apply And.intro
+    all_goals first | decide | exact cell_valid table_room (by omega)
+  have hh := symRun_reloc alongRun rfl along_at s hp ho
+  obtain ⟨hc,hm,_⟩ := put_tmp hx (along_mem hr)
+  have hu : LoopRegs (alongState s) l := hr.keep (SymState.regsPreserved rfl s _)
+  refine ⟨hh,hu,hm,⟨hu.sp,?_,?_,?_,?_,?_,?_,(h.keep hm).pos,hc⟩⟩
+  all_goals simp only [alongState,SymState.toState_getReg,alongRun.res,RegFile.get,E.eval,
+    BinOp.eval,hr.fp,hr.ptr,show 0#64 = (0 : Word) from rfl]
+  · rfl
+  · exact hr.layer
+  · exact h.rows.indices _ (by omega)
+  · rfl
+  · rfl
+  · rfl
+
+
+theorem across_steps {s : MachineState} {r : Route} {o : Opening} {x y : Node} {l : ℕ}
+    (h : Given s r o y) (hr : LoopRegs s l) (hp : s.pc = 0x223c) (hl : l < 49)
+    (hx : NodeAt s workA x) :
+    Steps verifyImage s 13 13 (acrossState s) ∧ LoopRegs (acrossState s) l ∧
+    Quiet s (acrossState s) ∧ NodeAt (acrossState s) workA x ∧
+    Prepared (acrossState s) workB (incoming r (l+1) (r.sibling l)) (r.depth l).val (o.edge l) := by
+  obtain ⟨a,b,c⟩ := digit_valid (show l+2 ≤ 50 by omega)
+  have ho : acrossRun.res.obligs s := by
+    simp only [Result.obligs,acrossRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hr.fp,
+      hr.edge,hr.dep,hr.sibling,show 0#64 = (0 : Word) from rfl,add_zero]
+    exact ⟨by decide,by decide,by decide,a,b,c,cell_valid table_room (by omega),
+      cell_valid table_room (by omega)⟩
+  have hh := symRun_reloc acrossRun rfl across_at s hp ho
+  obtain ⟨hc,hm,hz⟩ := put_tmp (h.edge _ hl) (across_mem hr)
+  have hu : LoopRegs (acrossState s) l := hr.keep (SymState.regsPreserved rfl s _)
+  refine ⟨hh,hu,hm,hz _ hx,⟨hu.sp,?_,?_,?_,?_,?_,?_,(h.keep hm).pos,hc⟩⟩
+  all_goals simp only [acrossState,SymState.toState_getReg,acrossRun.res,RegFile.get,E.eval,
+    BinOp.eval,hr.fp,hr.six,hr.sibling,hr.dep,show 0#64 = (0 : Word) from rfl]
+  · rfl
+  · exact hr.layer
+  · exact h.rows.siblings _ hl
+  · rfl
+  · exact from_six _ (h.depths l (by omega)) (by omega)
+  · rfl
+
+structure Along (s u : MachineState) (l : ℕ) (x : Node) : Prop where
+  pc : u.pc = 0x223c
+  regs : LoopRegs u l
+  node : NodeAt u workA x
+  keep : Quiet (framed s) u
+
+structure Across (s u : MachineState) (l : ℕ) (a b : Node) : Prop where
+  pc : u.pc = 0x2278
+  regs : LoopRegs u l
+  left : NodeAt u workA a
+  right : NodeAt u workB b
+  keep : Quiet (framed s) u
+
+theorem along_walk {s u : MachineState} {r : Route} {o : Opening} {x y : Node} {l : ℕ}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (hu : AtRow s u l x) (hl : l < 49) :
+    SimRun verifyImage u (walk ask (incoming r (l+1) (r.index (l+1))) 6 0 x) 369
+      (fun v z c => Along s v l z ∧ c.calls = 6 ∧ c.blocks = 6 ∧ c.cycles ≤ 1203) := by
+  have g := given_of_mem h (fun a ha => frame_keeps s hs a (.inl ha))
+  obtain ⟨st,reg,hm,prep⟩ := along_steps (g.keep hu.keep) hu.regs hu.pc hl hu.node
+  have hv : (incoming r (l+1) (r.index (l+1))).Valid :=
+    ⟨hl,index_bound r _,by change 1 ≤ 4;decide,by change 0 < 6;decide⟩
+  have hw := through_call prep hv le_rfl (along_jump _ rfl) (.inl rfl)
+  refine (SimRun.steps_then st hw).conseq le_rfl ?_
+  rintro v z c ⟨fee,⟨hx,hc,hb,hy⟩,_,rfl⟩ _
+  refine ⟨⟨hx.pc,reg.after_walk hx.regs,hx.output,(hu.keep.trans hm).trans hx.keep⟩,?_,?_,?_⟩
+  · simp [ExecCost.add,hc]
+  · simp [ExecCost.add,hb]
+  · change 12 + fee.cycles ≤ _
+    omega
+
+theorem across_walk {s u : MachineState} {r : Route} {o : Opening} {x y : Node} {l : ℕ}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (hu : Along s u l x) (hl : l < 49) :
+    SimRun verifyImage u (walk ask (incoming r (l+1) (r.sibling l)) (r.depth l).val
+        (6-(r.depth l).val) (o.edge l)) (58+52*(r.depth l).val)
+      (fun v z c => Across s v l x z ∧ c.calls = (r.depth l).val ∧
+        c.blocks = (r.depth l).val ∧ c.cycles ≤ 58+191*(r.depth l).val) := by
+  have g := given_of_mem h (fun a ha => frame_keeps s hs a (.inl ha))
+  obtain ⟨st,reg,hm,hz,prep⟩ := across_steps (g.keep hu.keep) hu.regs hu.pc hl hu.node
+  have hv : (incoming r (l+1) (r.sibling l)).Valid :=
+    ⟨hl,lt_of_lt_of_le (r.sibling_lt l) (width_bound _),
+      by change 1 ≤ 4;decide,by change 0 < 6;decide⟩
+  have hw := through_call prep hv (by omega) (across_jump _ rfl) (.inr rfl)
+  refine (SimRun.steps_then st hw).conseq (by omega) ?_
+  rintro v z c ⟨fee,⟨hx,hc,hb,hy⟩,_,rfl⟩ _
+  refine ⟨⟨hx.pc,reg.after_walk hx.regs,hx.first rfl _ hz,hx.output,
+    (hu.keep.trans hm).trans hx.keep⟩,?_,?_,?_⟩
+  · simp [ExecCost.add,hc]
+  · simp [ExecCost.add,hb]
+  · change 13 + fee.cycles ≤ _
+    omega
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def orientCode : List (BitVec 32) := [
+  0xf2043703#32, 0xf2843503#32, 0xf3043583#32, 0xf0843803#32, 0x0004c603#32,
+  0xf1043283#32, 0xf1843883#32, 0x00167613#32, 0x00061a63#32]
+
+shrincs_block orientRun := symRun {noAlias := true} orientCode 0x1000#64 9
+
+theorem orient_at : CodeAt verifyImage 0x2278#64 orientCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def straightCode : List (BitVec 32) := [
+  0x00080793#32, 0x00028613#32, 0x00088693#32, 0x01c0006f#32]
+
+shrincs_block straightRun := symRun {noAlias := true} straightCode 0x1000#64 4
+
+theorem straight_at : CodeAt verifyImage 0x229c#64 straightCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def flippedCode : List (BitVec 32) := [
+  0x00070793#32, 0x00050613#32, 0x00058693#32, 0x00080713#32, 0x00028513#32,
+  0x00088593#32]
+
+shrincs_block flippedRun := symRun {noAlias := true} flippedCode 0x1000#64 6
+
+theorem flipped_at : CodeAt verifyImage 0x22ac#64 flippedCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def argLeft (s : MachineState) : Triple := ⟨s.getReg .x14,s.getReg .x10,s.getReg .x11⟩
+def argRight (s : MachineState) : Triple := ⟨s.getReg .x15,s.getReg .x12,s.getReg .x13⟩
+def preRight (s : MachineState) : Triple := ⟨s.getReg .x16,s.getReg .x5,s.getReg .x17⟩
+
+theorem orient_steps {s : MachineState} {l : ℕ} {a b : Node} {bit : Bool}
+    (hp : s.pc = 0x2278) (hr : LoopRegs s l) (hl : l < 49)
+    (hbit : (s.getMem (cell 0x11df0 (l+1))).toNat = bit.toNat)
+    (ha : NodeAt s workA a) (hb : NodeAt s workB b) :
+    ∃ u, Steps verifyImage s 9 9 u ∧ u.pc = (if bit then 0x22ac else 0x229c) ∧
+      (argLeft u).Holds a ∧ (preRight u).Holds b ∧ RegsPreserved rowTemps s u ∧ u.mem = s.mem := by
+  have ho : orientRun.res.obligs s := by
+    simp only [Result.obligs,orientRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hr.fp,
+      hr.bit,show 0#64 = (0 : Word) from rfl,add_zero]
+    have e := cell_nat table_room (show l+1 ≤ 199 by omega)
+    rw [show (0x11df0 : Word).toNat = 73200 by rfl] at e
+    exact ⟨by decide,by decide,by omega,accessValid_of_nat _ _ (by unfold MEMORY_BYTES;omega)
+      (by omega),by decide,by decide,by decide,by decide⟩
+  have h := symRun_reloc orientRun rfl orient_at s hp ho
+  refine ⟨_,h,?_,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · simp only [SymState.toState_pc,orientRun.res,E.eval,CmpOp.eval,BinOp.eval,UnOp.eval,
+      hr.bit,show 0#64 = (0 : Word) from rfl]
+    have e : s.getMem (cell 0x11df0 (l+1)) = BitVec.ofNat 64 bit.toNat := by
+      rw [← hbit,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (BitVec.isLt _)]
+    rw [e];cases bit <;> rfl
+  · simp only [argLeft,SymState.toState_getReg,orientRun.res,RegFile.get,E.eval,hr.fp]
+    exact ha
+  · simp only [preRight,SymState.toState_getReg,orientRun.res,RegFile.get,E.eval,hr.fp]
+    exact hb
+
+
+theorem branch_steps {s : MachineState} {a b : Node} (bit : Bool)
+    (hp : s.pc = (if bit then 0x22ac else 0x229c))
+    (ha : (argLeft s).Holds a) (hb : (preRight s).Holds b) :
+    ∃ u n, Steps verifyImage s n n u ∧ n ≤ 6 ∧ u.pc = 0x22c4 ∧
+      (argLeft u).Holds (orient bit a b).1 ∧ (argRight u).Holds (orient bit a b).2 ∧
+      RegsPreserved rowTemps s u ∧ u.mem = s.mem := by
+  cases bit with
+  | false =>
+    have h := symRun_reloc straightRun rfl straight_at s hp (by trivial)
+    refine ⟨_,_,h,by decide,rfl,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+    · simp only [argLeft,SymState.toState_getReg,straightRun.res,RegFile.get,E.eval]
+      exact ha
+    · simp only [argRight,SymState.toState_getReg,straightRun.res,RegFile.get,E.eval]
+      exact hb
+  | true =>
+    have h := symRun_reloc flippedRun rfl flipped_at s hp (by trivial)
+    refine ⟨_,_,h,by decide,rfl,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+    · simp only [argLeft,SymState.toState_getReg,flippedRun.res,RegFile.get,E.eval]
+      exact hb
+    · simp only [argRight,SymState.toState_getReg,flippedRun.res,RegFile.get,E.eval]
+      exact ha
+
+structure Oriented (s u : MachineState) (l : ℕ) (x y : Node) : Prop where
+  pc : u.pc = 0x22c4
+  regs : LoopRegs u l
+  left : (argLeft u).Holds x
+  right : (argRight u).Holds y
+  keep : Quiet (framed s) u
+
+theorem arrange {s u : MachineState} {r : Route} {o : Opening} {a b y : Node} {l : ℕ}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (hu : Across s u l a b) (hl : l < 49) :
+    ∃ v n, Steps verifyImage u n n v ∧ n ≤ 15 ∧
+      Oriented s v l (orient (r.branch l) a b).1 (orient (r.branch l) a b).2 := by
+  have g := given_of_mem h (fun p ha => frame_keeps s hs p (.inl ha))
+  obtain ⟨t,st,pt,ta,tb,rt,mt⟩ := orient_steps hu.pc hu.regs hl
+    ((g.keep hu.keep).bits _ hl) hu.left hu.right
+  obtain ⟨v,n,sv,hn,pv,va,vb,rv,mv⟩ := branch_steps _ pt ta tb
+  exact ⟨v,_,st.trans sv,by omega,pv,(hu.regs.keep rt).keep rv,va,vb,
+    hu.keep.trans (fun p _ => congrFun (mv.trans mt) p)⟩
+
+/-- 36 instructions, 36 ordinary cycles. -/
+def mergeQCode : List (BitVec 32) := [
+  0xff8ab803#32, 0xd88bb883#32, 0x00e81813#32, 0x02089293#32, 0x0109e833#32,
+  0x00586833#32, 0x04080813#32, 0xf3043c23#32, 0x0208d813#32, 0x00871893#32,
+  0x01186833#32, 0xf5043023#32, 0x03875713#32, 0x00851813#32, 0x00e86733#32,
+  0xf4e43423#32, 0x03855513#32, 0x00859593#32, 0x00a5e533#32, 0x00979593#32,
+  0x00b56533#32, 0xf4a43823#32, 0x0377d793#32, 0x00961513#32, 0x00f56533#32,
+  0xf4a43c23#32, 0x03765613#32, 0x00969693#32, 0x00c6e633#32, 0xf6c43023#32,
+  0xf6043423#32, 0xf6043823#32, 0xf3840513#32, 0x04000593#32, 0xf7840613#32,
+  0x00000293#32]
+
+shrincs_block mergeQRun := symRun {noAlias := true} mergeQCode 0x1000#64 36
+
+theorem mergeQ_at : CodeAt verifyImage 0x22c4#64 mergeQCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem cell_prev (base : Word) (j : ℕ) :
+    cell base (j+1) + 18446744073709551608#64 = cell base j := by
+  rw [← cell_next,add_assoc,show 8#64+18446744073709551608#64 = (0 : Word) by rfl,add_zero]
+
+def mergeSent (s : MachineState) := mergeQRun.res.st.toState s 0x2354
+
+def mergeWords (s : MachineState) (l : ℕ) := payload
+  (parentTag (s.getReg .x19) (s.getMem (cell 0x11df0 (50+l))) (s.getMem 0x11d88))
+  (s.getMem 0x11d88) (argLeft s) (argRight s)
+
+theorem merge_mem {s : MachineState} {l : ℕ} (h : LoopRegs s l) (a : Word) :
+    (mergeSent s).getMem a = putQuery s (mergeWords s l) a := by
+  rw [mergeSent,SymState.toState_getMem]
+  simp only [mergeQRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.fp,h.ptr,h.globalPtr,
+    show 50+(l+1) = 50+l+1 by omega,cell_prev]
+  rfl
+
+theorem merge_steps {s t : MachineState} {r : Route} {o : Opening} {x y z : Node} {l : ℕ}
+    (g : Given t r o z) (h : Oriented s t l x y) (hl : l < 49) :
+    Steps verifyImage t 36 36 (mergeSent t) ∧ LoopRegs (mergeSent t) l ∧
+    ToHash (mergeSent t) (wire (merge r l (r.index l)) x y) := by
+  have hr := h.regs
+  have ho : mergeQRun.res.obligs t := by
+    simp only [Result.obligs,mergeQRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hr.fp,
+      hr.ptr,hr.globalPtr,show 50+(l+1) = 50+l+1 by omega,cell_prev]
+    repeat' apply And.intro
+    all_goals first | decide | exact cell_valid table_room (by omega)
+  have hh := symRun_reloc mergeQRun rfl mergeQ_at t h.pc ho
+  refine ⟨hh,hr.keep (SymState.regsPreserved rfl t _),⟨?_,rfl,?_,rfl,?_⟩⟩
+  · simp only [mergeSent,SymState.toState_getReg,mergeQRun.res,RegFile.get,E.eval,hr.fp,BinOp.eval]
+    rfl
+  · simp only [mergeSent,SymState.toState_getReg,mergeQRun.res,RegFile.get,E.eval,hr.fp,BinOp.eval]
+    rfl
+  · rw [get_query (merge_mem hr)]
+    have hv : (merge r l (r.index l)).Valid :=
+      ⟨hl.le,index_bound r _,by change 0 ≤ 4;decide,by change 0 < 6;decide⟩
+    exact payload_correct _ _ _ _ _ _ _ hv rfl
+      (parent_tag r l _ _ _ hl hr.tag (g.rows.indices _ hl.le) g.pos) g.pos h.left h.right
+
+structure Merged (s u : MachineState) (l : ℕ) (x : Answer) : Prop where
+  pc : u.pc = 0x2358
+  regs : LoopRegs u l
+  reply : HashReply u x
+  keep : Quiet (framed s) u
+
+theorem merge_hash {s u : MachineState} {r : Route} {o : Opening} {a b y : Node} {l : ℕ}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (hu : Across s u l a b) (hl : l < 49) :
+    SimRun verifyImage u (ask (wire (merge r l (r.index l)) (orient (r.branch l) a b).1
+        (orient (r.branch l) a b).2)) 52
+      (fun v ans fee => Merged s v l ans ∧ fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles ≤ 181) := by
+  obtain ⟨t,n,st,hn,ht⟩ := arrange h hs hu hl
+  have g := given_of_mem h (fun p ha => frame_keeps s hs p (.inl ha))
+  obtain ⟨sw,rw',hw⟩ := merge_steps (g.keep ht.keep) ht hl
+  have hf : fetch verifyImage (mergeSent t) = some (.base .ECALL) := by
+    unfold fetch
+    rw [show (mergeSent t).pc = 0x2354 by rfl]
+    rfl
+  refine (SimRun.steps_then (st.trans sw) (exec_hash hw hf)).conseq (by omega) ?_
+  rintro v ans cost ⟨fee,⟨hv,hb,hc,hy⟩,_,rfl⟩ _
+  refine ⟨⟨hv.pc.trans (by rfl),rw'.keep (fun r _ => hv.regs r),
+    ⟨hv.first,hv.second,hv.third,hv.fourth⟩,
+    (ht.keep.trans (query_keep (merge_mem ht.regs))).trans hv.keep⟩,?_,?_,?_⟩
+  · simp [ExecCost.add,hc]
+  · simp [ExecCost.add,hb]
+  · change n+36+fee.cycles ≤ _
+    omega
+
+end FtsVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
