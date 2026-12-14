@@ -516,7 +516,8 @@ attribute [local irreducible] tableSign pool rootPK
 variable (b : Block)
 
 def Stable : Prop :=
-  Budget.Plain (asQuery b) ∧ ∀ u w : Answer,
+  Budget.Plain (asQuery b) ∧
+  (∃ (s : Site) (x y : Node), s.Valid ∧ s.op ≤ 3 ∧ wire s x y = b) ∧ ∀ u w : Answer,
     let h1 := Function.update h (asQuery b) u
     let h2 := Function.update h (asQuery b) w
     evalWithAnswerFn h1 (makeTopM seed) = evalWithAnswerFn h2 (makeTopM seed) ∧
@@ -532,7 +533,7 @@ theorem stable_changes (hs : Stable h seed b) (y : Answer) :
     evalWithAnswerFn h1 (makeTopM seed) = evalWithAnswerFn h (makeTopM seed) ∧
     ∀ t, pool h1 seed t = pool h seed t ∧ rootPK h1 t = rootPK h t ∧
       ∀ i d, reply h1 seed t i d = reply h seed t i d := by
-  simpa only [Function.update_eq_self] using hs.2 y (h (asQuery b))
+  simpa only [Function.update_eq_self] using hs.2.2 y (h (asQuery b))
 
 theorem stable_visits (hs : Stable h seed b) (y : Answer) (p : Script) :
     asQuery b ∈ externalQueries (Function.update h (asQuery b) y) t a f v seed P p n LIFETIME ↔
@@ -917,7 +918,7 @@ theorem pk_same (ha : Agrees h g seed) : rootPK g t = rootPK h t := by
   rw [rootPK,root_value,rootPK,root_value,ha.1]
   exact own_ht (root_owner _)
 
-theorem off_path (s : Site) (x y : Node)
+theorem off_path (s : Site) (hs : s.Valid) (hop : s.op ≤ 3) (x y : Node)
     (hf : ∀ r, asQuery (wire s x y) ∉ asked h (ftsSignM ask r seed)) :
     Stable h seed (wire s x y) := by
   have hg (u : Answer) : Agrees h (Function.update h (asQuery (wire s x y)) u) seed := by
@@ -928,12 +929,446 @@ theorem off_path (s : Site) (x y : Node)
     change (wire s x y).toNat % 256 < 64 at hq
     rw [wire_tag] at hq
     exact Nat.lt_irrefl _ hq
-  refine ⟨(onlyQueries_hQuery ..).mp (Retry.wire_plain ..),?_⟩
+  refine ⟨(onlyQueries_hQuery ..).mp (Retry.wire_plain ..),⟨s,x,y,hs,hop,rfl⟩,?_⟩
   intro u w
   exact ⟨(saved h seed (hg u) (top_ht ..)).trans (saved h seed (hg w) (top_ht ..)).symm,
     fun t => ⟨(pool_same h seed t (hg u)).trans (pool_same h seed t (hg w)).symm,
       (pk_same h seed t (hg u)).trans (pk_same h seed t (hg w)).symm,
       fun i d => (reply_same h seed t (hg u) i d).trans (reply_same h seed t (hg w) i d).symm⟩⟩
 end OffPath
+
+
+/-! The answer that can be targeted at a given FTS address is fixed by
+the secret, position and oracle. It does not depend on the path or cut. -/
+namespace Ring
+open S2795.Red (asked asked_bind asked_hQuery asked_pure)
+attribute [local irreducible] ftsRoundsM save table
+variable (r : Route)
+def refRoute (p : Pos) := Digest.route (p,⟨0,by decide⟩)
+def rowAt (p : Pos) (l i : ℕ) :=
+  (((Contest.run h).out (ftsRoundsM ask (refRoute p) seed (49-l))).cells i).endpoint
+
+def privateAt (p : Pos) (i : ℕ) :=
+  (((Contest.run h).out (pairSeed ask (refRoute p) seed (i/2))).extractLsb' (128*(i%2)) 128).setWidth 129
+
+def along (s : Site) (k : ℕ) (x : Node) := (Contest.run h).out (walk ask s k 0 x)
+
+def endsAt (p : Pos) (l i : ℕ) :=
+  along h (incoming (refRoute p) l i) 6 (rowAt h seed p l i)
+
+def wiresAt (s : Site) : Node × Node :=
+  let p := s.pos
+  let l := s.layer
+  let i := s.idx
+  match s.op with
+  | 0 => (endsAt h seed p (l+1) (child l i false), endsAt h seed p (l+1) (child l i true))
+  | 1 => (along h (incoming (refRoute p) l i) s.step (rowAt h seed p l i),0)
+  | 2 => (along h (terminal (refRoute p) i) s.step (privateAt h seed p i),0)
+  | 3 => (along h (terminal (refRoute p) i) 6 (privateAt h seed p i),0)
+  | _ => (seed.setWidth 129,0)
+
+def proper (q : Query) : Prop :=
+  ∃ s : Site, s.Valid ∧ q = asQuery (wire s (wiresAt h seed s).1 (wiresAt h seed s).2)
+
+theorem source {s : Site} (hs : s.Valid) {x y : Node}
+    (hp : proper h seed (asQuery (wire s x y))) : (x,y) = wiresAt h seed s := by
+  obtain ⟨t,ht,he⟩ := hp
+  obtain ⟨rfl,hx,hy⟩ := wire_injective hs ht he
+  exact Prod.ext hx hy
+
+theorem proper_of {s : Site} (hs : s.Valid) {x y : Node} (he : (x,y) = wiresAt h seed s) :
+    proper h seed (asQuery (wire s x y)) :=
+  ⟨s,hs,congrArg (fun z : Node × Node => asQuery (wire s z.1 z.2)) he⟩
+
+theorem row_eq (k i : ℕ) (hk : k ≤ 49) (hi : i < width (49-k)) :
+    (((Contest.run h).out (ftsRoundsM ask r seed k)).cells i).endpoint =
+    rowAt h seed r.pos (49-k) i := by
+  rw [rowAt,show 49-(49-k) = k by omega]
+  exact (Contest.run h).same_row r _ (route_position (r.pos,⟨0,by decide⟩)).symm seed k hk i hi
+
+def Sound {α : Type} (oa : OracleComp HashSpec α) : Prop :=
+  ∀ q ∈ asked h oa, proper h seed q
+
+theorem ret {α : Type} (x : α) : Sound h seed (pure x) := by
+  rw [Sound,asked_pure]
+  simp
+
+theorem seq {α β : Type} {oa : OracleComp HashSpec α} {k : α → OracleComp HashSpec β}
+    (ha : Sound h seed oa) (hb : Sound h seed (k ((Contest.run h).out oa))) :
+    Sound h seed (oa >>= k) := by
+  rw [Sound,asked_bind]
+  intro q hq
+  exact (List.mem_append.mp hq).elim (ha q) (hb q)
+
+theorem tab {α : Type} [Inhabited α] (f : ℕ → OracleComp HashSpec α) (k : ℕ)
+    (hf : ∀ i < k, Sound h seed (f i)) : Sound h seed (table f k) := by
+  induction k with
+  | zero => rw [table]; exact ret h seed _
+  | succ k ih =>
+    rw [table]
+    exact seq h seed (ih (fun i hi => hf i (by omega))) (seq h seed (hf k (by omega)) (ret h seed _))
+
+theorem read {s : Site} (hs : s.Valid) {x y : Node} (he : (x,y) = wiresAt h seed s) :
+    Sound h seed (ask (wire s x y)) := by
+  rw [Sound,ask,asked_hQuery]
+  intro q hq
+  cases List.mem_singleton.mp hq
+  exact proper_of h seed hs he
+
+theorem runPath (s : Site) (hs : s.Valid) (x : Node)
+    (he : ∀ j, (along h s j x,0) = wiresAt h seed {s with step := j})
+    (k j : ℕ) (hk : j+k ≤ 6) :
+    Sound h seed (walk ask s k j (along h s j x)) := by
+  induction k generalizing j with
+  | zero => rw [walk]; exact ret h seed _
+  | succ k ih =>
+    rw [walk]
+    refine seq h seed (read h seed (s := {s with step := j}) ⟨hs.1,hs.2.1,hs.2.2.1,show j < 6 by omega⟩ (he j)) ?_
+    have hw := ih (j+1) (by omega)
+    unfold along at hw
+    change Sound h seed (walk ask s _ _ _)
+    rw [show (Contest.run h).out (walk ask s (j+1) 0 x) = _ from last_step h s j x] at hw
+    exact hw
+
+theorem savePath (s : Site) (hs : s.Valid) (x : Node)
+    (he : ∀ j, (along h s j x,0) = wiresAt h seed {s with step := j}) (e : Fin 7) :
+    Sound h seed (save ask s e x) := by
+  rw [save]
+  have hz := runPath h seed s hs x he (6-e.val) 0 (by omega)
+  rw [along,walk,(Contest.run h).out_pure] at hz
+  refine seq h seed hz (seq h seed ?_ (ret h seed _))
+  exact runPath h seed s hs x he e.val (6-e.val) (by omega)
+
+theorem ref_eq (p : Pos) : (refRoute p).pos = p := route_position (p,⟨0,by decide⟩)
+
+theorem term_wire (i j : ℕ) :
+    (along h (terminal r i) j (privateAt h seed r.pos i),0) =
+      wiresAt h seed {(terminal r i) with step := j} := by
+  change _ = (along h (terminal (refRoute r.pos) i) j (privateAt h seed r.pos i),0)
+  simp only [terminal,ref_eq]
+
+theorem in_wire (l i j : ℕ) :
+    (along h (incoming r l i) j (rowAt h seed r.pos l i),0) =
+      wiresAt h seed {(incoming r l i) with step := j} := by
+  change _ = (along h (incoming (refRoute r.pos) l i) j (rowAt h seed r.pos l i),0)
+  simp only [incoming,ref_eq]
+
+theorem end_eq (l i : ℕ) :
+    along h (incoming r l i) 6 (rowAt h seed r.pos l i) = endsAt h seed r.pos l i := by
+  simp only [endsAt,incoming,ref_eq]
+
+def seedsAt :=
+  (Contest.run h).out (table (pairSeed ask r seed) ((RING_M+1)/2))
+
+theorem bottom_ok (i : ℕ) (hi : i < RING_M) :
+    Sound h seed (bottomCell ask r (seedsAt h seed r) i) := by
+  have hj : i/2 < (RING_M+1)/2 := by omega
+  have hz : ((seedsAt h seed r (i/2)).extractLsb' (128*(i%2)) 128).setWidth 129 =
+      privateAt h seed r.pos i := by
+    simp only [seedsAt,(Contest.run h).table_at _ hj,privateAt,pairSeed,seeds,ref_eq]
+  rw [bottomCell]
+  rw [hz]
+  refine seq h seed (savePath h seed _ ⟨le_rfl,hi,by dsimp [terminal]; decide,by dsimp [terminal]; decide⟩ _ (term_wire h seed r i) _)
+    (seq h seed ?_ (ret h seed _))
+  rw [(Contest.run h).endpoint]
+  apply read h seed ⟨le_rfl,hi,by dsimp [bottom]; decide,by dsimp [bottom]; decide⟩
+  exact term_wire h seed r i 6
+
+def savedAt (k : ℕ) (i : ℕ) :=
+  save ask (incoming r (48-k+1) i) (r.depth (48-k))
+    ((((Contest.run h).out (ftsRoundsM ask r seed k)).cells i).endpoint)
+
+theorem saved_eq (k i : ℕ) (hk : k < 49) (hi : i < width (48-k+1)) :
+    savedAt h seed r k i =
+      save ask (incoming r (48-k+1) i) (r.depth (48-k)) (rowAt h seed r.pos (48-k+1) i) := by
+  rw [savedAt,row_eq h seed r k i (by omega) (by rwa [show 49-k = 48-k+1 by omega]),
+    show 49-k = 48-k+1 by omega]
+
+def endTable (k : ℕ) :=
+  (Contest.run h).out (table (savedAt h seed r k) (width (48-k+1)))
+
+theorem cell_end (k i : ℕ) (hk : k < 49) (hi : i < width (48-k+1)) :
+    (endTable h seed r k i).endpoint = endsAt h seed r.pos (48-k+1) i := by
+  rw [endTable,(Contest.run h).table_at _ hi,saved_eq h seed r k i hk hi,(Contest.run h).endpoint]
+  exact end_eq h seed r _ _
+
+theorem parent_ok (k i : ℕ) (hk : k < 49) (hi : i < width (48-k)) :
+    Sound h seed (parentCell ask r (48-k) (endTable h seed r k) i) := by
+  rw [parentCell]
+  rw [cell_end h seed r k _ hk (child_lt hi false),cell_end h seed r k _ hk (child_lt hi true)]
+  refine seq h seed ?_ (ret h seed _)
+  apply read h seed
+  · exact ⟨show 48-k ≤ 49 by omega, hi.trans_le (width_le _),by dsimp [merge]; decide,by dsimp [merge]; decide⟩
+  · rfl
+
+theorem sign_ok (k : ℕ) (hk : k ≤ 49) : Sound h seed (ftsRoundsM ask r seed k) := by
+  induction k with
+  | zero =>
+    rw [ftsRoundsM]
+    refine seq h seed (tab h seed _ _ ?_) (seq h seed
+      (tab h seed _ _ (bottom_ok h seed r)) (ret h seed _))
+    intro i hi
+    rw [pairSeed]
+    apply read h seed
+    · exact ⟨le_rfl,show i < RING_M from hi.trans_le (by decide),by dsimp [seeds]; decide,by dsimp [seeds]; decide⟩
+    · rfl
+  | succ k ih =>
+    rw [ftsRoundsM]
+    refine seq h seed (ih (by omega)) (seq h seed (tab h seed (savedAt h seed r k) _ ?_)
+      (seq h seed (tab h seed _ _ (fun i => parent_ok h seed r k i (by omega))) (ret h seed _)))
+    intro i hi
+    rw [saved_eq h seed r k i (by omega) hi]
+    refine savePath h seed _ ?_ _ (in_wire h seed r _ _) _
+    exact ⟨show 48-k+1 ≤ 49 by omega,hi.trans_le (width_le _),by dsimp [incoming]; decide,by dsimp [incoming]; decide⟩
+
+theorem signer : Sound h seed (ftsSignM ask r seed) := by
+  rw [ftsSignM]
+  exact seq h seed (sign_ok h seed r _ le_rfl) (ret h seed _)
+
+def genuine := packFts ((Contest.run h).out (ftsSignM ask r seed))
+
+theorem terminal_cut : (genuine h seed r).opening.privateCut =
+    along h (terminal r (r.index 49)) (6-(r.depth 49).val) (privateAt h seed r.pos (r.index 49)) := by
+  have he := field_value seed (Contest.run h) r 49 (by decide)
+  simpa only [genuine,fieldValue,chainValue,chainSite,chainStart,terminalStart,if_true,
+    along,privateAt,pairSeed,seeds,ref_eq] using he
+
+theorem sibling_cut (l : ℕ) (hl : l < 49) : (genuine h seed r).opening.edge l =
+    along h (incoming r (l+1) (r.sibling l)) (6-(r.depth l).val)
+      (rowAt h seed r.pos (l+1) (r.sibling l)) := by
+  have he := field_value seed (Contest.run h) r l (by omega)
+  simp only [fieldValue,chainValue,chainSite,chainStart,edgeStart,if_neg hl.ne] at he
+  rw [row_eq h seed r _ _ (by omega)
+    (by rw [show 49-(48-l) = l+1 by omega]; exact r.sibling_lt l),
+    show 49-(48-l) = l+1 by omega] at he
+  exact he
+
+theorem honest_row (k : ℕ) (hk : k ≤ 49) :
+    (Contest.run h).out (ftsVerifyRoundsM ask r (genuine h seed r).opening k) =
+      rowAt h seed r.pos (49-k) (r.index (49-k)) := by
+  rw [← row_eq h seed r k _ hk (r.index_lt _)]
+  apply (Contest.run h).rounds_correct _ _ _ hk
+  · rw [terminal_value]
+    exact field_value seed (Contest.run h) r 49 (by decide)
+  · intro i hi
+    by_cases hl : i < 49
+    · rw [edge_value _ _ _ _ _ hk hl hi]
+      simpa only [genuine,fieldValue,if_neg hl.ne] using field_value seed (Contest.run h) r i (by omega)
+    · have aux (j : ℕ) :
+          ((Contest.run h).out (ftsRoundsM ask r seed j)).proof.edge i = 0 := by
+        induction j with
+        | zero => rw [ftsRoundsM,(Contest.run h).out_bind,(Contest.run h).out_bind,
+            (Contest.run h).out_pure]
+        | succ j ih =>
+          simp only [ftsRoundsM,(Contest.run h).out_bind,(Contest.run h).out_pure,
+            if_neg (show i ≠ 48-j by omega),ih]
+      simp only [aux,genuine,FtsFields.opening,dif_neg hl]
+
+theorem resumed (s : Site) (e : Fin 7) (x : Node) :
+    (Contest.run h).out (walk ask s e.val (6-e.val) (along h s (6-e.val) x)) = along h s 6 x := by
+  have he := (Contest.run h).walk_split s (6-e.val) e.val 0 x
+  rw [Nat.zero_add,show 6-e.val+e.val = 6 by omega] at he
+  exact he
+
+theorem verify_bottom : Sound h seed (ftsVerifyRoundsM ask r (genuine h seed r).opening 0) := by
+  let i := r.index 49
+  have hi : i < RING_M := r.index_lt 49
+  rw [ftsVerifyRoundsM,terminal_cut]
+  refine seq h seed (runPath h seed _ ?_ _ (term_wire h seed r i) _ _ (by omega))
+    (seq h seed ?_ (ret h seed _))
+  · exact ⟨le_rfl,hi,by dsimp [terminal]; decide,by dsimp [terminal]; decide⟩
+  · rw [resumed]
+    exact read h seed (s := bottom r i)
+      ⟨le_rfl,hi,by dsimp [bottom]; decide,by dsimp [bottom]; decide⟩ (term_wire h seed r i 6)
+
+theorem incoming_valid (l i : ℕ) (hl : l ≤ 49) (hi : i < width l) :
+    (incoming r l i).Valid :=
+  ⟨hl,hi.trans_le (width_le _),by dsimp [incoming]; decide,by dsimp [incoming]; decide⟩
+
+theorem orient_end (l : ℕ) :
+    orient (r.branch l) (endsAt h seed r.pos (l+1) (r.index (l+1)))
+      (endsAt h seed r.pos (l+1) (r.sibling l)) = wiresAt h seed (merge r l (r.index l)) := by
+  rw [Route.index,Route.sibling]
+  cases r.branch l <;> rfl
+
+theorem verify_next (l : ℕ) (hl : l < 49) :
+    Sound h seed (do
+      let a ← walk ask (incoming r (l+1) (r.index (l+1))) 6 0
+        (rowAt h seed r.pos (l+1) (r.index (l+1)))
+      let b ← walk ask (incoming r (l+1) (r.sibling l)) (r.depth l).val (6-(r.depth l).val)
+        ((genuine h seed r).opening.edge l)
+      let p := orient (r.branch l) a b
+      let u ← ask (wire (merge r l (r.index l)) p.1 p.2)
+      pure (reduce (if l = 0 then merkleRadix else chainRadix) u)) := by
+  have hi := incoming_valid r (l+1) _ hl (r.index_lt _)
+  have hj := incoming_valid r (l+1) _ hl (r.sibling_lt l)
+  have hn := runPath h seed _ hi _ (in_wire h seed r _ _) 6 0 le_rfl
+  rw [along,walk,(Contest.run h).out_pure] at hn
+  refine seq h seed hn ?_
+  rw [sibling_cut h seed r l hl]
+  refine seq h seed (runPath h seed _ hj _ (in_wire h seed r _ _) _ _ (by omega))
+    (seq h seed ?_ (ret h seed _))
+  rw [resumed,end_eq]
+  have hz : (Contest.run h).out (walk ask (incoming r (l+1) (r.index (l+1))) 6 0
+      (rowAt h seed r.pos (l+1) (r.index (l+1)))) = _ := end_eq h seed r (l+1) (r.index (l+1))
+  rw [hz]
+  apply read h seed
+  · exact ⟨hl.le,Closure.index_lt _ _,by dsimp [merge]; decide,by dsimp [merge]; decide⟩
+  · exact orient_end h seed r l
+
+theorem verifier : Sound h seed (ftsRead r (genuine h seed r)) := by
+  have hv (k : ℕ) (hk : k ≤ 49) :
+      Sound h seed (ftsVerifyRoundsM ask r (genuine h seed r).opening k) := by
+    induction k with
+    | zero => exact verify_bottom h seed r
+    | succ k ih =>
+      rw [ftsVerifyRoundsM]
+      refine seq h seed (ih (by omega)) ?_
+      rw [honest_row _ _ _ _ (by omega), show 49-k = 48-k+1 by omega]
+      exact verify_next h seed r (48-k) (by omega)
+  rw [ftsRead,ftsVerifyM]
+  exact seq h seed (hv 49 le_rfl) (ret h seed _)
+
+theorem unused_trace {α : Type} (oa : OracleComp HashSpec α) (q : Query) (u : Answer)
+    (hu : q ∉ asked h oa) : asked (Function.update h q u) oa = asked h oa := by
+  induction oa using OracleComp.inductionOn with
+  | pure _ => rw [asked_pure,asked_pure]
+  | query_bind z k ih =>
+    change q ∉ z :: asked h (k (h z)) at hu
+    have hz : z ≠ q := fun e => hu (List.mem_cons.mpr (Or.inl e.symm))
+    change z :: asked (Function.update h q u) (k (Function.update h q u z)) =
+      z :: asked h (k (h z))
+    rw [Function.update_of_ne hz,ih _ (fun hm => hu (List.mem_cons_of_mem _ hm))]
+
+theorem off_target (s : Site) (hs : s.Valid) (hop : s.op ≤ 3) (a b c d : Node)
+    (hy : asQuery (wire s c d) ∈ asked h (ftsRead r (genuine h seed r)))
+    (hne : asQuery (wire s a b) ≠ asQuery (wire s c d)) :
+    Stable h seed (wire s a b) ∧
+    (c,d) = wiresAt (Function.update h (asQuery (wire s a b)) 0) seed s := by
+  let q := asQuery (wire s a b)
+  have hn : ¬ proper h seed q := by
+    intro hp
+    have hx := source h seed hs hp
+    have hy' := source h seed hs (verifier h seed r _ hy)
+    exact hne (congrArg (fun z : Node × Node => asQuery (wire s z.1 z.2)) (hx.trans hy'.symm))
+  have ha : ∀ r, q ∉ asked h (ftsSignM ask r seed) :=
+    fun r hm => hn (signer h seed r q hm)
+  refine ⟨OffPath.off_path h seed s hs hop a b ha,?_⟩
+  have hb : q ∉ asked h (ftsRead r (genuine h seed r)) := fun hm => hn (verifier h seed r q hm)
+  let g := Function.update h q 0
+  have hg : genuine g seed r = genuine h seed r :=
+    congrArg packFts (unused_update h _ q 0 (ha r))
+  refine source g seed hs (verifier g seed r _ ?_)
+  rw [hg,show asked g (ftsRead r (genuine h seed r)) = _ from unused_trace h _ q 0 hb]
+  exact hy
+
+theorem ring_price (s : Site) (x : Node) :
+    Pr[fun v => reduce (ringRadix s) v = x | ($ᵗ Answer : ProbComp Answer)] ≤ rate := by
+  unfold ringRadix
+  split
+  · exact one_merkle _
+  · have hf : edgeRadix s s.step = chainRadix ∨ edgeRadix s s.step = guardRadix := by
+      unfold edgeRadix
+      split <;> simp
+    exact le_self_add.trans (two_chains _ chainRadix hf (Or.inl rfl) x 0)
+
+def asTest (s : Site) : Test :=
+  let z := wiresAt h seed s
+  let target := reduce (ringRadix s) (h (asQuery (wire s z.1 z.2)))
+  ⟨_,ring_price s target⟩
+
+def identifies (z : Block) (s : Site) : Prop :=
+  s.Valid ∧ ∃ a b, wire s a b = z
+
+open Classical in
+noncomputable def schedule : Tests := fun h seed z =>
+  if he : ∃ s, identifies z s then asTest h seed he.choose else merkleTest 0
+
+theorem test_wire (s : Site) (hs : s.Valid) (a b : Node) :
+    schedule h seed (wire s a b) = asTest h seed s := by
+  have hq : ∃ j, identifies (wire s a b) j := ⟨s,hs,a,b,rfl⟩
+  obtain ⟨hj,c,d,he⟩ := hq.choose_spec
+  rw [schedule,dif_pos hq,(wire_inj hj hs he).1]
+
+theorem paid (xs : List Query)
+    (hr : Rejoin h xs (asked h (ftsRead r (genuine h seed r)))) :
+    ∃ z, Stable h seed z ∧ asQuery z ∈ xs ∧
+      (schedule (Function.update h (asQuery z) 0) seed z).hit (h (asQuery z)) := by
+  obtain ⟨s,a,b,c,d,hs,hop,hm,hy,hn,he⟩ := hr
+  obtain ⟨hst,hz⟩ := off_target h seed r s hs hop a b c d hy hn
+  refine ⟨wire s a b,hst,hm,?_⟩
+  rw [test_wire _ _ _ hs,asTest]
+  dsimp only
+  rw [← hz,Function.update_of_ne (Ne.symm hn)]
+  exact he
+
+/-- A change confined to the FTS opening, with the correct FTS roots,
+is charged at the first divergent query that rejoins the honest path. -/
+theorem altered {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
+    {w : Forgery sizes} (hw : Succeeds n (shadow h t a f v seed P p [] 0))
+    (ho : (shadow h t a f v seed P p [] 0).out = some w)
+    {x : ParsedSig} {c : Carry} {d : Digest}
+    (hk : CheckedPath (base h f v) (rootPK h t) w x c d)
+    (he : evalWithAnswerFn (base h f v) (ftsRead d.route x.2.1) =
+      (evalWithAnswerFn h (ftsSignM ask d.route seed)).roots)
+    (hne : genuine h seed d.route ≠ x.2.1) : Hit h seed t n a f v P schedule p :=
+  paid h seed d.route _ (fts_rejoin h seed t adv n a f v P hp hw ho hk he hne)
+
+def Upper (p : Script) : Prop :=
+  let z := shadow h t a f v seed P p [] 0
+  Succeeds n z ∧ ∃ w x, ∃ d : Digest, ∃ top, z.out = some w ∧
+    CheckedPath (base h f v) (rootPK h t) w x (topTarget t d.1) d ∧
+    HT.joinTop x.2.2 (topTarget t d.1) = some top ∧
+    Ascent (base h f v) x d.1 top (nodes t.pair) [0,1,2,3]
+      (evalWithAnswerFn h (ftsRead d.route x.2.1)) ∧
+    (evalWithAnswerFn h (ftsRead d.route x.2.1) ≠
+        (evalWithAnswerFn h (ftsSignM ask d.route seed)).roots ∨
+      (genuine h seed d.route = x.2.1 ∧ Discrepancy h seed t x d))
+
+theorem upper_case {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
+    (hm : Matched h seed t n a f v P p) (hn : ¬ Hit h seed t n a f v P schedule p) :
+    Upper h seed t n a f v P p := by
+  obtain ⟨hw,w,x,c,d,ho,hk,hn',top,hj,ha⟩ := hm
+  obtain ⟨rfl,-⟩ := carry_of_ascent (base h f v) t x d.1 c top _ hj ha
+  refine ⟨hw,w,x,d,top,ho,hk,hj,?_,?_⟩
+  · rw [← fts_untouched h f v d.route x.2.1]
+    exact ha
+  · by_cases he : evalWithAnswerFn h (ftsRead d.route x.2.1) =
+        (evalWithAnswerFn h (ftsSignM ask d.route seed)).roots
+    · refine Or.inr ⟨?_,discrepancy h seed t w x d hk.1 (fun e => hn' ⟨rfl,e⟩)⟩
+      by_contra hne
+      exact hn (altered h seed t adv n a f v P hp hw ho hk
+        ((fts_untouched h f v d.route x.2.1).trans he) hne)
+    · exact Or.inl he
+
+noncomputable def upperCost : RateFn := fun h t i P n f p a v =>
+  unitCost (Upper h i t n a f v P p)
+
+theorem remove_ring (D : Finset Query) :
+    total adv n D (unpaid schedule) ≤ total adv n D upperCost + total adv n D missingCost := by
+  classical
+  rw [← total_add]
+  apply total_mono
+  intro g u i Q j p a v _ hp _
+  unfold combine unpaid upperCost missingCost unitCost
+  split
+  · rename_i he
+    rcases he with ⟨hm|hm,hn⟩
+    · rw [if_pos (upper_case g i u adv n a j v Q hp hm hn)]
+      exact le_self_add
+    · rw [if_pos hm]
+      exact le_add_self
+  · exact zero_le
+
+theorem below_of_upper
+    (hu : ∀ (a : Adversary sizes) (q : ℕ), 381547 ≤ q → q ≤ 2^127 →
+      ∃ D, Covers a D ∧ Full D ∧
+        total a q D upperCost + total a q D missingCost + ENNReal.ofReal (1 / (2 : ℝ)^160) ≤
+          total a q D afterStable + ENNReal.ofReal ((q : ℝ) / (20000 * 2^127))) : BelowRoot := by
+  apply below_of_unpaid
+  intro a q hlo hhi
+  obtain ⟨D,hc,hf,he⟩ := hu a q hlo hhi
+  exact ⟨D,schedule,hc,hf,(add_le_add (remove_ring a q D) le_rfl).trans he⟩
+end Ring
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
