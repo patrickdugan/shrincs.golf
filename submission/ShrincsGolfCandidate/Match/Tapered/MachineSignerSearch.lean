@@ -408,6 +408,197 @@ set_option maxHeartbeats 900000
 set_option Elab.async false
 set_option backward.isDefEq.respectTransparency false
 
+/-! ## Persistent lazy records and their exact child links -/
+
+namespace Model
+open ShrincsGolfCandidate.S2769 (Tr St VT Ctx Half nextM fillM merkleNodeOf)
+open KeyRoot.Search.Queue (request reject accept fill_request)
+open KeyRoot.Search.Replay (seen)
+
+variable {s v u f : MachineState} {sp ix base b n l tr k i : ℕ}
+  {es : List Search.Replay.Entry} {t : Tree} {h : Half}
+  {nl nr : St → OracleComp HashSpec (Option VT × St)}
+
+
+open Search.Init (Args left right Below values nextBucket)
+open Search.Queue.World (SubtreeAt)
+variable {tree lt rt : Tr} {a : Args} {pos : Pos} {st : St}
+  {x y : ℕ} {node : Node} {vs xs : List Node}
+structure Site (l : ℕ) (tree : Tr) (a : Args) : Prop where
+  layer : l < 4
+  atTree : SubtreeAt (treeShape l) (Alloc.start l) tree a
+
+theorem Site.first (h : Site l (.join b n lt rt) a) :
+    Site l lt (left a b) := ⟨h.layer,Geometry.beneath h.atTree (.left (.here _ _))⟩
+
+theorem Site.second (h : Site l (.join b n lt rt) a) :
+    Site l rt (right a b lt) := ⟨h.layer,Geometry.beneath h.atTree (.right (.here _ _))⟩
+
+theorem Site.positive (h : Site l tree a) : 1 ≤ a.t :=
+  (Alloc.admitted h.atTree (Alloc.capacities h.layer)).1
+
+theorem Site.high (h : Site l tree a) : a.t < 1024 :=
+  (Alloc.admitted h.atTree (Alloc.capacities h.layer)).2.1
+
+theorem Site.room (h : Site l tree a) (p : a.t ≠ 1) :
+    Alloc.Room a.t (Search.Init.base tree a) tree.cap :=
+  Alloc.subtree h.layer h.atTree p
+
+theorem Site.upper (h : Site l tree a) : nextBucket tree a ≤ 17776 :=
+  (Geometry.bucketLimit h.atTree).trans (Alloc.limits h.layer).2.2
+
+theorem Site.span (h : Site l tree a) :
+    2 ≤ a.tid ∧ Search.Init.before tree a ≤ 158838 := by
+  suffices ∀ {tr : Tr} {p : Args}, SubtreeAt tr p tree a →
+      2 ≤ p.tid → Search.Init.before tr p ≤ 158838 →
+      2 ≤ a.tid ∧ Search.Init.before tree a ≤ 158838 from
+    this h.atTree le_rfl (Alloc.limits h.layer).2.1
+  intro tr p sub
+  induction sub with
+  | here => exact fun a b => ⟨a,b⟩
+  | left _ ih =>
+    simp only [Search.Init.before,left,values,Tr.cap] at *
+    intros;apply ih <;> omega
+  | right _ ih =>
+    simp only [Search.Init.before,right,values,Tr.cap] at *
+    intros;apply ih <;> omega
+
+theorem Site.childIndices (h : Site l (.join b n lt rt) a) :
+    2*a.t ≠ 1 ∧ 2*a.t+1 ≠ 1 := by
+  have := h.positive;omega
+
+
+def Kind : Tr → VT → Prop
+  | .tip _,.low _ _ => True
+  | .join _ _ _ _,.up _ _ _ => True
+  | _,_ => False
+
+/-- The allocation witness ensures no later insert can overwrite this cell. -/
+structure Current (s : MachineState) (ix id : ℕ) (v : VT) : Prop where
+  value : SignerInsert.Value s id v.val
+  origin : ∃ l tree a, Site l tree a ∧ a.t = ix ∧ a.t ≠ 1 ∧
+    s.getMem 1891664 = addr l ∧ s.getMem (field ix 5) = addr (Search.Init.base tree a) ∧
+    Search.Init.base tree a ≤ id ∧ id < Search.Init.base tree a + tree.cap ∧
+    id < Search.Init.base tree a + (s.getMem (field ix 7)).toNat ∧ Kind tree v
+
+/-- A complete VT with its concrete base-relative leaf nonce and internal child links. -/
+inductive Record (s : MachineState) : ℕ → ℕ → VT → Prop where
+  | low {ix id nonce : ℕ} {v : Node}
+      (row : Current s ix id (.low v nonce))
+      (offset : id = (s.getMem (field ix 5)).toNat + nonce) :
+      Record s ix id (.low v nonce)
+  | up {ix id lhs rhs : ℕ} {v : Node} {x y : VT}
+      (row : Current s ix id (.up v x y))
+      (links : s.getMem (addr (childrenAt id)) = Unwind.children lhs rhs)
+      (first : Record s (2*ix) lhs x) (second : Record s (2*ix+1) rhs y) :
+      Record s ix id (.up v x y)
+
+def Recorded (s : MachineState) (ix base : ℕ) (xs : List VT) :=
+  ∀ j, (hj : j < xs.length) → Record s ix (base+j) xs[j]
+
+def Archive (s u : MachineState) := ∀ ix i x, Record s ix i x → Record u ix i x
+
+structure Kept (s u : MachineState) : Prop where
+  current : ∀ ix id v, Current s ix id v → Current u ix id v
+  base : ∀ ix id v, Current s ix id v → u.getMem (field ix 5) = s.getMem (field ix 5)
+  links : ∀ ix id v, Current s ix id v →
+    u.getMem (addr (childrenAt id)) = s.getMem (addr (childrenAt id))
+
+variable {id : ℕ} {x : VT} {ws : List VT}
+
+theorem Current.bounds (h : Current s ix id x) :
+    ix < 1024 ∧ 0 < id ∧ id < 160000 := by
+  obtain ⟨l,tree,a,site,rfl,ne,_,_,lo,up,_⟩ := h.origin
+  have := (site.room ne).first
+  have := (site.room ne).last
+  exact ⟨site.high,by omega,by omega⟩
+
+theorem Record.current (h : Record s ix id x) : Current s ix id x := by
+  cases h with
+  | low row _ => exact row
+  | up row _ _ _ => exact row
+
+theorem Record.value (h : Record s ix id x) : SignerInsert.Value s id x.val :=
+  h.current.value
+
+theorem Record.bound (h : Record s ix id x) : 0 < id ∧ id < 160000 := h.current.bounds.2
+
+theorem Kept.archive (h : Kept s u) : Archive s u := by
+  intro ix i x recd
+  induction recd with
+  | low row off => exact .low (h.current _ _ _ row) (by rw [h.base _ _ _ row];exact off)
+  | up row links _ _ il ir =>
+    exact .up (h.current _ _ _ row) ((h.links _ _ _ row).trans links) il ir
+
+theorem Archive.trans (h : Archive s u) (p : Archive u v) : Archive s v :=
+  fun _ _ _ r => p _ _ _ (h _ _ _ r)
+
+theorem Recorded.move (h : Recorded s ix base ws) (m : Archive s u) : Recorded u ix base ws :=
+  fun _ hj => m _ _ _ (h _ hj)
+
+theorem Recorded.push (h : Recorded s ix base ws) (r : Record s ix (base+ws.length) x) :
+    Recorded s ix base (ws++[x]) := by
+  intro j hj
+  by_cases e : j < ws.length
+  · rw [List.getElem_append_left e];exact h j e
+  · have eq : j = ws.length := by simp at hj;omega
+    subst j
+    simpa using r
+
+theorem Recorded.empty (s : MachineState) (ix base : ℕ) : Recorded s ix base [] :=
+  fun _ hj => (Nat.not_lt_zero _ hj).elim
+
+theorem Archive.ofRows (global : u.getMem 1891664 = s.getMem 1891664)
+    (base : ∀ i, i < 1024 → u.getMem (field i 5) = s.getMem (field i 5))
+    (count : ∀ i, i < 1024 → u.getMem (field i 7) = s.getMem (field i 7))
+    (vals : ∀ i v, i < 160000 → SignerInsert.Value s i v → SignerInsert.Value u i v)
+    (kids : ∀ i, i < 160000 → u.getMem (addr (childrenAt i)) = s.getMem (addr (childrenAt i))) :
+    Archive s u := by
+  apply Kept.archive
+  refine ⟨?_,fun _ _ _ old => base _ old.bounds.1,fun _ _ _ old => kids _ old.bounds.2.2⟩
+  intro i j v old
+  have bounds := old.bounds
+  obtain ⟨l,tree,a,site,ix,ne,gl,b,lo,up,placed⟩ := old.origin
+  exact ⟨vals _ _ bounds.2.2 old.value,l,tree,a,site,ix,ne,global.trans gl,
+    (base _ bounds.1).trans b,lo,up,by rw [count _ bounds.1];exact placed⟩
+
+theorem Archive.low (m : ∀ q : Word, q.toNat < 12859520 → u.getMem q = s.getMem q) :
+    Archive s u := by
+  refine .ofRows (m _ (by decide)) ?_ ?_ ?_ ?_
+  · intro i hi
+    have := tree_valid hi (f:=5) (by decide)
+    exact m _ (by rw [field,this.1.nat];omega)
+  · intro i hi
+    have := tree_valid hi (f:=7) (by decide)
+    exact m _ (by rw [field,this.1.nat];omega)
+  · exact fun _ _ hi old => old.move hi (fun p hp _ up => m _ (by rw [hp.nat];omega))
+  · intro i hi
+    have ok := valueValid hi
+    exact m _ (by rw [ok.2.2.1.nat];omega)
+
+theorem Archive.keeps (h : Keeps ix s u) (hi : ix < 1024) : Archive s u := by
+  refine .ofRows (h _ (.outside hi (.inl (by decide)))) ?_ ?_ (fun _ _ hj => h.value hi hj) ?_
+  · exact fun _ hj => h.row hi hj (by decide) (.inr (by decide))
+  · exact fun _ hj => h.row hi hj (by decide) (.inr (by decide))
+  · intro i hj
+    have ok := valueValid hj
+    exact h _ (.outside hi (by rw [ok.2.2.1.nat];omega))
+
+end Model
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
 /-! ## Physical representation of recursive queues -/
 
 namespace Model
@@ -449,9 +640,42 @@ structure Tables (s : MachineState) (l b : ℕ) (lt rt : Tr)
   first : Lane s l a.t 0 (left a b).bid (Search.Init.base lt (left a b)) b h.xs
   second : Lane s l a.t 1 (right a b lt).bid (Search.Init.base rt (right a b lt)) b h.ys
 
-def Matches (s : MachineState) (count : Word) (x y : ℕ) (p : VT × VT) :=
-  ∃ vx vy, SignerInsert.Value s x vx ∧ SignerInsert.Value s y vy ∧
-    (orient count ⟨x,y,vx,vy⟩).left = p.1.val ∧ (orient count ⟨x,y,vx,vy⟩).right = p.2.val
+def Matches (s : MachineState) (ix : ℕ) (count : Word) (x y : ℕ) (p : VT × VT) :=
+  if count &&& 1#64 = 0 then Record s (2*ix) y p.1 ∧ Record s (2*ix+1) x p.2
+  else Record s (2*ix) x p.1 ∧ Record s (2*ix+1) y p.2
+
+theorem Matches.move {count : Word} {x y : ℕ} {p : VT × VT}
+    (h : Matches s ix count x y p) (m : Archive s u) : Matches u ix count x y p := by
+  unfold Matches at *
+  split at h <;> rename_i c
+  · rw [if_pos c];exact ⟨m _ _ _ h.1,m _ _ _ h.2⟩
+  · rw [if_neg c];exact ⟨m _ _ _ h.1,m _ _ _ h.2⟩
+
+theorem Matches.all {count : Word} {x : ℕ} {ids : List ℕ} {pairs : List (VT × VT)}
+    (h : List.Forall₂ (Matches s ix count x) ids pairs) (m : Archive s u) :
+    List.Forall₂ (Matches u ix count x) ids pairs := by
+  induction h with
+  | nil => exact .nil
+  | cons first _ ih => exact .cons (first.move m) ih
+
+theorem Matches.detail {count : Word} {x y : ℕ} {p : VT × VT} (h : Matches s ix count x y p) :
+    ∃ vx vy, SignerInsert.Value s x vx ∧ SignerInsert.Value s y vy ∧
+      (orient count ⟨x,y,vx,vy⟩).left = p.1.val ∧ (orient count ⟨x,y,vx,vy⟩).right = p.2.val ∧
+      Record s (2*ix) (orient count ⟨x,y,vx,vy⟩).x p.1 ∧
+      Record s (2*ix+1) (orient count ⟨x,y,vx,vy⟩).y p.2 := by
+  unfold Matches at h
+  split at h <;> rename_i c
+  · simp only [orient,if_pos c]
+    exact ⟨_,_,h.2.value,h.1.value,rfl,rfl,h⟩
+  · simp only [orient,if_neg c]
+    exact ⟨_,_,h.1.value,h.2.value,rfl,rfl,h⟩
+
+structure Records (s : MachineState) (a : Args) (b : ℕ) (lt rt : Tr) (h : Half) : Prop where
+  first : Recorded s (2*a.t) (Search.Init.base lt (left a b)) h.xs
+  second : Recorded s (2*a.t+1) (Search.Init.base rt (right a b lt)) h.ys
+
+theorem Records.move {a : Args} {lt rt : Tr} (d : Records s a b lt rt h)
+    (m : Archive s u) : Records u a b lt rt h := ⟨d.first.move m,d.second.move m⟩
 
 /-- Remaining FIFO suffix and its source ID. Only child records can occur
 in this cursor, so installing another value at the parent is disjoint. -/
@@ -461,12 +685,13 @@ def Cursor (s : MachineState) (tree : Tr) (a : Args) (h : Half) :=
     (ids ≠ [] → s.getMem (field a.t 9) = addr x ∧
         a.tid ≤ x ∧ x < Search.Init.before tree a) ∧
     (∀ y ∈ ids, a.tid ≤ y ∧ y < Search.Init.before tree a) ∧
-    List.Forall₂ (Matches s (countOf h) x) ids h.q
+    List.Forall₂ (Matches s a.t (countOf h) x) ids h.q
 
 structure Local (s : MachineState) (l b n : ℕ) (lt rt : Tr)
     (a : Args) (h : Half) : Prop where
   count : s.getMem (field a.t 6) = countOf h
   tables : Tables s l b lt rt a h
+  recorded : Records s a b lt rt h
   cursor : Cursor s (.join b n lt rt) a h
 
 /-- A live subtree has an AVL history and a concrete record for every
@@ -513,7 +738,7 @@ theorem Initial.localState (all : Initial s pos l)
     Local s l b n lt rt a (emptyHalf lt rt) := by
   have e := all.rows _ _ sub
   have w := Geometry.width all.layer sub
-  refine ⟨e.count,?_,Cursor.empty e.cursor rfl⟩
+  refine ⟨e.count,?_,⟨Recorded.empty _ _ _,Recorded.empty _ _ _⟩,Cursor.empty e.cursor rfl⟩
   by_cases top : a.t = 1 ∧ l = 3
   · rw [if_pos top] at w
     have cap := Nat.pow_le_pow_right (by decide : 0 < 2) w
@@ -601,6 +826,7 @@ structure Inside (small large : Area) : Prop where
 def Plain (j : ℕ) := j ≠ 6 ∧ j ≠ 7 ∧ j ≠ 8 ∧ j ≠ 9
 
 structure Same (s u : MachineState) (z : Area) : Prop where
+  archive : Archive s u
   globals : ∀ q : Word, q.toNat < 1891688 → u.getMem q = s.getMem q
   row : ∀ i j, i < 1024 → j < 14 → (z.row i ∨ Plain j) →
     u.getMem (field i j) = s.getMem (field i j)
@@ -618,7 +844,7 @@ def Writes (s u : MachineState) (tree : Tr) (a : Args) := Same s u (zone tree a)
 variable {tree lt rt : Tr} {a : Args} {pos : Pos} {st : St} {z z' : Area}
 
 theorem Same.restrict (h : Same s u z) (le : Inside z' z) : Same s u z' :=
-  ⟨h.globals,fun i j hi hj ok => h.row i j hi hj (ok.imp_left (le.row _)),
+  ⟨h.archive,h.globals,fun i j hi hj ok => h.row i j hi hj (ok.imp_left (le.row _)),
    fun i x hi ok => h.values i x hi (le.val _ ok),
    fun i base n t row vals => h.rep i base n t (le.row _ row)
      (fun j lo up => le.val _ (vals j lo up)),
@@ -626,7 +852,7 @@ theorem Same.restrict (h : Same s u z) (le : Inside z' z) : Same s u z' :=
    fun i hi ok => h.link i hi (le.link i ok),fun ok => h.top (le.top ok)⟩
 
 theorem Same.trans (h : Same s u z) (k : Same u v z) : Same s v z :=
-  ⟨fun q lo => (k.globals q lo).trans (h.globals q lo),
+  ⟨h.archive.trans k.archive,fun q lo => (k.globals q lo).trans (h.globals q lo),
    fun i j hi hj ok => (k.row i j hi hj ok).trans (h.row i j hi hj ok),
    fun i x hi ok a => k.values i x hi ok (h.values i x hi ok a),
    fun i base n t row vals r => k.rep i base n t row vals (h.rep i base n t row vals r),
@@ -669,7 +895,7 @@ theorem rightApart (h : 1 ≤ a.t) (b : ℕ) (lt rt : Tr) :
 
 theorem Same.low (m : ∀ q : Word, q.toNat < 12859520 → u.getMem q = s.getMem q) :
     Same s u z := by
-  refine ⟨fun q lo => m _ (by omega),?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨Archive.low m,fun q lo => m _ (by omega),?_,?_,?_,?_,?_,?_,?_⟩
   · intro i j hi hj _
     have ok := tree_valid hi hj
     exact m _ (by rw [field,ok.1.nat];omega)
@@ -710,49 +936,6 @@ theorem Writes.left (h : Writes s u lt (left a b)) : Writes s u (.join b n lt rt
 
 theorem Writes.right (h : Writes s u rt (Search.Init.right a b lt)) (ha : 1 ≤ a.t) :
     Writes s u (.join b n lt rt) a := Same.restrict h (zoneRight a ha b n lt rt).compl
-
-structure Site (l : ℕ) (tree : Tr) (a : Args) : Prop where
-  layer : l < 4
-  atTree : SubtreeAt (treeShape l) (Alloc.start l) tree a
-
-theorem Site.first (h : Site l (.join b n lt rt) a) :
-    Site l lt (left a b) := ⟨h.layer,Geometry.beneath h.atTree (.left (.here _ _))⟩
-
-theorem Site.second (h : Site l (.join b n lt rt) a) :
-    Site l rt (right a b lt) := ⟨h.layer,Geometry.beneath h.atTree (.right (.here _ _))⟩
-
-theorem Site.positive (h : Site l tree a) : 1 ≤ a.t :=
-  (Alloc.admitted h.atTree (Alloc.capacities h.layer)).1
-
-theorem Site.high (h : Site l tree a) : a.t < 1024 :=
-  (Alloc.admitted h.atTree (Alloc.capacities h.layer)).2.1
-
-theorem Site.room (h : Site l tree a) (p : a.t ≠ 1) :
-    Alloc.Room a.t (Search.Init.base tree a) tree.cap :=
-  Alloc.subtree h.layer h.atTree p
-
-theorem Site.upper (h : Site l tree a) : nextBucket tree a ≤ 17776 :=
-  (Geometry.bucketLimit h.atTree).trans (Alloc.limits h.layer).2.2
-
-theorem Site.span (h : Site l tree a) :
-    2 ≤ a.tid ∧ Search.Init.before tree a ≤ 158838 := by
-  suffices ∀ {tr : Tr} {p : Args}, SubtreeAt tr p tree a →
-      2 ≤ p.tid → Search.Init.before tr p ≤ 158838 →
-      2 ≤ a.tid ∧ Search.Init.before tree a ≤ 158838 from
-    this h.atTree le_rfl (Alloc.limits h.layer).2.1
-  intro tr p sub
-  induction sub with
-  | here => exact fun a b => ⟨a,b⟩
-  | left _ ih =>
-    simp only [Search.Init.before,left,values,Tr.cap] at *
-    intros;apply ih <;> omega
-  | right _ ih =>
-    simp only [Search.Init.before,right,values,Tr.cap] at *
-    intros;apply ih <;> omega
-
-theorem Site.childIndices (h : Site l (.join b n lt rt) a) :
-    2*a.t ≠ 1 ∧ 2*a.t+1 ≠ 1 := by
-  have := h.positive;omega
 
 end Model
 
@@ -834,28 +1017,12 @@ theorem Cursor.move (cur : Cursor s tree a h) (_site : Site l tree a)
     (head : u.getMem (field a.t 8) = s.getMem (field a.t 8))
     (last : u.getMem (field a.t 9) = s.getMem (field a.t 9))
     (link : ∀ i, a.tid ≤ i → i < Search.Init.before tree a → nextId u i = nextId s i)
-    (keep : ∀ i node, a.tid ≤ i → i < Search.Init.before tree a →
-        SignerInsert.Value s i node → SignerInsert.Value u i node) :
+    (keep : Archive s u) :
     Cursor u tree a h := by
   obtain ⟨x,ids,root,links,off,bound,rel⟩ := cur
   refine ⟨x,ids,head.trans root,chainMove links (fun j hj =>
       link j (bound j hj).1 (bound j hj).2),
-    fun ne => ⟨last.trans (off ne).1,(off ne).2⟩,bound,?_⟩
-  by_cases empty : ids = []
-  · subst ids;generalize h.q = qs at rel ⊢;cases rel;exact .nil
-  obtain ⟨_,lo,hi⟩ := off empty
-  have transfer (ys : List ℕ) (qs : List (VT × VT))
-      (ysb : ∀ y ∈ ys, a.tid ≤ y ∧ y < Search.Init.before tree a)
-      (r : List.Forall₂ (Matches s (countOf h) x) ys qs) :
-      List.Forall₂ (Matches u (countOf h) x) ys qs := by
-    induction r with
-    | nil => exact .nil
-    | @cons y q ys qs rd _ ih =>
-      obtain ⟨vx,vy,vxok,vyok,l,r⟩ := rd
-      obtain ⟨lo',hi'⟩ := ysb y (by simp)
-      exact .cons ⟨vx,vy,keep _ _ lo hi vxok,keep _ _ lo' hi' vyok,l,r⟩
-        (ih (fun j hj => ysb _ (List.mem_cons_of_mem _ hj)))
-  exact transfer _ _ bound rel
+    fun ne => ⟨last.trans (off ne).1,(off ne).2⟩,bound,Matches.all rel keep⟩
 
 theorem Cursor.copy (cur : Cursor s tree a h) (site : Site l tree a)
     (same : Same s u (zone tree a)) : Cursor u tree a h := by
@@ -863,9 +1030,7 @@ theorem Cursor.copy (cur : Cursor s tree a h) (site : Site l tree a)
   refine cur.move site (same.row _ 8 site.high (by decide) (.inl (.self _)))
     (same.row _ 9 site.high (by decide) (.inl (.self _))) ?_ ?_
   · exact fun i lo hi => same.link _ (by omega) ⟨lo,hi⟩
-  · intro i x lo hi
-    refine same.values i x (by omega) ⟨lo,?_⟩
-    unfold Search.Init.before at hi;omega
+  · exact same.archive
 
 theorem Lane.move {first d : ℕ} {xs : List VT} (data : Lane s l ix d first base b xs)
     (same : Same s u z) (side : d < 2)
@@ -958,9 +1123,121 @@ theorem Physical.copy {live : Bool} (data : Physical s pos l tree a st)
       exact ⟨row.move site le same (Below.self _) (fun ne j lo up =>
           (site.own ne lo (by omega)).2),
         ⟨(same.row _ 6 site.high (by decide) (.inl (.self _))).trans local'.count,
-          local'.tables.copy site lens same,local'.cursor.copy site same⟩,
+          local'.tables.copy site lens same,local'.recorded.move same.archive,local'.cursor.copy site same⟩,
         il first site.first lw (same.restrict (zoneLeft ..)),
         ir second site.second rw' (same.restrict (zoneRight _ site.positive ..))⟩
+
+end Model
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-! ## Older records survive the next allocation -/
+
+namespace Model
+open ShrincsGolfCandidate.S2769 (Tr St VT Ctx Half nextM fillM merkleNodeOf)
+open KeyRoot.Search.Queue (request reject accept fill_request)
+open KeyRoot.Search.Replay (seen)
+
+variable {s v u f : MachineState} {sp ix base b n l tr k i : ℕ}
+  {es : List Search.Replay.Entry} {t : Tree} {h : Half}
+  {nl nr : St → OracleComp HashSpec (Option VT × St)}
+
+
+open Search.Init (Args left right Below values nextBucket)
+open Search.Queue.World (SubtreeAt)
+variable {tree lt rt : Tr} {a : Args} {pos : Pos} {st : St} {z : Area}
+  {x y : ℕ} {node : Node} {vs xs : List Node}
+
+structure Permit (s : MachineState) (ix base n : ℕ) : Prop where
+  site : ∃ l tree a, Site l tree a ∧ a.t = ix ∧ a.t ≠ 1 ∧ Search.Init.base tree a = base ∧
+    n < tree.cap ∧ s.getMem 1891664 = addr l
+  baseWord : s.getMem (field ix 5) = addr base
+  count : s.getMem (field ix 7) = addr n
+
+theorem Data.permit (old : Data s pos l tree a st) (site : Site l tree a) (ne : a.t ≠ 1)
+    (cap : n < tree.cap) (len : (seen st).length = n) :
+    Permit s a.t (Search.Init.base tree a) n :=
+  ⟨⟨l,tree,a,site,rfl,ne,rfl,cap,old.coord.globals.1⟩,old.base,
+    by rw [← len];exact (old.history ne).count⟩
+
+theorem Permit.move (ok : Permit s ix base n)
+    (m : ∀ q : Word, q.toNat < 12859520 → u.getMem q = s.getMem q) :
+    Permit u ix base n := by
+  obtain ⟨l,tree,a,site,rfl,ne,rfl,lim,level⟩ := ok.site
+  have keep (j : ℕ) (hj : j < 14) := m (field a.t j) (by
+    have := tree_valid site.high hj
+    rw [field,this.1.nat];omega)
+  exact ⟨⟨l,tree,a,site,rfl,ne,rfl,lim,(m _ (by decide)).trans level⟩,
+    (keep 5 (by decide)).trans ok.baseWord,(keep 7 (by decide)).trans ok.count⟩
+
+theorem Current.away {id j : ℕ} {x : VT} (old : Current s j id x) (ok : Permit s ix base n) :
+    id ≠ base+n := by
+  obtain ⟨l,tree,a,site,rfl,ne,rfl,lim,level⟩ := ok.site
+  obtain ⟨l',tree',a',site',rfl,ne',level',baseWord,lo,up,placed,_⟩ := old.origin
+  by_cases same : a.t = a'.t
+  · rw [← same,ok.count,addr,BitVec.toNat_ofNat] at placed
+    have := (site.room ne).last
+    have := (site'.room ne').last
+    rw [← same,ok.baseWord,BitVec.toNat_eq,addr,addr,
+      BitVec.toNat_ofNat,BitVec.toNat_ofNat] at baseWord
+    omega
+  · have eq : l = l' := by
+      have := site.layer
+      have := site'.layer
+      rw [level,BitVec.toNat_eq,addr,addr,BitVec.toNat_ofNat,BitVec.toNat_ofNat] at level'
+      omega
+    subst l'
+    have := Alloc.apart site.atTree ne site'.atTree ne' same
+    omega
+
+theorem installArchive (out : SignerInsert.Inserted s sp ix base n x y t f node)
+    (space : SignerInsert.Space sp) (ok : Permit s ix base n) : Archive s f := by
+  have full := out.fresh space
+  have layout := full.seen.layout
+  have hi := layout.2.2.1
+  have cap := layout.2.2.2.2
+  have sparse := out.sparse space
+  have bases (j : ℕ) (hj : j < 1024) : f.getMem (field j 5) = s.getMem (field j 5) :=
+    sparse.row hi hj (by decide) (.inr (by decide))
+  apply Kept.archive
+  refine ⟨?_,fun _ _ _ old => bases _ old.bounds.1,?_⟩
+  · intro j id v old
+    obtain ⟨bound,_,lim⟩ := old.bounds
+    have above : (s.getMem (field j 7)).toNat ≤ (f.getMem (field j 7)).toNat := by
+      by_cases eq : j = ix
+      · subst j
+        have endEq : f.getMem (field ix 7) = addr (n+1) := full.count
+        rw [ok.count,endEq,addr,addr,BitVec.toNat_ofNat,BitVec.toNat_ofNat];omega
+      · rw [show f.getMem (field j 7) = s.getMem (field j 7) from
+          sparse.row hi bound (by decide) (.inl eq)]
+    obtain ⟨l,tree,a,site,eq,ne,level,b,lo,up,placed,kind⟩ := old.origin
+    exact ⟨sparse.value hi lim (old.away ok) old.value,l,tree,a,site,eq,ne,
+      (sparse.globals hi _ (by decide)).trans level,(bases _ bound).trans b,lo,up,by omega,kind⟩
+  · intro j id v old
+    have diff := old.away ok
+    obtain ⟨_,_,h,lo,up,atId⟩ := valueValid old.bounds.2.2
+    have row := tree_valid hi (f:=7) (by decide)
+    apply sparse
+    constructor
+    all_goals try rw [h.nat]
+    · omega
+    · rw [ne_eq,BitVec.toNat_eq,h.nat,row.1.nat];omega
+    · unfold dirtyFlag;omega
+    · omega
+    · unfold valueAt at *;omega
+    · omega
+    · omega
 
 end Model
 
@@ -2095,7 +2372,7 @@ def protectedArea (ix base n : ℕ) : Area :=
   ⟨fun j => j ≠ ix,fun i => i < base ∨ base+n ≤ i,fun _ => True,fun _ => True,True⟩
 
 theorem installSame (out : SignerInsert.Inserted s sp ix base n x y t f node)
-    (space : SignerInsert.Space sp) :
+    (space : SignerInsert.Space sp) (ok : Permit s ix base n) :
     Same s f (protectedArea ix base (n+1)) := by
   have full := out.fresh space
   have layout := full.seen.layout
@@ -2103,7 +2380,7 @@ theorem installSame (out : SignerInsert.Inserted s sp ix base n x y t f node)
   have cap := layout.2.2.2.2
   have hg : base+n < 160000 := by omega
   have sparse := out.sparse space
-  refine ⟨sparse.globals hi,?_,?_,?_,fun j hj _ => sparse.entry hi (out.first space) hj,
+  refine ⟨installArchive out space ok,sparse.globals hi,?_,?_,?_,fun j hj _ => sparse.entry hi (out.first space) hj,
     fun j hj _ => sparse.lastId hi hg hj,fun j hj _ => sparse.next hi hj,
     fun _ d tag hd ht => sparse.compressed hi hg hd ht⟩
   · intro j k hj hk ok
@@ -2140,15 +2417,17 @@ structure Installed (s f : MachineState) (ix base n : ℕ) (node : Node) : Prop 
   old : ∀ i x, i < 160000 → i ≠ base+n →
     SignerInsert.Value s i x → SignerInsert.Value f i x
   new : SignerInsert.Value f (base+n) node
+  count : f.getMem (field ix 7) = addr (n+1)
 
-theorem Installed.ofResult (out : SignerMore.Outcome s v sp ix base n x y t f node) :
+theorem Installed.ofResult (out : SignerMore.Outcome s v sp ix base n x y t f node)
+    (ok : Permit v ix base n) :
     Installed v f ix base n node := by
   obtain ⟨u,put,m⟩ := out.trace
   have space := out.call.frame.space.inner
   have valid := put.fresh space
   have hi := valid.seen.layout.2.2.1
   have eq : Same u f (protectedArea ix base (n+1)) := .ofMem m
-  refine ⟨(installSame put space).trans eq,?_,?_,?_⟩
+  refine ⟨(installSame put space ok).trans eq,?_,?_,?_,?_⟩
   · intro j hj ne
     unfold MachineState.getMem
     rw [m]
@@ -2158,6 +2437,7 @@ theorem Installed.ofResult (out : SignerMore.Outcome s v sp ix base n x y t f no
     exact (put.sparse space).value hi cap ne value
   · simp only [SignerInsert.Value,SignerInsert.nodeAt,MachineState.getMem,m]
     exact valid.value
+  · unfold MachineState.getMem;rw [m];exact valid.count
 
 theorem Installed.before (out : Installed v f ix base n node) (hi : ix < 1024)
     (m : ∀ q : Word, q.toNat < 12859520 → v.getMem q = s.getMem q) :
@@ -2165,7 +2445,24 @@ theorem Installed.before (out : Installed v f ix base n node) (hi : ix < 1024)
   ⟨(Same.low m).trans out.same,fun j hj ne =>
     (out.row j hj ne).trans (m _ (by have := tree_valid hi hj;rw [field,this.1.nat];omega)),
     fun i x cap ne h =>
-    out.old _ _ cap ne (h.move cap (fun p align _ up => m _ (by rw [align.nat];omega))),out.new⟩
+    out.old _ _ cap ne (h.move cap (fun p align _ up => m _ (by rw [align.nat];omega))),out.new,out.count⟩
+theorem Installed.children (out : SignerMore.Outcome s v sp ix base n x y t f node) :
+    f.getMem (addr (childrenAt (base+n))) = Unwind.children x y := by
+  obtain ⟨u,put,m⟩ := out.trace
+  unfold MachineState.getMem
+  rw [m]
+  exact (put.fresh out.call.frame.space.inner).children
+
+theorem Installed.current {v : VT} (ins : Installed s f a.t (Search.Init.base tree a) n v.val)
+    (site : Site l tree a) (ne : a.t ≠ 1) (old : Static s pos l tree a)
+    (yes : n < tree.cap) (kind : Kind tree v) :
+    Current f a.t (Search.Init.base tree a+n) v := by
+  have room := (site.room ne).last
+  exact ⟨ins.new,l,tree,a,site,rfl,ne,
+    (ins.same.globals _ (by decide)).trans old.coord.globals.1,
+    (ins.row 5 (by decide) (by decide)).trans old.base,
+    by omega,by omega,by rw [ins.count,addr,BitVec.toNat_ofNat];omega,kind⟩
+
 
 theorem Installed.stored (out : Installed s f ix base vs.length node)
     (cap : base+vs.length < 160000) (pre : Stored s base vs) :
@@ -2245,7 +2542,7 @@ theorem safeRight {k : ℕ} (site : Site l (.join b n lt rt) a) (p : a.t ≠ 1) 
     intros;omega
 
 theorem Local.install {k : ℕ} (localState : Local s l b n lt rt a h)
-    (site : Site l (.join b n lt rt) a) (p : a.t ≠ 1)
+    (site : Site l (.join b n lt rt) a) (_p : a.t ≠ 1)
     (lens : h.xs.length ≤ lt.cap ∧ h.ys.length ≤ rt.cap)
     (out : Installed s f a.t (Search.Init.base (.join b n lt rt) a) k node) :
     Local f l b n lt rt a h := by
@@ -2253,10 +2550,9 @@ theorem Local.install {k : ℕ} (localState : Local s l b n lt rt a h)
   refine ⟨(out.row 6 (by decide) (by decide)).trans localState.count,
     localState.tables.move site lens out.same (fun _ => trivial) (fun _ _ _ => trivial)
       (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial),
+    localState.recorded.move out.same.archive,
     localState.cursor.move site (out.row 8 (by decide) (by decide))
-      (out.row 9 (by decide) (by decide)) (fun i _ hi => out.same.link _ (by omega) trivial) ?_⟩
-  intro j y _ hi
-  exact out.old _ _ (by omega) (by rw [Search.Init.base,if_neg p];omega)
+      (out.row 9 (by decide) (by decide)) (fun i _ hi => out.same.link _ (by omega) trivial) out.same.archive⟩
 
 theorem Physical.install {entry : Search.Replay.Entry}
     (state : Physical s pos l (.join b n lt rt) a (waiting es h))
@@ -2329,6 +2625,7 @@ structure Extension (s : MachineState) (pos : Pos) (l : ℕ) (tree : Tr)
     (a : Args) (st : St) (f : MachineState) (r : ResultState) : Prop where
   writes : Writes s f tree a
   progress : Search.Replay.Progress tree st r
+  returned : ∀ x, r.1 = some x → Record f a.t (Search.Init.base tree a + (seen st).length) x
   state : History f a.t (Search.Init.base tree a) (seen r.2) → Physical f pos l tree a r.2
 
 def Realized (pos : Pos) (l : ℕ) (xs : List Node) (tree : Tr) (a : Args) :=
@@ -2349,29 +2646,29 @@ structure LiveAt (s : MachineState) (pos : Pos) (l : ℕ) (xs : List Node)
   state : Physical u pos l (.join b n lt rt) a (waiting es h)
   cursor : Search.Replay.Cursor b lt rt es true h
 
-def Offers (f : MachineState) (x y : VT) :=
+def Offers (f : MachineState) (ix : ℕ) (x y : VT) :=
   ∃ a d : ℕ, 0 < a ∧ a < 160000 ∧ d < 160000 ∧
     (f.getReg .x10).toNat % 2^32 = a ∧ (f.getReg .x10).toNat / 2^32 = d ∧
-    SignerInsert.Value f a x.val ∧ SignerInsert.Value f d y.val
+    Record f (2*ix) a x ∧ Record f (2*ix+1) d y
 
-def advertised (f : MachineState) (z : Bool × Half) :=
+def advertised (f : MachineState) (ix : ℕ) (z : Bool × Half) :=
   match z.1,z.2.q with
-  | true,(x,y)::_ => Offers f x y
+  | true,(x,y)::_ => Offers f ix x y
   | _,_ => (f.getReg .x10).toNat % 2^32 = 0
 
 def poppedHalf (z : Bool × Half) := if z.1 then {z.2 with q := z.2.q.tail} else z.2
 
-/-- A successful root call returns a pair directly. Only the internal calls
-resume their queue later. A failed root retains the state needed for batch. -/
+/-- A successful root call returns a pair directly. The ordinary tables
+retain their queue, including at the root. A failed root retains the state needed for batch. -/
 structure FilledAt (s : MachineState) (pos : Pos) (l b n : ℕ) (lt rt : Tr)
     (a : Args) (es : List Search.Replay.Entry) (t : Tree)
     (f : MachineState) (z : Bool × Half) : Prop where
   writes : Writes s f (.join b n lt rt) a
   tracked : Tracked f a (.join b n lt rt) es t
-  state : a.t ≠ 1 ∨ z.1 = false →
+  state : a.t ≠ 1 ∨ z.1 = false ∨ l ≠ 3 →
     Physical f pos l (.join b n lt rt) a (waiting es (poppedHalf z))
   cursor : Search.Replay.Cursor b lt rt es z.1 z.2
-  result : advertised f z
+  result : advertised f a.t z
   status : z.1 = true ↔ z.2.q ≠ []
 
 theorem Buffer.move (buf : Buffer s l xs) (hl : l < 4) (m : Same s u z)
@@ -2399,7 +2696,7 @@ theorem Headroom.child {k : ℕ} (h : Headroom sp k) (pos : 0 < k) :
 theorem Extension.closed (site : Site l tree a) (well : Search.Replay.Well tree true st)
     (state : Physical s pos l tree a st) (eq : f.mem = s.mem) :
     Extension s pos l tree a st f (none,st) :=
-  ⟨Same.ofMem eq,Search.Replay.exhausted well,fun _ => state.copy site well (.ofMem eq)⟩
+  ⟨Same.ofMem eq,Search.Replay.exhausted well,(fun _ e => by cases e),fun _ => state.copy site well (.ofMem eq)⟩
 
 end Model
 
@@ -2453,12 +2750,22 @@ theorem Realized.tip (site : Site l (.tip n) a) (ranges : Ranges l) (p : a.t ≠
       intro f x result
       obtain ⟨v,m,out⟩ := result
       have low := room.low
-      have inst := (Installed.ofResult out).before (s:=s) site.high
-        (fun q lt => m q (.inl (by omega)))
+      have shift (q : Word) (lt : q.toNat < 12859520) := m q (.inl (by omega))
+      have ok := row.permit site p (n:=vs.length) yes rfl
+      have inst := (Installed.ofResult out (ok.move shift)).before (s:=s) site.high shift
       have progress : Search.Replay.Progress (.tip n) (.tip vs) (tipOut vs x) :=
         Search.Replay.after_call (tr:=.tip n) (s:=.tip vs) (u:=.tip (vs++[x]))
           (x:=.low x vs.length) (by rw [Search.Replay.Well];simpa using yes) rfl
-      refine ⟨inst.writes site p yes,progress,?_⟩
+      refine ⟨inst.writes site p yes,progress,?_,?_⟩
+      · intro val e
+        simp only [tipOut] at e
+        split at e
+        · cases e
+        · cases e
+          have last := (site.room p).last
+          exact .low (inst.current (v:=.low x vs.length) site p row.toStatic yes trivial)
+            (by rw [inst.row 5 (by decide) (by decide),row.base,addr,BitVec.toNat_ofNat,
+              Nat.mod_eq_of_lt (by omega)];rfl)
       intro hist
       exact row.after (st':=.tip (vs++[x])) site p yes inst hist rfl
     · rw [if_neg yes]
@@ -2486,7 +2793,7 @@ theorem FilledAt.answer {z : Bool × Half}
   | cons pair rest =>
     obtain ⟨x,y⟩ := pair
     obtain ⟨a,d,positive,ha,hd,lx,ry,vx,vy⟩ := ok
-    exact ⟨a,d,positive,ha,hd,lx,ry,r,row.coord,row.flag,vx,vy⟩
+    exact ⟨a,d,positive,ha,hd,lx,ry,r,row.coord,row.flag,vx.value,vy.value⟩
 
 theorem joinAfter {x y : VT} {qs : List (VT × VT)}
     (live : Search.Replay.Cursor b lt rt es true h)
@@ -2510,10 +2817,11 @@ structure Snapshot (s : MachineState) (pos : Pos) (l b n : ℕ) (lt rt : Tr)
   state : Physical f pos l (.join b n lt rt) a (waiting es (poppedHalf z))
   cursor : Search.Replay.Cursor b lt rt es z.1 z.2
   status : z.1 = true ↔ z.2.q ≠ []
+  result : advertised f a.t z
 
 theorem FilledAt.snapshot {z : Bool × Half} (p : a.t ≠ 1)
     (r : FilledAt s pos l b n lt rt a es t f z) : Snapshot s pos l b n lt rt a es f z :=
-  ⟨r.writes,r.state (.inl p),r.cursor,r.status⟩
+  ⟨r.writes,r.state (.inl p),r.cursor,r.status,r.result⟩
 
 theorem finishJoin (site : Site l (.join b n lt rt) a)
     (p : a.t ≠ 1) (yes : es.length < n) :
@@ -2530,17 +2838,34 @@ theorem finishJoin (site : Site l (.join b n lt rt) a)
         · exact (result.status.mp e empty).elim
     have progress : Search.Replay.Progress (.join b n lt rt) (waiting es h)
         (none,waiting es z.2) := Search.Replay.stalled yes.le result.cursor
-    refine ⟨result.writes.trans (.ofMem m),progress,?_⟩
+    refine ⟨result.writes.trans (.ofMem m),progress,(fun _ e => by cases e),?_⟩
     intro _
     have state := result.state
     rw [poppedHalf,if_neg (by rw [no];decide)] at state
     exact state.copy site progress.1 (.ofMem m)
-  · intro u h' lhs rhs qs result q x y f node answer
+  · intro u h' lhs rhs qs result q x y f node lreg rreg answer
     obtain ⟨v,m,action⟩ := answer
-    have inst := (Installed.ofResult action).before (s:=u) site.high
-      (fun _ _ => by unfold MachineState.getMem;rw [m])
+    have shift (q : Word) (_ : q.toNat < 12859520) : v.getMem q = u.getMem q := by
+      unfold MachineState.getMem;rw [m]
+    have old := result.state.data
+    have ok := old.permit site p (n:=es.length) yes (by simp [seen,waiting])
+    have inst := (Installed.ofResult action (ok.move shift)).before (s:=u) site.high shift
     obtain ⟨well,progress⟩ := joinAfter result.cursor yes q node
-    refine ⟨result.writes.trans (inst.writes site p yes),progress,?_⟩
+    refine ⟨result.writes.trans (inst.writes site p yes),progress,?_,?_⟩
+    · intro val e
+      have got := result.result
+      simp only [advertised,q] at got
+      obtain ⟨a₁,a₂,_,_,_,one,two,left,right⟩ := got
+      rw [← one,lreg] at left
+      rw [← two,rreg] at right
+      simp only [joinOut] at e
+      split at e
+      · cases e
+      · cases e
+        simp only [waiting,seen,List.length_map]
+        exact .up (inst.current (v:=.up node lhs rhs) site p old.toStatic yes trivial)
+          (Installed.children action)
+          (inst.same.archive _ _ _ left) (inst.same.archive _ _ _ right)
     intro hist
     have state := result.state
     simp only [poppedHalf,if_true,q,List.tail_cons] at state
@@ -2586,7 +2911,7 @@ def OffRows (s f : MachineState) :=
 
 theorem cells (keep : Keeps ix s f) (hi : ix < 1024) (m : OffRows s f) :
     Same s f (exceptRow ix) := by
-  refine ⟨fun q lo => m _ (.inl (by omega)),?_,fun j _ hj _ => keep.value hi hj,
+  refine ⟨Archive.keeps keep hi,fun q lo => m _ (.inl (by omega)),?_,fun j _ hj _ => keep.value hi hj,
     fun _ _ _ _ _ _ => keep.rep hi,?_,?_,?_,?_⟩
   · intro i j hi' hj e
     exact keep.row hi hi' hj (e.imp_right (fun h => ⟨h.1,h.2.2⟩))
@@ -2684,7 +3009,7 @@ theorem Cursor.front {lhs rhs : VT} {qs : List (VT × VT)}
     (c : Cursor s tree a h) (site : Site l tree a) (q : h.q = (lhs,rhs)::qs) :
     ∃ x y, 0 < x ∧ x < 160000 ∧ 0 < y ∧ y < 160000 ∧
       s.getMem (field a.t 9) = addr x ∧ s.getMem (field a.t 8) = addr y ∧
-      Matches s (countOf h) x y (lhs,rhs) ∧ Cursor (popped s a.t y) tree a {h with q := qs} := by
+      Matches s a.t (countOf h) x y (lhs,rhs) ∧ Cursor (popped s a.t y) tree a {h with q := qs} := by
   obtain ⟨x,ids,eq,links,last,lim,rel⟩ := c
   rw [q] at rel
   cases rel with
@@ -2710,18 +3035,7 @@ theorem Cursor.front {lhs rhs : VT} {qs : List (VT × VT)}
         rw [ne_eq,BitVec.toNat_eq,field,field,u.1.nat,v.1.nat]
         unfold treeAt;omega
       exact (MachineState.getMem_setMem_ne good).trans off
-    · have move (ys : List ℕ) (ps : List (VT × VT))
-          (byId : ∀ j ∈ ys, a.tid ≤ j ∧ j < Search.Init.before tree a)
-          (old : List.Forall₂ (Matches s (countOf h) x) ys ps) :
-          List.Forall₂ (Matches (popped s a.t y) (countOf h) x) ys ps := by
-        induction old with
-        | nil => exact .nil
-        | @cons z pair zs pairs rd _ ih =>
-          obtain ⟨vx,vy,vxok,vyok,l,r⟩ := rd
-          have := byId z (by simp)
-          exact .cons ⟨vx,vy,keep.value hi (by omega) vxok,keep.value hi (by omega) vyok,l,r⟩
-            (ih (fun j hj => byId _ (List.mem_cons_of_mem _ hj)))
-      exact move _ _ bound rest
+    · exact Matches.all rest same.archive
 
 end Model
 
@@ -2794,14 +3108,16 @@ theorem LiveAt.queued {d e : VT} {qs : List (VT × VT)}
     (q : h.q = (d,e)::qs) :
     ∃ pair, Pending v a.t (Search.Init.base (.join b n lt rt) a) l (HT.tree pos l)
       a.k a.i es t d e pair ∧ ∀ f, Search.Stable (popped v a.t pair.y) f (sp+88) (sp+192) →
-        Snapshot s pos l b n lt rt a es f (true,h) := by
+        (f.getReg .x10).toNat % 2^32 = (orient (v.getMem (field a.t 6)) pair).x →
+      (f.getReg .x10).toNat / 2^32 = (orient (v.getMem (field a.t 6)) pair).y →
+      Snapshot s pos l b n lt rt a es f (true,h) := by
   have current := start.state
   rw [waiting,Physical] at current
   obtain ⟨row,here,lhs,rhs⟩ := current
   have cur : Cursor v (.join b n lt rt) a h := here.cursor
   have cnt : v.getMem (field a.t 6) = countOf h := here.count
   obtain ⟨x,y,px,hx,py,hy,off,id,matchp,after⟩ := cur.front site q
-  obtain ⟨vx,vy,valx,valy,front,back⟩ := matchp
+  obtain ⟨vx,vy,valx,valy,front,back,first,second⟩ := matchp.detail
   have history : History v a.t (Search.Init.base (.join b n lt rt) a) (es.map Prod.snd) :=
     row.history p
   have ready : SignerMore.Row v a.t (Search.Init.base (.join b n lt rt) a) es.length t :=
@@ -2809,7 +3125,7 @@ theorem LiveAt.queued {d e : VT} {qs : List (VT × VT)}
       row.base,by simpa only [List.length_map,field] using history.count⟩
   refine ⟨⟨x,y,vx,vy⟩,⟨⟨px,py,hx,hy,ready,row.coord,row.flag,valx,valy⟩,off,id,
      by rw [cnt];exact front,by rw [cnt];exact back⟩,?_⟩
-  intro f stable
+  intro f stable regL regR
   have hi := site.high
   have low : 12859520 ≤ sp+88 := by have := room.low;omega
   have move : Same v f (exceptRow a.t) :=
@@ -2817,7 +3133,12 @@ theorem LiveAt.queued {d e : VT} {qs : List (VT × VT)}
   have same : Same (popped v a.t y) f (zone (.join b n lt rt) a) := .stable stable low
   have keep := Keeps.popped v a.t y
   have live := start.cursor
-  refine ⟨start.writes.trans (move.restrict (outsideRow ..)),?_,live,iff_of_true rfl (by rw [q];simp)⟩
+  refine ⟨start.writes.trans (move.restrict (outsideRow ..)),?_,live,iff_of_true rfl (by rw [q];simp),?_⟩
+  case refine_2 =>
+    simp only [advertised,q]
+    rw [cnt] at regL regR
+    exact ⟨_,_,first.bound.1,first.bound.2,second.bound.2,regL,regR,
+      move.archive _ _ _ first,move.archive _ _ _ second⟩
   simp only [poppedHalf,if_true,q,List.tail_cons,waiting,Physical]
   have len : (seen (waiting es h)).length ≤ (Tr.join b n lt rt).cap := by
     simp [waiting,seen,Tr.cap,yes.le]
@@ -2832,7 +3153,8 @@ theorem LiveAt.queued {d e : VT} {qs : List (VT × VT)}
   have tables := tab.move site (semanticLengths live) move
     (fun _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
     (fun _ _ _ => trivial) (fun _ _ _ => trivial)
-  exact ⟨row'.half (h':={h with q := qs}),⟨count,⟨tables.first,tables.second⟩,after.copy site same⟩,
+  exact ⟨row'.half (h':={h with q := qs}),⟨count,⟨tables.first,tables.second⟩,
+    ⟨here.recorded.first.move move.archive,here.recorded.second.move move.archive⟩,after.copy site same⟩,
     lhs.copy site.first live.left (move.restrict (exceptLeft site)),
     rhs.copy site.second live.right (move.restrict (exceptRight site))⟩
 
@@ -3087,11 +3409,12 @@ theorem LiveAt.updated {hl hr : St} (live : LiveAt s pos l xs b n lt rt a es t h
   have here : Local v l b n lt rt a h := by
     have cnt := (same.row _ 6 site.high (by decide) (Or.inl rfl)).trans data.count
     have zero := (same.row _ 8 site.high (by decide) (Or.inl rfl)).trans (data.cursor.zero q)
-    exact ⟨cnt,data.tables.child site (semanticLengths live.cursor) same,Cursor.empty zero q⟩
+    exact ⟨cnt,data.tables.child site (semanticLengths live.cursor) same,
+      data.recorded.move same.archive,Cursor.empty zero q⟩
   rw [waiting,Physical]
   exact ⟨parent.half (h':={h with l:=hl,r:=hr}),
     ⟨here.count,⟨here.tables.first,here.tables.second⟩,
-      Cursor.empty (here.cursor.zero q) q⟩,lhs,rhs⟩
+      ⟨here.recorded.first,here.recorded.second⟩,Cursor.empty (here.cursor.zero q) q⟩,lhs,rhs⟩
 
 end Model
 
@@ -3141,7 +3464,7 @@ def Response (s : MachineState) (pos : Pos) (l : ℕ) (xs : List Node)
     match z.1 with
     | none => Search.Replay.Cursor b lt rt es false (reject h z.2)
     | some x => Search.Replay.Cursor b lt rt es true (accept b h x z.2) ∧
-      g = fresh a b lt rt h ∧ SignerInsert.Value w g x.val
+      g = fresh a b lt rt h ∧ Record w (Search.Queue.selected a.t h) g x
 
 variable {w : MachineState} {r : ResultState}
 
@@ -3188,7 +3511,9 @@ theorem respond {child count start : ℕ}
     (changed : Writes u w (.join b n lt rt) a)
     (same : Same u w (home a b n lt rt))
     (state : Physical w pos l (.join b n lt rt) a (waiting es (reject h r.2)))
-    (next : AdvanceAt b lt rt es h r) (index : start+count = fresh a b lt rt h) :
+    (next : AdvanceAt b lt rt es h r)
+    (got : ∀ x, r.1 = some x → Record w (Search.Queue.selected a.t h) (start+count) x)
+    (index : start+count = fresh a b lt rt h) :
     Response s pos l xs b n lt rt a es t h u w (supplied start count r.1) r := by
   have high := headroom.high
   have depth : w.getMem (addr (SignerInsert.depthSlot l)) =
@@ -3199,7 +3524,7 @@ theorem respond {child count start : ℕ}
     live.tracked.child same,state,?_⟩
   rcases r with ⟨_ | x,st⟩
   · exact next
-  · exact ⟨next,index,del.value x rfl⟩
+  · exact ⟨next,index,got x rfl⟩
 
 theorem respondLeft (site : Site l (.join b n lt rt) a) (len : es.length ≤ n)
     (live : LiveAt s pos l xs b n lt rt a es t h u)
@@ -3214,9 +3539,10 @@ theorem respondLeft (site : Site l (.join b n lt rt) a) (len : es.length ≤ n)
   have second := live.children.2.2.copy site.second live.cursor.right
     (Same.restrict writes (rightApart site.positive b lt rt))
   refine respond site live m headroom del (Writes.left writes) same ?_
-    (firstProgress live.cursor empty side out.progress) ?_
+    (firstProgress live.cursor empty side out.progress) ?_ ?_
   · rw [reject,if_pos side]
     exact live.updated site len empty same (out.state del.history) second
+  · rw [Search.Queue.selected,if_pos side,Nat.add_zero];exact out.returned
   · rw [fresh,if_pos side,(live.counts site).x]
 
 theorem respondRight (site : Site l (.join b n lt rt) a) (len : es.length ≤ n)
@@ -3232,9 +3558,10 @@ theorem respondRight (site : Site l (.join b n lt rt) a) (len : es.length ≤ n)
   have first := live.children.2.1.copy site.first live.cursor.left
     (Same.restrict writes (leftApart site.positive b lt rt))
   refine respond site live m headroom del (Writes.right writes site.positive) same ?_
-    (secondProgress live.cursor empty side out.progress) ?_
+    (secondProgress live.cursor empty side out.progress) ?_ ?_
   · rw [reject,if_neg side]
     exact live.updated site len empty same first (out.state del.history)
+  · rw [Search.Queue.selected,if_neg side];exact out.returned
   · rw [fresh,if_neg side,(live.counts site).y]
 
 end Model
@@ -3416,9 +3743,12 @@ structure Growth (s : MachineState) (pos : Pos) (l b n : ℕ) (lt rt : Tr)
   state : Physical s pos l (.join b n lt rt) a (waiting es (reject h st))
   live : Search.Replay.Cursor b lt rt es true (accept b h x st)
   target : g = fresh a b lt rt h
-  value : SignerInsert.Value s g x.val
+  record : Record s (Search.Queue.selected a.t h) g x
 
 variable {x : VT} {g : ℕ}
+
+theorem Growth.value (d : Growth s pos l b n lt rt a es h x st g) :
+    SignerInsert.Value s g x.val := d.record.value
 
 theorem Growth.parity (d : Growth s pos l b n lt rt a es h x st g) :
     side (countOf h) = if h.xs.length = h.ys.length then 0 else 1 := by
@@ -3452,9 +3782,25 @@ theorem Growth.parent (d : Growth s pos l b n lt rt a es h x st g) :
   have local' : Local s l b n lt rt a (reject h st) := d.state.2.1
   unfold reject at local'
   split at local' <;> exact ⟨local'.count,⟨local'.tables.first,local'.tables.second⟩,
+    ⟨local'.recorded.first,local'.recorded.second⟩,
     by
       obtain ⟨x,ids,m,links,off,bound,r⟩ := local'.cursor
       exact ⟨x,ids,m,links,off,bound,r⟩⟩
+
+
+theorem Growth.recorded (d : Growth s pos l b n lt rt a es h x st g) :
+    Records s a b lt rt (accept b h x st) := by
+  have old := d.parent.recorded
+  have recd := d.record
+  rw [d.target,fresh,Search.Queue.selected] at recd
+  rw [accept]
+  split
+  · next eq =>
+    rw [if_pos eq,if_pos eq,Nat.add_zero] at recd
+    exact ⟨old.first.push recd,old.second⟩
+  · next ne =>
+    rw [if_neg ne,if_neg ne] at recd
+    exact ⟨old.first,old.second.push recd⟩
 
 abbrev LoadedAt (s : MachineState) (a : Args) (b : ℕ) (lt rt : Tr) :=
   Geometry.Loaded s a.t (left a b).bid (right a b lt).bid (Search.Init.fan b)
@@ -4947,20 +5293,19 @@ theorem Growth.stateOf {qs : List (VT × VT)}
     rightData.copy d.site.second d.live.right (same.restrict (untouchedRight d.site))⟩
 
 theorem Matches.offer {y : ℕ} {p : VT × VT} {count : Word}
-    (mat : Matches w count g y p) (hg : 0 < g ∧ g < 160000) (hy : 0 < y ∧ y < 160000)
+    (mat : Matches w a.t count g y p) (hg : 0 < g ∧ g < 160000) (hy : 0 < y ∧ y < 160000)
     (keep : Keeps a.t w f) (hi : a.t < 1024)
-    (ret : Returned v f (order count g y)) : Offers f p.1 p.2 := by
-  obtain ⟨vx,vy,lg,ry,left,right⟩ := mat
-  rw [Offers,← left,← right]
+    (ret : Returned v f (order count g y)) : Offers f a.t p.1 p.2 := by
+  have kept := mat.move (Archive.keeps keep hi)
   by_cases e : count &&& 1#64 = 0
   · rw [order,if_pos e] at ret
-    rw [orient,if_pos e]
+    rw [Matches,if_pos e] at kept
     obtain ⟨l,r⟩ := ret.unpack hy.2 hg.2
-    exact ⟨_,_,hy.1,hy.2,hg.2,l,r,keep.value hi hy.2 ry,keep.value hi hg.2 lg⟩
+    exact ⟨_,_,hy.1,hy.2,hg.2,l,r,kept⟩
   · rw [order,if_neg e] at ret
-    rw [orient,if_neg e]
+    rw [Matches,if_neg e] at kept
     obtain ⟨l,r⟩ := ret.unpack hg.2 hy.2
-    exact ⟨_,_,hg.1,hg.2,hy.2,l,r,keep.value hi hg.2 lg,keep.value hi hy.2 ry⟩
+    exact ⟨_,_,hg.1,hg.2,hy.2,l,r,kept⟩
 
 structure Context (s w : MachineState) (pos : Pos) (l : ℕ) (xs : List Node)
     (b n : ℕ) (lt rt : Tr) (a : Args) (es : List Search.Replay.Entry) (t : Tree)
@@ -4984,7 +5329,7 @@ theorem Context.again (keep : Keeps a.t w f) (same : Same w f (untouched a b n l
 
 theorem Context.hit {y : ℕ} {pair : VT × VT} {ps : List (VT × VT)}
     (q : (accept b h x st).q = pair :: ps)
-    (mat : Matches w (countOf (accept b h x st)) g y pair) (hy : 0 < y ∧ y < 160000)
+    (mat : Matches w a.t (countOf (accept b h x st)) g y pair) (hy : 0 < y ∧ y < 160000)
     (keep : Keeps a.t w f) (same : Same w f (untouched a b n lt rt))
     (loc : ¬ (a.t = 1 ∧ l = 3) → Local f l b n lt rt a {accept b h x st with q := ps})
     (ret : Returned v f (order (countOf (accept b h x st)) g y)) :
@@ -5036,20 +5381,20 @@ variable {w : MachineState} {g : ℕ} {x : VT}
 open ShrincsGolfCandidate.S2769 (agree)
 open Search.Replay (newLeft newRight)
 
-theorem groupPairs {ys : List VT} {count : Word} {tag : ℕ}
-    (stored : Stored w base (Search.Replay.values ys))
+theorem groupPairs {child : ℕ} {ys : List VT} {count : Word} {tag : ℕ}
+    (stored : Recorded w child base ys)
     (pred : VT → Bool) (pair : VT → VT × VT)
     (eq : ∀ y, pred y = true ↔ y.val.toNat % 2^b = tag)
-    (matchesPair : ∀ i y, SignerInsert.Value w i y.val → Matches w count g i (pair y)) :
-    List.Forall₂ (Matches w count g) (group b tag base ys) ((ys.filter pred).map pair) := by
+    (matchesPair : ∀ i y, Record w child i y → Matches w ix count g i (pair y)) :
+    List.Forall₂ (Matches w ix count g) (group b tag base ys) ((ys.filter pred).map pair) := by
   induction ys generalizing base with
   | nil => exact .nil
   | cons y ys ih =>
-    have front : SignerInsert.Value w base y.val := stored 0 (by simp [Search.Replay.values])
-    have tail : Stored w (base+1) (Search.Replay.values ys) := by
+    have front : Record w child base y := stored 0 (by simp)
+    have tail : Recorded w child (base+1) ys := by
       intro i hi
-      have next := stored (i+1) (by simpa [Search.Replay.values] using hi)
-      simpa [Search.Replay.values,Nat.add_assoc,Nat.add_comm 1] using next
+      have next := stored (i+1) (by simpa using hi)
+      simpa [Nat.add_assoc,Nat.add_comm 1] using next
     simp only [group,List.filter_cons,eq]
     split
     · exact .cons (matchesPair _ _ front) (ih tail)
@@ -5060,7 +5405,7 @@ def oppositeGroup (a : Args) (b : ℕ) (lt rt : Tr) (h : Half) (x : VT) :=
   else group b (x.val.toNat % 2^b) (leftBase a b lt) h.xs
 
 theorem Growth.pairs (d : Growth w pos l b n lt rt a es h x st g) :
-    List.Forall₂ (Matches w (countOf (accept b h x st)) g)
+    List.Forall₂ (Matches w a.t (countOf (accept b h x st)) g)
       (oppositeGroup a b lt rt h x) (accept b h x st).q := by
   have lens := semanticLengths d.live
   have := (d.site.first.room d.site.childIndices.1).limit
@@ -5070,32 +5415,32 @@ theorem Growth.pairs (d : Growth w pos l b n lt rt a es h x st g) :
   · have test : countOf (accept b h x st) &&& 1#64 ≠ 0 := by
       rw [sideWord,parity,if_neg (by simp [accept,e])]
       decide
-    have stored := d.state.2.2.2.data.stored d.site.childIndices.2
-    rw [reject,if_pos e] at stored
-    change Stored w (rightBase a b lt rt) (seen h.r) at stored
-    rw [← d.pre.y.all rfl] at stored
+    have stored := d.parent.recorded.second
+    have recX := d.record
+    rw [Search.Queue.selected,if_pos e] at recX
     rw [oppositeGroup,if_pos e]
     have changeQ : (accept b h x st).q = newLeft b x h.ys := by rw [accept,if_pos e];rfl
     rw [changeQ,newLeft]
     refine groupPairs stored _ _ (fun y => by rw [agree,beq_iff_eq];exact eq_comm) ?_
     intro i y val
-    exact ⟨_,_,d.value,val,by rw [orient,if_neg test],by rw [orient,if_neg test]⟩
+    rw [Matches,if_neg test]
+    exact ⟨recX,val⟩
   · have eq : h.xs.length = h.ys.length+1 := by
       have ok := d.pre.order.balance
       omega
     have test : countOf (accept b h x st) &&& 1#64 = 0 := by
       rw [sideWord,parity,if_pos (by simp [accept,eq])]
       rfl
-    have stored := d.state.2.2.1.data.stored d.site.childIndices.1
-    rw [reject,if_neg e] at stored
-    change Stored w (leftBase a b lt) (seen h.l) at stored
-    rw [← d.pre.x.all rfl] at stored
+    have stored := d.parent.recorded.first
+    have recX := d.record
+    rw [Search.Queue.selected,if_neg e] at recX
     rw [oppositeGroup,if_neg e]
     have changeQ : (accept b h x st).q = newRight b h.xs x := by rw [accept,if_neg e];rfl
     rw [changeQ,newRight]
     refine groupPairs stored _ _ (fun y => by simp [agree]) ?_
     intro i y val
-    exact ⟨_,_,d.value,val,by rw [orient,if_pos test],by rw [orient,if_pos test]⟩
+    rw [Matches,if_pos test]
+    exact ⟨val,recX⟩
 
 theorem homeBounds (mem : (home a b n lt rt).link i) :
     a.tid ≤ i ∧ i < Search.Init.before (.join b n lt rt) a := by
@@ -5207,7 +5552,7 @@ theorem Same.enqueued {ids : List ℕ}
     Same s (enqueue s slotId g) (untouched a b n lt rt) := by
   have ht := chain.tail_bound
   have keep := Keeps.enqueue (ix:=a.t) hb hg ht
-  refine ⟨fun q lo => keep q (.outside hi (.inl lo)),
+  refine ⟨Archive.keeps keep hi,fun q lo => keep q (.outside hi (.inl lo)),
     fun i j hi hj _ => enqueueRow hb hg ht hi hj,fun i _ h _ => keep.value hi h,
     fun _ _ _ _ _ _ => keep.rep hi,?_,?_,?_,?_⟩
   · intro j hj no
@@ -5465,16 +5810,9 @@ theorem releaseFrame {ids : List ℕ} (hi : ix < 1024) (links : Search.Links u n
       exact congrArg addr (headNumber links)
 
 theorem carrySuffix {ids : List ℕ} {ps : List (VT × VT)} {count : Word}
-    (hi : ix < 1024) (hg : g < 160000) (keep : Keeps ix w f)
-    (bound : ∀ j ∈ ids, j < 160000) (rel : List.Forall₂ (Matches w count g) ids ps) :
-    List.Forall₂ (Matches f count g) ids.tail ps.tail := by
-  have moved : List.Forall₂ (Matches f count g) ids ps := by
-    induction rel with
-    | nil => exact .nil
-    | @cons y pair ys qs front _ ih =>
-      obtain ⟨vx,vy,lx,ry,l,r⟩ := front
-      exact .cons ⟨vx,vy,keep.value hi hg lx,keep.value hi (bound y (by simp)) ry,l,r⟩
-        (ih (fun j hj => bound _ (List.mem_cons_of_mem _ hj)))
+    (hi : ix < 1024) (keep : Keeps ix w f) (rel : List.Forall₂ (Matches w ix count g) ids ps) :
+    List.Forall₂ (Matches f ix count g) ids.tail ps.tail := by
+  have moved := Matches.all rel (Archive.keeps keep hi)
   cases moved with
   | nil => exact .nil
   | cons _ rr => exact rr
@@ -5497,11 +5835,13 @@ theorem Pushed.retained (pr : Pushed w u l b n lt rt a h x st g first)
     | cons => exact links.2.2.2
   have own := homeBounds d.atHome
   refine ⟨pr.same.trans (same.restrict (untouchedRow ..)),cnt.trans pr.count,
-    ⟨tables.first,tables.second⟩,g,_,head,
+    ⟨tables.first,tables.second⟩,
+    ⟨d.recorded.first.move (Archive.keeps keep d.site.high),
+      d.recorded.second.move (Archive.keeps keep d.site.high)⟩,g,_,head,
     chainMove rem (fun j hj => same.link _ (member_bound32 rem hj) trivial),
     fun _ => ⟨off.trans pr.off,own⟩,?_,?_⟩
   · exact fun _ hj => d.groupHome (List.mem_of_mem_tail hj)
-  · exact carrySuffix d.site.high d.id.2 keep (fun _ hj => member_bound32 pr.links hj) d.pairs
+  · exact carrySuffix d.site.high keep d.pairs
 
 theorem Context.ordinary (ctx : Context s w pos l xs b n lt rt a es t h x st g)
     (pr : Pushed w (enqueue p slotId g) l b n lt rt a h x st g (entry p op).toNat) :
@@ -5628,7 +5968,7 @@ theorem Same.saved {j : ℕ} (root : a.t = 1) (hd : d < 2) (ht : tag < 2^19)
     Same p f (untouched a b n lt rt) := by
   have keep : Keeps a.t p f := fun q h => clearWord hd ht m q h.2.2.1
   have hi : a.t < 1024 := by omega
-  refine ⟨fun q lo => keep q (.outside hi (.inl lo)),
+  refine ⟨Archive.keeps keep hi,fun q lo => keep q (.outside hi (.inl lo)),
     fun i k hi hk _ => clearWord hd ht m _ (.inl ?_),fun i _ h _ => keep.value hi h,
     fun _ _ _ _ _ _ => keep.rep hi,?_,?_,?_,fun ne => (ne root).elim⟩
   · have ok := tree_valid hi hk
@@ -6348,7 +6688,7 @@ theorem Context.miss (ctx : Context s w pos l xs b n lt rt a es t h x st g)
     exact clearWord (side_lt _) limit m _ (.inl (by rw [field,ok.1.nat];omega))
   have same := Same.saved (b:=b) (n:=n) (lt:=lt) (rt:=rt) special.1 (side_lt _) limit m
   refine ctx.again keep ((post.same.restrict (untouchedRow ..)).trans same)
-    ⟨(rows 6 (by decide)).trans post.count,?_,Cursor.empty ((rows 8 (by decide)).trans post.zero) empty⟩
+    ⟨(rows 6 (by decide)).trans post.count,?_,ctx.recorded.move (Archive.keeps keep ctx.site.high),Cursor.empty ((rows 8 (by decide)).trans post.zero) empty⟩
   exact tab.move ctx.site (semanticLengths ctx.live) (.ofMem (z:=exceptRow a.t) m)
     (fun _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
     (fun _ _ _ => trivial) (fun _ _ _ => trivial)
@@ -6395,6 +6735,7 @@ theorem rootRun (shape : treeShape l = .join b n lt rt)
       (73 + total lt + total rt)
       (Ended s sp (Done lt rt (FilledAt s pos l b n lt rt (Alloc.start l) [] .nil))) :=
   rootFill shape initial ranges buf room req (loopProof pos l xs)
+
 
 end Model
 
@@ -6457,3 +6798,591 @@ theorem native_top {sk : SecretKey} {m : Message} {d : ℕ}
 
 end TopBatch
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace PathRead
+open S2769 (VT)
+open Signer.Init (iw height leafIx checkpoint goesLeft Trail Readable Trails record links unsigned src nodeAt)
+open Contest.Path (route openPair)
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open KeyRoot.Search.Init (Args)
+open Unwind (children childrenAt valueAt)
+
+
+abbrev height := Signer.Init.height
+
+def index (i : ℕ) := leafIx i / 2
+def destination (i : ℕ) := 2^height i + index i
+def row (i d : ℕ) := destination i / 2^d
+
+theorem leaf_height {i : ℕ} (hi : i < 412) :
+    206 ≤ destination i ∧ destination i < 412 ∧ 0 < height i ∧ height i ≤ 8 ∧
+    row i (height i) = 1 := by
+  unfold row destination index height Signer.Init.height leafIx
+  split <;> norm_num <;> omega
+
+theorem inside {i d : ℕ} (hi : i < 412) (hd : d < height i) :
+    row i (d+1) < 206 := by
+  have a := (leaf_height hi).2.1
+  have b : d < 8 := hd.trans_le (leaf_height hi).2.2.2.1
+  unfold row
+  interval_cases d <;> norm_num <;> omega
+
+theorem navigate {i d : ℕ} (hd : d < height i) :
+    row i d = 2 * row i (d+1) + (if (index i).testBit d then 1 else 0) := by
+  have w : height i = 7 ∨ height i = 8 := by unfold height Signer.Init.height;split <;> simp
+  rw [Nat.testBit_eq_decide_div_mod_eq]
+  simp only [row,destination,decide_eq_true_eq]
+  rcases w with w|w <;> rw [w] at hd ⊢ <;> interval_cases d <;> norm_num <;> split <;> omega
+
+theorem choose {i d : ℕ} (hi : i < 412) (hd : d < height i) :
+    goesLeft i (d+1) ↔ (index i).testBit d = false := by
+  have bound : leafIx i < 412 := by unfold leafIx;split <;> omega
+  have hd' : d < 8 := hd.trans_le (leaf_height hi).2.2.2.1
+  rw [goesLeft,BitVec.toNat_eq,BitVec.toNat_and,show (1#64).toNat = 2^1-1 by rfl,
+    Nat.and_two_pow_sub_one_eq_mod,BitVec.toNat_zero,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,
+    iw,iw,BitVec.toNat_ofNat,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : leafIx i < 2^64),
+    Nat.mod_eq_of_lt (by omega : d+1 < 2^64),Nat.mod_eq_of_lt (by omega : d+1 < 64),
+    Nat.testBit_eq_decide_div_mod_eq,index,Nat.div_div_eq_div_mul,pow_succ',decide_eq_false_iff_not]
+  omega
+
+theorem top_path {p : Pos} {i : ℕ} (hp : HT.leaf p 3 = i) (pair : VT × VT) :
+    topPath p 3 pair = openPair pair (route (height i) (index i)) := by
+  have len : HT.pathLen p 3 - 1 = height i := by
+    unfold HT.pathLen HT.shallow height Signer.Init.height
+    rw [hp,show deep 3 = 312 from rfl,show ht 3 = 9 from rfl]
+    split <;> split <;> first | rfl | omega
+  have ix : HT.index p 3 / 2 = index i := by
+    unfold HT.index index leafIx
+    rw [hp,show deep 3 = 312 from rfl]
+    split <;> split <;> omega
+  have pos : 0 < height i := by unfold height Signer.Init.height;split <;> decide
+  obtain ⟨n,e⟩ := Nat.exists_eq_succ_of_ne_zero pos.ne'
+  rw [topPath,len,ix,e,Contest.Path.route_succ,openPair]
+  dsimp only [Nat.succ_sub_one]
+  by_cases bit : (index i).testBit n = true <;> simp [bit,route]
+
+end PathRead
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace PathRead
+open S2769 (VT)
+open Signer.Init (iw height leafIx checkpoint goesLeft Trail Readable Trails record links unsigned src nodeAt)
+open Contest.Path (route openPair)
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open KeyRoot.Search.Init (Args)
+open Unwind (children childrenAt valueAt)
+
+
+def conform : Tr → ℕ → Bool
+  | .tip _, t => decide (206 ≤ t ∧ t < 412)
+  | .join _ _ x y, t => decide (t < 206) && conform x (2*t) && conform y (2*t+1)
+
+theorem conform_root : conform (treeShape 3) 1 = true := by decide +kernel
+
+theorem conform_at {tr full : Tr} {a base : KeyRoot.Search.Init.Args} (h : SubtreeAt full base tr a)
+    (e : conform full base.t = true) : conform tr a.t = true := by
+  induction h with
+  | here => exact e
+  | left _ ih =>
+    simp only [conform,Bool.and_eq_true] at e
+    exact ih e.1.2
+  | right _ ih =>
+    simp only [conform,Bool.and_eq_true] at e
+    exact ih e.2
+
+def baseOf (i : ℕ) := addr (treeAt i 5)
+
+theorem checkpoint_eq {i : ℕ} (hi : i < 412) : checkpoint i = baseOf (destination i) := by
+  have b := (leaf_height hi).2.1
+  have a := (leaf_height hi).2.2.2.1
+  have e : leafIx i < 412 := by unfold leafIx;split <;> omega
+  have ix : (1#64 <<< ((iw (Signer.Init.height i)).toNat % 64)) + (iw (leafIx i) >>> 1) =
+      word (destination i) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_shiftLeft,BitVec.toNat_ushiftRight,
+      Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq,word,iw,iw,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+      BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : leafIx i < 2^64)]
+    change ((1 * 2 ^ (((height i) % 2^64) % 64) % 2^64 + leafIx i / 2) % 2^64) = _
+    rw [Nat.mod_eq_of_lt (by omega : height i < 2^64),Nat.mod_eq_of_lt (by omega : height i < 64),
+      Nat.one_mul,Nat.mod_eq_of_lt (show 2^height i < 2^64 from Nat.pow_lt_pow_right (by decide) (by omega))]
+    rfl
+  unfold checkpoint
+  dsimp only
+  rw [ix,show 2531704#64 = (2531704:Word) from rfl,address_math (by omega),
+    show 40#64 = word (8*5) from rfl,row_offset]
+  rw [BitVec.toNat_eq,row_nat (by omega) (by decide),baseOf,addr,treeAt,BitVec.toNat_ofNat]
+  omega
+
+/-- Only child links, values and the base of the chosen tip are read by extract. -/
+inductive Linked (s : MachineState) : ℕ → ℕ → VT → Prop where
+  | low {j g n : ℕ} {v : Node} (tip : 206 ≤ j) (limit : g < 160000)
+      (val : SignerInsert.Value s g v) (offset : g = (s.getMem (baseOf j)).toNat + n) :
+      Linked s j g (.low v n)
+  | up {j g x y : ℕ} {v : Node} {l r : VT} (inner : j < 206) (limit : g < 160000)
+      (val : SignerInsert.Value s g v) (child : s.getMem (addr (childrenAt g)) = Unwind.children x y)
+      (left : Linked s (2*j) x l) (right : Linked s (2*j+1) y r) :
+      Linked s j g (.up v l r)
+
+theorem Linked.data {s : MachineState} {j g : ℕ} {x : VT} (h : Linked s j g x) :
+    g < 160000 ∧ SignerInsert.Value s g x.val := by
+  cases h with
+  | low _ hg v _ => exact ⟨hg,v⟩
+  | up _ hg v _ _ _ => exact ⟨hg,v⟩
+
+end PathRead
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace PathRead
+open S2769 (VT)
+open Signer.Init (iw height leafIx checkpoint goesLeft Trail Readable Trails record links unsigned src nodeAt)
+open Contest.Path (route openPair)
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open KeyRoot.Search.Init (Args)
+open Unwind (children childrenAt valueAt)
+
+theorem signed_base {b : ℕ} (hb : b < 160000) :
+    ((addr b).truncate 32).signExtend 64 = addr b := by
+  have hm : ((addr b).truncate 32).msb = false := by
+    rw [BitVec.msb_eq_false_iff_two_mul_lt,BitVec.truncate,BitVec.toNat_setWidth,
+      addr,BitVec.toNat_ofNat];omega
+  rw [BitVec.signExtend_eq_setWidth_of_msb_false hm,BitVec.toNat_eq,
+    BitVec.toNat_setWidth,BitVec.truncate,BitVec.toNat_setWidth,addr,BitVec.toNat_ofNat]
+  omega
+
+
+theorem signed_index {b : ℕ} (hb : b < 160000) :
+    (BitVec.ofNat 32 b).signExtend 64 = addr b := by
+  rw [← KeyRoot.Search.trunc_word]
+  exact signed_base hb
+
+structure PairAt (s : MachineState) (p : Word) (x y : ℕ) : Prop where
+  room : accessValid p 4 = true
+  high : accessValid (p+4#64) 4 = true
+  lo : src (alignToDword p)
+  hi : src (alignToDword (p+4#64))
+  load : ((s.getWord32 p).signExtend 64,(s.getWord32 (p+4#64)).signExtend 64) = (addr x,addr y)
+
+theorem pair_at {s : MachineState} {p : Word} {x y : ℕ}
+    (hx : x < 160000) (hy : y < 160000)
+    (low : 339536 ≤ p.toNat) (up : p.toNat < 11529648) (ha : p.toNat % 8 = 0)
+    (raw : s.getMem p = Unwind.children x y) : PairAt s p x y := by
+  have e : (p+4#64).toNat = p.toNat+4 := by
+    rw [BitVec.toNat_add,show (4#64).toNat = 4 by rfl];omega
+  have f : alignToDword p = p := by rw [BitVec.toNat_eq,alignToDword_toNat,ha,Nat.sub_zero]
+  have g : alignToDword (p+4#64) = p := by rw [BitVec.toNat_eq,alignToDword_toNat,e];omega
+  have off : byteOffset (p+4#64) / 4 = 1 := by rw [byteOffset_eq,e];omega
+  refine ⟨?_,?_,by rw [f];exact ⟨low,up⟩,by rw [g];exact ⟨low,up⟩,?_⟩
+  · apply accessValid_of_nat <;> (try unfold MEMORY_BYTES) <;> omega
+  · apply accessValid_of_nat <;> (try unfold MEMORY_BYTES) <;> omega
+  · rw [MachineState.getWord32,MachineState.getWord32,f,g,raw,off,byteOffset_eq,ha,
+        ← Unwind.pack_children 0,
+        KeyRoot.Search.replace32_read _ _ _ _ (by decide) (by decide),
+        KeyRoot.Search.replace32_read _ _ _ _ (by decide) (by decide),
+        KeyRoot.Search.replace32_read _ _ _ _ (by decide) (by decide)]
+    simp only [Nat.zero_div,show (0:ℕ) ≠ 1 by decide,if_false,if_true,signed_index hx,signed_index hy]
+
+theorem narrow {x : ℕ} (hx : x < 160000) : unsigned (addr x) = addr x := by
+  rw [unsigned,BitVec.toNat_eq,BitVec.toNat_ushiftRight,BitVec.toNat_shiftLeft,
+    Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq,addr,BitVec.toNat_ofNat]
+  omega
+
+theorem nested {x : ℕ} (hx : x < 160000) : links (addr x) = addr (childrenAt x) := by
+  rw [links,narrow hx]
+  simp only [childrenAt,addr,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_sub,
+    BitVec.toNat_ofNat,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq]
+  omega
+
+theorem stored_at {x : ℕ} (hx : x < 160000) : record (addr x) = addr (valueAt x) := by
+  simp only [record,valueAt,addr,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_sub,
+    BitVec.toNat_ofNat,BitVec.toNat_shiftLeft,BitVec.toNat_ushiftRight,Nat.shiftLeft_eq,
+    Nat.shiftRight_eq_div_pow]
+  rw [Nat.mod_eq_of_lt (by omega : x < 2^64),Nat.mod_eq_of_lt (by omega : x * 2^32 < 2^64)]
+  have a : x * 2^32 / 2^27 = 32*x := by omega
+  have b : x * 2^32 / 2^29 = 8*x := by omega
+  rw [a,b]
+  omega
+
+end PathRead
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace PathRead
+open S2769 (VT)
+open Signer.Init (iw height leafIx checkpoint goesLeft Trail Readable Trails record links unsigned src nodeAt)
+open Contest.Path (route openPair)
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open KeyRoot.Search.Init (Args)
+open Unwind (children childrenAt valueAt)
+
+
+structure NodeRead (s : MachineState) (a : Word) (v : Node) : Prop where
+  room : accessValid (record a) 8 = true
+  high : accessValid (record a+8#64) 8 = true
+  lo : src (record a)
+  hi : src (record a+8#64)
+  load : nodeAt s (record a) v
+
+theorem node_read {s : MachineState} {x : ℕ} {v : Node}
+    (hx : x < 160000) (val : SignerInsert.Value s x v) : NodeRead s (addr x) v := by
+  have a : (record (addr x)).toNat = 3288464+24*x := by
+    rw [stored_at hx,valueAt,addr,BitVec.toNat_ofNat];omega
+  have b : (record (addr x)+8#64).toNat = 3288472+24*x := by
+    rw [BitVec.toNat_add,a,show (8#64).toNat = 8 by rfl];omega
+  refine ⟨?_,?_,by unfold src;omega,by unfold src;omega,?_⟩
+  · apply accessValid_of_nat <;> (try unfold MEMORY_BYTES) <;> omega
+  · apply accessValid_of_nat <;> (try unfold MEMORY_BYTES) <;> omega
+  · have eq := FtsVerify.Triple.value val
+    change v.toNat = (s.getMem (addr (valueAt x))).toNat +
+      ((s.getMem (addr (valueAt x+8))).toNat + 0 * 2^64) * 2^64 at eq
+    rw [Nat.zero_mul,Nat.add_zero] at eq
+    rw [nodeAt,stored_at hx,show addr (valueAt x)+8#64 = addr (valueAt x+8) from bv_ofNat_add _ _]
+    exact eq.symm
+
+theorem read_links {s : MachineState} {g x y : ℕ} (hg : g < 160000)
+    (hx : x < 160000) (hy : y < 160000)
+    (raw : s.getMem (addr (childrenAt g)) = Unwind.children x y) :
+    PairAt s (links (addr g)) x y := by
+  rw [nested hg]
+  refine pair_at hx hy ?_ ?_ ?_ raw
+  all_goals rw [addr,childrenAt,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : 3288464+24*g+16 < 2^64)];omega
+
+theorem read_root {s : MachineState} {x y : ℕ} (hx : x < 160000) (hy : y < 160000)
+    (lo : (s.getMem 11529624).toNat % 2^32 = x)
+    (hi : (s.getMem 11529624).toNat / 2^32 = y) :
+    PairAt s 11529624 x y := by
+  refine ⟨by decide,by decide,by unfold src;decide,by unfold src;decide,?_⟩
+  change ((extractWord32 (s.getMem 11529624) 0).signExtend 64,
+    (extractWord32 (s.getMem 11529624) 1).signExtend 64) = _
+  have a : extractWord32 (s.getMem 11529624) 0 = BitVec.ofNat 32 x := by
+    rw [extractWord32,Nat.zero_mul,BitVec.ushiftRight_zero]
+    exact Unwind.truncate_eq lo
+  have b : extractWord32 (s.getMem 11529624) 1 = BitVec.ofNat 32 y := by
+    apply Unwind.truncate_eq
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,Nat.one_mul,hi]
+    omega
+  rw [a,b,signed_index hx,signed_index hy]
+
+theorem read_last {s : MachineState} {i g n : ℕ} (hi : i < 412) (hg : g < 160000)
+    (off : g = (s.getMem (baseOf (row i 0))).toNat + n) :
+    accessValid (checkpoint i) 8 = true ∧ src (checkpoint i) ∧
+    (unsigned (addr g) - s.getMem (checkpoint i)).toNat = n := by
+  have bd := (leaf_height hi).2.1
+  rw [checkpoint_eq hi,narrow hg]
+  rw [row,pow_zero,Nat.div_one] at off
+  refine ⟨?_,?_,?_⟩
+  · apply accessValid_of_nat <;> (try unfold MEMORY_BYTES) <;>
+      rw [baseOf,addr,treeAt,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : 2531704+112*destination i+8*5 < 2^64)] <;> omega
+  · rw [src,baseOf,addr,treeAt,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : 2531704+112*destination i+8*5 < 2^64)];omega
+  · rw [BitVec.toNat_sub,addr,BitVec.toNat_ofNat];omega
+
+end PathRead
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace PathRead
+open S2769 (VT)
+open Signer.Init (iw height leafIx checkpoint goesLeft Trail Readable Trails record links unsigned src nodeAt)
+open Contest.Path (route openPair)
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open KeyRoot.Search.Init (Args)
+open Unwind (children childrenAt valueAt)
+
+
+def ReadStep (s : MachineState) (i d : ℕ) (next chosen other : Word) (v : Node) : Prop :=
+  accessValid next 4 = true ∧ accessValid (next+4#64) 4 = true ∧
+  src (alignToDword next) ∧ src (alignToDword (next+4#64)) ∧
+  accessValid (record other) 8 = true ∧ accessValid (record other+8#64) 8 = true ∧
+  src (record other) ∧ src (record other+8#64) ∧
+  ((s.getWord32 next).signExtend 64, (s.getWord32 (next+4#64)).signExtend 64) =
+    (if goesLeft i (d+1) then (chosen,other) else (other,chosen)) ∧ nodeAt s (record other) v
+
+structure Segment (s : MachineState) (i n : ℕ) (a : Word) (out : List Node × ℕ) (z : Trail) : Prop where
+  root : z.atDepth n = a
+  link : ∀ d, d < n → 0 < d → z.atDepth d = links (z.chosen d)
+  step : ∀ d, d < n → ReadStep s i d (z.atDepth (d+1)) (z.chosen d) (z.other d) (z.path d)
+  stop : accessValid (checkpoint i) 8 = true ∧ src (checkpoint i) ∧
+    (unsigned (z.chosen 0) - s.getMem (checkpoint i)).toNat = z.offset
+  logical : out = ((List.range n).map z.path,z.offset)
+
+def extend (z : Trail) (n : ℕ) (a b c : Word) (v : Node) : Trail :=
+  ⟨fun d => if d = n+1 then a else z.atDepth d,
+   fun d => if d = n then b else z.chosen d,
+   fun d => if d = n then c else z.other d,
+   fun d => if d = n then v else z.path d,z.offset⟩
+
+variable {s : MachineState} {i n : ℕ} {a b c : Word} {v : Node}
+  {z : Trail} {out : List Node × ℕ}
+
+theorem Segment.extend (seg : Segment s i n (links b) out z) (pos : 0 < n)
+    (read : ReadStep s i n a b c v) :
+    Segment s i (n+1) a (out.1++[v],out.2) (PathRead.extend z n a b c v) := by
+  refine ⟨by simp [PathRead.extend],?_,?_,?_,?_⟩
+  · intro d hd dp
+    by_cases e : d = n
+    · subst d
+      simpa [PathRead.extend] using seg.root
+    · simpa only [PathRead.extend,if_neg e,if_neg hd.ne] using seg.link d (by omega) dp
+  · intro d hd
+    by_cases e : d = n
+    · subst d
+      simpa [PathRead.extend] using read
+    · simpa only [PathRead.extend,if_neg e,if_neg (show d+1 ≠ n+1 by omega)] using seg.step d (by omega)
+  · simpa only [PathRead.extend,if_neg pos.ne] using seg.stop
+  · have eq : (List.range n).map (PathRead.extend z n a b c v).path = (List.range n).map z.path := by
+      apply List.map_congr_left
+      intro d hd
+      exact if_neg (List.mem_range.mp hd).ne
+    rw [seg.logical,List.range_succ,List.map_append,eq]
+    simp [PathRead.extend]
+
+theorem Segment.done (seg : Segment s i (height i) 11529624 out z)
+    {xs : List Leaf} {pair : VT × VT} (eq : out = openPair pair (route (height i) (index i))) :
+    z.holds i ⟨xs,pair⟩ ∧ Readable s i z := by
+  refine ⟨?_,seg.root,seg.link,seg.step,seg.stop⟩
+  intro p hp
+  rw [top_path hp]
+  exact eq.symm.trans seg.logical
+
+end PathRead
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace PathRead
+open S2769 (VT)
+open Signer.Init (iw height leafIx checkpoint goesLeft Trail Readable Trails record links unsigned src nodeAt)
+open Contest.Path (route openPair)
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open KeyRoot.Search.Init (Args)
+open Unwind (children childrenAt valueAt)
+
+
+variable {s : MachineState} {i n g k : ℕ} {a : Word} {x y : VT}
+
+theorem select {d : ℕ} (hi : i < 412) (hd : d < height i)
+    (mem : PairAt s a g k) (l : Linked s (2*row i (d+1)) g x)
+    (r : Linked s (2*row i (d+1)+1) k y) :
+    ∃ j w v u, Linked s (row i d) j v ∧ ReadStep s i d a (addr j) w u ∧
+      openPair (x,y) (route (d+1) (index i)) =
+        ((v.path (route d (index i))).1 ++ [u],(v.path (route d (index i))).2) := by
+  have test := choose hi hd
+  rw [Contest.Path.route_succ,openPair]
+  by_cases bit : (index i).testBit d = true
+  · have no : ¬ goesLeft i (d+1) := by rw [test,bit];decide
+    have val := node_read l.data.1 l.data.2
+    refine ⟨k,addr g,y,x.val,by rw [navigate hd,if_pos bit];exact r,
+      ⟨mem.room,mem.high,mem.lo,mem.hi,val.room,val.high,val.lo,val.hi,?_,val.load⟩,?_⟩
+    · rw [if_neg no];exact mem.load
+    · simp [bit]
+  · have yes := test.mpr (Bool.eq_false_iff.mpr bit)
+    have val := node_read r.data.1 r.data.2
+    refine ⟨g,addr k,x,y.val,by rw [navigate hd,if_neg bit,Nat.add_zero];exact l,
+      ⟨mem.room,mem.high,mem.lo,mem.hi,val.room,val.high,val.lo,val.hi,?_,val.load⟩,?_⟩
+    · rw [if_pos yes];exact mem.load
+    · simp [bit]
+
+theorem trace_pair (hi : i < 412) (n : ℕ) (hn : n < height i)
+    (mem : PairAt s a g k) (l : Linked s (2*row i (n+1)) g x)
+    (r : Linked s (2*row i (n+1)+1) k y) :
+    ∃ z, Segment s i (n+1) a (openPair (x,y) (route (n+1) (index i))) z := by
+  induction n generalizing a g k x y with
+  | zero =>
+    obtain ⟨j,w,v,u,h,read,e⟩ := select hi hn mem l r
+    rw [e]
+    cases h with
+    | low tip limit val off =>
+      refine ⟨⟨fun _ => a,fun _ => addr j,fun _ => w,fun _ => u,_⟩,rfl,?_,?_,read_last hi limit off,?_⟩
+      · intros;omega
+      · intro d hd
+        have : d = 0 := by omega
+        subst d;exact read
+      · rfl
+    | up inner =>
+      rw [row,pow_zero,Nat.div_one] at inner
+      exact (not_lt_of_ge (leaf_height hi).1 inner).elim
+  | succ n ih =>
+    obtain ⟨j,w,v,u,h,read,e⟩ := select hi hn mem l r
+    rw [e]
+    cases h with
+    | low tip => exact (not_lt_of_ge tip (inside hi (by omega : n < height i))).elim
+    | up _ limit _ child first second =>
+      have here := read_links limit first.data.1 second.data.1 child
+      obtain ⟨z,hz⟩ := ih (by omega) here first second
+      refine ⟨PathRead.extend z (n+1) a (addr j) w u,?_⟩
+      simpa only [Contest.Path.route_succ,VT.path,openPair] using hz.extend (Nat.succ_pos n) read
+
+theorem trails {xs : List Leaf} (mem : PairAt s 11529624 g k)
+    (l : Linked s 2 g x) (r : Linked s 3 k y) : Trails s ⟨xs,(x,y)⟩ := by
+  intro i hi
+  obtain ⟨_,_,pos,_,first⟩ := leaf_height hi
+  obtain ⟨n,e⟩ := Nat.exists_eq_succ_of_ne_zero pos.ne'
+  change height i = n+1 at e
+  have a : 2*row i (n+1) = 2 := by rw [← e,first]
+  have b : 2*row i (n+1)+1 = 3 := by rw [a]
+  obtain ⟨z,hz⟩ := trace_pair (x:=x) (y:=y) hi n (by omega) mem (by rw [a];exact l) (by rw [b];exact r)
+  rw [← e] at hz
+  exact ⟨z,hz.done rfl⟩
+
+end PathRead
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace PathRead
+open S2769 (VT)
+open Signer.Init (iw height leafIx checkpoint goesLeft Trail Readable Trails record links unsigned src nodeAt)
+open Contest.Path (route openPair)
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open KeyRoot.Search.Init (Args)
+open Unwind (children childrenAt valueAt)
+
+
+open SignerFill.Model (Record Current)
+variable {s u : MachineState} {j g : ℕ} {v : VT}
+
+def Unchanged (s u : MachineState) := ∀ p : Word, 2531704 ≤ p.toNat →
+  p.toNat < 7128464 → u.getMem p = s.getMem p
+
+theorem current_shape (h : Current s j g v) (level : s.getMem 1891664 = 3) :
+    match v with
+    | .low .. => 206 ≤ j
+    | .up .. => j < 206 := by
+  obtain ⟨l,tr,a,site,eq,_,lev,_,_,_,_,kind⟩ := h.origin
+  have hl := site.layer
+  have e : l = 3 := by
+    rw [level,BitVec.toNat_eq,addr,BitVec.toNat_ofNat,show (3:Word).toNat = 3 from rfl] at lev
+    omega
+  subst l
+  have f := conform_at site.atTree conform_root
+  rw [eq] at f
+  cases tr <;> cases v <;> simp only [SignerFill.Model.Kind,conform,Bool.and_eq_true,
+    decide_eq_true_eq] at f kind ⊢ <;> tauto
+
+theorem keep_value {x : Node} (hg : g < 160000) (a : Unchanged s u)
+    (val : SignerInsert.Value s g x) : SignerInsert.Value u g x := by
+  have k (p : ℕ) (low : 3288464 ≤ p) (high : p < 7128464) :
+      u.getMem (addr p) = s.getMem (addr p) :=
+    a _ (by rw [addr,BitVec.toNat_ofNat];omega) (by rw [addr,BitVec.toNat_ofNat];omega)
+  rw [SignerInsert.Value,SignerInsert.nodeAt,valueAt,k _ (by omega) (by omega),k _ (by omega) (by omega)]
+  exact val
+
+theorem of_record (level : s.getMem 1891664 = 3) (a : Unchanged s u)
+    (h : Record s j g v) : Linked u j g v := by
+  induction h with
+  | @low j g n x data off =>
+    have b := data.bounds
+    refine .low (current_shape data level) b.2.2 (keep_value b.2.2 a data.value) ?_
+    have ptr : (baseOf j).toNat = 2531704 + 112*j + 40 := by
+      rw [baseOf,addr,treeAt,BitVec.toNat_ofNat];omega
+    rw [a _ (by omega) (by omega)]
+    exact off
+  | @up j g l r v x y data ch _ _ il ir =>
+    have b := data.bounds
+    refine .up (current_shape data level) b.2.2 (keep_value b.2.2 a data.value) ?_ il ir
+    have ptr : (addr (childrenAt g)).toNat = 3288464+24*g+16 := by
+      rw [addr,childrenAt,BitVec.toNat_ofNat];omega
+    exact (a _ (by omega) (by omega)).trans ch
+
+theorem winning_paths {xs : List Leaf} {x y : VT} {k : ℕ} (h : TopBatch.AfterFill s u)
+    (lo : (u.getReg .x10).toNat % 2^32 = g) (hi : (u.getReg .x10).toNat / 2^32 = k)
+    (l : Record u 2 g x) (r : Record u 3 k y) : Trails (TopBatch.winner u) ⟨xs,(x,y)⟩ := by
+  have a : Unchanged u (TopBatch.winner u) := by
+    intro p _ hp
+    rw [TopBatch.hit_mem h]
+    repeat' rw [if_neg (by intro e;subst p;exact absurd hp (by decide))]
+  have atRoot : (TopBatch.winner u).getMem 11529624 = u.getReg .x10 := by
+    rw [TopBatch.hit_mem h,if_pos rfl]
+  exact trails (read_root l.bound.2 r.bound.2 (by rw [atRoot,lo]) (by rw [atRoot,hi]))
+    (of_record h.level a l) (of_record h.level a r)
+
+end PathRead
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit.TopBatch
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 Contest
+
+theorem native_paths (sk : SecretKey) (m : Message) : PathSpec sk m := by
+  intro s u xs z pair qs _ h q
+  obtain ⟨_,_,f⟩ := h.data
+  have b := f.result
+  have e := f.status.mpr (by rw [q];simp)
+  obtain ⟨x,y⟩ := pair
+  simp only [SignerFill.Model.advertised,e,q] at b
+  obtain ⟨a,d,_,_,_,lo,hi,l,r⟩ := b
+  exact PathRead.winning_paths h.control lo hi l r
+
+theorem top_of_batch {sk : SecretKey} {m : Message} {d : ℕ} (batch : BatchSpec sk m d) :
+    Signer.TopSpec (Signer.Init.TopData sk m) sk m (topCost d) :=
+  native_top (native_paths sk m) batch
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit.TopBatch

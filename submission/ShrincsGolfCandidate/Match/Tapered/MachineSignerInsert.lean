@@ -8983,7 +8983,8 @@ structure Finish (s : MachineState) (sp ix base : ℕ) (es : List Search.Replay.
     (t : Tree) (P : FilledEffect) (E : Effect) : Prop where
   failure : ∀ u z, P u z → misses z → ∀ f, f.mem = u.mem → E f (none,waiting es z.2)
   success : ∀ u h a d qs, P u (true,h) → h.q = (a,d)::qs →
-    ∀ x y f w, SignerMore.Success s u sp ix base es.length t ⟨x,y,a.val,d.val⟩ f w →
+    ∀ x y f w, (u.getReg .x10).toNat % 2^32 = x → (u.getReg .x10).toNat / 2^32 = y →
+      SignerMore.Success s u sp ix base es.length t ⟨x,y,a.val,d.val⟩ f w →
       E f (joinOut es h a d qs w)
 
 variable {z : Bool × Half} {r : ℕ}
@@ -9032,7 +9033,7 @@ theorem Finish.insert {a d : VT} {qs : List (VT × VT)}
     simpa only [map_eq_bind_pure_comp,Function.comp_apply,bind_assoc,pure_bind] using mapped
   refine reserved part (by omega) ?_
   rintro f _ ⟨w,rfl,result⟩
-  have effect := post.success u h a d qs state q x y f w result
+  have effect := post.success u h a d qs state q x y f w input.left input.right result
   obtain ⟨p,m,out⟩ := result
   have keep (q : Word) (hi : sp+224 ≤ q.toNat) : f.getMem q = s.getMem q := by
     rw [out.above q (by omega)]
@@ -9397,7 +9398,9 @@ structure Begin (v : MachineState) (sp ix base l tr k i b : ℕ)
       ∀ u, Search.Stable v u (sp+88) (sp+192) → I h u
   queued : ∀ a d qs, h.q = (a,d)::qs →
     ∃ p, Pending v ix base l tr k i es t a d p ∧
-      ∀ f, Search.Stable (popped v ix p.y) f (sp+88) (sp+192) → P f (true,h)
+      ∀ f, Search.Stable (popped v ix p.y) f (sp+88) (sp+192) →
+        (f.getReg .x10).toNat % 2^32 = (orient (v.getMem (field ix 6)) p).x →
+        (f.getReg .x10).toNat / 2^32 = (orient (v.getMem (field ix 6)) p).y → P f (true,h)
 
 theorem Begin.fill (data : Begin v sp ix base l tr k i b es t h lt rt A B P)
     (left : Models ctx lt A) (right : Models ctx rt B)
@@ -9425,7 +9428,7 @@ theorem Begin.fill (data : Begin v sp ix base l tr k i b es t h lt rt A B P)
       exact ⟨_,_,avail⟩
     rw [solve,fillReady (by rw [q];simp)]
     exact reservePrefix st
-      (Reserves.pure_result _ ⟨answer,post f stable,fun _ => le_refl (both lt rt h)⟩)
+      (Reserves.pure_result _ ⟨answer,post f stable avail.left avail.right,fun _ => le_refl (both lt rt h)⟩)
       (by omega)
 
 structure Closed (s : MachineState) (ix base : ℕ) (st : St) (E : Effect) : Prop where
