@@ -1197,6 +1197,235 @@ theorem entry {c : Config} {s : MachineState} (h : Base c s) (hm : Memory c s)
     exact ⟨v,4,sv,rfl,⟨⟨h.sp,h.fp,h.tree,h.row,h.right⟩,hm.move rfl,hl,pc.trans (if_neg pos)⟩,
       by omega⟩
 
+
+structure Return (c : Config) (s : MachineState) (d a j x : ℕ) : Prop extends Fixed c s d a where
+  column : s.getReg .x20 = word (j+1)
+  pc : s.pc = 0x2804
+  out : s.getReg .x10 = word x
+
+theorem Push.back {c : Config} {s w : MachineState} {d a b j x : ℕ} {p : Word}
+    (h : Push c s d a b j) (sp : cell p 20 = c.p) (r : Insert.Returned s w p x) :
+    Return c w d a j x := by
+  have g := r.keep
+  refine ⟨⟨⟨⟨r.sp.trans sp,?_,?_,?_,?_⟩,?_,?_⟩,?_,?_,?_,?_,?_⟩,?_,r.pc.trans h.link,r.out⟩
+  all_goals rw [g _ (by decide)]
+  · exact h.fp
+  · exact h.tree
+  · exact h.row
+  · exact h.right
+  · exact h.stage
+  · exact h.cells
+  · exact h.id
+  · exact h.val
+  · exact h.limit
+  · exact h.parity
+  · exact h.dst
+  · exact h.column
+
+def written (s : MachineState) (c : Config) (n x : ℕ) :=
+  (s.setMem (rowAddr c.t 10) (word (n+1))).setWord32
+    (ptr32 Batch.firstBase (c.mid+n)) (BitVec.ofNat 32 x)
+
+theorem publish {c : Config} {s : MachineState} {d a j n x : ℕ}
+    (h : Return c s d a j x) (hm : Memory c s)
+    (hn : s.getMem (rowAddr c.t 10) = word n)
+    (fit : n < c.cap) (above : 8609064 ≤ c.p.toNat)
+    (fr : Memory c (written s c n x)) :
+    ∃ u, Steps keygenImage s 11 11 u ∧ Next c u d a j (n+1) ∧
+      u.mem = (written s c n x).mem := by
+  let v := fCountRun.res.toState s
+  have flags : s.getReg .x19 + 80#64 = rowAddr c.t 10 := by
+    rw [h.row];exact row_offset _ 10
+  have frame : s.getReg .x8 + 0xffffffffffffff90#64 = cell c.p 2 := by
+    rw [h.fp,off _ 2 18446744073709551504#64 rfl]
+  have dst : s.getReg .x27 + 80#64 = rowAddr (c.dst d) 10 := by
+    rw [h.dst];exact row_offset _ 10
+  have ob : fCountRun.res.obligs s := by
+    simp only [Result.obligs,fCountRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      flags,frame,dst]
+    have := c.branch
+    have ht := c.range
+    refine ⟨Init.row_distinct (c.dst_lt d) ht (by decide) (by decide)
+      (Or.inl (by unfold Config.dst;split <;> omega)),row_valid (c.dst_lt d) (by decide),?_,
+      cell_valid c.stack (by decide),row_valid ht (by decide)⟩
+    rw [ne_eq,BitVec.toNat_eq,cell_nat c.stack (by decide : 2 ≤ 16),row_nat ht (by decide : 10 < 14)]
+    omega
+  have sv := symRun_sound fCountRun fCount_at s h.pc ob
+  have ptr : v.getReg .x13 + signExtend12 0 = ptr32 Batch.firstBase (c.mid+n) := by
+    change s.getReg .x24 + ((s.getMem (s.getReg .x19 + 80#64) +
+      s.getMem (s.getReg .x8 + 0xffffffffffffff90#64)) <<< 2) +  (0 : Word) = _
+    rw [add_zero,h.cells,flags,hn,frame,hm.mid,add_comm (word n),
+      show word c.mid + word n = word (c.mid+n) from bv_ofNat_add _ _,index_shift]
+  have hf : fetch keygenImage v = some (.base (.SW .x13 .x10 0)) :=
+    CodeAt.fetch_at fWrite_at 0 0x00a6a023#32 rfl v rfl
+  have size := c.fits
+  have hw := sw_step hf ptr (show v.getReg .x10 = word x from h.out)
+    (ptr32_valid Batch.firstRoom (by omega))
+  rw [trunc_word] at hw
+  let w := (v.setWord32 (ptr32 Batch.firstBase (c.mid+n)) (BitVec.ofNat 32 x)).setPC 0x2828
+  have wu := symRun_sound fValueRun fValue_at w rfl (by trivial)
+  have hv : v.mem = (s.setMem (rowAddr c.t 10) (word (n+1))).mem := by
+    funext q
+    change v.getMem q = (s.setMem (rowAddr c.t 10) (word (n+1))).getMem q
+    simp only [v,Result.toState,SymState.toState_getMem,fCountRun.res,memEval,Addr.eval,
+      E.eval,BinOp.eval,flags,hn]
+    rw [show word n + 1#64 = word (n+1) from bv_ofNat_add n 1]
+    by_cases he : q = rowAddr c.t 10
+    · rw [he,if_pos rfl,MachineState.getMem_setMem_eq]
+    · rw [if_neg he,MachineState.getMem_setMem_ne he]
+  have mem : w.mem = (written s c n x).mem := by
+    change (v.setWord32 (ptr32 Batch.firstBase (c.mid+n)) (BitVec.ofNat 32 x)).mem = _
+    simp only [written,MachineState.setWord32,MachineState.setMem,MachineState.getMem,hv]
+  refine ⟨_,(sv.trans hw).trans wu,⟨⟨⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right⟩,h.stage,h.cells⟩,h.id,h.val,h.limit,h.parity,h.dst⟩,fr.move mem,rfl,h.column,
+    ?_⟩,?_,rfl⟩,mem⟩
+  · change s.getMem (s.getReg .x27 + 80#64) = _
+    rw [dst,(hm.y d).count]
+  · change s.getMem (s.getReg .x19 + 80#64) + 1#64 = _
+    rw [flags,hn];exact bv_ofNat_add _ _
+
+
+theorem seg_mem {s u : MachineState} {b m : ℕ} {xs : List ℕ} (h : Batch.Segment s b m xs)
+    (hm : u.mem = s.mem) : Batch.Segment u b m xs := by
+  intro j hj
+  exact Eq.trans (by simp only [MachineState.getWord32,MachineState.getMem,hm]) (h _ hj)
+
+theorem written_count {c : Config} {s u : MachineState} {k x : ℕ}
+    (hu : u.mem = (written s c k x).mem) (hk : k < c.cap) :
+    u.getMem (rowAddr c.t 10) = word (k+1) := by
+  have size := c.fits
+  have h := Batch.write32_range (s:=s.setMem (rowAddr c.t 10) (word (k+1)))
+    (i:=c.mid+k) Batch.firstRoom (by omega) (BitVec.ofNat 32 x)
+  have ht := c.range
+  have lt : (rowAddr c.t 10).toNat < Batch.firstBase := by
+    rw [row_nat ht (show 10 < 14 by decide)]
+    unfold Batch.firstBase
+    omega
+  exact (congrFun hu _).trans ((h _ (Or.inl lt)).trans MachineState.getMem_setMem_eq)
+
+theorem written_segment {c : Config} {s u : MachineState} {xs : List ℕ} {x : ℕ}
+    (hu : u.mem = (written s c xs.length x).mem) (hk : xs.length < c.cap)
+    (hxs : Batch.Segment s Batch.firstBase c.mid xs) :
+    Batch.Segment u Batch.firstBase c.mid (xs++[x]) := by
+  have size := c.fits
+  have h := Batch.row_store (s:=s) (k:=10) c.range (by decide) (word (xs.length+1))
+  have hv := hxs.stable Batch.firstRoom (by omega) h (by decide)
+  exact seg_mem (hv.extend Batch.firstRoom (by omega)) hu
+
+theorem written_frame {c : Config} {s u : MachineState} {k x : ℕ}
+    (hu : u.mem = (written s c k x).mem) (hk : k < c.cap)
+    (q : Word) (hn : q ≠ rowAddr c.t 10)
+    (hr : q.toNat < Batch.firstBase ∨ Batch.firstBase+4*86000 ≤ q.toNat) :
+    u.getMem q = s.getMem q := by
+  have size := c.fits
+  have h := Batch.write32_range (s:=s.setMem (rowAddr c.t 10) (word (k+1)))
+    (i:=c.mid+k) Batch.firstRoom (by omega) (BitVec.ofNat 32 x)
+  exact (congrFun hu _).trans ((h _ hr).trans (MachineState.getMem_setMem_ne hn))
+theorem saved_node {c : Config} {s u : MachineState} {k x a : ℕ} {v : Node}
+    (hu : u.mem = (written s c k x).mem) (hk : k < c.cap)
+    (ha : a < 160000) (h : (KeyRoot.stored s a).Holds v) :
+    (KeyRoot.stored u a).Holds v := by
+  have ht := c.range
+  have hold (q : Word) (lo : 1361064 ≤ q.toNat) (hi : q.toNat < Batch.firstBase) :
+      u.getMem q = s.getMem q := written_frame hu hk q (by
+        rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide : 10 < 14)];omega) (.inl hi)
+  rw [KeyRoot.stored,hold _ (by rw [value_nat ha];omega)
+      (by rw [value_nat ha];unfold Batch.firstBase;omega),
+    hold _ (by rw [second_nat ha];omega)
+      (by rw [second_nat ha];unfold Batch.firstBase;omega)]
+  exact h
+
+
+theorem advance_stage {c : Config} {s : MachineState} {d n : ℕ}
+    (hd : d < c.count) (h : Stop c s d n)
+    (count : s.getMem (rowAddr c.t 10) = word n) (hn : n < c.cap) :
+    ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
+      Exit c u k (9+fuel c (d+1)) (rest c (d+1) (c.count-(d+1))) := by
+  obtain ⟨v,sv,mv,gv,pv⟩ := restart h hn
+  obtain ⟨w,vw,mw,gw,pw⟩ := advance gv pv hd
+  have mem := mw.trans mv
+  obtain ⟨u,k,wu,mu,eu⟩ := rows _ gw pw (Nat.add_sub_of_le hd)
+    ((congrFun mem _).trans count) hn
+  exact ⟨_,_,(sv.trans vw).trans wu,mu.trans mem,eu.prefix le_rfl⟩
+
+theorem resume {c : Config} {s : MachineState} {d n a j : ℕ} {x : Node}
+    (hd : d < c.count) (h : Next c s d a j n)
+    (hx : (c.X d)[d/2]? = some x) (hj : j < (visible c d).length)
+    (ha : a < 160000) (val : (KeyRoot.stored s a).Holds x)
+    (count : s.getMem (rowAddr c.t 10) = word n) (hn : n < c.cap) :
+    ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
+      Exit c u k (10+remaining c d j) (suffix c d j x) := by
+  obtain ⟨v,k,sv,hk,mv,gv⟩ := more h hd hj
+  have cnt : v.getMem (rowAddr c.t 10) = word n := (congrFun mv _).trans count
+  unfold suffix
+  by_cases fit : j+1 < (visible c d).length
+  · rw [if_pos fit] at gv
+    have ne : (visible c d).drop (j+1) ≠ [] := by
+      rw [ne_eq,← List.length_eq_zero_iff,List.length_drop];omega
+    obtain ⟨w,l,vw,mw,hw⟩ := seek hd hn ha gv (stored_move val mv) _ ne rfl
+    have eq := mw.trans mv
+    cases he : row c d x ((visible c d).drop (j+1)) with
+    | nil =>
+      rw [he] at hw
+      obtain ⟨stop,lim⟩ := hw
+      obtain ⟨u,b,wu,mu,eu⟩ := advance_stage hd stop ((congrFun mw _).trans cnt) hn
+      exact ⟨_,_,(sv.trans vw).trans wu,mu.trans eq,eu.prefix (by unfold remaining;omega)⟩
+    | cons p ps =>
+      rw [he] at hw
+      obtain ⟨r,b,y,req,_,hy,ord,tail,lim⟩ := hw
+      refine ⟨_,_,sv.trans vw,eq,d,a,b,r,x,y,req,hd,hx,hy,ord,?_,?_⟩
+      · rw [tail,suffix];rfl
+      · unfold remaining;omega
+  · rw [if_neg fit] at gv
+    obtain ⟨u,b,vu,mu,eu⟩ := advance_stage hd gv cnt hn
+    rw [List.drop_eq_nil_of_le (Nat.le_of_not_lt fit)]
+    exact ⟨_,_,sv.trans vu,mu.trans mv,eu.prefix (by unfold remaining;omega)⟩
+
+theorem full_exit {c : Config} {s : MachineState} {d a j : ℕ}
+    (hd : d < c.count) (h : Next c s d a j c.cap) (hj : j < (visible c d).length) :
+    ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧ End c u ∧ k ≤ 8 := by
+  obtain ⟨v,k,sv,hk,mv,gv⟩ := more h hd hj
+  have finish {t : MachineState} (g : Stop c t d c.cap) :
+      ∃ w, Steps keygenImage t 3 3 w ∧ w.mem = t.mem ∧ End c w := by
+    obtain ⟨w,tw,mw,gw,pw⟩ := close g le_rfl
+    exact ⟨_,tw,mw,gw.toBase,gw.tables,gw.left,pw.trans (if_pos rfl)⟩
+  split at gv
+  · obtain ⟨w,vw,mw,gw⟩ := gate gv le_rfl
+    rw [if_pos rfl] at gw
+    obtain ⟨u,wu,mu,eu⟩ := finish gw
+    exact ⟨_,_,(sv.trans vw).trans wu,mu.trans (mw.trans mv),eu,by omega⟩
+  · obtain ⟨u,vu,mu,eu⟩ := finish gv
+    exact ⟨_,_,sv.trans vu,mu.trans mv,eu,by omega⟩
+
+theorem after {c : Config} {s w : MachineState} {p : Word}
+    {d a b j n id : ℕ} {x : Node} {z : Node × Node}
+    (r : Requested c s d a b j z) (hd : d < c.count)
+    (hx : (c.X d)[d/2]? = some x) (sp : cell p 20 = c.p)
+    (ret : Insert.Returned s w p id) (hm : Memory c w)
+    (above : 8609064 ≤ c.p.toNat) (fr : Memory c (written w c n id))
+    (value : (KeyRoot.stored w a).Holds x)
+    (cnt : w.getMem (rowAddr c.t 10) = word n) (lim : n < c.cap) :
+    let m := c.cap-(n+1)
+    ∃ u k, Steps keygenImage w k k u ∧ u.mem = (written w c n id).mem ∧
+      Capped c u k (21+remaining c d j) m ((suffix c d j x).take m) := by
+  have ha : a < 160000 := by
+    have l := r.left
+    have h := r.right
+    by_cases par : d%2 = 0
+    · rw [order,if_pos par] at l
+      exact l
+    · rw [order,if_neg par] at h
+      exact h
+  obtain ⟨v,wv,gv,mv⟩ := publish (r.push.back sp ret) hm cnt lim above fr
+  dsimp only
+  by_cases full : n+1 = c.cap
+  · rw [full] at gv
+    obtain ⟨u,k,vu,mu,eu,le⟩ := full_exit hd gv r.index
+    rw [show c.cap-(n+1) = 0 by omega,List.take_zero]
+    exact ⟨_,_,wv.trans vu,mu.trans mv,eu,by omega⟩
+  · obtain ⟨u,k,vu,mu,eu⟩ := resume hd gv hx r.index ha (saved_node mv lim ha value)
+      (written_count mv lim) (by omega)
+    exact ⟨_,_,wv.trans vu,mu.trans mv,(eu.prefix (by omega)).take (by omega)⟩
+
 end Discover
 end Search
 end KeyRoot
