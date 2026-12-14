@@ -2196,3 +2196,1139 @@ end BatchPlan
 end Search
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+namespace Search
+namespace BatchPlan
+namespace LazyJoin
+open Init (word rowAddr row_nat)
+open Budget (SlotRow topSlots)
+open Queue World Search.Insert PoolBridge
+open S2769 (Tr St Half VT agree)
+open BatchTip (RootUsed RootOwner)
+open Replay (Entry)
+
+private theorem join_allocation {a : Init.Args} {b n : ℕ} {l r : Tr} {counts : ℕ → ℕ}
+    (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a) (hne : a.t ≠ 1)
+    (hc : counts a.t < 2*n) (bounds : ∀ q ∈ topSlots, counts q.tree ≤ 2*q.cap) :
+    let row := slotOf (.join b n l r) a
+    RootOwner (row.lo+counts a.t) = a.t ∧
+      Allocation topSlots (fun q => counts q.tree) (fun q => bump counts a.t q.tree) row := by
+  let row := slotOf (.join b n l r) a
+  have here := slot_of_subtree site hne
+  have fresh := site.next_record (count:=counts) hne hc
+  change RootOwner (row.lo+counts a.t) = a.t ∧ ¬ RootUsed counts (row.lo+counts a.t) at fresh
+  rw [← used_eq_root counts bounds] at fresh
+  refine ⟨fresh.1,here,by simp [bump],?_,?_⟩
+  · intro q hq hq'
+    have htree : q.tree ≠ a.t := fun eq => hq' (top_row_unique hq here eq)
+    simp [bump,htree]
+  · intro q hq hi
+    exact fresh.2 ⟨q,hq,hi⟩
+
+theorem ready_input {v w : MachineState} {a : Init.Args} {lo n fee : ℕ} {vs : List Node}
+    {pair : Word} {key : Node × Node} {q : Pairs.Params} {is : List ℕ}
+    (ready : PairReady v a lo n fee vs pair key q is)
+    (args : More.InsertArgs w a.t (firstId pair) (secondId pair)) (hm : w.mem = v.mem) :
+    q = input w lo n := by
+  have table := ready.table args hm
+  cases q
+  simp only [input]
+  congr 1
+  · exact ready.lower
+  · exact ready.upper
+  · exact table.x.symm
+  · exact table.y.symm
+  · exact table.z.symm
+  · exact table.w.symm
+
+theorem child_args {v w : MachineState} {a : Init.Args} {lo n fee : ℕ} {vs : List Node}
+    {pair : Word} {key : Node × Node} {q : Pairs.Params} {is : List ℕ}
+    (ready : PairReady v a lo n fee vs pair key q is)
+    (args : More.InsertArgs w a.t (firstId pair) (secondId pair)) :
+    ∀ side : Bool, argId w side = if side then secondId pair else firstId pair := by
+  intro side
+  cases side
+  · change firstId (w.getReg .x11) = firstId pair
+    rw [args.left,id_eq ready.left]
+  · change firstId (w.getReg .x12) = secondId pair
+    rw [args.right,id_eq ready.right]
+
+theorem store_publish {v s w : MachineState} {p : Word} {a : Init.Args}
+    {b n m fee : ℕ} {l r : Tr} {q : Pairs.Params} {is : List ℕ}
+    {xs : List Leaf} {vs : List Node} {key : Node × Node} {pair : Word} {x : Node} {counts : ℕ → ℕ}
+    (st : Progress v counts 2 xs) (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a)
+    (hne : a.t ≠ 1) (hn : counts a.t = m) (room : m < n) (hp : 7281064 ≤ p.toNat)
+    (ready : PairReady v a (Init.base (.join b n l r) a) m fee vs pair key q is)
+    (args : More.InsertArgs s a.t (firstId pair) (secondId pair)) (mem : s.mem = v.mem)
+    (lower : firstId pair < Init.base (.join b n l r) a ∧ secondId pair < Init.base (.join b n l r) a)
+    (live : ∀ id, id = firstId pair ∨ id = secondId pair →
+      Used topSlots (fun q => counts q.tree) id)
+    (compat : agree b key.1 key.2 = true)
+    (miss : MissResult s p a q is w x) :
+    Store w (bump counts a.t) 2 := by
+  let row := slotOf (.join b n l r) a
+  let lo := Init.base (.join b n l r) a
+  have here := slot_of_subtree site hne
+  have h2 : 2 ≤ lo := (Budget.top_slots_range here).1
+  have span : row.Contains (2*n) (lo+counts a.t) := by
+    change lo ≤ lo+counts a.t ∧ lo+counts a.t < lo+2*n
+    omega
+  have hi : lo+counts a.t < 160000 := slot_id_bound here (n:=2*n) (by rfl) span
+  have ht : a.t < 1024 := slot_tree_bound here
+  obtain ⟨own,alloc⟩ := join_allocation site hne (by omega) st.bounds
+  have pre : Progress s counts 2 xs := st.stack (lo:=8609064) (hi:=8609064)
+    (fun q _ => congrFun mem q) le_rfl (by decide)
+  have eq := ready_input ready args mem
+  have table := ready.table args mem
+  have chain : Chain s a.t q is := ⟨table.head,table.links,table.children⟩
+  have kids := child_args ready args
+  have lower' (side : Bool) : argId s side < row.lo := by
+    rw [kids]
+    cases side <;> first | exact lower.1 | exact lower.2
+  have safe (side : Bool) : Protected topSlots (fun q => counts q.tree) 2 (argId s side) := by
+    rw [kids]
+    exact Or.inr (live _ (by cases side <;> simp))
+  have src : Chain s row.tree (input s row.lo (counts row.tree)) is := by
+    change Chain s a.t (input s lo (counts a.t)) is
+    rw [hn,← eq]
+    exact chain
+  have agreed : agree row.bits (Pairs.key (input s row.lo (counts row.tree))).1
+      (Pairs.key (input s row.lo (counts row.tree))).2 = true := by
+    change agree b (Pairs.key (input s lo (counts a.t))).1 (Pairs.key (input s lo (counts a.t))).2 = true
+    rw [hn,← eq,ready.exactKey]
+    exact compat
+  apply pre.family.miss alloc rfl h2 (by omega : 0 < lo) hi rfl ht own hp src lower' safe agreed
+  change MissResult s p a (input s lo (counts a.t)) is w x
+  rwa [hn,← eq]
+
+/-- The chronological join append adds one record and one pair-chain link.
+The frame describes all memory that the pending queues still reference. -/
+structure Frame (v s w : MachineState) (p : Word) (t lo i z next : ℕ) (x : Node) : Prop where
+  publication : Publication v w t i x
+  redirect : Redirect s w i
+  pairs : ChainWrite s w z i next
+  common : ∀ d : Word, (d.toNat < 722072 ∨ 7281064 ≤ d.toNat) →
+    (d.toNat < p.toNat+8 ∨ p.toNat+160 ≤ d.toNat) → w.getMem d = v.getMem d
+  flags : ∀ j, j < 160000 → j < lo ∨ i < j → w.getByte (Seen.flag j) = v.getByte (Seen.flag j)
+  oldChild : ∀ j, j < 160000 → j ≠ i → ∀ b, Pairs.child w j b = Pairs.child v j b
+
+theorem miss_frame {v s w : MachineState} {p : Word} {a : Init.Args}
+    {q : Pairs.Params} {is : List ℕ} {x : Node}
+    (mem : s.mem = v.mem) (hp : 7281064 ≤ p.toNat) (ht : a.t < 1024) (hi : q.hi < 160000)
+    (hl : q.lo ≤ q.hi) (miss : MissResult s p a q is w x) :
+    Frame v s w p a.t q.lo q.hi (Pairs.hash q a.t) (headId is) x := by
+  obtain ⟨before,hbefore,hc⟩ := miss_before miss hi
+  have pub := created_publication hc ht hi
+  have hc7 := row_nat ht (by decide : 7 < 14)
+  have beforeVal (addr : Word) (ha : 1246360 ≤ addr.toNat) (hb : addr.toNat < 5841064) :
+      before.getMem addr = v.getMem addr :=
+    (hbefore addr (by omega) (by omega) (by omega)).trans (congrFun mem _)
+  obtain ⟨redirect,chains⟩ := redirect_miss miss ht hp hi
+  obtain ⟨preserved,_,_⟩ := miss_preserved miss hp ht hi
+  refine ⟨⟨pub.node,by rw [pub.count,beforeVal _ (by omega) (by omega)],
+      fun addr ha hb he hn => (pub.rest addr ha hb he hn).trans (beforeVal addr ha hb)⟩,
+    redirect,chains,fun addr ha hb => (preserved.common addr ha hb).trans (congrFun mem _),?_,?_⟩
+  · intro j hj hne
+    have hold : before.getByte (Seen.flag j) = v.getByte (Seen.flag j) :=
+      Insert.byte_unchanged hj (fun addr ha hb =>
+        (hbefore addr (by omega) (by omega) (by omega)).trans (congrFun mem _))
+    exact (BatchTip.created_flag_outside ht hj hi hl hne hc).trans hold
+  · intro j hj he side
+    exact (redirect.old j hj he side).trans (by simp only [Pairs.child,MachineState.getWord32,MachineState.getMem,mem])
+
+theorem Frame.row {v s w : MachineState} {p : Word} {t lo i z next q k : ℕ} {x : Node}
+    (frame : Frame v s w p t lo i z next x) (ht : t < 1024) (hq : q < 1024) (hk : k < 14)
+    (he : q ≠ t ∨ k ≠ 7) :
+    w.getMem (rowAddr q k) = v.getMem (rowAddr q k) := by
+  have hq' := row_nat hq hk
+  exact frame.publication.rest _ (by omega) (by omega) (Init.row_distinct hq ht hk (by decide) he) (Or.inl (by omega))
+
+theorem Frame.old_record {v s w : MachineState} {p : Word} {t lo i z next j : ℕ} {x : Node}
+    (frame : Frame v s w p t lo i z next x) (ht : t < 1024) (hj : j < 160000) (he : j ≠ i) :
+    KeyRoot.stored w j = KeyRoot.stored v j := by
+  have hrow := row_nat ht (by decide : 7 < 14)
+  have h0 := value_nat hj
+  have h1 := second_nat hj
+  have old (q : Word) (ha : 1361064+24*j ≤ q.toNat) (hb : q.toNat < 1361064+24*(j+1)) :
+      w.getMem q = v.getMem q := by
+    have hn : q ≠ rowAddr t 7 := by rw [ne_eq,BitVec.toNat_eq];omega
+    exact frame.publication.rest q (by omega) (by omega) hn (by omega)
+  simp only [KeyRoot.stored,old _ (by omega : 1361064+24*j ≤ (valPtr j).toNat) (by omega),
+    old _ (by omega : 1361064+24*j ≤ (valPtr j+8#64).toNat) (by omega)]
+
+theorem Frame.environment {v s w : MachineState} {p : Word} {t lo i z next : ℕ} {x : Node} {xs : List Leaf}
+    (frame : Frame v s w p t lo i z next x) (h : KeyEnvironment v xs)
+    (hp : 7281064 ≤ p.toNat) (spHigh : p.toNat+160 ≤ 16776888) :
+    KeyEnvironment w xs := by
+  refine ⟨⟨h.leaves.len,?_⟩,?_,
+    (frame.common 16776888 (by decide) (Or.inr spHigh)).trans h.deep⟩
+  · intro j hj
+    have h0 := leaf_addr hj.le
+    have h1 := leaf_mid hj
+    rw [leafWords,frame.common _ (Or.inl (by omega)) (Or.inl (by omega)),
+      frame.common _ (Or.inl (by omega)) (Or.inl (by omega))]
+    exact h.leaves.data j hj
+  · rw [MachineState.getByte,frame.common _ (by decide) (Or.inl (by change 82048 < p.toNat+8;omega))]
+    exact h.level
+
+theorem Frame.cursor {v s w : MachineState} {p : Word} {t lo i z next c off : ℕ} {x : Node}
+    {ids : List ℕ} {h : Half} {pick : Queue.Pick}
+    (frame : Frame v s w p t lo i z next x) (hc : c < 1024) (ht : t < 1024)
+    (hi : i < 160000) (old : CursorMemory v c off ids h pick) (hoff : off ≠ i) (hids : i ∉ ids) :
+    CursorMemory w c off ids h pick :=
+  old.published hc ht frame.publication hi hoff hids
+
+theorem Frame.bucket_table {v s w : MachineState} {p : Word} {t lo i z next c b m base n : ℕ}
+    {x : Node} (frame : Frame v s w p t lo i z next x) (ht : t < 1024) (hc : c < 1024)
+    (hi : i < 160000) (space : 7313504 ≤ p.toNat) (old : BucketTable v c b m base n)
+    (outside : i < base ∨ base+n ≤ i) : BucketTable w c b m base n := by
+  apply Queue.Plan.Storage.bucket_table_publication old ht hc hi frame.publication ?_ outside
+  intro q hq
+  exact frame.common q (by omega) (Or.inl (by omega))
+
+theorem Frame.local_buckets {v s w : MachineState} {p : Word} {t lo i z next c : ℕ}
+    {x : Node} {g : Queue.Plan.BucketGeometry} {h : Half}
+    (frame : Frame v s w p t lo i z next x) (ht : t < 1024) (hc : c < 512)
+    (hi : i < 160000) (space : 7313504 ≤ p.toNat) (old : Queue.Plan.LocalBuckets v c g h)
+    (left : i < g.leftRecords ∨ g.leftRecords+h.xs.length ≤ i)
+    (right : i < g.rightRecords ∨ g.rightRecords+h.ys.length ≤ i) :
+    Queue.Plan.LocalBuckets w c g h :=
+  ⟨frame.bucket_table ht (by omega) hi space old.left left,
+    frame.bucket_table ht (by omega) hi space old.right right⟩
+
+private theorem join_bound {a : Init.Args} {b n : ℕ} {l r : Tr} {m : ℕ}
+    (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a) (hne : a.t ≠ 1) (room : m < n) :
+    2 ≤ Init.base (.join b n l r) a ∧ Init.base (.join b n l r) a+m < 160000 := by
+  have here := slot_of_subtree site hne
+  refine ⟨(Budget.top_slots_range here).1,slot_id_bound here (n:=2*n) (by rfl) ?_⟩
+  change Init.base (.join b n l r) a ≤ Init.base (.join b n l r) a+m ∧
+    Init.base (.join b n l r) a+m < Init.base (.join b n l r) a+2*n
+  omega
+
+theorem progress_publish {v s w : MachineState} {p : Word} {a : Init.Args}
+    {b n m fee : ℕ} {l r : Tr} {q : Pairs.Params} {is : List ℕ}
+    {xs : List Leaf} {vs : List Node} {key : Node × Node} {pair : Word} {x : Node} {counts : ℕ → ℕ}
+    (st : Progress v counts 2 xs) (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a)
+    (hne : a.t ≠ 1) (hn : counts a.t = m) (room : m < n) (hp : 7281064 ≤ p.toNat)
+    (spHigh : p.toNat+160 ≤ 16776888)
+    (ready : PairReady v a (Init.base (.join b n l r) a) m fee vs pair key q is)
+    (args : More.InsertArgs s a.t (firstId pair) (secondId pair)) (mem : s.mem = v.mem)
+    (lower : firstId pair < Init.base (.join b n l r) a ∧ secondId pair < Init.base (.join b n l r) a)
+    (live : ∀ i, i = firstId pair ∨ i = secondId pair → Used topSlots (fun q => counts q.tree) i)
+    (compat : agree b key.1 key.2 = true)
+    (miss : MissResult s p a q is w x) :
+    Progress w (bump counts a.t) 2 xs := by
+  have here := slot_of_subtree site hne
+  have ht : a.t < 1024 := slot_tree_bound here
+  have bound := join_bound site hne room
+  have hi : q.hi < 160000 := ready.upper ▸ bound.2
+  have hl : q.lo ≤ q.hi := by rw [ready.lower,ready.upper];omega
+  have frame := miss_frame mem hp ht hi hl miss
+  have family := store_publish st site hne hn room hp ready args mem lower live compat miss
+  refine ⟨st.forest.publication Init.top_layout ht frame.publication,family,
+    frame.environment st.environment hp spHigh,?_,?_⟩
+  · intro r hr
+    rw [bump]
+    split
+    · rename_i he
+      have eq := top_row_unique hr here he
+      rw [he,hn,eq]
+      change m+1 ≤ 2*n
+      omega
+    · exact st.bounds r hr
+  · intro r hr nt
+    have tree : r.tree ≠ a.t := by
+      intro he
+      have eq := top_row_unique hr here he
+      subst r
+      cases nt
+    rw [bump,if_neg tree]
+    exact st.tip_bound r hr nt
+
+private theorem spare_at {s : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop} {lo i : ℕ}
+    (seen : SeenPartition s owner used) (hl : lo ≤ i) (fresh : ¬ used i) :
+    Batch.Spare s lo i (i+1) (17*160000+16) := by
+  intro z hz
+  obtain ⟨ls,head,links,nodup,cover⟩ := seen.lists z hz
+  have member (j : ℕ) (hj : j ∈ ls) : used j := ((cover j).mp hj).1
+  refine ⟨ls,head,links,?_,?_⟩
+  · intro j hj
+    have ne : j ≠ i := fun eq => fresh (eq ▸ member j hj)
+    omega
+  · have sub : ls ⊆ List.range 160000 := fun j hj => List.mem_range.mpr (seen.bounded j (member j hj)).2
+    have total : ls.length ≤ 160000 := by simpa only [List.length_range] using nodup.length_le_of_subset sub
+    let a : Seen.Params := ⟨lo,i+1,0,0⟩
+    have lenL := List.length_filter_le (Seen.localId a) ls
+    have lenR := List.length_filter_le (Seen.future a) ls
+    change Seen.totalFee a ls + 16*(i+1-i) ≤ 17*160000+16
+    rw [Seen.fee_sum a (show lo ≤ i+1 by omega)]
+    unfold Budget.seenCharge
+    omega
+
+theorem Frame.content {v s w : MachineState} {p : Word} {t lo z next : ℕ} {x : Node}
+    {es : List Entry} {key : Node × Node}
+    (fr : Frame v s w p t lo (lo+es.length) z next x)
+    (ht : t < 1024) (hi : lo+es.length < 160000)
+    (h : Content v lo es)
+    (kids : ∀ side, argId s side < lo)
+    (mem : s.mem = v.mem) (newKey : Pairs.key (input s lo es.length) = key) :
+    Content w lo (es++[(key,x)]) := by
+  have liftValue (j : ℕ) (hj : j < lo) : value w j = value v j :=
+    value_stored (fr.old_record ht (by omega) (by omega))
+  have hpairs : Pairs.pairAt w (lo+es.length) = key := by
+    calc
+      _ = (value v (argId s false),value v (argId s true)) := by
+        change (value w (Pairs.child w (lo+es.length) false),
+          value w (Pairs.child w (lo+es.length) true)) = _
+        rw [fr.redirect.now,fr.redirect.now,liftValue _ (kids false),liftValue _ (kids true)]
+      _ = _ := by
+        rw [← newKey]
+        simp [Pairs.key,input,argId,value,MachineState.getMem,mem]
+  refine ⟨?_,?_⟩
+  · intro j hj
+    by_cases hh : j < es.length
+    · rw [List.getElem_append_left hh,← h.pair j hh]
+      have step (side : Bool) : value w (Pairs.child w (lo+j) side) = value v (Pairs.child v (lo+j) side) := by
+        rw [fr.oldChild _ (by omega) (by omega),liftValue _ (h.prior j hh side)]
+      exact Prod.ext (step false) (step true)
+    · have he : j = es.length := by
+        have hj' : j < es.length+1 := by simpa using hj
+        omega
+      subst j
+      simpa [List.getElem_append_right] using hpairs
+  · intro j hj side
+    by_cases hh : j < es.length
+    · rw [fr.oldChild _ (by omega) (by omega)]
+      exact h.prior j hh side
+    · have he : j = es.length := by
+        have hj' : j < es.length+1 := by simpa using hj
+        omega
+      subst j
+      rw [fr.redirect.now]
+      exact kids side
+
+theorem waiting_publish {v s w : MachineState} {p : Word} {a : Init.Args}
+    {b n fee : ℕ} {l r : Tr} {q : Pairs.Params} {is : List ℕ} {es : List Entry} {h h' : Half}
+    {xs : List Leaf} {key : Node × Node} {pair : Word} {x : Node} {counts : ℕ → ℕ}
+    (st : Progress v counts 2 xs) (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a)
+    (hne : a.t ≠ 1) (room : es.length < n) (hp : 7281064 ≤ p.toNat)
+    (old : Waiting v counts (slotOf (.join b n l r) a) (joined es h))
+    (ready : PairReady v a (Init.base (.join b n l r) a) es.length fee (es.map Prod.snd) pair key q is)
+    (args : More.InsertArgs s a.t (firstId pair) (secondId pair)) (mem : s.mem = v.mem)
+    (lower : firstId pair < Init.base (.join b n l r) a ∧ secondId pair < Init.base (.join b n l r) a)
+    (miss : MissResult s p a q is w x) :
+    Waiting w (bump counts a.t) (slotOf (.join b n l r) a) (joined (es++[(key,x)]) h') := by
+  let lo := Init.base (.join b n l r) a
+  let row := slotOf (.join b n l r) a
+  have here := slot_of_subtree site hne
+  have ht : a.t < 1024 := slot_tree_bound here
+  have hn : counts a.t = es.length := by simpa [joined,Replay.seen] using old.length
+  have bound := join_bound site hne room
+  have low := bound.1
+  have hi := bound.2
+  have hi' : q.hi < 160000 := ready.upper ▸ hi
+  have hl : q.lo ≤ q.hi := by rw [ready.lower,ready.upper];omega
+  have frame := miss_frame mem hp ht hi' hl miss
+  have fr : Frame v s w p a.t lo (lo+es.length) (Pairs.hash q a.t) (headId is) x := by
+    rw [ready.lower,ready.upper] at frame
+    exact frame
+  obtain ⟨_,alloc⟩ := join_allocation site hne (by omega) st.bounds
+  have fresh : ¬ Used topSlots (fun q => counts q.tree) q.hi := by
+    rw [ready.upper,← hn]
+    change ¬ Used topSlots (fun q => counts q.tree) (row.lo+counts row.tree)
+    exact alloc.free
+  have seen : SeenPartition s RootOwner (Used topSlots (fun q => counts q.tree)) :=
+    st.family.seen.memEq mem
+  have pfx : RecordPrefix v lo (es.map Prod.snd) := old.values
+  have hold : RecordPrefix s lo (es.map Prod.snd) := by
+    intro i hi'
+    simpa only [KeyRoot.stored,MachineState.getMem,mem] using pfx i hi'
+  have hkeep (i : ℕ) (hi' : i < (es.map Prod.snd).length) :
+      Batch.keepId s (lo+i) ↔ (es.map Prod.snd).count (es.map Prod.snd)[i] = 1 := by
+    simp only [Batch.keepId,MachineState.getByte,MachineState.getMem,mem]
+    exact old.keep i hi'
+  have hloc (i : ℕ) (hli : lo ≤ i) (hi' : i < lo+(es.map Prod.snd).length) :
+      Used topSlots (fun q => counts q.tree) i ∧ RootOwner i = a.t := by
+    have span : row.Contains (counts row.tree) i := by
+      change lo ≤ i ∧ i < lo+counts a.t
+      rw [List.length_map] at hi'
+      exact ⟨hli,hn ▸ hi'⟩
+    refine ⟨⟨row,here,span⟩,root_owner here ?_⟩
+    change lo ≤ i ∧ i < lo+2*n
+    rw [List.length_map] at hi'
+    exact ⟨hli,by omega⟩
+  have ledger := BatchTip.ledger_of_prefix seen hold hloc hkeep
+  have ledger' : Batch.Ledger w a.t lo ((es.map Prod.snd)++[x]) := by
+    have inputLedger : Batch.Ledger s a.t q.lo (es.map Prod.snd) := ready.lower ▸ ledger
+    have out := miss_ledger miss hp ht hi' (by rw [ready.lower];omega)
+      (by rw [ready.lower,ready.upper,List.length_map]) (show q.hi < q.hi+1 by omega)
+      (spare_at seen hl fresh) inputLedger
+    rwa [ready.lower] at out
+  have argsId := child_args ready args
+  have lowKids (side : Bool) : argId s side < lo := by
+    rw [argsId]
+    cases side <;> first | exact lower.1 | exact lower.2
+  have key' : Pairs.key (input s lo es.length) = key :=
+    (congrArg Pairs.key (ready_input ready args mem)).symm.trans ready.exactKey
+  have content : Content v lo es := (old.keys _ _ _ _ _ _ rfl).2
+  have content' := fr.content ht hi content lowKids mem key'
+  have hist : Replay.seen (joined (es++[(key,x)]) h') = (es.map Prod.snd)++[x] := by
+    simp [joined,Replay.seen]
+  refine ⟨?_,(fr.row ht ht (by decide) (.inr (by decide))).trans old.first,
+    (fr.row ht ht (by decide) (.inr (by decide))).trans old.clean,?_,?_,?_⟩
+  · rw [hist,List.length_append,List.length_map,List.length_singleton,slotOf_tree,bump,if_pos rfl,hn]
+  · rw [hist]
+    have pub : Publication v w a.t (lo+(es.map Prod.snd).length) x := by
+      rw [List.length_map]
+      exact fr.publication
+    exact pfx.publish (by rwa [List.length_map]) ht pub
+  · intro i hi'
+    have held := ledger'.keep i (hist ▸ hi')
+    simpa only [hist,slotOf_base] using held
+  · intro m ll rr X Y q he
+    have eq := (St.join.inj he).1
+    exact ⟨rfl,eq ▸ content'⟩
+
+theorem Frame.memEq {v s w u : MachineState} {p : Word} {t lo i z next : ℕ} {x : Node}
+    (fr : Frame v s w p t lo i z next x) (hm : u.mem = w.mem) :
+    Frame v s u p t lo i z next x := by
+  have child (j : ℕ) (b : Bool) : Pairs.child u j b = Pairs.child w j b := by
+    simp only [Pairs.child,MachineState.getWord32,MachineState.getMem,hm]
+  have read (q : Word) : u.getWord32 q = w.getWord32 q := by
+    simp only [MachineState.getWord32,MachineState.getMem,hm]
+  have byte (q : Word) : u.getByte q = w.getByte q := by
+    simp only [MachineState.getByte,MachineState.getMem,hm]
+  exact ⟨⟨by simpa only [KeyRoot.stored,MachineState.getMem,hm] using fr.publication.node,
+      (congrFun hm _).trans fr.publication.count,
+      fun _ ha hb hn hspan => (congrFun hm _).trans (fr.publication.rest _ ha hb hn hspan)⟩,
+    ⟨fun b => (child _ b).trans (fr.redirect.now b),
+      fun j hj he b => (child j b).trans (fr.redirect.old j hj he b)⟩,
+    ⟨fun _ hk => (read _).trans (fr.pairs.heads _ hk),fun _ hk => (read _).trans (fr.pairs.links _ hk)⟩,
+    fun _ ha hb => (congrFun hm _).trans (fr.common _ ha hb),
+    fun _ hj he => (byte _).trans (fr.flags _ hj he),
+    fun j hj he b => (child j b).trans (fr.oldChild j hj he b)⟩
+
+theorem Frame.suffix {v s w : MachineState} {p : Word} {a : Init.Args}
+    {b n m z next : ℕ} {l r : Tr} {x : Node} {xs : List Leaf} {counts : ℕ → ℕ}
+    {todo : List SlotRow}
+    (st : Progress v counts 2 xs) (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a)
+    (hne : a.t ≠ 1) (hn : counts a.t = m) (room : m < n) (sub : todo ⊆ topSlots)
+    (other : ∀ q ∈ todo, q.tree ≠ a.t)
+    (fr : Frame v s w p a.t (Init.base (.join b n l r) a) (Init.base (.join b n l r) a+m) z next x) :
+    Suffix v w counts (bump counts a.t) 2 todo := by
+  let lo := Init.base (.join b n l r) a
+  have here := slot_of_subtree site hne
+  have ht : a.t < 1024 := slot_tree_bound here
+  have bound := join_bound site hne room
+  obtain ⟨_,alloc⟩ := join_allocation site hne (by omega) st.bounds
+  have safe (j : ℕ) (hj : Protected topSlots (fun q => counts q.tree) 2 j) : j ≠ lo+m := by
+    have h := alloc.protected_ne bound.1 hj
+    change j ≠ lo+counts a.t at h
+    rwa [hn] at h
+  have span (q : SlotRow) (hq : q ∈ todo) (i : ℕ) (hi : q.Contains (counts q.tree) i) :
+      i < lo ∨ lo+m < i := by
+    by_contra! h
+    have hother := root_owner (sub hq) ⟨hi.1,by have := hi.2;have := st.bounds q (sub hq);omega⟩
+    have this : RootOwner i = a.t := root_owner here
+      (show lo ≤ i ∧ i < lo+2*n from ⟨h.1,by omega⟩)
+    exact other q hq (hother.symm.trans this)
+  refine ⟨?_,?_,fun i hi hb => value_stored (fr.old_record ht hb (safe i hi)),?_,?_⟩
+  · intro q hq
+    rw [bump,if_neg (other q hq)]
+  · intro q hq k hk
+    exact fr.row ht (slot_tree_bound (sub hq)) hk (.inl (other q hq))
+  · intro q hq i hi side
+    have hs := span q hq i hi
+    exact fr.oldChild i (slot_id_bound (sub hq) (st.bounds _ (sub hq)) hi) (by omega) side
+  · intro q hq i hi
+    exact fr.flags i (slot_id_bound (sub hq) (st.bounds _ (sub hq)) hi) (span q hq i hi)
+
+theorem Frame.keeps {v s w : MachineState} {p : Word} {t lo i z next : ℕ} {x : Node}
+    (fr : Frame v s w p t lo i z next x) (hp : 7281064 ≤ p.toNat) :
+    KeepsAbove (p.toNat+160) v w := by
+  intro q hq
+  exact fr.common q (Or.inr (by omega)) (Or.inr hq)
+
+structure Result (v s w : MachineState) (p : Word) (a : Init.Args) (j : Join)
+    (z next : ℕ) (head : VT × VT) (x : Node) (h' : Half)
+    (counts : ℕ → ℕ) (xs : List Leaf) : Prop where
+  progress : Progress w (bump counts a.t) 2 xs
+  waiting : Waiting w (bump counts a.t) (slotOf j.tree a) (joined (j.es++[(nodes head,x)]) h')
+  frame : Frame v s w p a.t (Init.base j.tree a) (Init.base j.tree a+j.es.length) z next x
+  suffix : ∀ todo : List SlotRow, todo ⊆ topSlots → (∀ q ∈ todo, q.tree ≠ a.t) →
+    Suffix v w counts (bump counts a.t) 2 todo
+
+/-- The native miss updates the shared directories and records the head
+pair in chronological order, even if its node value is a duplicate. -/
+theorem step {v s w : MachineState} {p : Word} {a : Init.Args} {j : Join}
+    {fee : ℕ} {q : Pairs.Params} {is : List ℕ} {h h' : Half} {head : VT × VT}
+    {xs : List Leaf} {pair : Word} {x : Node} {counts : ℕ → ℕ}
+    (st : Progress v counts 2 xs) (site : SubtreeAt (treeShape 3) Init.root j.tree a)
+    (hne : a.t ≠ 1) (room : j.es.length < j.n) (hp : 7281064 ≤ p.toNat)
+    (spHigh : p.toNat+160 ≤ 16776888)
+    (old : Waiting v counts (slotOf j.tree a) (joined j.es h))
+    (ready : PairReady v a (Init.base j.tree a) j.es.length fee (j.es.map Prod.snd) pair (nodes head) q is)
+    (args : More.InsertArgs s a.t (firstId pair) (secondId pair)) (mem : s.mem = v.mem)
+    (lower : firstId pair < Init.base j.tree a ∧ secondId pair < Init.base j.tree a)
+    (live : ∀ i, i = firstId pair ∨ i = secondId pair → Used topSlots (fun q => counts q.tree) i)
+    (compat : agree j.b head.1.val head.2.val = true)
+    (miss : MissResult s p a q is w x) :
+    Result v s w p a j (Pairs.hash q a.t) (headId is) head x h' counts xs := by
+  have hn : counts a.t = j.es.length := by simpa [joined,Replay.seen,Join.tree] using old.length
+  have bound := join_bound site hne room
+  have ht : a.t < 1024 := slot_tree_bound (slot_of_subtree site hne)
+  have hi : q.hi < 160000 := ready.upper ▸ bound.2
+  have hl : q.lo ≤ q.hi := by rw [ready.lower,ready.upper];omega
+  have frame := miss_frame mem hp ht hi hl miss
+  rw [ready.lower,ready.upper] at frame
+  exact ⟨progress_publish st site hne hn room hp spHigh ready args mem lower live compat miss,
+    waiting_publish st site hne room hp old ready args mem lower miss,frame,
+    fun _ sub other => frame.suffix st site hne hn room sub other⟩
+
+theorem Result.other_waiting {v s w : MachineState} {p : Word} {a : Init.Args} {j : Join}
+    {z next : ℕ} {head : VT × VT} {x : Node} {h : Half} {counts : ℕ → ℕ} {xs : List Leaf}
+    {q : SlotRow} {st : St} (hr : Result v s w p a j z next head x h counts xs)
+    (before : Progress v counts 2 xs) (hq : q ∈ topSlots) (hne : q.tree ≠ a.t)
+    (old : Waiting v counts q st) : Waiting w (bump counts a.t) q st := by
+  have sub : [q] ⊆ topSlots := fun r hr => (List.mem_singleton.mp hr).symm ▸ hq
+  have other : ∀ r ∈ [q], r.tree ≠ a.t := fun r hr => (List.mem_singleton.mp hr).symm ▸ hne
+  exact old.move before.family (hr.suffix [q] sub other) hq List.mem_cons_self
+
+theorem Result.memEq {v s w u : MachineState} {p : Word} {a : Init.Args} {j : Join}
+    {z next : ℕ} {head : VT × VT} {x : Node} {h : Half} {counts : ℕ → ℕ} {xs : List Leaf}
+    (hr : Result v s w p a j z next head x h counts xs)
+    (site : SubtreeAt (treeShape 3) Init.root j.tree a) (hne : a.t ≠ 1)
+    (before : Progress v counts 2 xs) (hn : counts a.t = j.es.length) (room : j.es.length < j.n)
+    (hm : u.mem = w.mem) :
+    Result v s u p a j z next head x h counts xs := by
+  have mem : Stable w u 8609064 8609064 := fun q _ => congrFun hm q
+  have here := slot_of_subtree site hne
+  have sub : [slotOf j.tree a] ⊆ topSlots := fun q hq => (List.mem_singleton.mp hq).symm ▸ here
+  have transport := Suffix.stack (cursor:=2) mem le_rfl sub hr.progress.bounds
+  have frame := hr.frame.memEq hm
+  exact ⟨hr.progress.stack mem le_rfl (by decide),hr.waiting.move hr.progress.family transport here List.mem_cons_self,
+    frame,fun _ sub' other => frame.suffix before site hne hn room sub' other⟩
+
+private theorem full_room (tr : Tr) : 2*tr.cap ≤ Init.values tr := by
+  cases tr with
+  | tip => exact le_rfl
+  | join b n l r => change 2*n ≤ Init.values l+Init.values r+2*n;omega
+
+/-- Every delivered child ID belongs to its allocated prefix, below the
+parent record. The proof uses the same contiguous pick as the fill trace. -/
+theorem packed_children {a : Init.Args} {b n : ℕ} {l r : Tr} {es : List Entry} {h : Half}
+    {head : VT × VT} {tail : List (VT × VT)} {counts : ℕ → ℕ}
+    (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a)
+    (ht : 1 < a.t) (bounds : ∀ q ∈ topSlots, counts q.tree ≤ 2*q.cap)
+    (hl : h.xs.length ≤ counts (Init.left a b).t) (hr : h.ys.length ≤ counts (Init.right a b l).t)
+    (ord : Replay.Ordered b es h.xs h.ys h.q) (members : QueueMembers h) (hq : h.q = head::tail) :
+    let left := Init.base l (Init.left a b)
+    let right := Init.base r (Init.right a b l)
+    let pair := Insert.packFill (contiguousPick left right) (true,h)
+    (firstId pair < Init.base (.join b n l r) a ∧ secondId pair < Init.base (.join b n l r) a) ∧
+      (∀ i, i = firstId pair ∨ i = secondId pair → Used topSlots (fun q => counts q.tree) i) := by
+  let left := Init.base l (Init.left a b)
+  let right := Init.base r (Init.right a b l)
+  have stL : SubtreeAt (treeShape 3) Init.root l (Init.left a b) := nested site (.left (.here _ _))
+  have stR : SubtreeAt (treeShape 3) Init.root r (Init.right a b l) := nested site (.right (.here _ _))
+  have htL : (Init.left a b).t ≠ 1 := by change 2*a.t ≠ 1;omega
+  have htR : (Init.right a b l).t ≠ 1 := by change 2*a.t+1 ≠ 1;omega
+  have hL := slot_of_subtree stL htL
+  have hR := slot_of_subtree stR htR
+  have hleft : 2 ≤ left := by
+    change Init.root.tid ≤ Init.base l (Init.left a b)
+    rw [← slotOf_base]
+    exact (Budget.top_slots_range hL).1
+  have hright : 2 ≤ right := by
+    change Init.root.tid ≤ Init.base r (Init.right a b l)
+    rw [← slotOf_base]
+    exact (Budget.top_slots_range hR).1
+  have hpriorL : left+2*l.cap ≤ Init.base (.join b n l r) a := by
+    change Init.base l (Init.left a b)+2*l.cap ≤ Init.base (.join b n l r) a
+    rw [Init.base,if_neg htL,Init.base,if_neg ht.ne']
+    simp only [Init.before,Init.left,Init.values,show (Tr.join b n l r).cap = n from rfl]
+    have := full_room l
+    omega
+  have hpriorR : right+2*r.cap ≤ Init.base (.join b n l r) a := by
+    change Init.base r (Init.right a b l)+2*r.cap ≤ Init.base (.join b n l r) a
+    rw [Init.base,if_neg htR,Init.base,if_neg ht.ne']
+    simp only [Init.before,Init.right,Init.values,show (Tr.join b n l r).cap = n from rfl]
+    have := full_room r
+    omega
+  have hm := members head (by rw [hq];simp)
+  rcases head with ⟨x,y⟩
+  obtain ⟨i,hi,he⟩ := List.mem_iff_getElem.mp hm.1
+  obtain ⟨j,hj,hf⟩ := List.mem_iff_getElem.mp hm.2
+  change h.xs[i] = x at he
+  change h.ys[j] = y at hf
+  subst x y
+  have leftSpan : (slotOf l (Init.left a b)).Contains (counts (Init.left a b).t) (left+i) := by
+    simp only [SlotRow.Contains,slotOf_base]
+    change left ≤ left+i ∧ left+i < left+counts (Init.left a b).t
+    omega
+  have rightSpan : (slotOf r (Init.right a b l)).Contains (counts (Init.right a b l).t) (right+j) := by
+    simp only [SlotRow.Contains,slotOf_base]
+    change right ≤ right+j ∧ right+j < right+counts (Init.right a b l).t
+    omega
+  have leftCap : counts (Init.left a b).t ≤ 2*l.cap := by simpa only [slotOf_tree,slotOf_cap] using bounds _ hL
+  have rightCap : counts (Init.right a b l).t ≤ 2*r.cap := by simpa only [slotOf_tree,slotOf_cap] using bounds _ hR
+  have hli := slot_id_bound hL (by simpa only [slotOf_cap] using leftCap) leftSpan
+  have hrj := slot_id_bound hR (by simpa only [slotOf_cap] using rightCap) rightSpan
+  have hpair := Fill.pair_ids hli hrj
+  have packed : Insert.packFill (contiguousPick left right) (true,h) = Fill.pair (left+i) (right+j) := by
+    rw [Insert.packFill,hq]
+    change Insert.packedHead (contiguousPick left right) h (h.xs[i],h.ys[j]) = _
+    unfold Insert.packedHead
+    rw [contiguous_pick_ids ord.left ord.right hi hj,hpair.1,if_neg (by omega)]
+  dsimp only
+  rw [packed,hpair.1,hpair.2]
+  refine ⟨⟨by omega,by omega⟩,?_⟩
+  rintro k (rfl | rfl)
+  · exact ⟨_,hL,by simpa only [slotOf_tree] using leftSpan⟩
+  · exact ⟨_,hR,by simpa only [slotOf_tree] using rightSpan⟩
+
+theorem head_agree {b : ℕ} {es : List Entry} {h : Half} {head : VT × VT}
+    {tail : List (VT × VT)} (ord : Replay.Ordered b es h.xs h.ys h.q) (hq : h.q = head::tail) :
+    agree b head.1.val head.2.val = true := by
+  have member : nodes head ∈ ShrincsGolfCandidate.Match.disc (agree b) (Replay.values h.xs)
+      (Replay.values h.ys) (h.xs.length+h.ys.length) := by
+    rw [← ord.log,hq]
+    exact List.mem_append_right _ (List.mem_map.mpr ⟨head,List.mem_cons_self,rfl⟩)
+  have ok (n : ℕ) {k : Node × Node} (hk : k ∈ ShrincsGolfCandidate.Match.disc (agree b)
+      (Replay.values h.xs) (Replay.values h.ys) n) : agree b k.1 k.2 = true := by
+    induction n with
+    | zero => cases hk
+    | succ n ih =>
+      rw [ShrincsGolfCandidate.Match.disc] at hk
+      rcases List.mem_append.mp hk with old | new
+      · exact ih old
+      · unfold ShrincsGolfCandidate.Match.newp at new
+        split at new
+        · obtain ⟨x,_,hx⟩ := List.mem_flatMap.mp new
+          obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hx
+          exact (List.mem_filter.mp hy).2
+        · obtain ⟨y,_,hy⟩ := List.mem_flatMap.mp new
+          obtain ⟨x,hx,rfl⟩ := List.mem_map.mp hy
+          exact (List.mem_filter.mp hx).2
+  exact ok _ member
+
+/-- Logical and physical facts that the successful fill leaves for the
+join insertion. The child counts may have grown during the fill. -/
+structure Selected (v : MachineState) (a : Init.Args) (j : Join) (h : Half)
+    (counts : ℕ → ℕ) (xs : List Leaf) : Prop where
+  progress : Progress v counts 2 xs
+  waiting : Waiting v counts (slotOf j.tree a) (joined j.es h)
+  order : Replay.Ordered j.b j.es h.xs h.ys h.q
+  members : QueueMembers h
+  left : h.xs.length ≤ counts (Init.left a j.b).t
+  right : h.ys.length ≤ counts (Init.right a j.b j.tl).t
+
+def joinPick (a : Init.Args) (j : Join) : Queue.Pick :=
+  contiguousPick (Init.base j.tl (Init.left a j.b)) (Init.base j.tr (Init.right a j.b j.tl))
+
+theorem of_continuation {w u : MachineState} {p : Word} {a : Init.Args} {j : Join}
+    {R : ℕ} {F : FillEffect} {b : Option (Bool × Half)} {x : Node} {xs : List Leaf}
+    (site : SubtreeAt (treeShape 3) Init.root j.tree a) (ht : 1 < a.t) (room : j.es.length < j.n)
+    (hp : 7281064 ≤ p.toNat) (spHigh : p.toNat+160 ≤ 16776888)
+    (trace : JoinContinuation p a j (Init.base j.tree a) (joinPick a j) F b w x R)
+    (hm : u.mem = w.mem)
+    (fill : ∀ v h d, F v (true,h) d → ∃ counts, Selected v a j h counts xs) :
+    ∃ v s h d head tail fee q is counts,
+      b = some (true,h) ∧ h.q = head::tail ∧ F v (true,h) d ∧
+      R = d-(fee+332) ∧
+      Result v s u p a j (Pairs.hash q a.t) (headId is) head x {h with q := tail} counts xs ∧
+      Waiting u (bump counts a.t) (slotOf j.tree a) (joinOut j (.inserted b x)).2 := by
+  obtain ⟨v,s,h,d,head,tail,fee,q,is,hb,hq,hF,ready,args,mem,miss,_,hr⟩ := trace
+  obtain ⟨counts,sel⟩ := fill v h d hF
+  have refs := packed_children site ht sel.progress.bounds sel.left sel.right sel.order sel.members hq
+  have compat := head_agree sel.order hq
+  have hn : counts a.t = j.es.length := by simpa [joined,Replay.seen,Join.tree] using sel.waiting.length
+  have step := step (h':={h with q := tail}) (head:=head) sel.progress site ht.ne' room hp spHigh
+    sel.waiting ready args mem refs.1 refs.2 compat miss
+  have final := step.memEq site ht.ne' sel.progress hn room hm
+  refine ⟨v,s,h,d,head,tail,fee,q,is,counts,hb,hq,hF,hr,final,?_⟩
+  rw [hb,joinOut,hq]
+  exact final.waiting
+
+end LazyJoin
+end BatchPlan
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace BatchPlan
+open Init (word rowAddr row_valid row_offset row_nat)
+open S2769 (VT pairs agree)
+open Replay (Entry)
+open BatchRoot
+set_option maxHeartbeats 1200000
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue.World (RecursiveState returnedId)
+open Queue (BucketAccess)
+
+def Access (s : MachineState) (tr : Tr) (a : Init.Args) (c : ℕ → ℕ) :=
+  ∀ t h, a.t = Queue.selected t h → ∀ {u sp f}, Change (scope tr a) sp s u c f →
+    ∀ id, BucketAccess u t id h
+
+structure Start (xs : List Leaf) (tr : Tr) (a : Init.Args) (c : ℕ → ℕ)
+    (st : St) (s : MachineState) (d : ℕ) : Prop where
+  global : Global s c xs
+  site : SubtreeAt (treeShape 3) Init.root tr a
+  branch : 1 < a.t
+  access : Access s tr a c
+  well : Replay.Well tr true st
+  loaded : ∃ cost, Loaded s c tr a st cost ∧ reserve c+cost ≤ d
+  space : 7313504+288*a.k ≤ (s.getReg .x2).toNat
+
+structure End (xs : List Leaf) (tr : Tr) (a : Init.Args) (c f : ℕ → ℕ)
+    (st : St) (s : MachineState) (z : Option VT × St) (u : MachineState) (r : ℕ) : Prop where
+  global : Global u f xs
+  changed : Change (scope tr a) (s.getReg .x2).toNat s u c f
+  loaded : ∃ cost, Loaded u f tr a z.2 cost ∧ reserve f ≤ r ∧ (z.1.isSome → reserve f+cost ≤ r)
+  reg : u.getReg .x10 = word (returnedId z (Init.base tr a+(Replay.seen st).length))
+
+def model (xs : List Leaf) : RecursiveState :=
+  ⟨ℕ → ℕ,Start xs,End xs⟩
+
+theorem Start.tip {xs : List Leaf} {a : Init.Args} {c : ℕ → ℕ}
+    {vs : List Node} {s : MachineState} {d : ℕ}
+    (start : Start xs (.tip 12) a c (.tip vs) s d) :
+    Waiting s c (tipSlot a) (.tip vs) ∧ reserve c + attempts 12 vs.length ≤ d := by
+  obtain ⟨price,data,funds⟩ := start.loaded
+  rw [Loaded] at data
+  rw [data.2] at funds
+  exact ⟨data.1,funds⟩
+
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+def feeAt (tr : Tr) (a : Init.Args) (c : ℕ → ℕ) :=
+  localSeenFee (treeShape 3) Init.root c (Init.base tr a) (c a.t)
+
+theorem Global.fee {s : MachineState} {xs : List Leaf} {tr : Tr} {a : Init.Args} {c : ℕ → ℕ}
+    (g : Global s c xs) (site : SubtreeAt (treeShape 3) Init.root tr a)
+    (ne : 1 < a.t) (lt : c a.t < tr.cap) : feeAt tr a c + reserve (bump c a.t) ≤ reserve c := by
+  have bound : c (slotOf tr a).tree < (slotOf tr a).cap := by simpa using lt
+  simpa [feeAt] using reserve_publish g.cap (slot_of_subtree site ne.ne') bound
+
+open Queue.World (TipMemory ChildStack insertStack)
+open Queue.Plan (tip_transition)
+open LazyTip (countsAfter)
+section
+variable {s u : MachineState} {a : Init.Args} {c : ℕ → ℕ} {xs : List Leaf}
+  {d : ℕ} {vs : List Node} {p : Word} (st : Start xs (.tip 12) a c (.tip vs) s d)
+include st
+
+theorem Start.tip_memory : TipMemory s a xs vs (Init.base (.tip 12) a) (feeAt (.tip 12) a c) := by
+  have data := st.tip.1
+  have len : c a.t = vs.length := data.length
+  have lim := BatchTip.tip_range st.site
+  have cap : vs.length ≤ 12 := st.well
+  have w := st.global.progress
+  have seen := (family_tables w.family w.bounds).seen
+  have hdr := BatchTip.rows_of_subtree st.site w.forest
+  rw [len] at hdr
+  refine TipMemory.of_rows (BatchTip.layout_of_subtree st.site Init.top_layout)
+    (BatchTip.horizontal_of_subtree st.site Init.top_layout Insert.horizontal_root) hdr
+    w.environment seen data.values ?_ (by omega) ?_
+  · intro i lo hi
+    rw [← used_eq_root c w.bounds]
+    have slot := tip_slot_member st.site
+    exact ⟨⟨_,slot,lo,by change i < Init.base (.tip 12) a+c a.t;omega⟩,
+      root_owner slot ⟨lo,by change i < Init.base (.tip 12) a+2*12;omega⟩⟩
+  rw [feeAt,len]
+  exact seen.duplicates_for_ranges (by omega)
+
+theorem Start.tip_fee (lt : vs.length < 12) :
+    feeAt (.tip 12) a c + 323 ≤ d ∧
+    reserve (bump c a.t) + attempts 12 (vs.length+1) ≤ d-(feeAt (.tip 12) a c+323) := by
+  have len : c a.t = vs.length := st.tip.1.length
+  exact tip_budget lt st.tip.2 (st.global.fee st.site st.branch (by rw [len];exact lt))
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue.World (TipMemory ChildStack insertStack)
+open Queue.Plan (tip_transition)
+open LazyTip (countsAfter)
+section
+variable {s u : MachineState} {a : Init.Args} {c : ℕ → ℕ} {xs : List Leaf}
+  {d : ℕ} {vs : List Node} {p : Word} (st : Start xs (.tip 12) a c (.tip vs) s d)
+include st
+
+theorem Start.tip_end {r : ℕ} {z : Option VT × St}
+    (hp : ChildStack p) (sp : s.getReg .x2 = p)
+    (eff : Insert.TipEffect s (insertStack p) a vs (Init.base (.tip 12) a) (feeAt (.tip 12) a c) d u z r) :
+    End xs (.tip 12) a c (countsAfter c a.t vs.length) (.tip vs) s z u r := by
+  have ok := (Init.layout_tip.mp (BatchTip.layout_of_subtree st.site Init.top_layout)).1
+  have k := (Init.ok_iff.mp ok).2.2.1
+  have need := st.space
+  rw [sp] at need
+  have le : p.toNat ≤ 16776888 := by
+    rw [← hp.outside,cell_nat hp.more le_rfl,cell_nat hp.insert le_rfl]
+    have := hp.high;omega
+  have space : 7313504 ≤ (insertStack p).toNat := by
+    have h := hp.outside
+    have h' := congrArg BitVec.toNat h
+    rw [cell_nat hp.more le_rfl,cell_nat hp.insert le_rfl] at h'
+    omega
+  have len : c a.t = vs.length := st.tip.1.length
+  have lim := BatchTip.tip_range st.site
+  have cap : vs.length ≤ 12 := st.well
+  have result := LazyTip.step st.global.progress st.site st.tip.1 hp space le eff
+  have delta := tip_change result st.global st.site len
+  have trans := tip_transition hp (Init.Args.tree ok) (by omega) eff
+  have newCap : StillLazy (countsAfter c a.t vs.length) topSlots := by
+    unfold countsAfter
+    split
+    · exact st.global.cap.bump (tip_slot_member st.site)
+        (by change c a.t < 12;omega)
+    exact st.global.cap
+  refine ⟨⟨result.progress,newCap⟩,by rw [sp];exact delta,?_,eff.1.val⟩
+  unfold Queue.Plan.TipTransition at trans
+  by_cases lt : vs.length < 12
+  · rw [if_pos lt] at trans
+    obtain ⟨x,_,rfl,rfl⟩ := trans
+    have fee := (st.tip_fee lt).2
+    have arr : (vs++[x]).length = vs.length+1 := by simp
+    refine ⟨attempts 12 (vs++[x]).length,⟨result.waiting,rfl⟩,?_,?_⟩
+    · exact (Nat.le_add_right _ _).trans (show reserve (countsAfter c a.t vs.length) +
+        attempts 12 (vs.length+1) ≤ _ from by rw [countsAfter,if_pos lt];exact fee)
+    intro _
+    rw [countsAfter,if_pos lt,arr];exact fee
+  rw [if_neg lt] at trans
+  obtain ⟨_,rfl,rfl⟩ := trans
+  exact ⟨attempts 12 vs.length,⟨result.waiting,rfl⟩,
+    by rw [countsAfter,if_neg lt];exact (LazyCharge.room cap st.tip.2).2,by simp⟩
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue.Plan (LocalNext)
+
+theorem tip_next (xs : List Leaf) (a : Init.Args) : LocalNext (model xs) xs (.tip 12) a := by
+  intro e s p t d h arg c start call selected hp small
+  change ℕ → ℕ at c
+  change Start xs (.tip 12) a c arg s d at start
+  cases arg with
+  | join => have := start.well;simp [Replay.Well] at this
+  | tip vs =>
+    have pos := (BatchTip.tip_range start.site).1
+    have cap : vs.length ≤ 12 := start.well
+    have room := (LazyCharge.room cap start.tip.2).1
+    refine (Queue.World.tip_child (xs:=xs)
+      (P:=fun u z r => End xs (.tip 12) a c (LazyTip.countsAfter c a.t vs.length) (.tip vs) s z u r)
+      start.tip_memory call selected hp small pos (by omega)
+      (fun lt => (start.tip_fee lt).1) ?_).spend le_rfl ?_
+    · intro u z r eff
+      have finish := start.tip_end hp call.frame.control.sp eff
+      exact ⟨finish,fun _ => start.access t h selected finish.changed _⟩
+    rintro u z r ⟨finish,delivered⟩
+    exact ⟨r,⟨LazyTip.countsAfter c a.t vs.length,finish,delivered⟩,le_rfl⟩
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (BucketAccess selected opposite BucketTable)
+section
+variable {b n d : ℕ} {a : Init.Args} {l r : Tr} {xs : List Leaf}
+  {s u e : MachineState} {p : Word} {c f : ℕ → ℕ}
+  {es : List Entry} {h : Half} {live : Bool} {x : Region} {sp : ℕ}
+
+def lanes (a : Init.Args) (b : ℕ) (l r : Tr) (x : Region) :=
+  x = scope l (Init.left a b) ∨ x = scope r (Init.right a b l)
+
+theorem lanes.sub (n : ℕ) (hx : lanes a b l r x) : Part x (scope (.join b n l r) a) := by
+  rcases hx with rfl|rfl
+  · exact left_part a b n l r
+  exact right_part a b n l r
+
+theorem lanes.other (ht : 1 ≤ a.t) (hx : lanes a b l r x) : ¬ x.row a.t := by
+  intro h
+  rcases hx with rfl|rfl
+  · have hn : 2*a.t ≤ a.t := Init.Below.le h
+    omega
+  · have hn : 2*a.t+1 ≤ a.t := Init.Below.le h
+    omega
+
+theorem lanes.limits (ht : 1 ≤ a.t) (hx : lanes a b l r x)
+    (hl : h.xs.length ≤ l.cap) (_hr : h.ys.length ≤ r.cap) :
+    let g := loopGeometry a b l r
+    (∀ i, Queue.Plan.inChild g.leftRecords g.rightRecords h i → ¬ x.link i) ∧
+    (∀ j, g.leftStart ≤ j → j < g.leftStart+2^g.leftBits → ¬ x.key j) ∧
+    (∀ j, g.rightStart ≤ j → j < g.rightStart+2^g.rightBits → ¬ x.key j) := by
+  have ln : (Init.left a b).t ≠ 1 := by change 2*a.t ≠ 1;omega
+  have rn : (Init.right a b l).t ≠ 1 := by change 2*a.t+1 ≠ 1;omega
+  have fitL := cap_fit l
+  have fitR := cap_fit r
+  rcases hx with rfl|rfl
+  all_goals
+    simp only [loopGeometry,Queue.Plan.inChild,Init.base,if_neg ln,if_neg rn,scope,Init.before,Init.nextBucket]
+    simp only [Init.right,Init.left,Init.fan]
+    refine ⟨?_,?_,?_⟩ <;> intros <;> omega
+
+theorem Loaded.prefix {tr : Tr} {st : St} {Y : List VT}
+    (old : Loaded s c tr a st d) (site : SubtreeAt (treeShape 3) Init.root tr a)
+    (ne : 1 < a.t) (read : Replay.Read live Y st)
+    (i : ℕ) (lo : Init.base tr a ≤ i) (hi : i < Init.base tr a+Y.length) :
+    Protected topSlots (fun q => c q.tree) 2 i := by
+  have upper := read.incl.length_le
+  simp only [Replay.values,List.length_map] at upper
+  refine .inr ⟨_,slot_of_subtree site ne.ne',?_⟩
+  unfold SlotRow.Contains
+  rw [slotOf_base]
+  dsimp only
+  rw [old.wait.length]
+  omega
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (BucketAccess selected opposite BucketTable)
+section
+variable {b n d : ℕ} {a : Init.Args} {l r : Tr} {xs : List Leaf}
+  {s u e : MachineState} {p : Word} {c f : ℕ → ℕ}
+  {es : List Entry} {h : Half} {live : Bool} {x : Region} {sp : ℕ}
+
+theorem Active.keep_tables (A : Active xs e p a b n l r es c true h s d)
+    (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a)
+    (hc : Replay.Cursor b l r es true h) (hx : lanes a b l r x)
+    (fr : Change x sp s u c f) : LocalBuckets u a.t (loopGeometry a b l r) h := by
+  have ht := (Init.ok_iff.mp (Init.layout_join.mp (BatchTip.layout_of_subtree site Init.top_layout)).1).1
+  have hi := small_join site
+  obtain ⟨links,lk,rk⟩ := hx.limits ht A.leftBound A.rightBound
+  obtain ⟨_,_,L,R,_⟩ := A.children
+  refine ⟨fr.table (by omega) A.tables.left (fun i lo lt => links i (.inl ⟨lo,lt⟩))
+      (fun i lo lt => .inr (L.prefix (nested site (.left (.here _ _)))
+        (by change 1 < 2*a.t;omega) hc.x i lo lt)) lk,
+    fr.table (by omega) A.tables.right (fun i lo lt => links i (.inr ⟨lo,lt⟩))
+      (fun i lo lt => .inr (R.prefix (nested site (.right (.here _ _)))
+        (by change 1 < 2*a.t+1;omega) hc.y i lo lt)) rk⟩
+
+theorem Active.access (A : Active xs e p a b n l r es c true h s d)
+    (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a)
+    (hc : Replay.Cursor b l r es true h) :
+    Access s l (Init.left a b) c ∧ Access s r (Init.right a b l) c := by
+  have sep := (Queue.Plan.Storage.geometry_separation (BatchTip.layout_of_subtree site Init.top_layout)).1
+  constructor
+  · intro t k eq u sp f fr id
+    have tabs := A.keep_tables site hc (.inl rfl) fr
+    change 2*a.t = Queue.selected t k at eq
+    unfold Queue.selected at eq
+    split at eq
+    · rename_i he
+      have e' : Queue.opposite t k = 2*a.t+1 := by simp only [Queue.opposite,if_pos he];omega
+      have e'' : Queue.selected t k = 2*a.t := by simp only [Queue.selected,if_pos he];omega
+      exact BucketTable.access (h:=k) (id:=id) (e''.symm ▸ tabs.left) (e'.symm ▸ tabs.right) (.inl sep)
+    · omega
+  · intro t k eq u sp f fr id
+    have tabs := A.keep_tables site hc (.inr rfl) fr
+    change 2*a.t+1 = Queue.selected t k at eq
+    unfold Queue.selected at eq
+    split at eq
+    · omega
+    · rename_i he
+      have e' : Queue.opposite t k = 2*a.t := by simp only [Queue.opposite,if_neg he];omega
+      have e'' : Queue.selected t k = 2*a.t+1 := by simp only [Queue.selected,if_neg he];omega
+      exact BucketTable.access (h:=k) (id:=id) (e''.symm ▸ tabs.right) (e'.symm ▸ tabs.left) (.inr sep)
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (BucketAccess selected opposite BucketTable)
+section
+variable {b n d : ℕ} {a : Init.Args} {l r : Tr} {xs : List Leaf}
+  {s u e : MachineState} {p : Word} {c f : ℕ → ℕ}
+  {es : List Entry} {h : Half} {live : Bool} {x : Region} {sp : ℕ}
+
+structure Allocation (s : MachineState) (a : Init.Args) (b n : ℕ) (l r : Tr)
+    (es : List Entry) (c : ℕ → ℕ) (h : Half) (child rest : ℕ) : Prop where
+  split : ∃ L R, Loaded s c l (Init.left a b) h.l L ∧ Loaded s c r (Init.right a b l) h.r R ∧
+    child = childCost c h.xs.length h.ys.length L R ∧
+    leftOver (held a n es.length) l.cap r.cap h.xs.length h.ys.length L R ≤ rest
+
+theorem Active.allocate (A : Active xs e p a b n l r es c true h s d)
+    (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a)
+    (hc : Replay.Cursor b l r es true h) (call : Queue.Called e s p a.t h)
+    (space : 7313504+288*(a.k-1) ≤ p.toNat) :
+    ∃ child rest, child+57+rest = d ∧ 32 ≤ rest ∧ Allocation s a b n l r es c h child rest ∧
+      Queue.Plan.ChildPre (model xs) l r a b c h s child := by
+  have ht := (Init.ok_iff.mp (Init.layout_join.mp (BatchTip.layout_of_subtree site Init.top_layout)).1).1
+  obtain ⟨L,R,left,right,paid⟩ := A.children
+  obtain ⟨rest,eq,low,budget⟩ := split_budget (c:=c) (k:=held a n es.length) (L:=L) (R:=R) (d:=d)
+    A.leftBound A.rightBound paid
+  refine ⟨_,rest,eq,low,⟨L,R,left,right,rfl,budget⟩,?_⟩
+  rw [← call.frame.control.sp] at space
+  unfold Queue.Plan.ChildPre childCost
+  split
+  · exact ⟨A.global,nested site (.left (.here _ _)),by change 1 < 2*a.t;omega,
+      (A.access site hc).1,hc.left,⟨L,left,le_rfl⟩,space⟩
+  exact ⟨A.global,nested site (.right (.here _ _)),by change 1 < 2*a.t+1;omega,
+    (A.access site hc).2,hc.right,⟨R,right,le_rfl⟩,space⟩
+
+end
+end LazyRun
+
+end BatchPlan
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
