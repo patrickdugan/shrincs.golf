@@ -682,21 +682,21 @@ def model {α β : Type} (s : MachineState) (t : ℕ) (fill : OracleComp HashSpe
 /-- The wrapper's epilogue preserves the memory supplied by the last callee. -/
 def Post {α β : Type} (s : MachineState) (id : β → ℕ) (dup : β → Bool)
     (F : MachineState → α → ℕ → Prop) (I : Option α → MachineState → β → ℕ → Prop)
-    (u : MachineState) (o : Outcome α β) (r : ℕ) : Prop :=
+    (onEmpty : ℕ) (u : MachineState) (o : Outcome α β) (r : ℕ) : Prop :=
   Returned s u (word (o.id id dup)) ∧
     match o with
-    | .exhausted => u.mem = s.mem
+    | .exhausted => u.mem = s.mem ∧ r = onEmpty
     | .stalled a => ∃ v, F v a (8+r) ∧ u.mem = v.mem
     | .inserted a b => ∃ v, I a v b r ∧ u.mem = v.mem
 
-private theorem finish_insert {α β : Type} {s entry : MachineState} {p : Word}
+private theorem finish_insert {α β : Type} {s entry : MachineState} {p : Word} {onEmpty : ℕ}
     {I : Option α → MachineState → β → ℕ → Prop} {F : MachineState → α → ℕ → Prop}
     {id : β → ℕ} {dup : β → Bool} {a : Option α} {d : ℕ} {insert : OracleComp HashSpec β}
     (hr : room p 4) (hl : s.getReg .x1 = 0x2164) (hs : s.getReg .x2 = cell p 4)
     (hf : Frame s entry p)
     (h : Reserves keygenImage entry insert d
       (fun v b r => InsertReturn entry v p (id b) (dup b) ∧ I a v b r)) :
-    Reserves keygenImage entry (Outcome.inserted a <$> insert) (14+d) (Post s id dup F I) := by
+    Reserves keygenImage entry (Outcome.inserted a <$> insert) (14+d) (Post s id dup F I onEmpty) := by
   rw [Nat.add_comm 14 d]
   refine SimRun.then_steps_var (SimRun.map (Outcome.inserted a) h) ?_
   rintro v o c ⟨b,⟨r,⟨hv,hq⟩,hds,hdc⟩,rfl⟩ _
@@ -725,19 +725,19 @@ theorem run {α β : Type} {s : MachineState} {p : Word} {t d : ℕ}
     (hcap : ¬available s t → 11 ≤ d)
     (htip : available s t → s.getMem (rowAddr t 4) ≠ 0 → 38 ≤ d)
     (hpair : available s t → s.getMem (rowAddr t 4) = 0 → 19 ≤ d)
-    (hfill : ∀ u, FillEntry s u p t →
+    (hfill : available s t → s.getMem (rowAddr t 4) = 0 → ∀ u, FillEntry s u p t →
       Reserves keygenImage u fill (d-19) (fun v a r =>
         FillReturn u v p (pair a) ∧ F v a r ∧ (if firstId (pair a) = 0 then 8 else 24) ≤ r))
-    (hins_tip : ∀ u, InsertArgs u t 0 0 → Frame s u p →
+    (hins_tip : available s t → s.getMem (rowAddr t 4) ≠ 0 → ∀ u, InsertArgs u t 0 0 → Frame s u p →
       Search.Stable s u (p.toNat+8) (p.toNat+32) →
       Reserves keygenImage u (insert none 0 0) (d-38) (fun v b r =>
         InsertReturn u v p (id b) (dup b) ∧ I none v b r))
-    (hins_pair : ∀ v u a r, F v a r → 24 ≤ r → firstId (pair a) ≠ 0 →
+    (hins_pair : available s t → s.getMem (rowAddr t 4) = 0 → ∀ v u a r, F v a r → 24 ≤ r → firstId (pair a) ≠ 0 →
       InsertArgs u t (firstId (pair a)) (secondId (pair a)) →
       Frame s u p → u.mem = v.mem →
       Reserves keygenImage u (insert (some a) (firstId (pair a)) (secondId (pair a))) (r-24)
         (fun w b k => InsertReturn u w p (id b) (dup b) ∧ I (some a) w b k)) :
-    Reserves keygenImage s (model s t fill insert pair) d (Post s id dup F I) := by
+    Reserves keygenImage s (model s t fill insert pair) d (Post s id dup F I (d-11)) := by
   unfold model
   by_cases hav : available s t
   · rw [if_pos hav]
@@ -750,13 +750,13 @@ theorem run {α β : Type} {s : MachineState} {p : Word} {t d : ℕ}
           Reserves keygenImage u
             (if firstId (pair a) = 0 then pure (.stalled a) else
               Outcome.inserted (some a) <$> insert (some a) (firstId (pair a)) (secondId (pair a)))
-            r (Post s id dup F I) := by
+            r (Post s id dup F I (d-11)) := by
         rintro u a r ⟨hret,hF,hfee⟩
         have hframe := (Frame.of_fill hentry).move hret.regs hret.saved
         by_cases hf : firstId (pair a) = 0
         · rw [if_pos hf] at hfee ⊢
           obtain ⟨w,hw,hout,hm⟩ := fill_failure_steps hret.pc hret.pair hf hl hs hr hframe
-          have hpr : Post s id dup F I w (.stalled a) (r-8) :=
+          have hpr : Post s id dup F I (d-11) w (.stalled a) (r-8) :=
             ⟨hout,u,(by simpa only [show 8+(r-8) = r by omega] using hF),hm⟩
           have hres := Reserves.prefix_steps hw (Reserves.pure_result _ hpr) le_rfl le_rfl
           rwa [show 8+(r-8) = r by omega] at hres
@@ -765,10 +765,10 @@ theorem run {α β : Type} {s : MachineState} {p : Word} {t d : ℕ}
           obtain ⟨w,hw,hargs,hg,hm⟩ := fill_success_steps hret.pc hret.pair htree hret.left hret.right hf
           have hframeW := hframe.move (hg.mono (by intro reg g;cases reg <;> first | decide | simp at g))
             (fun _ _ => by simp only [MachineState.getMem,hm])
-          have hi := hins_pair u w a r hF hfee hf hargs hframeW hm
-          have hres := Reserves.prefix_steps hw (finish_insert (F:=F) hr hl hs hframeW hi) le_rfl le_rfl
+          have hi := hins_pair hav htip0 u w a r hF hfee hf hargs hframeW hm
+          have hres := Reserves.prefix_steps hw (finish_insert (onEmpty:=d-11) (F:=F) hr hl hs hframeW hi) le_rfl le_rfl
           rwa [show 10+(14+(r-24)) = r by omega] at hres
-      have hres := Reserves.prefix_steps (hv.trans he) ((hfill entry hentry).bind hcont) le_rfl le_rfl
+      have hres := Reserves.prefix_steps (hv.trans he) ((hfill hav htip0 entry hentry).bind hcont) le_rfl le_rfl
       have hd := hpair hav htip0
       rwa [show 19+(d-19) = d by omega] at hres
     · rw [if_neg htip0]
@@ -779,15 +779,15 @@ theorem run {α β : Type} {s : MachineState} {p : Word} {t d : ℕ}
         intro q hq
         rw [MachineState.getMem,hm]
         exact hready.mem q hq
-      have hi := hins_tip entry hargs hframe hmem
-      have hres := Reserves.prefix_steps (hv.trans he) (finish_insert (F:=F) hr hl hs hframe hi) le_rfl le_rfl
+      have hi := hins_tip hav htip0 entry hargs hframe hmem
+      have hres := Reserves.prefix_steps (hv.trans he) (finish_insert (onEmpty:=d-11) (F:=F) hr hl hs hframe hi) le_rfl le_rfl
       have hd := htip hav htip0
       rwa [show 24+(14+(d-38)) = d by omega] at hres
   · rw [if_neg hav]
     obtain ⟨u,hu,hpc,hval,hg,hm⟩ := exhausted_steps hp ha ht hl hav
     have hret : Returned s u 0 :=
       ⟨hpc,hval,hg .x1 (by decide),hg.mono (by intro reg g;cases reg <;> first | decide | simp at g)⟩
-    have hpr : Post s id dup F I u .exhausted (d-11) := ⟨hret,hm⟩
+    have hpr : Post s id dup F I (d-11) u .exhausted (d-11) := ⟨hret,hm,rfl⟩
     have hres := Reserves.prefix_steps hu (Reserves.pure_result _ hpr) le_rfl le_rfl
     have hd := hcap hav
     rwa [show 11+(d-11) = d by omega] at hres

@@ -1205,3 +1205,199 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! The terminal branch of lazy traversal. -/
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+open S2769 (VT St nextM)
+
+/-- The stack base p belongs to insert. The four words immediately above it
+are the caller's local frame. -/
+structure TipCall (s : MachineState) (p : Word) (a : Init.Args)
+    (xs : List Leaf) (vs : List Node) (lo fee : ℕ) : Prop where
+  pc : s.pc = 0x289c
+  arg : s.getReg .x10 = word a.t
+  link : s.getReg .x1 = 0x2164
+  sp : s.getReg .x2 = cell (cell p 20) 4
+  roomInsert : room p 20
+  roomCaller : room (cell p 20) 4
+  lower : 7281064 ≤ p.toNat
+  upper : p.toNat + 192 ≤ 16776888
+  ok : a.ok = true
+  pos : Horizontal a
+  tip : Init.tip a = true
+  cap : s.getMem (rowAddr a.t 0) = word 12
+  height : s.getMem (rowAddr a.t 2) = word a.k
+  index : s.getMem (rowAddr a.t 3) = word a.i
+  kind : s.getMem (rowAddr a.t 4) = 1
+  base : s.getMem (rowAddr a.t 5) = word lo
+  size : s.getMem (rowAddr a.t 7) = word vs.length
+  level : s.getByte 82048 = 1
+  leaves : LeavesAt s xs
+  deep : s.getMem 16776888 = 312
+  limit : lo + vs.length < 160000
+  hist : History s a.t lo (lo+vs.length) vs
+  buckets : Buckets s a.t lo (lo+vs.length) fee
+
+theorem TipCall.available {s : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {vs : List Node} {lo fee : ℕ}
+    (h : TipCall s p a xs vs lo fee) : More.available s a.t ↔ vs.length < 12 := by
+  have := h.limit
+  rw [More.available,h.cap,h.size,word_nat (by omega),word_nat (by decide)]
+
+def TipContinuation (s : MachineState) (p : Word) (a : Init.Args) (lo n fee d : ℕ)
+    (w : MachineState) (x : Node) (r : ℕ) :=
+  ∃ u, Search.Stable s u (p.toNat+168) (p.toNat+192) ∧
+    TipResult u p a lo n w x ∧ r = d-(fee+323)
+
+theorem tip_callee {s u : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {vs : List Node} {lo fee d : ℕ}
+    (h : TipCall s p a xs vs lo fee) (hd : fee+323 ≤ d)
+    (args : More.InsertArgs u a.t 0 0) (fr : More.Frame s u (cell p 20))
+    (mem : Search.Stable s u ((cell p 20).toNat+8) ((cell p 20).toNat+32)) :
+    Reserves keygenImage u (tipOracle xs a vs.length) (d-38) (fun w x r =>
+      More.InsertReturn u w (cell p 20) (lo+vs.length) (vs.contains x) ∧
+      TipContinuation s p a lo vs.length fee d w x r) := by
+  have hm : Search.Stable s u (p.toNat+168) (p.toNat+192) := by
+    rw [cell_nat h.roomInsert le_rfl] at mem
+    exact mem
+  have ha := h.lower
+  have hb := h.upper
+  have ht := Init.Args.tree h.ok
+  have hr (j : ℕ) (hj : j < 14) :
+      u.getMem (rowAddr a.t j) = s.getMem (rowAddr a.t j) :=
+    hm _ (Or.inl (by rw [Init.row_nat ht hj];omega))
+  have row : RowInfo u a.t lo vs.length true :=
+    ⟨args.tree,(hr 4 (by decide)).trans h.kind,(hr 5 (by decide)).trans h.base,
+      (hr 7 (by decide)).trans h.size,ht,h.limit⟩
+  have hc : Call u p a.t lo vs.length true :=
+    ⟨row,args.pc,fr.sp,h.roomInsert,by omega,Or.inr (Or.inr (Or.inr args.link))⟩
+  have hu : Source u p a lo vs.length fee true :=
+    ⟨hc,ha,by omega,h.ok,(hr 2 (by decide)).trans h.height,(hr 3 (by decide)).trans h.index,
+      by rw [MachineState.getByte,hm _ (Or.inl (by change 82048 < p.toNat+168;omega))];exact h.level,
+      h.buckets.keep hm (by omega) (by omega)⟩
+  have hv : LeavesAt u xs := by
+    refine ⟨h.leaves.len,?_⟩
+    intro i hi
+    rw [leafWords,hm _ (Or.inl (by rw [leaf_addr hi.le];omega)),
+      hm _ (Or.inl (by rw [leaf_mid hi];omega))]
+    exact h.leaves.data i hi
+  have hh := tip_reserves (d:=d-38) hu h.pos h.tip hv
+    ((hm 16776888 (Or.inr hb)).trans h.deep) h.roomCaller args.link
+    (h.hist.keep h.limit hm (by omega) (by omega) (by omega)) (by omega)
+  refine hh.spend le_rfl ?_
+  rintro w x r ⟨ret,effect,he⟩
+  exact ⟨r,⟨ret,u,hm,effect,by omega⟩,le_rfl⟩
+
+
+def tipModel (s : MachineState) (a : Init.Args) (xs : List Leaf) (vs : List Node) :=
+  More.model s a.t (pure ()) (fun _ _ _ => tipOracle xs a vs.length) (fun _ => 0)
+
+def tipOut (vs : List Node) : More.Outcome Unit Node → Option VT × St
+  | .exhausted | .stalled _ => (none,.tip vs)
+  | .inserted _ v =>
+    (if vs.contains v then none else some (.low v vs.length),.tip (vs ++ [v]))
+
+theorem tip_model_eq {s : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {vs : List Node} {lo fee : ℕ}
+    (h : TipCall s p a xs vs lo fee) :
+    tipOut vs <$> tipModel s a xs vs = nextM (ctx xs) (.tip 12) a.k a.i (.tip vs) := by
+  unfold tipModel
+  rw [More.model,nextM]
+  by_cases ha : More.available s a.t
+  · rw [if_pos ha,if_pos (h.available.mp ha),h.kind,if_neg (by decide : (1:Word) ≠ 0)]
+    simp only [tipOracle,fresh,map_eq_bind_pure_comp]
+    rfl
+  · rw [if_neg ha,if_neg (mt h.available.mpr ha),map_pure]
+    rfl
+
+def TipPost (s : MachineState) (p : Word) (a : Init.Args) (vs : List Node) (lo fee d : ℕ) :=
+  More.Post (α:=Unit) s (fun _ : Node => lo+vs.length) vs.contains
+    (fun _ _ _ => False) (fun _ => TipContinuation s p a lo vs.length fee d) (d-11)
+
+theorem run_tip {s : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {vs : List Node} {lo fee d : ℕ}
+    (h : TipCall s p a xs vs lo fee) (hd : 11 ≤ d) (he : vs.length < 12 → fee+323 ≤ d) :
+    Reserves keygenImage s (tipModel s a xs vs) d (TipPost s p a vs lo fee d) := by
+  have ha := h.lower
+  have hi := cell_nat h.roomInsert le_rfl
+  refine More.run h.pc h.arg (Init.Args.tree h.ok) h.link h.sp h.roomCaller (by omega)
+    (fun _ => hd) (fun hv _ => by have := he (h.available.mp hv);omega) ?_ ?_ ?_ ?_
+  · intro _ ht
+    rw [h.kind] at ht;contradiction
+  · intro _ ht
+    rw [h.kind] at ht;contradiction
+  · intro hv _ u args fr hm
+    exact tip_callee h (he (h.available.mp hv)) args fr hm
+  · intro _ ht
+    rw [h.kind] at ht;contradiction
+
+
+def TipShape (vs : List Node) : More.Outcome Unit Node → Prop
+  | .exhausted => ¬vs.length < 12
+  | .inserted none _ => vs.length < 12
+  | _ => False
+
+theorem tip_shape {s : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {vs : List Node} {lo fee : ℕ}
+    (h : TipCall s p a xs vs lo fee) :
+    PathInv (TipShape vs) (tipModel s a xs vs) := by
+  unfold tipModel
+  rw [More.model]
+  by_cases ha : More.available s a.t
+  · rw [if_pos ha,h.kind,if_neg (by decide : (1:Word) ≠ 0),map_eq_bind_pure_comp]
+    exact (Out.all _).bind fun _ _ => h.available.mp ha
+  · rw [if_neg ha]
+    exact mt h.available.mpr ha
+
+def TipEffect (s : MachineState) (p : Word) (a : Init.Args) (vs : List Node)
+    (lo fee d : ℕ) (u : MachineState) (z : Option VT × St) (r : ℕ) : Prop :=
+  More.Returned s u (word (if z.1.isSome then lo+vs.length else 0)) ∧
+  (if vs.length < 12 then
+     ∃ w x, TipContinuation s p a lo vs.length fee d w x r ∧
+       u.mem = w.mem ∧ z = tipOut vs (.inserted none x)
+   else u.mem = s.mem ∧ r = d-11 ∧ z = (none,.tip vs))
+
+theorem next_tip {s : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {vs : List Node} {lo fee d : ℕ}
+    (h : TipCall s p a xs vs lo fee) (hd : 11 ≤ d) (he : vs.length < 12 → fee+323 ≤ d) :
+    Reserves keygenImage s (nextM (ctx xs) (.tip 12) a.k a.i (.tip vs)) d
+      (TipEffect s p a vs lo fee d) := by
+  rw [← tip_model_eq h]
+  have hm := SimRun.inv (run_tip h hd he) (tip_shape h)
+  refine SimRun.conseq (SimRun.map (tipOut vs) hm) le_rfl ?_
+  rintro u z c ⟨o,⟨⟨r,⟨hret,hpost⟩,hstep,hcy⟩,hok⟩,rfl⟩ _
+  refine ⟨r,?_,hstep,hcy⟩
+  unfold TipEffect
+  cases o with
+  | exhausted =>
+    rw [if_neg (show ¬vs.length < 12 from hok)]
+    exact ⟨hret,hpost.1,hpost.2,rfl⟩
+  | stalled => exact False.elim hok
+  | inserted arg x =>
+    cases arg with
+    | some => exact False.elim hok
+    | none =>
+      rw [if_pos (show vs.length < 12 from hok)]
+      obtain ⟨w,hw,hm⟩ := hpost
+      refine ⟨?_,w,x,hw,hm,rfl⟩
+      cases heq : vs.contains x <;> simpa only [More.Outcome.id,tipOut,heq,
+        Bool.false_eq_true,if_false,if_true,Option.isSome_none,Option.isSome_some] using hret
+
+end Insert
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
