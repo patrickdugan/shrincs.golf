@@ -559,3 +559,684 @@ theorem keygen_body {b d : ℕ} (hl : LeafSpec b) (hs : SearchSpec d)
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+open S2795.Scheme (seqM)
+
+/-- A step and cycle bound for a subroutine. Oracle charges are included. -/
+def Within {α : Type} (img : Image) (s : MachineState) (p : OracleComp HashSpec α)
+    (d : ℕ) (post : MachineState → α → Prop) :=
+  SimRun img s p d (fun u v c => post u v ∧ c.cycles ≤ d)
+
+namespace Within
+variable {α β : Type} {img : Image} {s t : MachineState}
+  {p : OracleComp HashSpec α} {d e k c : ℕ} {P : MachineState → α → Prop}
+
+theorem weaken {Q : MachineState → α → Prop} (h : Within img s p d P)
+    (he : d ≤ e) (hq : ∀ u x, P u x → Q u x) : Within img s p e Q :=
+  SimRun.conseq h he fun u x _ hp _ => ⟨hq u x hp.1,hp.2.trans he⟩
+
+theorem prefix_steps (hs : Steps img s k c t) (h : Within img t p d P)
+    (hk : k ≤ e) (hc : c ≤ e) : Within img s p (e+d) P := by
+  refine (SimRun.steps_then hs h).conseq (Nat.add_le_add_right hk _) ?_
+  rintro _ _ _ ⟨_,⟨hp,hd⟩,_,rfl⟩ _
+  exact ⟨hp,Nat.add_le_add hc hd⟩
+
+theorem suffix_steps {Q : MachineState → α → Prop} (h : Within img s p d P)
+    (hs : ∀ u x, P u x → ∃ v j y, Steps img u j y v ∧ j ≤ e ∧ y ≤ e ∧ Q v x) :
+    Within img s p (d+e) Q := by
+  refine SimRun.then_steps_var h ?_
+  rintro u x c ⟨hp,hc⟩ _
+  obtain ⟨v,j,y,hv,hj,hy,hq⟩ := hs u x hp
+  exact ⟨_,_,_,hj,hv,hq,Nat.add_le_add hc hy⟩
+
+theorem ret (x : α) (hp : P s x) : Within img s (pure x) 0 P := by
+  refine (SimRun.of_steps_val x (Steps.refl (image:=img) s)).conseq le_rfl ?_
+  rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+  exact ⟨hp,le_rfl⟩
+
+theorem bind {f : α → OracleComp HashSpec β} {Q : MachineState → β → Prop}
+    (h : Within img s p d P)
+    (hf : ∀ u x, P u x → Within img u (f x) e Q) : Within img s (p >>= f) (d+e) Q := by
+  have hb := SimRun.bind (ideal₂:=f) (m₂:=e)
+    (P₂:=fun _ _ _ v y cost => Q v y ∧ cost.cycles ≤ e) h (fun u x _ hp _ => hf u x hp.1)
+  refine hb.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,_,_,_,⟨_,hd⟩,_,⟨hq,he⟩,_,rfl⟩ _
+  exact ⟨hq,Nat.add_le_add hd he⟩
+
+theorem map {Q : MachineState → β → Prop} (h : Within img s p d P) (f : α → β)
+    (hq : ∀ u x, P u x → Q u (f x)) : Within img s (f <$> p) d Q := by
+  refine (SimRun.map f h).conseq le_rfl ?_
+  rintro u _ _ ⟨x,⟨hp,hd⟩,rfl⟩ _
+  exact ⟨hq u x hp,hd⟩
+
+theorem series {n : ℕ} {f : ℕ → OracleComp HashSpec α}
+    (I : ℕ → List α → MachineState → Prop)
+    (h : ∀ i xs u, i < n → xs.length = i → I i xs u →
+      Within img u (f i) d (fun v a => I (i+1) (xs ++ [a]) v))
+    (h0 : I 0 [] s) :
+    Within img s (seqM f n 0) (n*d) (fun u xs => xs.length = n ∧ I n xs u) := by
+  have go (m i : ℕ) (xs : List α) (u : MachineState) (hi : i+m = n)
+      (hl : xs.length = i) (hu : I i xs u) :
+      Within img u (seqM f m i) (m*d)
+        (fun v ys => (xs++ys).length = n ∧ I n (xs++ys) v) := by
+    induction m generalizing i xs u with
+    | zero =>
+      rw [Nat.zero_mul,seqM]
+      rw [Nat.add_zero] at hi
+      subst i
+      exact ret [] (by simpa using And.intro hl hu)
+    | succ m ih =>
+      rw [seqM,Nat.succ_mul,Nat.add_comm (m*d) d]
+      refine (h i xs u (by omega) hl hu).bind ?_
+      intro v a hv
+      have hh := ih (i+1) (xs++[a]) v (by omega) (by simp [hl]) hv
+      have ht := hh.map (List.cons a)
+        (Q:=fun w ys => (xs++ys).length = n ∧ I n (xs++ys) w)
+        (by intro w ys hw;simpa only [List.append_assoc,List.singleton_append] using hw)
+      rwa [map_eq_bind_pure_comp] at ht
+  simpa using go n 0 [] s (by omega) rfl h0
+
+end Within
+
+/-- 19 instructions, 19 ordinary cycles. -/
+def leafGroupPushCode : List (BitVec 32) := [
+  0xfb010113#32, 0x04113423#32, 0x04813023#32, 0x02913c23#32, 0x03213823#32,
+  0x03313423#32, 0x03413023#32, 0x01513c23#32, 0x01613823#32, 0x01713423#32,
+  0x01813023#32, 0x05010413#32, 0x00000513#32, 0x19c00913#32, 0x000109b7#32,
+  0x02098993#32, 0x0aaaba37#32, 0x004a1a13#32, 0x19000a93#32]
+
+shrincs_block leafGroupPushRun := symRun {noAlias := true} leafGroupPushCode 0x11e0#64 19
+
+theorem leafGroupPush_at : CodeAt keygenImage 0x11e0#64 leafGroupPushCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def sizeBranchCode : List (BitVec 32) := [
+  0x00c00593#32, 0x00050b13#32, 0x00090b93#32, 0x00b96463#32]
+
+shrincs_block sizeBranchRun := symRun {noAlias := true} sizeBranchCode 0x122c#64 4
+
+theorem sizeBranch_at : CodeAt keygenImage 0x122c#64 sizeBranchCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def fullTwelveCode : List (BitVec 32) := [
+  0x00c00b93#32]
+
+shrincs_block fullTwelveRun := symRun {noAlias := true} fullTwelveCode 0x123c#64 1
+
+theorem fullTwelve_at : CodeAt keygenImage 0x123c#64 fullTwelveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 9 ordinary cycles. -/
+def coeffCallCode : List (BitVec 32) := [
+  0x016b8bb3#32, 0x030b1513#32, 0x03453533#32, 0x01355513#32, 0x00000097#32,
+  0x17c080e7#32]
+
+shrincs_block coeffCallRun := symRun {noAlias := true} coeffCallCode 0x1240#64 6
+
+theorem coeffCall_at : CodeAt keygenImage 0x1240#64 coeffCallCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def leafBeginCode : List (BitVec 32) := [
+  0x00098c13#32, 0x000b0493#32]
+
+shrincs_block leafBeginRun := symRun {noAlias := true} leafBeginCode 0x1258#64 2
+
+theorem leafBegin_at : CodeAt keygenImage 0x1258#64 leafBeginCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def groupLeafCode : List (BitVec 32) := [
+  0x00048513#32, 0x00000097#32, 0x438080e7#32]
+
+shrincs_block groupLeafRun := symRun {noAlias := true} groupLeafCode 0x1260#64 3
+
+theorem groupLeaf_at : CodeAt keygenImage 0x1260#64 groupLeafCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def leafSaveCode : List (BitVec 32) := [
+  0x00bc3423#32, 0x00ac3023#32, 0x00148493#32, 0x010c0c13#32, 0xff7492e3#32]
+
+shrincs_block leafSaveRun := symRun {noAlias := true} leafSaveCode 0x126c#64 5
+
+theorem leafSave_at : CodeAt keygenImage 0x126c#64 leafSaveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def groupBumpCode : List (BitVec 32) := [
+  0x00cb0513#32, 0xff490913#32, 0x0c098993#32, 0xfb5b60e3#32]
+
+shrincs_block groupBumpRun := symRun {noAlias := true} groupBumpCode 0x1280#64 4
+
+theorem groupBump_at : CodeAt keygenImage 0x1280#64 groupBumpCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def leafGroupPopCode : List (BitVec 32) := [
+  0x04813083#32, 0x04013403#32, 0x03813483#32, 0x03013903#32, 0x02813983#32,
+  0x02013a03#32, 0x01813a83#32, 0x01013b03#32, 0x00813b83#32, 0x00013c03#32,
+  0x05010113#32, 0x00008067#32]
+
+shrincs_block leafGroupPopRun := symRun {noAlias := true} leafGroupPopCode 0x1290#64 12
+
+theorem leafGroupPop_at : CodeAt keygenImage 0x1290#64 leafGroupPopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+open S2769 (grpLeaves grpCoefs nGrps)
+open S2795.Scheme (seqM)
+
+def groupCount (g : ℕ) := min 412 (12*g)
+def groupPC (g : ℕ) : Word := if g=35 then 0x1290 else 0x122c
+def remaining (g : ℕ) : Word := BitVec.ofNat 64 (412 - 12*g)
+theorem group_size (g : ℕ) : grpLeaves 3 g = min 12 (412-12*g) := rfl
+theorem group_count (g : ℕ) (hg : g < 35) :
+    groupCount g = 12*g ∧ groupCount (g+1) = 12*g + grpLeaves 3 g ∧
+    0 < grpLeaves 3 g ∧ 12*g + grpLeaves 3 g ≤ 412 := by
+  rw [group_size]
+  unfold groupCount
+  omega
+
+theorem leaf_room : room 65568 824 := by unfold room;decide
+theorem leaf_addr {i : ℕ} (hi : i ≤ 412) : (leafPtr i).toNat = 65568 + 16*i := by
+  rw [leafPtr,cell_nat leaf_room (by omega)]
+  change 65568 + 8*(2*i) = _
+  omega
+theorem leaf_mid {i : ℕ} (hi : i < 412) : (leafPtr i + 8#64).toNat = 65576 + 16*i := by
+  rw [BitVec.toNat_add,leaf_addr hi.le,show (8#64).toNat = 8 by rfl]
+  omega
+
+structure Stable (s : MachineState) (seed : Seed) : Prop where
+  low : s.getMem 65552 = seed.extractLsb' 0 64
+  high : s.getMem 65560 = seed.extractLsb' 64 64
+  ret : s.getMem 16776712 = 0x11cc
+  link : s.getMem 16776728 = 0x10b4
+  saved : s.getMem 16776720 = 16776848
+  outer : s.getMem 16776840 = 0x1018
+  tables : TablesOK s
+
+def LeafList (s : MachineState) (xs : List Leaf) :=
+  ∀ i, i < xs.length → (leafWords s i).Holds ((xs.map Leaf.node).getD i 0)
+
+structure GroupRegs (s : MachineState) (g : ℕ) : Prop where
+  left : s.getReg .x18 = remaining g
+  base : s.getReg .x19 = leafPtr (12*g)
+  inv : s.getReg .x20 = 0xaaab0000
+  limit : s.getReg .x21 = 400
+
+structure GroupState (seed : Seed) (g : ℕ) (gs : List (List Leaf)) (s : MachineState) : Prop where
+  pc : s.pc = groupPC g
+  sp : s.getReg .x2 = 16776640
+  stable : Stable s seed
+  len : gs.flatten.length = groupCount g
+  data : LeafList s gs.flatten
+  args : g < 35 → s.getReg .x10 = BitVec.ofNat 64 (12*g) ∧ GroupRegs s g
+
+def leafPushed (s : MachineState) := leafGroupPushRun.res.toState s
+
+theorem group_kept {s : MachineState} {seed : Seed} (h : LeafStart s seed)
+    (a : Word) (ha : a.toNat < 16776640 ∨ 16776720 ≤ a.toNat) :
+    (leafPushed s).getMem a = s.getMem a := by
+  simp only [leafPushed,Result.toState,SymState.toState_getMem,leafGroupPushRun.res,memEval,
+    Addr.eval,E.eval,h.sp]
+  repeat' rw [if_neg (by intro e;subst a;exact absurd ha (by decide))]
+
+theorem group_saved_at {s : MachineState} {seed : Seed} (h : LeafStart s seed)
+    (a : Word) (ha : 16776712 ≤ a.toNat) :
+    (leafPushed s).getMem a = if a = 16776712 then s.getReg .x1 else s.getMem a := by
+  simp only [leafPushed,Result.toState,SymState.toState_getMem,leafGroupPushRun.res,memEval,
+    Addr.eval,E.eval,h.sp]
+  iterate 9 rw [if_neg (by intro e;subst a;exact absurd ha (by decide))]
+  rw [show (16776720:Word) + 18446744073709551608#64 = 16776712 by decide]
+
+theorem group_saved {s : MachineState} {seed : Seed} (h : LeafStart s seed) :
+    (leafPushed s).getMem 16776712 = 0x11cc := by
+  rw [group_saved_at h _ (by decide),if_pos rfl,h.ret]
+
+theorem group_push {s : MachineState} {seed : Seed} (h : LeafStart s seed) (tb : TablesOK s) :
+    Steps keygenImage s 19 19 (leafPushed s) ∧ GroupState seed 0 [] (leafPushed s) := by
+  have ho : leafGroupPushRun.res.obligs s := by
+    simp only [Result.obligs,leafGroupPushRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.sp]
+    repeat' apply And.intro
+    all_goals decide
+  have hm := group_kept h
+  refine ⟨symRun_sound leafGroupPushRun leafGroupPush_at s h.pc ho,rfl,?_,
+    ⟨(hm _ (by decide)).trans h.low,(hm _ (by decide)).trans h.high,group_saved h,
+      (hm _ (by decide)).trans h.link,(hm _ (by decide)).trans h.saved,
+      (hm _ (by decide)).trans h.outer,?_⟩,rfl,?_,?_⟩
+  · simp only [leafPushed,Result.toState,SymState.toState_getReg,leafGroupPushRun.res,
+      RegFile.get,E.eval,BinOp.eval,h.sp]
+    decide
+  · intro a ha
+    rw [hm _ (Or.inr (by omega)),tb a ha]
+  · intro i hi;exact False.elim (Nat.not_lt_zero i hi)
+  · intro _
+    exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+
+
+theorem Stable.same {s u : MachineState} {seed : Seed} (h : Stable s seed)
+    (hm : u.mem = s.mem) : Stable u seed := by
+  cases s;cases u
+  simp only at hm
+  subst_vars
+  exact ⟨h.low,h.high,h.ret,h.link,h.saved,h.outer,h.tables⟩
+
+theorem LeafList.same {s u : MachineState} {xs : List Leaf} (h : LeafList s xs)
+    (hm : u.mem = s.mem) : LeafList u xs := by
+  intro i hi
+  have he : leafWords u i = leafWords s i := by simp only [leafWords,MachineState.getMem,hm]
+  rw [he]
+  exact h i hi
+
+structure Sizing (s : MachineState) (g : ℕ) : Prop extends GroupRegs s g where
+  pc : s.pc = 0x1240
+  start : s.getReg .x22 = BitVec.ofNat 64 (12*g)
+  size : s.getReg .x23 = BitVec.ofNat 64 (grpLeaves 3 g)
+
+theorem size_steps {s : MachineState} {g : ℕ} (hg : g < 35)
+    (hp : s.pc = groupPC g) (h : GroupRegs s g) (hs : s.getReg .x10 = BitVec.ofNat 64 (12*g)) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 5 ∧ Sizing u g ∧ u.mem = s.mem ∧
+      u.getReg .x2 = s.getReg .x2 := by
+  have h0 : s.pc = 0x122c := hp.trans (if_neg hg.ne)
+  have ht := symRun_sound sizeBranchRun sizeBranch_at s h0 (by trivial)
+  have he : (sizeBranchRun.res.toState s).pc = if 412-12*g < 12 then 0x1240 else 0x123c := by
+    simp only [Result.toState,SymState.toState_pc,sizeBranchRun.res,E.eval,CmpOp.eval,h.left,
+      BitVec.ult_iff_toNat_lt,remaining,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (show 412-12*g < 2^64 by omega)]
+    rfl
+  by_cases hlt : 412-12*g < 12
+  · rw [if_pos hlt] at he
+    refine ⟨_,_,ht,by decide,⟨⟨h.left,h.base,h.inv,h.limit⟩,he,hs,?_⟩,rfl,rfl⟩
+    rw [group_size,min_eq_right hlt.le]
+    exact h.left
+  · rw [if_neg hlt] at he
+    have hu := symRun_sound fullTwelveRun fullTwelve_at _ he (by trivial)
+    refine ⟨_,_,ht.trans hu,by decide,⟨⟨h.left,h.base,h.inv,h.limit⟩,rfl,hs,?_⟩,rfl,rfl⟩
+    rw [group_size,min_eq_left (by omega)]
+    rfl
+
+theorem magic_group (g : ℕ) (hg : g < 35) :
+    rv64_mulhu (BitVec.ofNat 64 (12*g) <<< 48) (0xaaab0000:Word) >>> 19 =
+      BitVec.ofNat 64 g := by
+  rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,mulhu_toNat,
+    BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+    show (0xaaab0000:Word).toNat = 2863333376 by decide]
+  rw [Nat.mod_eq_of_lt (by omega : 12*g < 2^64),Nat.mod_eq_of_lt (by omega : g < 2^64),
+    Nat.mod_eq_of_lt (by omega : 12*g*2^48 < 2^64),Nat.div_div_eq_div_mul]
+  omega
+
+structure GroupRun (s : MachineState) (g : ℕ) : Prop extends GroupRegs s g where
+  start : s.getReg .x22 = BitVec.ofNat 64 (12*g)
+  stop : s.getReg .x23 = BitVec.ofNat 64 (12*g+grpLeaves 3 g)
+
+structure CoeffStart (s : MachineState) (seed : Seed) (g : ℕ) : Prop where
+  pc : s.pc = 0x13cc
+  ret : s.getReg .x1 = 0x1258
+  sp : s.getReg .x2 = 16776640
+  pair : s.getReg .x10 = BitVec.ofNat 64 g
+  stable : Stable s seed
+
+theorem coeff_steps {s : MachineState} {seed : Seed} {g : ℕ} (hg : g < 35)
+    (h : Sizing s g) (hs : s.getReg .x2 = 16776640) (hm : Stable s seed) :
+    ∃ u, Steps keygenImage s 6 9 u ∧ CoeffStart u seed g ∧ GroupRun u g ∧ u.mem = s.mem := by
+  have ht := symRun_sound coeffCallRun coeffCall_at s h.pc (by trivial)
+  refine ⟨_,ht,⟨rfl,rfl,hs,?_,hm.same rfl⟩,⟨⟨h.left,h.base,h.inv,h.limit⟩,h.start,?_⟩,rfl⟩
+  · simp only [Result.toState,SymState.toState_getReg,coeffCallRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.start,h.inv]
+    exact magic_group g hg
+  · simp only [Result.toState,SymState.toState_getReg,coeffCallRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.start,h.size]
+    rw [bv_ofNat_add,Nat.add_comm]
+
+open S2769 (grpLeaves grpCoefs nGrps P_F)
+open S2795.Scheme (seqM)
+
+def coeffPtr (i : ℕ) := cell 81448 (3*i)
+theorem coeff_addr {i : ℕ} (hi : i < 25) :
+    (coeffPtr i).toNat = 81448 + 24*i := by
+  rw [coeffPtr,cell_nat (show room 81448 75 by unfold room;decide) (by omega)]
+  change 81448 + 8*(3*i) = _
+  omega
+
+structure CoeffAt (s : MachineState) (co : List ℕ) : Prop where
+  length : 0 < co.length ∧ co.length ≤ 25
+  count : (s.getMem 81440).toNat = co.length
+  data : ∀ i, i < co.length → VerifyInput.ValueAt s (coeffPtr i) (co.getD i 0)
+  bounded : ∀ i, i < co.length → co.getD i 0 < P_F
+
+def keepLeafArea (s u : MachineState) :=
+  ∀ a : Word, a.toNat < 65568 ∨ 72160 ≤ a.toNat → u.getMem a = s.getMem a
+
+theorem keepLeafArea.stable {s u : MachineState} {seed : Seed}
+    (h : keepLeafArea s u) (z : Stable s seed) : Stable u seed :=
+  ⟨(h _ (by decide)).trans z.low,(h _ (by decide)).trans z.high,
+    (h _ (by decide)).trans z.ret,(h _ (by decide)).trans z.link,
+    (h _ (by decide)).trans z.saved,(h _ (by decide)).trans z.outer,
+    fun a ha => (h _ (Or.inr (by omega))).trans (z.tables a ha)⟩
+
+theorem keepLeafArea.coeff {s u : MachineState} {co : List ℕ}
+    (h : keepLeafArea s u) (z : CoeffAt s co) : CoeffAt u co := by
+  refine ⟨z.length,?_,?_,z.bounded⟩
+  · rw [h _ (by decide),z.count]
+  · intro i hi
+    have h25 := hi.trans_le z.length.2
+    have he := coeff_addr (hi.trans_le z.length.2)
+    have hz := z.data i hi
+    refine ⟨(h _ (Or.inr (by omega))).trans hz.low,(h _ (Or.inr ?_)).trans hz.mid,?_⟩
+    · rw [BitVec.toNat_add,show (8#64).toNat = 8 by rfl,Nat.mod_eq_of_lt (by omega)];omega
+    · rw [h _ (Or.inr (by
+        rw [BitVec.toNat_add,show (16#64).toNat = 16 by rfl,Nat.mod_eq_of_lt (by omega)];omega)),hz.high]
+
+def writeLeaf (s : MachineState) (i : ℕ) (a : Word) :=
+  if a = leafPtr i then s.getReg .x10 else
+  if a = leafPtr i+8#64 then s.getReg .x11 else s.getMem a
+
+def nodeRegs (s : MachineState) : FtsVerify.Triple := ⟨s.getReg .x10,s.getReg .x11,0⟩
+
+theorem write_leaf_frame {s u : MachineState} {i : ℕ} (hi : i < 412)
+    (h : ∀ a, u.getMem a = writeLeaf s i a) : keepLeafArea s u := by
+  intro a ha
+  have e1 : a ≠ leafPtr i := by intro e;rw [e,leaf_addr hi.le] at ha;omega
+  have e2 : a ≠ leafPtr i + 8#64 := by intro e;rw [e,leaf_mid hi] at ha;omega
+  rw [h,writeLeaf,if_neg e1,if_neg e2]
+
+theorem write_leaf {s u : MachineState} {i : ℕ} {xs : List Leaf} {leaf : Leaf}
+    (hi : i < 412) (len : xs.length = i) (prev : LeafList s xs)
+    (z : (nodeRegs s).Holds leaf.node) (h : ∀ a, u.getMem a = writeLeaf s i a) :
+    LeafList u (xs++[leaf]) := by
+  intro j hj
+  have he := leaf_addr hi.le
+  have hm := leaf_mid hi
+  rw [List.length_append,List.length_singleton,len] at hj
+  rw [List.map_append,List.map_singleton]
+  rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+  · have ha := leaf_addr (lt.trans hi).le
+    have hb := leaf_mid (lt.trans hi)
+    have eq : leafWords u j = leafWords s j := by
+      rw [leafWords,leafWords,h,h,writeLeaf,writeLeaf]
+      repeat' rw [if_neg (by intro e;have := congrArg BitVec.toNat e;omega)]
+    rw [eq,List.getD_eq_getElem?_getD,List.getElem?_append_left (by rw [List.length_map,len];omega)]
+    exact prev j (by omega)
+  · have eq : leafWords u j = nodeRegs s := by
+      rw [leafWords,h,h,writeLeaf,writeLeaf,if_pos rfl,if_neg (by
+        intro e;have := congrArg BitVec.toNat e;omega),if_pos rfl]
+      rfl
+    rw [eq,List.getD_eq_getElem?_getD,List.getElem?_append_right (by rw [List.length_map,len]),List.length_map,len,Nat.sub_self]
+    exact z
+
+
+def rowPC (g j : ℕ) : Word := if j = grpLeaves 3 g then 0x1280 else 0x1260
+structure Row (s : MachineState) (seed : Seed) (g j : ℕ) (co : List ℕ) : Prop where
+  sp : s.getReg .x2 = 16776640
+  group : GroupRun s g
+  stable : Stable s seed
+  coeff : CoeffAt s co
+  index : s.getReg .x9 = BitVec.ofNat 64 (12*g+j)
+  dest : s.getReg .x24 = leafPtr (12*g+j)
+
+structure RowState (s : MachineState) (seed : Seed) (g j : ℕ) (co : List ℕ) (xs : List Leaf) :
+    Prop extends Row s seed g j co where
+  pc : s.pc = rowPC g j
+  length : xs.length = 12*g+j
+  leaves : LeafList s xs
+
+structure RowDone (s : MachineState) (seed : Seed) (g j : ℕ) (co : List ℕ) (xs : List Leaf)
+    (x : Leaf) : Prop extends Row s seed g j co where
+  pc : s.pc = 0x126c
+  leaves : LeafList s xs
+  out : (nodeRegs s).Holds x.node
+
+theorem leaf_advance (i : ℕ) : leafPtr i + 16#64 = leafPtr (i+1) := by
+  rw [leafPtr,leafPtr,cell,cell,add_assoc,show 16#64 = BitVec.ofNat 64 16 from rfl,bv_ofNat_add]
+  congr 2
+
+theorem saved_pc {s : MachineState} {seed : Seed} {g j : ℕ} {co : List ℕ} {xs : List Leaf} {x : Leaf}
+    (hg : g < 35) (hj : j < grpLeaves 3 g) (h : RowDone s seed g j co xs x) :
+    (leafSaveRun.res.toState s).pc = rowPC g (j+1) := by
+  have hb := (group_count g hg).2.2.2
+  have hn : s.getReg .x9 + 1#64 = s.getReg .x23 ↔ j+1 = grpLeaves 3 g := by
+    rw [h.index,h.group.stop,show 1#64 = BitVec.ofNat 64 1 by rfl,bv_ofNat_add,
+      BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega),Nat.mod_eq_of_lt (by omega)]
+    omega
+  simp only [Result.toState,SymState.toState_pc,leafSaveRun.res,E.eval,BinOp.eval,CmpOp.eval,
+    bne_iff_ne,ne_eq,hn,rowPC]
+  by_cases e : j+1 = grpLeaves 3 g
+  · rw [if_neg (not_not.mpr e),if_pos e];rfl
+  · rw [if_pos e,if_neg e];rfl
+
+theorem save_row {s : MachineState} {seed : Seed} {g j : ℕ} {co : List ℕ} {xs : List Leaf} {x : Leaf}
+    (hg : g < 35) (hj : j < grpLeaves 3 g) (hl : xs.length = 12*g+j)
+    (h : RowDone s seed g j co xs x) :
+    ∃ u, Steps keygenImage s 5 5 u ∧ RowState u seed g (j+1) co (xs++[x]) := by
+  have hb := (group_count g hg).2.2.2
+  have hi : 12*g+j < 412 := by omega
+  have h₀ : accessValid (leafPtr (12*g+j)) 8 = true := cell_valid leaf_room (by omega)
+  have h₁ : accessValid (leafPtr (12*g+j)+8#64) 8 = true := by
+    rw [leafPtr,cell_next]
+    exact cell_valid leaf_room (by omega)
+  have ho : leafSaveRun.res.obligs s := by
+    simp only [Result.obligs,leafSaveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.dest,
+      show 0#64 = (0 : Word) from rfl,add_zero,h₀,h₁,and_self]
+  let u := leafSaveRun.res.toState s
+  have hm (a : Word) : u.getMem a = writeLeaf s (12*g+j) a := by
+    simp only [u,Result.toState,SymState.toState_getMem,leafSaveRun.res,memEval,
+      Addr.eval,E.eval,h.dest,show 0#64 = (0:Word) from rfl,add_zero,writeLeaf]
+  have keep := write_leaf_frame hi hm
+  refine ⟨u,symRun_sound leafSaveRun leafSave_at s h.pc ho,
+    ⟨⟨h.sp,⟨⟨h.group.left,h.group.base,h.group.inv,h.group.limit⟩,h.group.start,h.group.stop⟩,
+      keep.stable h.stable,keep.coeff h.coeff,?_,?_⟩,saved_pc hg hj h,?_,
+      write_leaf hi hl h.leaves h.out hm⟩⟩
+  · change s.getReg .x9 + 1#64 = _
+    rw [h.index,show 1#64 = BitVec.ofNat 64 1 from rfl,bv_ofNat_add,Nat.add_assoc]
+  · change s.getReg .x24 + 16#64 = _
+    rw [h.dest,leaf_advance,Nat.add_assoc]
+  · simp [hl,Nat.add_assoc]
+
+
+structure LeafCall (s : MachineState) (seed : Seed) (g j : ℕ) (co : List ℕ) (xs : List Leaf) :
+    Prop extends Row s seed g j co where
+  pc : s.pc = 0x169c
+  ret : s.getReg .x1 = 0x126c
+  arg : s.getReg .x10 = BitVec.ofNat 64 (12*g+j)
+  leaves : LeafList s xs
+
+theorem call_leaf {s : MachineState} {seed : Seed} {g j : ℕ} {co : List ℕ} {xs : List Leaf}
+    (hj : j < grpLeaves 3 g) (h : RowState s seed g j co xs) :
+    ∃ t, Steps keygenImage s 3 3 t ∧ LeafCall t seed g j co xs := by
+  have ht := symRun_sound groupLeafRun groupLeaf_at s (h.pc.trans (if_neg hj.ne)) (by trivial)
+  refine ⟨_,ht,⟨⟨h.sp,⟨⟨h.group.left,h.group.base,h.group.inv,h.group.limit⟩,h.group.start,
+    h.group.stop⟩,h.stable.same rfl,?_,h.index,h.dest⟩,rfl,rfl,h.index,h.leaves.same rfl⟩⟩
+  exact keepLeafArea.coeff (s:=s) (fun _ _ => rfl) h.coeff
+
+def leafProgram (co : List ℕ) (g j : ℕ) :=
+  buildLeafM (atLeaf origin 3 (12*g+j)) 3 co []
+
+def BuildSpec (b : ℕ) :=
+  ∀ (s : MachineState) (seed : Seed) (g j : ℕ) (co : List ℕ) (xs : List Leaf),
+    g < 35 → j < grpLeaves 3 g → xs.length = 12*g+j → LeafCall s seed g j co xs →
+    Within keygenImage s (leafProgram co g j) b (RowDone · seed g j co xs ·)
+
+theorem build_row {b : ℕ} (spec : BuildSpec b)
+    {s : MachineState} {seed : Seed} {g j : ℕ} {co : List ℕ} {xs : List Leaf}
+    (hg : g < 35) (hj : j < grpLeaves 3 g) (h : RowState s seed g j co xs) :
+    Within keygenImage s (leafProgram co g j) (3+b+5)
+      (fun u x => RowState u seed g (j+1) co (xs++[x])) := by
+  obtain ⟨t,ht,ct⟩ := call_leaf hj h
+  have hv := spec t seed g j co xs hg hj h.length ct
+  refine (Within.prefix_steps ht hv le_rfl le_rfl).suffix_steps ?_
+  intro u x hu
+  obtain ⟨v,hv,cv⟩ := save_row hg hj h.length hu
+  exact ⟨v,_,_,hv,le_rfl,le_rfl,cv⟩
+
+theorem build_group {b : ℕ} (spec : BuildSpec b)
+    {s : MachineState} {seed : Seed} {g : ℕ} {co : List ℕ} {xs : List Leaf}
+    (hg : g < 35) (h : RowState s seed g 0 co xs) :
+    Within keygenImage s (seqM (leafProgram co g) (grpLeaves 3 g) 0) (12*(3+b+5))
+      (fun u ys => RowState u seed g (grpLeaves 3 g) co (xs++ys)) := by
+  let I := fun (j : ℕ) (ys : List Leaf) (v : MachineState) => RowState v seed g j co (xs++ys)
+  have hs := Within.series (n:=grpLeaves 3 g) (d:=3+b+5) (f:=leafProgram co g)
+    (img:=keygenImage) (s:=s) I (by
+      intro j ys v hj _ hv
+      simpa only [I,List.append_assoc] using build_row spec hg hj (show RowState v seed g j co (xs++ys) from hv))
+    (by simpa only [I,List.append_nil] using h)
+  exact hs.weaken (Nat.mul_le_mul_right _ (by rw [group_size];omega)) (fun _ _ hu => hu.2)
+
+
+structure CoeffDone (s : MachineState) (seed : Seed) (g : ℕ) (xs : List Leaf)
+    (co : List ℕ) : Prop where
+  pc : s.pc = 0x1258
+  sp : s.getReg .x2 = 16776640
+  group : GroupRun s g
+  stable : Stable s seed
+  coeff : CoeffAt s co
+  leaves : LeafList s xs
+
+def CoeffSpec (a : ℕ) :=
+  ∀ (s : MachineState) (seed : Seed) (g : ℕ) (xs : List Leaf),
+    g < 35 → xs.length = 12*g → CoeffStart s seed g → GroupRun s g → LeafList s xs →
+    Within keygenImage s (coeffsM seed origin 3 g) a (CoeffDone · seed g xs ·)
+
+theorem start_rows {s : MachineState} {seed : Seed} {g : ℕ} {co : List ℕ} {xs : List Leaf}
+    (hg : g < 35) (hl : xs.length = 12*g) (h : CoeffDone s seed g xs co) :
+    ∃ t, Steps keygenImage s 2 2 t ∧ RowState t seed g 0 co xs := by
+  have ht := symRun_sound leafBeginRun leafBegin_at s h.pc (by trivial)
+  have hz := (group_count g hg).2.2.1
+  refine ⟨_,ht,⟨⟨h.sp,⟨⟨h.group.left,h.group.base,h.group.inv,h.group.limit⟩,h.group.start,
+    h.group.stop⟩,h.stable.same rfl,?_,h.group.start,h.group.base⟩,
+    ?_,hl,h.leaves.same rfl⟩⟩
+  · exact keepLeafArea.coeff (s:=s) (fun _ _ => rfl) h.coeff
+  · rw [rowPC,if_neg hz.ne];rfl
+
+theorem get_coeff {a : ℕ} (spec : CoeffSpec a) {s : MachineState} {seed : Seed}
+    {g : ℕ} {gs : List (List Leaf)} (hg : g < 35) (h : GroupState seed g gs s) :
+    Within keygenImage s (coeffsM seed origin 3 g) (14+a+2)
+      (fun u co => RowState u seed g 0 co gs.flatten) := by
+  have hl := h.len.trans (group_count g hg).1
+  obtain ⟨arg,regs⟩ := h.args hg
+  obtain ⟨v,k,hv,hk,cv,mv,pv⟩ := size_steps hg h.pc regs arg
+  obtain ⟨u,hu,cu,gu,mu⟩ := coeff_steps hg cv (pv.trans h.sp) (h.stable.same mv)
+  have hc := spec u seed g gs.flatten hg hl cu gu (h.data.same (mu.trans mv))
+  refine (Within.prefix_steps (hv.trans hu) hc (by omega : k+6 ≤ 14) (by omega)).suffix_steps ?_
+  intro t co ht
+  obtain ⟨r,hr,cr⟩ := start_rows hg hl ht
+  exact ⟨r,_,_,hr,le_rfl,le_rfl,cr⟩
+
+open S2769 (grpLeaves nGrps)
+open S2795.Scheme (seqM)
+
+theorem bump_pc {s : MachineState} {g : ℕ} (hg : g < 35) (h : GroupRun s g) :
+    (groupBumpRun.res.toState s).pc = groupPC (g+1) := by
+  have he : (s.getReg .x22).ult (s.getReg .x21) = true ↔ g+1 ≠ 35 := by
+    rw [BitVec.ult_iff_toNat_lt,h.start,h.limit,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega),show (400:Word).toNat = 400 by rfl]
+    omega
+  simp only [Result.toState,SymState.toState_pc,groupBumpRun.res,E.eval,CmpOp.eval,he,groupPC]
+  by_cases heq : g+1 = 35
+  · rw [if_pos heq,if_neg (not_not.mpr heq)];rfl
+  · rw [if_neg heq,if_pos heq];rfl
+
+theorem bump_regs {s : MachineState} {g : ℕ} (hg : g+1 < 35) (h : GroupRun s g) :
+    (groupBumpRun.res.toState s).getReg .x10 = BitVec.ofNat 64 (12*(g+1)) ∧
+    GroupRegs (groupBumpRun.res.toState s) (g+1) := by
+  refine ⟨?_,?_,?_,h.inv,h.limit⟩
+  · change s.getReg .x22 + 12#64 = _
+    rw [h.start,show 12#64 = BitVec.ofNat 64 12 by rfl,bv_ofNat_add,Nat.mul_succ]
+  · change s.getReg .x18 + 18446744073709551604#64 = _
+    rw [h.left,remaining,remaining,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat,
+      BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : 412-12*g < 2^64),
+      Nat.mod_eq_of_lt (by omega : 412-12*(g+1) < 2^64)]
+    omega
+  · change s.getReg .x19 + 192#64 = _
+    rw [h.base,leafPtr,leafPtr,cell,cell,add_assoc,show 192#64 = BitVec.ofNat 64 192 by rfl,
+      bv_ofNat_add,show 8*(2*(12*g))+192=8*(2*(12*(g+1))) by omega]
+
+theorem bump_group {s : MachineState} {seed : Seed} {g : ℕ} {gs : List (List Leaf)}
+    {co : List ℕ} {xs : List Leaf} (hg : g < 35)
+    (h : RowState s seed g (grpLeaves 3 g) co (gs.flatten++xs)) :
+    ∃ t, Steps keygenImage s 4 4 t ∧ GroupState seed (g+1) (gs++[xs]) t := by
+  have hp : s.pc = 0x1280 := h.pc.trans (if_pos rfl)
+  have ht := symRun_sound groupBumpRun groupBump_at s hp (by trivial)
+  have he : (gs ++ [xs]).flatten = gs.flatten ++ xs := by simp
+  refine ⟨_,ht,bump_pc hg h.group,h.sp,h.stable.same rfl,?_,?_,fun hi => bump_regs hi h.group⟩
+  · rw [he,h.length,(group_count g hg).2.1]
+  · rw [he];exact h.leaves.same rfl
+
+def groupProgram (seed : Seed) (g : ℕ) := do
+  let co ← coeffsM seed origin 3 g
+  seqM (leafProgram co g) (grpLeaves 3 g) 0
+
+def groupCost (a b : ℕ) := 14+a+2+(12*(3+b+5)+4)
+
+theorem one_group {a b : ℕ} (hc : CoeffSpec a) (hb : BuildSpec b) {s : MachineState}
+    {seed : Seed} {g : ℕ} {gs : List (List Leaf)} (hg : g < 35)
+    (h : GroupState seed g gs s) :
+    Within keygenImage s (groupProgram seed g) (groupCost a b)
+      (fun u xs => GroupState seed (g+1) (gs++[xs]) u) := by
+  unfold groupProgram groupCost
+  refine (get_coeff hc hg h).bind ?_
+  intro v co hv
+  refine (build_group hb hg hv).suffix_steps ?_
+  intro u xs hu
+  obtain ⟨t,ht,ct⟩ := bump_group (gs:=gs) (xs:=xs) hg hu
+  exact ⟨t,_,_,ht,le_rfl,le_rfl,ct⟩
+
+theorem group_pop {s : MachineState} {seed : Seed} {gs : List (List Leaf)}
+    (h : GroupState seed 35 gs s) :
+    ∃ u, Steps keygenImage s 12 12 u ∧ LeafEnd u gs.flatten := by
+  have hp : s.pc = 0x1290 := h.pc
+  have ho : leafGroupPopRun.res.obligs s := by
+    simp only [Result.obligs,leafGroupPopRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.sp]
+    repeat' apply And.intro
+    all_goals decide
+  have ht := symRun_sound leafGroupPopRun leafGroupPop_at s hp ho
+  have hl : gs.flatten.length = 412 := h.len
+  refine ⟨_,ht,?_,?_,h.stable.link,h.stable.saved,h.stable.outer,h.stable.tables,⟨hl,?_⟩⟩
+  · simp only [Result.toState,SymState.toState_pc,leafGroupPopRun.res,E.eval,BinOp.eval,h.sp,
+      show (16776640:Word) + 72#64 = 16776712 by decide,h.stable.ret]
+    rfl
+  · simp only [Result.toState,SymState.toState_getReg,leafGroupPopRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.sp]
+    decide
+  · intro i hi
+    exact h.data i (by omega)
+
+
+theorem group_program (seed : Seed) :
+    leavesM seed origin 3 [] = List.flatten <$> seqM (groupProgram seed) 35 0 := by
+  rw [leavesM,map_eq_bind_pure_comp]
+  simp only [ite_self]
+  rfl
+
+def allLeafCost (a b : ℕ) := 19 + 35 * groupCost a b + 12
+
+theorem leaf_spec {a b : ℕ} (hc : CoeffSpec a) (hb : BuildSpec b) :
+    LeafSpec (allLeafCost a b) := by
+  intro s seed h tb
+  obtain ⟨hs,cs⟩ := group_push h tb
+  have hg := Within.series (img:=keygenImage) (f:=groupProgram seed) (n:=35)
+    (d:=groupCost a b) (GroupState seed)
+    (by intro g gs v h1 _ hv;exact one_group hc hb h1 hv) cs
+  have hp := (Within.prefix_steps hs hg le_rfl le_rfl).suffix_steps (e:=12)
+    (Q:=fun v gs => LeafEnd v gs.flatten) (by
+      intro u gs hu
+      obtain ⟨v,hv,cv⟩ := group_pop hu.2
+      exact ⟨v,_,_,hv,le_rfl,le_rfl,cv⟩)
+  rw [group_program]
+  exact hp.map List.flatten (Q:=LeafEnd) (fun _ _ hv => hv)
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
