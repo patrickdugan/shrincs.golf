@@ -1332,3 +1332,328 @@ theorem find_digit {s : MachineState} {l n t r : ℕ} (h : ReadRank s l n t r)
 
 end CarryWord
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace CarryWord
+open Routing Limbs Contest RingWalk FtsVerify Levels
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def storeDigitCode : List (BitVec 32) := [
+  0x00449913#32, 0x012e8933#32, 0x00093983#32, 0x00893903#32, 0x409888b3#32,
+  0x00b9ba33#32, 0x40c90633#32, 0x41460633#32, 0x40b985b3#32, 0x00351913#32,
+  0x01238933#32, 0x01193023#32]
+
+shrincs_block storeDigitRun := symRun {noAlias := true} storeDigitCode 0x1000#64 12
+
+theorem storeDigit_at : CodeAt verifyImage 0x258c#64 storeDigitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def bumpDigitCode : List (BitVec 32) := [
+  0x01c8c8b3#32, 0x0018b893#32, 0x01130333#32, 0x00150513#32, 0x00d538b3#32,
+  0x411008b3#32, 0x01e8f8b3#32, 0x00489893#32, 0x011e8eb3#32, 0x00048893#32,
+  0x09f50263#32]
+
+shrincs_block bumpDigitRun := symRun {noAlias := true} bumpDigitCode 0x1000#64 11
+
+theorem bumpDigit_at : CodeAt verifyImage 0x25bc#64 bumpDigitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def digsBase : Word := 0x12428
+def digs (j : ℕ) := cell digsBase j
+
+theorem digs_room : room digsBase 22 := by unfold room; decide
+
+theorem digs_address (j : ℕ) : digsBase + (BitVec.ofNat 64 j <<< 3) = digs j := by
+  unfold digs cell
+  congr 1
+  rw [BitVec.toNat_eq,BitVec.toNat_shiftLeft,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+    Nat.shiftLeft_eq,show 2^3=8 by rfl,Nat.mul_comm 8 j,Nat.mod_mul_mod]
+
+theorem digs_nat {j : ℕ} (hj : j ≤ 22) : (digs j).toNat = 74792 + 8*j :=
+  cell_nat digs_room hj
+
+theorem smallL {l : ℕ} (hl : l < 4) : 20 ≤ L l ∧ L l ≤ 22 := by interval_cases l <;> decide
+
+structure Counters (s : MachineState) (l j f : ℕ) : Prop where
+  full : s.getReg .x6 = BitVec.ofNat 64 f
+  base : s.getReg .x7 = digsBase
+  index : s.getReg .x10 = BitVec.ofNat 64 j
+  len : s.getReg .x13 = BitVec.ofNat 64 (L l)
+  cap : s.getReg .x28 = BitVec.ofNat 64 (w l - 1)
+  stride : s.getReg .x30 = ~~~(BitVec.ofNat 64 (V l))
+  stop : s.getReg .x31 = BitVec.ofNat 64 (L l)
+
+theorem Counters.keep {s u : MachineState} {l j f : ℕ} (h : Counters s l j f)
+    (hg : RegsPreserved (.x17 :: needRegs) s u) : Counters u l j f :=
+  ⟨(hg _ (by decide)).trans h.full,(hg _ (by decide)).trans h.base,
+    (hg _ (by decide)).trans h.index,(hg _ (by decide)).trans h.len,
+    (hg _ (by decide)).trans h.cap,(hg _ (by decide)).trans h.stride,
+    (hg _ (by decide)).trans h.stop⟩
+
+structure Stored (s u : MachineState) (j i d q : ℕ) : Prop where
+  pc : u.pc = 0x25bc
+  next : u.getReg .x9 = BitVec.ofNat 64 i
+  lo : u.getReg .x11 = lo64 q
+  hi : u.getReg .x12 = hi64 q
+  digit : u.getReg .x17 = BitVec.ofNat 64 d
+  regs : RegsPreserved (.x17 :: needRegs) s u
+  mem : ∀ a, u.getMem a = if a = digs j then BitVec.ofNat 64 d else s.getMem a
+
+theorem store_digit {s v : MachineState} {l n t r i j f : ℕ} (h : ReadRank s l n t r)
+    (hc : Counters s l j f) (hv : Selected s v l n t r i)
+    (hl : l < 4) (hn : n < L l) (ht : t ≤ V l) (hj : j < L l) :
+    ∃ u, Steps verifyImage v 12 12 u ∧ Stored s u j i (t-i) (pref l n (i+1) - need l n t r) := by
+  have hi := hv.upper.trans ht
+  have ha := loadable hl hn hi
+  have hj' := hj.trans_le (smallL hl).2
+  have hp := (hv.regs _ (by decide : Reg.x29 ∉ needRegs)).trans h.ptr
+  have hb := (hv.regs _ (by decide : Reg.x7 ∉ needRegs)).trans hc.base
+  have hx := (hv.regs _ (by decide : Reg.x10 ∉ needRegs)).trans hc.index
+  have hs := (hv.regs _ (by decide : Reg.x17 ∉ needRegs)).trans h.sum
+  have ho : storeDigitRun.res.obligs v := by
+    simp only [Result.obligs,storeDigitRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BinOp.eval,hv.index,hp,hb,hx,show (4#64).toNat % 64 = 4 by rfl,row_address,
+      show (3#64).toNat % 64 = 3 by rfl,digs_address,show 0#64 = (0 : Word) by rfl,add_zero]
+    repeat' first | constructor | exact ha.1 | exact ha.2.1 | exact cell_valid digs_room hj'
+  have hh := symRun_reloc storeDigitRun rfl storeDigit_at v hv.pc ho
+  have memEq (a : Word) : v.getMem a = s.getMem a := congrFun hv.mem a
+  have hv₀ := (memEq _).trans (h.tab _ hi).1
+  have hv₁ := (memEq _).trans (h.tab _ hi).2
+  have hq : pref l n (i+1) - need l n t r < 2^128 := (Nat.sub_le _ _).trans_lt (fits hl hn hi)
+  obtain ⟨lo,high⟩ := diff128 (Nat.add_sub_of_le hv.bracket.right_ge) hq
+  unfold borrow at high
+  have he := bv_ofNat_sub hv.upper ((ht.trans (smallV hl)).trans_lt (by decide))
+  refine ⟨_,hh,rfl,?_,?_,?_,?_,?_,?_⟩
+  · simp only [SymState.toState_getReg,storeDigitRun.res,RegFile.get,E.eval,hv.index]
+  · simp only [SymState.toState_getReg,storeDigitRun.res,RegFile.get,E.eval,BinOp.eval,
+      hv.index,hp,hv.lo,show (4#64).toNat % 64 = 4 by rfl,row_address,hv₀,lo]
+  · simp only [SymState.toState_getReg,storeDigitRun.res,RegFile.get,E.eval,BinOp.eval,
+      hv.index,hp,hv.lo,hv.hi,show (4#64).toNat % 64 = 4 by rfl,row_address,hv₀,hv₁,high]
+  · simp only [SymState.toState_getReg,storeDigitRun.res,RegFile.get,E.eval,BinOp.eval,
+      hv.index,hs,he]
+  · exact hv.regs.trans (SymState.regsPreserved (clob := .x17 :: needRegs) rfl v _)
+      (fun r hr => List.mem_cons_of_mem _ hr) (fun _ => id)
+  · intro a
+    simp only [SymState.toState_getMem,storeDigitRun.res,memEval,Addr.eval,E.eval,
+      BinOp.eval,hv.index,hb,hx,hs,he,show (3#64).toNat % 64 = 3 by rfl,digs_address,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    rw [memEq]
+
+theorem prev_row (l n : ℕ) :
+    rowPtr l (n+1) + ((~~~(BitVec.ofNat 64 (V l))) <<< 4) = rowPtr l n := by
+  have e : (~~~(BitVec.ofNat 64 (V l))) <<< 4 =
+      -BitVec.ofNat 64 (16*(V l + 1)) := by
+    rw [BitVec.shiftLeft_eq_mul_twoPow,BitVec.not_eq_neg_add,
+      show BitVec.twoPow 64 4 = BitVec.ofNat 64 16 by rfl,
+      show 1#64 = BitVec.ofNat 64 1 by rfl,← neg_add',neg_mul,
+      bv_ofNat_add,BitVec.ofNat_mul_ofNat,Nat.mul_comm]
+  rw [e,← sub_eq_add_neg,sub_eq_iff_eq_add,rowPtr,rowPtr,cell,cell,add_assoc,bv_ofNat_add]
+  congr 2
+  ring
+
+theorem row_update {l j n : ℕ} (hl : l < 4) (hj : j + (n+1) = L l) :
+    let k := BitVec.ofNat 64 (j+1)
+    let x := (0 : Word) - (if k.ult (BitVec.ofNat 64 (L l)) then 1 else 0)
+    rowPtr l n + ((x &&& ~~~(BitVec.ofNat 64 (V l))) <<< 4) = rowPtr l (n-1) := by
+  have := smallL hl
+  simp only [BitVec.ult_iff_toNat_lt,bv_ofNat_toNat_of_lt (by omega : j+1 < 2^64),
+    bv_ofNat_toNat_of_lt (by omega : L l < 2^64)]
+  cases n with
+  | zero =>
+    rw [if_neg (by omega),sub_self,show (0 : Word) = 0#64 by rfl,BitVec.zero_and,
+      show 0#64 <<< 4 = (0 : Word) by rfl,add_zero]
+  | succ n =>
+    rw [if_pos (by omega),show (0 : Word)-1 = BitVec.allOnes 64 by rfl,BitVec.allOnes_and]
+    exact prev_row l n
+
+def hit (l d : ℕ) := if d = w l - 1 then 1 else 0
+
+theorem full_count {l d : ℕ} (hl : l < 4) (hd : d < w l) (f : ℕ) :
+    BitVec.ofNat 64 f + (if (BitVec.ofNat 64 d ^^^ BitVec.ofNat 64 (w l-1)).ult 1#64
+       then 1 else 0) = BitVec.ofNat 64 (f + hit l d) := by
+  have hh (x : Word) : x.ult 1#64 = true ↔ x = 0#64 := by
+    rw [BitVec.ult_iff_toNat_lt,BitVec.toNat_eq,show (1#64).toNat = 1 by rfl,
+      show (0#64).toNat = 0 by rfl];omega
+  have := smallW hl
+  simp only [hh,BitVec.xor_eq_zero_iff,BitVec.toNat_eq (x := BitVec.ofNat 64 d),
+    bv_ofNat_toNat_of_lt (by omega : d < 2^64),bv_ofNat_toNat_of_lt (by omega : w l - 1 < 2^64),
+    hit,BitVec.ofNat_add]
+  split <;> rfl
+
+def digitRegs : List Reg := .x6 :: .x10 :: .x29 :: .x17 :: needRegs
+
+structure Position (s : MachineState) (l n t r : ℕ) : Prop where
+  pc : s.pc = if n = 0 then 0x2668 else 0x25e8
+  ptr : s.getReg .x29 = rowPtr l (n-1)
+  sum : s.getReg .x17 = BitVec.ofNat 64 t
+  lo : s.getReg .x11 = lo64 r
+  hi : s.getReg .x12 = hi64 r
+  last : n = 0 → s.getReg .x9 = BitVec.ofNat 64 t
+
+structure NextDigit (s u : MachineState) (l j n i d q f : ℕ) : Prop where
+  pos : Position u l n i q
+  cnt : Counters u l (j+1) (f+hit l d)
+  regs : RegsPreserved digitRegs s u
+  mem : ∀ a, u.getMem a = if a = digs j then BitVec.ofNat 64 d else s.getMem a
+
+def incRegs : List Reg := [.x6,.x10,.x17,.x29]
+
+theorem bump_digit {s v : MachineState} {l n t r j i d q f : ℕ} (h : ReadRank s l n t r)
+    (hc : Counters s l j f) (hv : Stored s v j i d q) (hl : l < 4)
+    (hj : j+(n+1) = L l) (hd : d < w l) :
+    ∃ u, Steps verifyImage v 11 11 u ∧ NextDigit s u l j n i d q f := by
+  have hh := symRun_reloc bumpDigitRun rfl bumpDigit_at v hv.pc (by trivial)
+  have cv := hc.keep hv.regs
+  have ptr := (hv.regs _ (by decide : Reg.x29 ∉ .x17 :: needRegs)).trans h.ptr
+  have hL := smallL hl
+  obtain ⟨u,hu,pu,su,fu,ju,tu,gu,mu⟩ : ∃ u, Steps verifyImage v 11 11 u ∧
+      u.pc = (if n = 0 then 0x2668 else 0x25e8) ∧
+      u.getReg .x17 = BitVec.ofNat 64 i ∧ u.getReg .x6 = BitVec.ofNat 64 (f+hit l d) ∧
+      u.getReg .x10 = BitVec.ofNat 64 (j+1) ∧ u.getReg .x29 = rowPtr l (n-1) ∧
+      RegsPreserved incRegs v u ∧ u.mem = v.mem := by
+    refine ⟨_,hh,?_,?_,?_,?_,?_,SymState.regsPreserved rfl v _,rfl⟩
+    all_goals simp only [SymState.toState_pc,SymState.toState_getReg,bumpDigitRun.res,
+      RegFile.get,E.eval,BinOp.eval,CmpOp.eval,cv.index,cv.full,cv.len,cv.stop,cv.cap,
+      cv.stride,hv.digit,hv.next,ptr,bv_ofNat_add,beq_iff_eq,
+      show (4#64).toNat % 64 = 4 by rfl]
+    · simp only [BitVec.toNat_eq (x := BitVec.ofNat 64 (j+1)),bv_ofNat_toNat_of_lt (by omega : j+1 < 2^64),
+        bv_ofNat_toNat_of_lt (by omega : L l < 2^64),show j+1 = L l ↔ n = 0 by omega]
+      split <;> rfl
+    · exact full_count hl hd f
+    · exact row_update hl hj
+  refine ⟨u,hu,⟨pu,tu,su,(gu _ (by decide)).trans hv.lo,(gu _ (by decide)).trans hv.hi,
+      fun _ => (gu _ (by decide)).trans hv.next⟩,
+    ⟨fu,(gu _ (by decide)).trans cv.base,ju,(gu _ (by decide)).trans cv.len,
+      (gu _ (by decide)).trans cv.cap,(gu _ (by decide)).trans cv.stride,
+      (gu _ (by decide)).trans cv.stop⟩,hv.regs.trans gu ?_ ?_,fun a => (congrFun mu a).trans (hv.mem a)⟩
+  · intro r hr;exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hr))
+  · simp [incRegs,digitRegs]
+
+def HasRows (s : MachineState) (l : ℕ) : Prop := ∀ n < L l, PrefixRow s l n
+
+theorem HasRows.after {s u : MachineState} {l j n i d q f : ℕ}
+    (h : HasRows s l) (hl : l < 4) (hj : j < L l) (hu : NextDigit s u l j n i d q f) :
+    HasRows u l := by
+  intro k hk
+  apply (h k hk).keep hl hk
+  intro a ha
+  rw [hu.mem,if_neg]
+  intro he
+  rw [he,digs_nat (hj.trans_le (smallL hl).2).le] at ha
+  have := smallL hl
+  omega
+
+structure Emitted (s u : MachineState) (l j f n t : ℕ) (ds : List ℕ) : Prop where
+  pc : u.pc = 0x2668
+  zero : u.getReg .x9 = 0
+  full : u.getReg .x6 = BitVec.ofNat 64 (f + ds.count (w l - 1))
+  len : ds.length = n
+  sum : ds.sum = t
+  digits : ∀ d ∈ ds, d < w l
+  data : ∀ k < n, u.getMem (digs (j+k)) = BitVec.ofNat 64 (ds.getD k 0)
+  regs : RegsPreserved digitRegs s u
+  mem : ∀ a, (∀ k < n, a ≠ digs (j+k)) → u.getMem a = s.getMem a
+
+theorem Emitted.cons {s u v : MachineState} {l j f n t i d q : ℕ} {ds : List ℕ}
+    (hv : Emitted u v l (j+1) (f + hit l d) n i ds) (hl : l < 4)
+    (hj : j+(n+1) = L l) (hd : d < w l) (ht : d+i=t) (hu : NextDigit s u l j n i d q f) :
+    Emitted s v l j f (n+1) t (d::ds) := by
+  have := smallL hl
+  refine ⟨hv.pc,hv.zero,?_,by rw [List.length_cons,hv.len],by rw [List.sum_cons,hv.sum,ht],
+    ?_,?_,hu.regs.trans hv.regs (fun _ => id) (fun _ => id),?_⟩
+  · rw [hv.full,List.count_cons]
+    simp only [hit,beq_iff_eq]
+    congr 1;omega
+  · intro x hx
+    rcases List.mem_cons.mp hx with rfl|h
+    · exact hd
+    · exact hv.digits x h
+  · intro k hk
+    cases k with
+    | zero =>
+      have hne (k : ℕ) (hk : k < n) : digs j ≠ digs (j+1+k) :=
+        cell_ne digs_room (by omega) (by omega) (by omega)
+      rw [Nat.add_zero,hv.mem _ hne,hu.mem,if_pos rfl,List.getD_cons_zero]
+    | succ k =>
+      rw [show j+(k+1) = j+1+k by omega,List.getD_cons_succ]
+      exact hv.data k (by omega)
+  · intro a ha
+    have he (k : ℕ) (hk : k < n) : a ≠ digs (j+1+k) := by
+      rw [show j+1+k = j+(k+1) by omega];exact ha _ (by omega)
+    rw [hv.mem _ he,hu.mem,if_neg (show a ≠ digs j from ha 0 (by omega))]
+
+theorem digit_loop {l : ℕ} (hl : l < 4) (n : ℕ) {s : MachineState} {j f t r : ℕ}
+    (h : Position s l n t r) (hc : Counters s l j f) (hs : HasRows s l) (hj : j+n=L l)
+    (ht : t ≤ V l) (hr : r < coef (w l) n t) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 122*n ∧
+      Emitted s u l j f n t (HT.unrank (w l) n t r) := by
+  induction n generalizing s j f t r with
+  | zero =>
+    obtain ⟨rfl,rfl⟩ := done_spec hl ht hr
+    rw [HT.unrank]
+    exact ⟨s,0,.refl _,le_rfl,by simpa using h.pc,h.last rfl,
+      by simpa using hc.full,rfl,rfl,by simp,by simp,.refl _ _,fun _ _ => rfl⟩
+  | succ n ih =>
+    have hn : n < L l := by omega
+    have hh : ReadRank s l n t r :=
+      ⟨by simpa using h.pc,hs _ hn,h.ptr,hc.cap,h.sum,h.lo,h.hi⟩
+    obtain ⟨v,k,i,hv,hk,cv⟩ := find_digit hh hl hn ht hr
+    obtain ⟨he,hq,hd⟩ := digit_spec hl hn ht hr cv.lower cv.upper cv.bracket
+    obtain ⟨a,ha,ca⟩ := store_digit hh hc cv hl hn ht (by omega)
+    obtain ⟨b,hb,cb⟩ := bump_digit hh hc ca hl hj hd
+    obtain ⟨u,m,hu,hm,cu⟩ := ih cb.pos cb.cnt (hs.after hl (by omega) cb) (by omega)
+      (cv.upper.trans ht) hq
+    rw [he]
+    exact ⟨_,_,((hv.trans ha).trans hb).trans hu,by omega,
+      cu.cons hl hj hd (Nat.sub_add_cancel cv.upper) cb⟩
+
+def wordDigits (l r : ℕ) : List ℕ := HT.unrank (w l) (L l) (V l) r
+
+theorem word_loop {s : MachineState} {l r : ℕ} (hl : l < 4) (hr : r < NX l)
+    (h : Position s l (L l) (V l) r) (hc : Counters s l 0 0) (hs : HasRows s l) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 2684 ∧
+      Emitted s u l 0 0 (L l) (V l) (wordDigits l r) := by
+  obtain ⟨u,k,hu,hk,cu⟩ := digit_loop hl (L l) h hc hs (Nat.zero_add _) le_rfl (origin_rank hl hr)
+  exact ⟨_,_,hu,by have := smallL hl;omega,cu⟩
+
+def foldedOK (l : ℕ) (ds : List ℕ) : Bool :=
+  let a := L l - 3
+  !foldBad (fM l) (ds.getD a 0) (ds.getD (a+1) 0) (ds.getD (a+2) 0)
+
+theorem Emitted.valid {s u : MachineState} {l : ℕ} {ds : List ℕ}
+    (h : Emitted s u l 0 0 (L l) (V l) ds) :
+    HT.validDigits l ds = (decide (ds.count (w l - 1) ≤ 2) && foldedOK l ds) := by
+  have ha : ds.all (fun d => decide (d < w l)) = true :=
+    List.all_eq_true.mpr (fun d hd => decide_eq_true (h.digits d hd))
+  simp only [HT.validDigits,h.len,h.sum,beq_self_eq_true,ha,Bool.true_and,foldedOK]
+
+theorem Emitted.keep {s u : MachineState} {l : ℕ} {ds : List ℕ}
+    (h : Emitted s u l 0 0 (L l) (V l) ds) (hl : l < 4)
+    (a : Word) (ha : a.toNat < 74792 ∨ 74968 ≤ a.toNat) :
+    u.getMem a = s.getMem a := by
+  apply h.mem
+  intro k hk he
+  have := smallL hl
+  rw [he,digs_nat (by omega)] at ha
+  omega
+
+theorem Emitted.get {s u : MachineState} {l : ℕ} {ds : List ℕ}
+    (h : Emitted s u l 0 0 (L l) (V l) ds) (hl : l < 4) {k : ℕ} (hk : k < L l) :
+    (u.getMem (digs k)).toNat = ds.getD k 0 ∧ ds.getD k 0 < w l := by
+  have hd : ds.getD k 0 < w l := by
+    rw [List.getD_eq_getElem?_getD,List.getElem?_eq_getElem (by rw [h.len];exact hk)]
+    exact h.digits _ (List.getElem_mem _)
+  have hg := h.data k hk
+  rw [Nat.zero_add] at hg
+  exact ⟨by rw [hg,bv_ofNat_toNat_of_lt (by have := smallW hl;omega)],hd⟩
+
+end CarryWord
+end ShrincsGolfCandidate.Match.Tapered.Native
