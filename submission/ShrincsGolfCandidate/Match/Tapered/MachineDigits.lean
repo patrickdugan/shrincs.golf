@@ -760,3 +760,928 @@ theorem scan_route (s : MachineState) (m : Answer) (r : Salt) (t : Top)
 
 end Digits
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Routing
+open Digits Contest
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def bitCode : List (BitVec 32) := [
+  0x00c5d7b3#32, 0x0017f793#32, 0x00f6b023#32, 0x00160613#32, 0x00868693#32,
+  0xfee616e3#32]
+
+shrincs_block bitRun := symRun {noAlias := true} bitCode 0x1000#64 6
+
+theorem bit_at : CodeAt signImage 0x1c40#64 bitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem verifier_bit_at : CodeAt verifyImage 0x1e68#64 bitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- Each branch bit in the rank determines one 64-bit slot. The very
+first bit selects the root. Both native programs use the same loop. -/
+def cell (base : Word) (i : ℕ) := base + BitVec.ofNat 64 (8*i)
+
+def bitWord (w : Word) (i : ℕ) : Word := (w >>> i) &&& 1
+
+theorem low_bits (x : Quad) (q : Digest) (h : x.num % routes = q.2.val)
+    (i : ℕ) (hi : i < 50) :
+    (bitWord x.a i).toNat = (q.2.val.testBit i).toNat := by
+  have he : q.2.val % 2^50 = x.a.toNat % 2^50 := by
+    rw [← h,routes,Nat.mod_mod_of_dvd _ (dvd_mul_right (2^50) (rankCount^10)),Quad.num]
+    omega
+  have hb : q.2.val.testBit i = x.a.toNat.testBit i := by
+    have e := congrArg (fun n => Nat.testBit n i) he
+    simpa only [Nat.testBit_mod_two_pow,decide_eq_true hi,Bool.true_and] using e
+  rw [hb,bitWord,BitVec.toNat_and,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,
+    show (1 : Word).toNat = 1 from rfl,Nat.and_one_is_mod,Nat.testBit_eq_decide_div_mod_eq]
+  have : x.a.toNat / 2^i % 2 = 0 ∨ x.a.toNat / 2^i % 2 = 1 := by omega
+  rcases this with e|e <;> rw [e] <;> rfl
+
+theorem root (x : Quad) (q : Digest) (h : x.num % routes = q.2.val) :
+    (bitWord x.a 0).toNat = q.route.root.toNat := low_bits x q h 0 (by decide)
+
+theorem branch (x : Quad) (q : Digest) (h : x.num % routes = q.2.val)
+    (l : ℕ) (hl : l < 49) :
+    (bitWord x.a (l+1)).toNat = (q.route.branch l).toNat := by
+  rw [low_bits x q h _ (by omega)]
+  simp only [Digest.route,Route.ofRank,decide_eq_true hl,Bool.true_and]
+
+def bitTemps : List Reg := [.x12,.x13,.x15]
+
+theorem bit_steps {img : Image} {pc : Word} (code : CodeAt img pc bitCode)
+    (s : MachineState) (base w : Word) (i : ℕ) (hi : i < 50)
+    (hp : s.pc = pc) (h11 : s.getReg .x11 = w) (h12 : (s.getReg .x12).toNat = i)
+    (h13 : s.getReg .x13 = cell base i) (h14 : s.getReg .x14 = 50)
+    (hv : accessValid (cell base i) 8 = true) :
+    ∃ u, Steps img s 6 6 u ∧ u.pc = (if i+1 = 50 then pc + 24 else pc) ∧
+      (u.getReg .x12).toNat = i+1 ∧ u.getReg .x13 = cell base (i+1) ∧
+      RegsPreserved bitTemps s u ∧
+      ∀ a, u.getMem a = if a = cell base i then bitWord w i else s.getMem a := by
+  have ho : bitRun.res.obligs s := by
+    simp only [Result.obligs,bitRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h13]
+    rw [show 0#64 = (0 : Word) from rfl,add_zero]; exact hv
+  have h := symRun_reloc bitRun rfl code s hp ho
+  have hn : (s.getReg .x12 + 1#64).toNat = i+1 := by
+    rw [BitVec.toNat_add,h12,show (1#64).toNat = 1 from rfl,Nat.mod_eq_of_lt (by omega)]
+  refine ⟨_,h,?_,hn,?_,SymState.regsPreserved rfl s _,?_⟩
+  · simp only [SymState.toState_pc,bitRun.res,E.eval,CmpOp.eval,BinOp.eval,
+      bne_iff_ne,ne_eq,h14]
+    have he : s.getReg .x12 + 1#64 = 50 ↔ i+1 = 50 := by
+      rw [BitVec.toNat_eq,hn]; rfl
+    by_cases hc : i+1 = 50
+    · rw [if_neg (not_not.mpr (he.mpr hc)),if_pos hc]
+      exact bv_reloc_eq pc _ _ rfl
+    · rw [if_pos (mt he.mp hc),if_neg hc]
+      exact (bv_reloc_eq pc _ 0 rfl).trans (add_zero pc)
+  · simp only [SymState.toState_getReg,bitRun.res,RegFile.get,E.eval,BinOp.eval,h13]
+    rw [cell,cell,add_assoc,show 8#64 = BitVec.ofNat 64 8 from rfl,bv_ofNat_add,Nat.mul_succ]
+  · intro a
+    simp only [SymState.toState_getMem,bitRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      h13,h12,h11,Nat.mod_eq_of_lt (show i < 64 by omega)]
+    rw [show 0#64 = (0 : Word) from rfl,add_zero]
+    rfl
+
+
+def room (base : Word) (k : ℕ) : Prop :=
+  base.toNat + 8*k ≤ MEMORY_BYTES ∧ base.toNat % 8 = 0
+
+theorem cell_nat {base : Word} {k i : ℕ} (h : room base k) (hi : i ≤ k) :
+    (cell base i).toNat = base.toNat + 8*i := by
+  unfold room MEMORY_BYTES at h
+  rw [cell,BitVec.toNat_add,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega),
+    Nat.mod_eq_of_lt (by omega)]
+
+theorem cell_valid {base : Word} {k i : ℕ} (h : room base k) (hi : i < k) :
+    accessValid (cell base i) 8 = true := by
+  apply accessValid_of_nat <;> rw [cell_nat h hi.le] <;> unfold room at h <;> omega
+
+theorem cell_next (base : Word) (i : ℕ) : cell base i + 8#64 = cell base (i+1) := by
+  rw [cell,cell,add_assoc,show 8#64 = BitVec.ofNat 64 8 from rfl,bv_ofNat_add,Nat.mul_succ]
+
+theorem cell_ne {base : Word} {k i j : ℕ} (h : room base k) (hi : i ≤ k)
+    (hj : j ≤ k) (hne : i ≠ j) : cell base i ≠ cell base j := by
+  rw [ne_eq,BitVec.toNat_eq,cell_nat h hi,cell_nat h hj]
+  omega
+
+def outside (p base : Word) (lo hi : ℕ) :=
+  p.toNat < base.toNat + 8*lo ∨ base.toNat + 8*hi ≤ p.toNat
+
+theorem outside_ne {p base : Word} {lo hi k i : ℕ} (h : room base k)
+    (ha : outside p base lo hi) (hl : lo ≤ i) (hr : i < hi) (hk : i ≤ k) :
+    p ≠ cell base i := by
+  unfold outside at ha
+  rw [ne_eq,BitVec.toNat_eq,cell_nat h hk]
+  omega
+
+structure BitState (pc base w : Word) (i : ℕ) (s : MachineState) : Prop where
+  atPC : s.pc = if i = 50 then pc + 24 else pc
+  word : s.getReg .x11 = w
+  index : (s.getReg .x12).toNat = i
+  ptr : s.getReg .x13 = cell base i
+  bound : s.getReg .x14 = 50
+  stored : ∀ j, j < i → s.getMem (cell base j) = bitWord w j
+
+theorem write_bits {img : Image} {pc : Word} (code : CodeAt img pc bitCode)
+    {s : MachineState} {base w : Word} (h : BitState pc base w 0 s)
+    (r : room base 50) (i : ℕ) (hi : i ≤ 50) :
+    ∃ u, Steps img s (6*i) (6*i) u ∧ BitState pc base w i u ∧
+      RegsPreserved bitTemps s u ∧ ∀ p, outside p base 0 50 → u.getMem p = s.getMem p := by
+  induction i with
+  | zero => exact ⟨s,.refl _,h,RegsPreserved.refl _ _,fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,hv,cv,rv,mv⟩ := ih (by omega)
+    have hp := cv.atPC
+    rw [if_neg (by omega)] at hp
+    obtain ⟨u,hu,pu,u12,u13,ru,mu⟩ :=
+      bit_steps code v base w i hi hp cv.word cv.index cv.ptr cv.bound (cell_valid r hi)
+    refine ⟨u,(hv.trans hu).of_eq (by omega) (by omega),?_,
+      rv.trans ru (fun _ e => e) (fun _ e => e),?_⟩
+    · refine ⟨pu,(ru _ (by decide)).trans cv.word,u12,u13,(ru _ (by decide)).trans cv.bound,?_⟩
+      intro j hj
+      rw [mu]
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+      · rw [if_neg (cell_ne r (by omega) (by omega) lt.ne),cv.stored j lt]
+      · rw [if_pos rfl]
+    · intro p ha
+      rw [mu,if_neg (outside_ne r ha (Nat.zero_le _) hi (by omega)),mv _ ha]
+
+def Directions (s : MachineState) (base : Word) (q : Digest) : Prop :=
+  (s.getMem (cell base 0)).toNat = q.route.root.toNat ∧
+    ∀ l, l < 49 → (s.getMem (cell base (l+1))).toNat = (q.route.branch l).toNat
+
+theorem directions {img : Image} {pc : Word} (code : CodeAt img pc bitCode)
+    {s : MachineState} {base : Word} {x : Quad} {q : Digest}
+    (h : BitState pc base x.a 0 s) (r : room base 50) (hr : x.num % routes = q.2.val) :
+    ∃ u, Steps img s 300 300 u ∧ u.pc = pc + 24 ∧ Directions u base q ∧
+      RegsPreserved bitTemps s u ∧ ∀ p, outside p base 0 50 → u.getMem p = s.getMem p := by
+  obtain ⟨u,hu,c,ru,mu⟩ := write_bits code h r 50 (by decide)
+  refine ⟨u,hu,c.atPC,⟨?_,?_⟩,ru,mu⟩
+  · rw [c.stored 0 (by decide),root x q hr]
+  · intro l hl
+    rw [c.stored _ (by omega),branch x q hr _ hl]
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def advanceCode : List (BitVec 32) := [
+  0x00168693#32, 0x01d8b023#32, 0x00888893#32, 0x00878793#32, 0x00880813#32,
+  0x00270713#32, 0x04668263#32]
+
+shrincs_block advanceRun := symRun {noAlias := true} advanceCode 0x1000#64 7
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def chooseCode : List (BitVec 32) := [
+  0x00a6be13#32, 0x01c61e33#32, 0x00d2e663#32]
+
+shrincs_block chooseRun := symRun {noAlias := true} chooseCode 0x1000#64 3
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def denseCode : List (BitVec 32) := [
+  0x001e0e93#32, 0x0100006f#32]
+
+shrincs_block denseRun := symRun {noAlias := true} denseCode 0x1000#64 2
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def halfCode : List (BitVec 32) := [
+  0x00075e83#32]
+
+/-- 2 instructions, 5 ordinary cycles. -/
+def reduceRingCode : List (BitVec 32) := [
+  0x01d60633#32, 0x02767eb3#32]
+
+shrincs_block reduceRingRun := symRun {noAlias := true} reduceRingCode 0x1000#64 2
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def sideCode : List (BitVec 32) := [
+  0x00083f03#32, 0x000e0613#32, 0x000f0463#32]
+
+shrincs_block sideRun := symRun {noAlias := true} sideCode 0x1000#64 3
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def useRightCode : List (BitVec 32) := [
+  0x000e8613#32]
+
+shrincs_block useRightRun := symRun {noAlias := true} useRightCode 0x1000#64 1
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def placeCode : List (BitVec 32) := [
+  0x00c7b023#32, 0xfa0f08e3#32]
+
+shrincs_block placeRun := symRun {noAlias := true} placeCode 0x1000#64 2
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def swapCode : List (BitVec 32) := [
+  0x000e0e93#32, 0xfa9ff06f#32]
+
+shrincs_block swapRun := symRun {noAlias := true} swapCode 0x1000#64 2
+
+structure RingCode (img : Image) (pc : Word) : Prop where
+  advance : CodeAt img pc advanceCode
+  choose : CodeAt img (pc + 28) chooseCode
+  dense : CodeAt img (pc + 40) denseCode
+  half : CodeAt img (pc + 48) halfCode
+  reduceRing : CodeAt img (pc + 52) reduceRingCode
+  side : CodeAt img (pc + 60) sideCode
+  useRight : CodeAt img (pc + 72) useRightCode
+  place : CodeAt img (pc + 76) placeCode
+  swap : CodeAt img (pc + 84) swapCode
+
+theorem sign_ring : RingCode signImage 0x1ca0 where
+  advance := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  choose := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  dense := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  half := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  reduceRing := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  side := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  useRight := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  place := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  swap := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem verify_ring : RingCode verifyImage 0x1ec8 where
+  advance := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  choose := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  dense := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  half := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  reduceRing := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  side := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  useRight := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  place := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+  swap := CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem width_bound (l : ℕ) : width l ≤ 2203 := by
+  unfold width
+  split
+  · have := Nat.pow_le_pow_right (n := 2) (by decide) (show l+1 ≤ 11 by omega)
+    omega
+  · exact le_rfl
+
+theorem index_bound (r : Route) (l : ℕ) : r.index l < 2203 :=
+  lt_of_lt_of_le (r.index_lt _) (width_bound _)
+
+theorem left_spec (l : ℕ) (r : Route) (a : Word) (ha : a.toNat = r.index l) :
+    (a <<< ((if l < 10 then (1 : Word) else 0).toNat % 64)).toNat =
+      child l (r.index l) false := by
+  have hz := index_bound r l
+  rw [BitVec.toNat_shiftLeft,ha,Nat.shiftLeft_eq,child]
+  split
+  · change r.index l * 2 % 2^64 = 2*r.index l + 0
+    omega
+  · change r.index l * 1 % 2^64 = (r.index l + 0 * X l) % 2203
+    omega
+
+theorem choose_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (r : Route) (l : ℕ) (hp : s.pc = pc + 28)
+    (h5 : s.getReg .x5 = 9) (h12 : (s.getReg .x12).toNat = r.index l)
+    (h13 : (s.getReg .x13).toNat = l) :
+    ∃ u, Steps img s 3 3 u ∧ u.pc = (if l < 10 then pc + 40 else pc + 48) ∧
+      (u.getReg .x28).toNat = child l (r.index l) false ∧
+      RegsPreserved [.x28] s u ∧ u.mem = s.mem := by
+  have h := symRun_reloc chooseRun rfl code.choose s hp (by trivial)
+  refine ⟨_,h,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · simp only [SymState.toState_pc,chooseRun.res,E.eval,CmpOp.eval,
+      h5,BitVec.ult_iff_toNat_lt,h13,show (9 : Word).toNat = 9 from rfl]
+    split_ifs <;> first | omega | exact bv_reloc_off pc _ _ _ rfl
+  · simp only [SymState.toState_getReg,chooseRun.res,RegFile.get,E.eval,BinOp.eval,
+      BitVec.ult_iff_toNat_lt,h13,show (10#64).toNat = 10 from rfl]
+    exact left_spec l r _ h12
+
+theorem dense_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (r : Route) (l : ℕ) (hl : l < 10) (hp : s.pc = pc + 40)
+    (h28 : (s.getReg .x28).toNat = child l (r.index l) false) :
+    ∃ u, Steps img s 2 2 u ∧ u.pc = pc + 60 ∧
+      (u.getReg .x29).toNat = child l (r.index l) true ∧
+      RegsPreserved [.x29] s u ∧ u.mem = s.mem := by
+  have h := symRun_reloc denseRun rfl code.dense s hp (by trivial)
+  refine ⟨_,h,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · simp only [SymState.toState_pc,denseRun.res,E.eval]; exact bv_reloc_off pc 40 _ 60 rfl
+  have hz := index_bound r l
+  simp only [SymState.toState_getReg,denseRun.res,RegFile.get,E.eval,BinOp.eval,
+    BitVec.toNat_add,h28,child,if_pos hl,Bool.toNat_false,Bool.toNat_true,
+    show (1#64).toNat = 1 from rfl]
+  omega
+
+theorem load_half {img : Image} {s : MachineState} {rd rs : Reg}
+    (hf : fetch img s = some (.base (.LHU rd rs 0)))
+    (hv : accessValid (s.getReg rs) 2 = true) :
+    Steps img s 1 1
+      ((s.setReg rd ((s.getHalfword (s.getReg rs)).zeroExtend 64)).setPC (s.pc + 4#64)) := by
+  have hs : ordinaryStep s (.base (.LHU rd rs 0)) =
+      some ((s.setReg rd ((s.getHalfword (s.getReg rs)).zeroExtend 64)).setPC (s.pc + 4#64)) := by
+    simp [ordinaryStep,memoryArgumentsValid,memAccess,show signExtend12 0#12 = (0 : Word) from rfl,
+      hv,execInstrBr]
+  exact Steps.step hf hs (Steps.refl _)
+
+theorem sparse_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (r : Route) (l : ℕ) (hl : ¬l < 10) (hp : s.pc = pc + 48)
+    (h7 : s.getReg .x7 = 2203) (h12 : (s.getReg .x12).toNat = r.index l)
+    (hv : accessValid (s.getReg .x14) 2 = true)
+    (hx : (s.getHalfword (s.getReg .x14)).toNat = X l) :
+    ∃ u, Steps img s 3 6 u ∧ u.pc = pc + 60 ∧
+      (u.getReg .x29).toNat = child l (r.index l) true ∧
+      RegsPreserved [.x12,.x29] s u ∧ u.mem = s.mem := by
+  have hf : fetch img s = some (.base (.LHU .x29 .x14 0)) := by
+    rw [CodeAt.fetch_at code.half 0 0x00075e83#32 rfl s (by simpa using hp)]
+    rfl
+  let v := (s.setReg .x29 ((s.getHalfword (s.getReg .x14)).zeroExtend 64)).setPC (s.pc + 4#64)
+  have pv : v.pc = pc + 52 := by change s.pc + 4#64 = _;rw [hp,add_assoc];rfl
+  have v7 : v.getReg .x7 = 2203 := h7
+  have v12 : (v.getReg .x12).toNat = r.index l := h12
+  have v29 : (v.getReg .x29).toNat = X l := by
+    unfold v
+    rw [MachineState.getReg_setPC,MachineState.getReg_setReg_eq (by decide),
+      BitVec.toNat_setWidth,hx,Nat.mod_eq_of_lt (by have := (s.getHalfword (s.getReg .x14)).isLt;omega)]
+  have h := symRun_reloc reduceRingRun rfl code.reduceRing v pv (by trivial)
+  have hv' : Steps img s 1 1 v := load_half hf hv
+  refine ⟨_,hv'.trans h,?_,?_,?_,rfl⟩
+  · simp only [SymState.toState_pc,reduceRingRun.res,E.eval]; exact bv_reloc_off pc 52 _ 60 rfl
+  · have hz := index_bound r l
+    have := (s.getHalfword (s.getReg .x14)).isLt
+    simp only [SymState.toState_getReg,reduceRingRun.res,RegFile.get,E.eval,BinOp.eval,v7,
+      rv64_remu_toNat _ _ (by decide : (2203 : Word) ≠ 0#64),BitVec.toNat_add,
+      v12,v29,child,if_neg hl,Bool.toNat_true,one_mul]
+    rw [Nat.mod_eq_of_lt (show r.index l + X l < 2^64 by omega)]
+    rfl
+  · have rv : RegsPreserved [.x12,.x29] s v := by
+      intro a ha
+      unfold v
+      rw [MachineState.getReg_setPC]
+      exact setReg_regsPreserved (clob := [.x12,.x29]) (rd := .x29) (by decide) s _ a ha
+    exact rv.trans (SymState.regsPreserved (clob := [.x12,.x29]) rfl v _)
+      (fun _ e => e) (fun _ e => e)
+
+
+theorem children {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (r : Route) (l : ℕ) (hp : s.pc = pc + 28)
+    (h5 : s.getReg .x5 = 9) (h7 : s.getReg .x7 = 2203)
+    (h12 : (s.getReg .x12).toNat = r.index l) (h13 : (s.getReg .x13).toNat = l)
+    (hx : 10 ≤ l → accessValid (s.getReg .x14) 2 = true ∧
+      (s.getHalfword (s.getReg .x14)).toNat = X l) :
+    ∃ u, Steps img s (if l < 10 then 5 else 6) (if l < 10 then 5 else 9) u ∧
+      u.pc = pc + 60 ∧ (u.getReg .x28).toNat = child l (r.index l) false ∧
+      (u.getReg .x29).toNat = child l (r.index l) true ∧
+      RegsPreserved [.x12,.x28,.x29] s u ∧ u.mem = s.mem := by
+  obtain ⟨v,hv,pv,v28,rv,mv⟩ := choose_steps code s r l hp h5 h12 h13
+  by_cases hl : l < 10
+  · rw [if_pos hl] at pv
+    rw [if_pos hl,if_pos hl]
+    obtain ⟨u,hu,pu,u29,ru,mu⟩ := dense_steps code v r l hl pv v28
+    exact ⟨u,hv.trans hu,pu,by rw [ru .x28 (by decide),v28],u29,
+      rv.trans ru (by simp) (by simp),mu.trans mv⟩
+  · rw [if_neg hl] at pv
+    rw [if_neg hl,if_neg hl]
+    have x := hx (by omega)
+    have h14 : v.getHalfword (v.getReg .x14) = s.getHalfword (s.getReg .x14) := by
+      rw [rv .x14 (by decide)]
+      unfold MachineState.getHalfword MachineState.getMem
+      rw [mv]
+    obtain ⟨u,hu,pu,u29,ru,mu⟩ := sparse_steps code v r l hl pv
+      ((rv _ (by decide)).trans h7) (by rw [rv _ (by decide),h12])
+      (by rw [rv _ (by decide)];exact x.1) (by rw [h14];exact x.2)
+    exact ⟨u,hv.trans hu,pu,by rw [ru .x28 (by decide),v28],u29,
+      rv.trans ru (by simp) (by simp),mu.trans mv⟩
+
+theorem side_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (b : Bool) (hp : s.pc = pc + 60)
+    (hv : accessValid (s.getReg .x16) 8 = true)
+    (hd : (s.getMem (s.getReg .x16)).toNat = b.toNat) :
+    ∃ u, Steps img s 3 3 u ∧ u.pc = (if b then pc + 72 else pc + 76) ∧
+      u.getReg .x12 = s.getReg .x28 ∧ (u.getReg .x30).toNat = b.toNat ∧
+      RegsPreserved [.x12,.x30] s u ∧ u.mem = s.mem := by
+  have ho : sideRun.res.obligs s := by
+    simp only [Result.obligs,sideRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      show 0#64 = (0 : Word) from rfl,add_zero]
+    exact hv
+  have h := symRun_reloc sideRun rfl code.side s hp ho
+  refine ⟨_,h,?_,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · simp only [SymState.toState_pc,sideRun.res,E.eval,CmpOp.eval,beq_iff_eq,
+      show 0#64 = (0 : Word) from rfl,BitVec.toNat_eq (x := s.getMem (s.getReg .x16)),hd,show (0 : Word).toNat = 0 from rfl]
+    cases b <;> simp only [Bool.toNat_false,Bool.toNat_true,one_ne_zero,↓reduceIte,
+      Bool.false_eq_true] <;> exact bv_reloc_off pc 60 _ _ rfl
+  · rfl
+  · simp only [SymState.toState_getReg,sideRun.res,RegFile.get,E.eval,
+      show 0#64 = (0 : Word) from rfl,hd]
+
+theorem right_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (hp : s.pc = pc + 72) :
+    ∃ u, Steps img s 1 1 u ∧ u.pc = pc + 76 ∧
+      u.getReg .x12 = s.getReg .x29 ∧ RegsPreserved [.x12] s u ∧ u.mem = s.mem := by
+  have h := symRun_reloc useRightRun rfl code.useRight s hp (by trivial)
+  refine ⟨_,h,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · simp only [SymState.toState_pc,useRightRun.res,E.eval]
+    exact bv_reloc_off pc 72 _ _ rfl
+  · rfl
+
+theorem place_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (b : Bool) (hp : s.pc = pc + 76)
+    (hv : accessValid (s.getReg .x15) 8 = true) (hd : (s.getReg .x30).toNat = b.toNat) :
+    ∃ u, Steps img s 2 2 u ∧ u.pc = (if b then pc + 84 else pc) ∧
+      RegsPreserved [] s u ∧
+      ∀ p, u.getMem p = if p = s.getReg .x15 then s.getReg .x12 else s.getMem p := by
+  have ho : placeRun.res.obligs s := by
+    simp only [Result.obligs,placeRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      show 0#64 = (0 : Word) from rfl,add_zero]
+    exact hv
+  have h := symRun_reloc placeRun rfl code.place s hp ho
+  refine ⟨_,h,?_,SymState.regsPreserved rfl s _,?_⟩
+  · simp only [SymState.toState_pc,placeRun.res,E.eval,CmpOp.eval,beq_iff_eq,
+      show 0#64 = (0 : Word) from rfl,BitVec.toNat_eq (x := s.getReg .x30),hd,show (0 : Word).toNat = 0 from rfl]
+    cases b <;> simp only [Bool.toNat_false,Bool.toNat_true,one_ne_zero,↓reduceIte,
+      Bool.false_eq_true]
+    · exact (bv_reloc_off pc 76 _ 0 rfl).trans (add_zero pc)
+    · exact bv_reloc_off pc 76 _ _ rfl
+  · intro p
+    simp only [SymState.toState_getMem,placeRun.res,memEval,Addr.eval,E.eval,
+      show 0#64 = (0 : Word) from rfl,add_zero]
+
+theorem swap_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (hp : s.pc = pc + 84) :
+    ∃ u, Steps img s 2 2 u ∧ u.pc = pc ∧
+      u.getReg .x29 = s.getReg .x28 ∧ RegsPreserved [.x29] s u ∧ u.mem = s.mem := by
+  have h := symRun_reloc swapRun rfl code.swap s hp (by trivial)
+  refine ⟨_,h,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · simp only [SymState.toState_pc,swapRun.res,E.eval]
+    exact (bv_reloc_off pc 84 _ 0 rfl).trans (add_zero pc)
+  · rfl
+
+
+def turns (r : Route) (l : ℕ) := if r.branch l then 8 else 5
+
+theorem follow_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (r : Route) (l : ℕ) (hp : s.pc = pc + 60)
+    (hv : accessValid (s.getReg .x16) 8 = true)
+    (hd : (s.getMem (s.getReg .x16)).toNat = (r.branch l).toNat)
+    (hi : accessValid (s.getReg .x15) 8 = true)
+    (h28 : (s.getReg .x28).toNat = child l (r.index l) false)
+    (h29 : (s.getReg .x29).toNat = child l (r.index l) true) :
+    ∃ u, Steps img s (turns r l) (turns r l) u ∧ u.pc = pc ∧
+      (u.getReg .x12).toNat = r.index (l+1) ∧ (u.getReg .x29).toNat = r.sibling l ∧
+      RegsPreserved [.x12,.x29,.x30] s u ∧
+      ∀ p, u.getMem p = if p = s.getReg .x15 then u.getReg .x12 else s.getMem p := by
+  obtain ⟨v,hv',pv,v12,v30,rv,mv⟩ := side_steps code s _ hp hv hd
+  have v15 := rv .x15 (by decide)
+  have v29 := rv .x29 (by decide)
+  have v28 := rv .x28 (by decide)
+  unfold turns
+  cases hb : r.branch l
+  · rw [hb] at pv v30
+    obtain ⟨u,hu,pu,ru,mu⟩ := place_steps code v false pv (by rw [v15];exact hi) v30
+    refine ⟨u,hv'.trans hu,pu,?_,?_,rv.trans ru (by simp) (by simp),?_⟩
+    · rw [ru .x12 (by decide),v12,h28,Route.index,hb]
+    · rw [ru .x29 (by decide),v29,h29,Route.sibling,hb];rfl
+    · intro p
+      rw [mu,ru .x12 (by decide),v15]
+      unfold MachineState.getMem;rw [mv]
+  · rw [hb] at pv v30
+    obtain ⟨w,hw,pw,w12,rw',mw⟩ := right_steps code v pv
+    have w15 := (rw' .x15 (by decide)).trans v15
+    obtain ⟨t,ht,pt,rt,mt⟩ := place_steps code w true pw (by rw [w15];exact hi)
+      (by rw [rw' .x30 (by decide),v30])
+    obtain ⟨u,hu,pu,u29,ru,mu⟩ := swap_steps code t pt
+    have r1 : RegsPreserved [.x12,.x30] s w := rv.trans rw' (fun _ e => e) (by simp)
+    have r2 : RegsPreserved [.x29] w u := rt.trans ru (by simp) (fun _ e => e)
+    refine ⟨u,((hv'.trans hw).trans ht).trans hu,pu,?_,?_,
+      r1.trans r2 (by simp) (by simp),?_⟩
+    · rw [r2 .x12 (by decide),w12,v29,h29,Route.index,hb]
+    · rw [u29,rt .x28 (by decide),rw' .x28 (by decide),v28,h28,Route.sibling,hb];rfl
+    · intro p
+      have hh : u.getMem p = t.getMem p := by unfold MachineState.getMem;rw [mu]
+      rw [hh,mt,r2 .x12 (by decide),w15]
+      unfold MachineState.getMem;rw [mw,mv]
+
+def halfAddr (a : Word) (l : ℕ) := a + BitVec.ofNat 64 (2*l)
+def advanceTemps : List Reg := [.x13,.x14,.x15,.x16,.x17]
+
+theorem advance_steps {img : Image} {pc : Word} (code : RingCode img pc)
+    (s : MachineState) (l : ℕ) (hl : l < 49) (hp : s.pc = pc)
+    (h6 : s.getReg .x6 = 49) (h13 : (s.getReg .x13).toNat = l)
+    (hv : accessValid (s.getReg .x17) 8 = true) :
+    ∃ u, Steps img s 7 7 u ∧ u.pc = (if l+1 = 49 then pc + 92 else pc + 28) ∧
+      (u.getReg .x13).toNat = l+1 ∧ u.getReg .x14 = s.getReg .x14 + 2#64 ∧
+      u.getReg .x15 = s.getReg .x15 + 8#64 ∧ u.getReg .x16 = s.getReg .x16 + 8#64 ∧
+      u.getReg .x17 = s.getReg .x17 + 8#64 ∧ RegsPreserved advanceTemps s u ∧
+      ∀ p, u.getMem p = if p = s.getReg .x17 then s.getReg .x29 else s.getMem p := by
+  have ho : advanceRun.res.obligs s := by
+    simp only [Result.obligs,advanceRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      show 0#64 = (0 : Word) from rfl,add_zero]
+    exact hv
+  have h := symRun_reloc advanceRun rfl code.advance s hp ho
+  have hn : (s.getReg .x13 + 1#64).toNat = l+1 := by
+    rw [BitVec.toNat_add,h13,show (1#64).toNat = 1 from rfl,Nat.mod_eq_of_lt (by omega)]
+  refine ⟨_,h,?_,hn,rfl,rfl,rfl,rfl,SymState.regsPreserved rfl s _,?_⟩
+  · simp only [SymState.toState_pc,advanceRun.res,E.eval,CmpOp.eval,BinOp.eval,beq_iff_eq,h6,
+      BitVec.toNat_eq (x := s.getReg .x13 + 1#64),hn,show (49 : Word).toNat = 49 from rfl]
+    split <;> exact bv_reloc_eq pc _ _ rfl
+  · intro p
+    simp only [SymState.toState_getMem,advanceRun.res,memEval,Addr.eval,E.eval,
+      show 0#64 = (0 : Word) from rfl,add_zero]
+
+def Table (s : MachineState) (tab : Word) : Prop :=
+  ∀ l, 10 ≤ l → l < 49 → (s.getHalfword (halfAddr tab l)).toNat = X l
+
+structure Layout (base tab : Word) : Prop where
+  space : room base 199
+  bounds : tab.toNat + 98 ≤ MEMORY_BYTES
+  aligned : tab.toNat % 2 = 0
+  apart : base.toNat + 8*199 ≤ tab.toNat
+
+theorem half_valid {tab : Word} {k i : ℕ} (h : tab.toNat + 2*k ≤ MEMORY_BYTES)
+    (a : tab.toNat % 2 = 0) (hi : i < k) : accessValid (halfAddr tab i) 2 = true := by
+  unfold MEMORY_BYTES at h
+  have he : (halfAddr tab i).toNat = tab.toNat + 2*i := by
+    rw [halfAddr,BitVec.toNat_add,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+  apply accessValid_of_nat <;> rw [he] <;> try unfold MEMORY_BYTES
+  all_goals omega
+
+theorem half_apart {base tab : Word} {k i : ℕ} (h : tab.toNat + 2*k ≤ MEMORY_BYTES)
+    (a : base.toNat % 8 = 0) (hd : base.toNat + 8*199 ≤ tab.toNat) (hi : i < k) :
+    base.toNat + 8*199 ≤ (alignToDword (halfAddr tab i)).toNat := by
+  unfold MEMORY_BYTES at h
+  rw [alignToDword_toNat,halfAddr,BitVec.toNat_add,BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega),Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem keep_table {s u : MachineState} {base tab : Word} (lay : Layout base tab)
+    (h : Table s tab) (hm : ∀ p, base.toNat + 8*199 ≤ p.toNat → u.getMem p = s.getMem p) :
+    Table u tab := by
+  intro l hl hk
+  unfold MachineState.getHalfword
+  rw [hm _ (half_apart (k := 49) lay.bounds lay.space.2 lay.apart hk)]
+  exact h l hl hk
+
+structure Rows (s : MachineState) (base : Word) (r : Route) (n : ℕ) : Prop where
+  indices : ∀ j, j ≤ n → (s.getMem (cell base (50+j))).toNat = r.index j
+  siblings : ∀ j, j < n → (s.getMem (cell base (100+j))).toNat = r.sibling j
+
+structure Progress (pc base tab : Word) (r : Route) (l : ℕ) (s : MachineState) : Prop where
+  atPC : s.pc = if l = 49 then pc + 92 else pc + 28
+  small : s.getReg .x5 = 9
+  count : s.getReg .x6 = 49
+  modulus : s.getReg .x7 = 2203
+  current : (s.getReg .x12).toNat = r.index l
+  level : (s.getReg .x13).toNat = l
+  stride : s.getReg .x14 = halfAddr tab l
+  indexPtr : s.getReg .x15 = cell base (50+(l+1))
+  bitPtr : s.getReg .x16 = cell base (l+1)
+  sibPtr : s.getReg .x17 = cell base (100+l)
+  offsets : Table s tab
+  path : ∀ j, j < 49 → (s.getMem (cell base (j+1))).toNat = (r.branch j).toNat
+  rows : Rows s base r l
+
+def loopTemps : List Reg := [.x12,.x13,.x14,.x15,.x16,.x17,.x28,.x29,.x30]
+def roundN (r : Route) (l : ℕ) := (if l < 10 then 5 else 6) + turns r l + 7
+def roundC (r : Route) (l : ℕ) := (if l < 10 then 5 else 9) + turns r l + 7
+
+theorem placed {img : Image} {pc base tab : Word} (code : RingCode img pc)
+    (lay : Layout base tab) {r : Route} {l : ℕ} {s : MachineState}
+    (h : Progress pc base tab r l s) (hl : l < 49) :
+    ∃ u, Steps img s (roundN r l) (roundC r l) u ∧
+      u.pc = (if l+1 = 49 then pc+92 else pc+28) ∧
+      (u.getReg .x12).toNat = r.index (l+1) ∧ (u.getReg .x13).toNat = l+1 ∧
+      u.getReg .x14 = halfAddr tab (l+1) ∧ u.getReg .x15 = cell base (50+(l+1+1)) ∧
+      u.getReg .x16 = cell base (l+1+1) ∧ u.getReg .x17 = cell base (100+(l+1)) ∧
+      RegsPreserved loopTemps s u ∧
+      (u.getMem (cell base (50+(l+1)))).toNat = r.index (l+1) ∧
+      (u.getMem (cell base (100+l))).toNat = r.sibling l ∧
+      ∀ p, p ≠ cell base (50+(l+1)) → p ≠ cell base (100+l) → u.getMem p = s.getMem p := by
+  have hp := h.atPC
+  rw [if_neg hl.ne] at hp
+  have ht (hj : 10 ≤ l) : accessValid (s.getReg .x14) 2 = true ∧
+      (s.getHalfword (s.getReg .x14)).toNat = X l := by
+    rw [h.stride]
+    exact ⟨half_valid (k := 49) lay.bounds lay.aligned hl,h.offsets l hj hl⟩
+  obtain ⟨v,hv,pv,v28,v29,rv,mv⟩ :=
+    children code s r l hp h.small h.modulus h.current h.level ht
+  have v16 := (rv .x16 (by decide)).trans h.bitPtr
+  have v15 := (rv .x15 (by decide)).trans h.indexPtr
+  have vd : (v.getMem (v.getReg .x16)).toNat = (r.branch l).toNat := by
+    rw [v16]; unfold MachineState.getMem;rw [mv];exact h.path l hl
+  obtain ⟨w,hw,pw,w12,w29,rw',mw⟩ := follow_steps code v r l pv
+    (by rw [v16]; exact cell_valid lay.space (by omega)) vd
+    (by rw [v15]; exact cell_valid lay.space (by omega)) v28 v29
+  have r1 : RegsPreserved [.x12,.x28,.x29,.x30] s w :=
+    rv.trans rw' (by simp) (by simp)
+  have w17 := (r1 .x17 (by decide)).trans h.sibPtr
+  obtain ⟨u,hu,pu,u13,u14,u15,u16,u17,ru,mu⟩ :=
+    advance_steps code w l hl pw ((r1 _ (by decide)).trans h.count)
+      (by rw [r1 .x13 (by decide),h.level]) (by rw [w17];exact cell_valid lay.space (by omega))
+  refine ⟨u,(hv.trans hw).trans hu,pu,by rw [ru .x12 (by decide),w12],u13,?_,?_,?_,?_,
+    r1.trans ru (by simp [loopTemps]) (by simp [advanceTemps,loopTemps]),?_,?_,?_⟩
+  · rw [u14,r1 .x14 (by decide),h.stride,halfAddr,halfAddr,add_assoc,
+      show 2#64 = BitVec.ofNat 64 2 from rfl,bv_ofNat_add,Nat.mul_succ]
+  · rw [u15,r1 .x15 (by decide),h.indexPtr,cell_next,Nat.add_assoc 50]
+  · rw [u16,r1 .x16 (by decide),h.bitPtr,cell_next]
+  · rw [u17,w17,cell_next,Nat.add_assoc 100]
+  · rw [mu,w17,if_neg (cell_ne lay.space (by omega) (by omega) (by omega)),
+      mw,v15,if_pos rfl,w12]
+  · rw [mu,w17,if_pos rfl,w29]
+  · intro p hi hs
+    rw [mu,w17,if_neg hs,mw,v15,if_neg hi]
+    unfold MachineState.getMem;rw [mv]
+
+
+theorem round {img : Image} {pc base tab : Word} (code : RingCode img pc)
+    (lay : Layout base tab) {r : Route} {l : ℕ} {s : MachineState}
+    (h : Progress pc base tab r l s) (hl : l < 49) :
+    ∃ u, Steps img s (roundN r l) (roundC r l) u ∧ Progress pc base tab r (l+1) u ∧
+      RegsPreserved loopTemps s u ∧ ∀ p, outside p base 51 149 → u.getMem p = s.getMem p := by
+  obtain ⟨u,hu,pu,u12,u13,u14,u15,u16,u17,ru,idx,sib,mu⟩ := placed code lay h hl
+  have keep (p : Word) (ha : outside p base 51 149) : u.getMem p = s.getMem p :=
+    mu p (outside_ne lay.space ha (by omega) (by omega) (by omega))
+      (outside_ne lay.space ha (by omega) (by omega) (by omega))
+  have old (j : ℕ) (hj : j ≤ 199) (hi : j ≠ 50+(l+1)) (hs : j ≠ 100+l) :
+      u.getMem (cell base j) = s.getMem (cell base j) :=
+    mu _ (cell_ne lay.space hj (by omega) hi) (cell_ne lay.space hj (by omega) hs)
+  refine ⟨u,hu,⟨pu,(ru _ (by decide)).trans h.small,(ru _ (by decide)).trans h.count,
+    (ru _ (by decide)).trans h.modulus,u12,u13,u14,u15,u16,u17,?_,?_,⟨?_,?_⟩⟩,ru,keep⟩
+  · exact keep_table lay h.offsets (fun p hp => keep p (Or.inr (by omega)))
+  · intro j hj
+    rw [old _ (by omega) (by omega) (by omega),h.path j hj]
+  · intro j hj
+    rcases Nat.lt_or_eq_of_le hj with lt|rfl
+    · rw [old _ (by omega) (by omega) (by omega),h.rows.indices j (by omega)]
+    · exact idx
+  · intro j hj
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+    · rw [old _ (by omega) (by omega) (by omega),h.rows.siblings j lt]
+    · exact sib
+
+/-- All right turns maximize the instruction and cycle counts. A prefix
+level costs 20 cycles, whereas a ring level costs 24 in that case. -/
+theorem replay_rows {img : Image} {pc base tab : Word} (code : RingCode img pc)
+    (lay : Layout base tab) {r : Route} {s : MachineState}
+    (h : Progress pc base tab r 0 s) (i : ℕ) (hi : i ≤ 49) :
+    ∃ u n c, Steps img s n c u ∧ n + min i 10 ≤ 21*i ∧ c + 4 * min i 10 ≤ 24*i ∧
+      Progress pc base tab r i u ∧ RegsPreserved loopTemps s u ∧
+      ∀ p, outside p base 51 149 → u.getMem p = s.getMem p := by
+  induction i with
+  | zero => exact ⟨s,0,0,.refl _,by decide,by decide,h,RegsPreserved.refl _ _,fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,n,c,hv,hn,hc,cv,rv,mv⟩ := ih (by omega)
+    obtain ⟨u,hu,cu,ru,mu⟩ := round code lay cv hi
+    refine ⟨u,_,_,hv.trans hu,?_,?_,cu,rv.trans ru (fun _ e => e) (fun _ e => e),
+      fun p hp => (mu p hp).trans (mv p hp)⟩
+    · unfold roundN turns;split_ifs <;> omega
+    · unfold roundC turns;split_ifs <;> omega
+
+theorem ring {img : Image} {pc base tab : Word} (code : RingCode img pc)
+    (lay : Layout base tab) {r : Route} {s : MachineState} (h : Progress pc base tab r 0 s) :
+    ∃ u n c, Steps img s n c u ∧ n ≤ 1019 ∧ c ≤ 1136 ∧ u.pc = pc + 92 ∧
+      Rows u base r 49 ∧ RegsPreserved loopTemps s u ∧
+      ∀ p, outside p base 51 149 → u.getMem p = s.getMem p := by
+  obtain ⟨u,n,c,hu,hn,hc,cu,ru,mu⟩ := replay_rows code lay h 49 (by decide)
+  exact ⟨u,n,c,hu,by omega,by omega,cu.atPC,cu.rows,ru,mu⟩
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def signEnterCode : List (BitVec 32) := [
+  0xff010113#32, 0x00113423#32, 0x00813023#32, 0x01010413#32, 0x00053583#32,
+  0x00000613#32, 0x00c1f6b7#32, 0x13868693#32, 0x03200713#32]
+
+shrincs_block signEnterRun := symRun {noAlias := true} signEnterCode 0x1000#64 9
+
+theorem signEnter_at : CodeAt signImage 0x1c1c#64 signEnterCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 18 instructions, 18 ordinary cycles. -/
+def signSetupCode : List (BitVec 32) := [
+  0x00c1f737#32, 0x13873603#32, 0x00000693#32, 0x13870813#32, 0x00c1f7b7#32,
+  0x2cc7b423#32, 0x00fff737#32, 0x38c70713#32, 0x2c878793#32, 0x00878793#32,
+  0x00880813#32, 0x00c1f8b7#32, 0x45888893#32, 0x00900293#32, 0x03100313#32,
+  0x000013b7#32, 0x89b3839b#32, 0x0200006f#32]
+
+shrincs_block signSetupRun := symRun {noAlias := true} signSetupCode 0x1000#64 18
+
+theorem signSetup_at : CodeAt signImage 0x1c58#64 signSetupCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def verifyEnterCode : List (BitVec 32) := [
+  0xff010113#32, 0x00113423#32, 0x00813023#32, 0x01010413#32, 0x00053583#32,
+  0x00000613#32, 0x000126b7#32, 0xdf068693#32, 0x03200713#32]
+
+shrincs_block verifyEnterRun := symRun {noAlias := true} verifyEnterCode 0x1000#64 9
+
+theorem verifyEnter_at : CodeAt verifyImage 0x1e44#64 verifyEnterCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 18 instructions, 18 ordinary cycles. -/
+def verifySetupCode : List (BitVec 32) := [
+  0x00012737#32, 0xdf073603#32, 0x00000693#32, 0xdf070813#32, 0x000127b7#32,
+  0xf8c7b023#32, 0x00f91737#32, 0xd0470713#32, 0xf8078793#32, 0x00878793#32,
+  0x00880813#32, 0x000128b7#32, 0x11088893#32, 0x00900293#32, 0x03100313#32,
+  0x000013b7#32, 0x89b3839b#32, 0x0200006f#32]
+
+shrincs_block verifySetupRun := symRun {noAlias := true} verifySetupCode 0x1000#64 18
+
+theorem verifySetup_at : CodeAt verifyImage 0x1e80#64 verifySetupCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- The two callers supply a four-limb rank in different stack frames.
+Their helper code uses identical layouts at different absolute addresses. -/
+inductive Caller where
+  | signer
+  | verifier
+
+def Caller.img : Caller → Image
+  | .signer => signImage
+  | .verifier => verifyImage
+
+def Caller.entry : Caller → Word
+  | .signer => 0x1c1c
+  | .verifier => 0x1e44
+
+def Caller.base : Caller → Word
+  | .signer => 0xc1f138
+  | .verifier => 0x11df0
+
+def Caller.tab : Caller → Word
+  | .signer => 0xfff38c
+  | .verifier => 0xf90d04
+
+def Caller.arg : Caller → Word
+  | .signer => 16769520
+  | .verifier => 16320504
+
+def Caller.sp : Caller → Word
+  | .signer => frameSP .sign
+  | .verifier => frameSP .verify
+
+def Caller.low (k : Caller) := k.sp - 16
+def Caller.high (k : Caller) := k.sp - 8
+def Caller.bitsPC (k : Caller) := k.entry + 36
+def Caller.loopPC (k : Caller) := k.entry + 132
+
+theorem Caller.layout (k : Caller) : Layout k.base k.tab := by
+  cases k <;> constructor <;> first | decide | unfold room;decide
+
+theorem Caller.bitsCode (k : Caller) : CodeAt k.img k.bitsPC bitCode := by
+  cases k
+  · exact bit_at
+  · exact verifier_bit_at
+
+theorem Caller.ringCode (k : Caller) : RingCode k.img k.loopPC := by
+  cases k
+  · exact sign_ring
+  · exact verify_ring
+
+def Caller.input (k : Caller) (s : MachineState) : Quad :=
+  ⟨s.getMem k.arg,s.getMem (k.arg+8),s.getMem (k.arg+16),s.getMem (k.arg+24)⟩
+
+def Caller.saved (k : Caller) (s : MachineState) (p : Word) : Word :=
+  if p = k.low then s.getReg .x8 else if p = k.high then s.getReg .x1 else s.getMem p
+
+def enterTemps : List Reg := [.x2,.x8,.x11,.x12,.x13,.x14]
+def setupTemps : List Reg := [.x5,.x6,.x7,.x12,.x13,.x14,.x15,.x16,.x17]
+
+theorem enter (k : Caller) (s : MachineState)
+    (hp : s.pc = k.entry) (hs : s.getReg .x2 = k.sp) (ha : s.getReg .x10 = k.arg) :
+    ∃ u, Steps k.img s 9 9 u ∧ BitState k.bitsPC k.base (k.input s).a 0 u ∧
+      u.getReg .x2 = k.low ∧ RegsPreserved enterTemps s u ∧
+      ∀ p, u.getMem p = k.saved s p := by
+  cases k with
+  | signer =>
+    have ho : signEnterRun.res.obligs s := by
+      simp only [Result.obligs,signEnterRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs,ha]
+      decide
+    have h := symRun_reloc signEnterRun rfl signEnter_at s hp ho
+    refine ⟨_,h,⟨rfl,?_,rfl,rfl,rfl,by omega⟩,?_,SymState.regsPreserved rfl s _,?_⟩
+    · simp only [SymState.toState_getReg,signEnterRun.res,RegFile.get,E.eval,ha];rfl
+    · simp only [SymState.toState_getReg,signEnterRun.res,RegFile.get,E.eval,BinOp.eval,hs];rfl
+    · intro p
+      simp only [SymState.toState_getMem,signEnterRun.res,memEval,Addr.eval,E.eval,hs];rfl
+  | verifier =>
+    have ho : verifyEnterRun.res.obligs s := by
+      simp only [Result.obligs,verifyEnterRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs,ha]
+      decide
+    have h := symRun_reloc verifyEnterRun rfl verifyEnter_at s hp ho
+    refine ⟨_,h,⟨rfl,?_,rfl,rfl,rfl,by omega⟩,?_,SymState.regsPreserved rfl s _,?_⟩
+    · simp only [SymState.toState_getReg,verifyEnterRun.res,RegFile.get,E.eval,ha];rfl
+    · simp only [SymState.toState_getReg,verifyEnterRun.res,RegFile.get,E.eval,BinOp.eval,hs];rfl
+    · intro p
+      simp only [SymState.toState_getMem,verifyEnterRun.res,memEval,Addr.eval,E.eval,hs];rfl
+
+theorem seed (k : Caller) (s : MachineState) (hp : s.pc = k.bitsPC + 24) :
+    ∃ u, Steps k.img s 18 18 u ∧ u.pc = k.loopPC + 28 ∧
+      u.getReg .x5 = 9 ∧ u.getReg .x6 = 49 ∧ u.getReg .x7 = 2203 ∧
+      u.getReg .x12 = s.getMem (cell k.base 0) ∧ u.getReg .x13 = 0 ∧
+      u.getReg .x14 = halfAddr k.tab 0 ∧ u.getReg .x15 = cell k.base 51 ∧
+      u.getReg .x16 = cell k.base 1 ∧ u.getReg .x17 = cell k.base 100 ∧
+      RegsPreserved setupTemps s u ∧
+      ∀ p, u.getMem p = if p = cell k.base 50 then s.getMem (cell k.base 0) else s.getMem p := by
+  cases k with
+  | signer =>
+    have ho : signSetupRun.res.obligs s := by
+      simp only [Result.obligs,signSetupRun.res,Oblig.all]
+    have h := symRun_reloc signSetupRun rfl signSetup_at s hp ho
+    refine ⟨_,h,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,SymState.regsPreserved rfl s _,?_⟩
+    intro p
+    simp only [SymState.toState_getMem,signSetupRun.res,memEval,Addr.eval,E.eval];rfl
+  | verifier =>
+    have ho : verifySetupRun.res.obligs s := by
+      simp only [Result.obligs,verifySetupRun.res,Oblig.all]
+    have h := symRun_reloc verifySetupRun rfl verifySetup_at s hp ho
+    refine ⟨_,h,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,SymState.regsPreserved rfl s _,?_⟩
+    intro p
+    simp only [SymState.toState_getMem,verifySetupRun.res,memEval,Addr.eval,E.eval];rfl
+
+
+theorem Caller.slot_bounds (k : Caller) :
+    k.base.toNat + 8*199 ≤ k.low.toNat ∧ k.low.toNat < k.high.toNat ∧
+      k.high.toNat < k.arg.toNat ∧ k.arg.toNat + 32 ≤ k.tab.toNat := by
+  cases k <;> decide
+
+theorem start_ring (k : Caller) (s : MachineState) (q : Digest)
+    (hp : s.pc = k.bitsPC + 24) (hd : Directions s k.base q) (ht : Table s k.tab) :
+    ∃ u, Steps k.img s 18 18 u ∧ Progress k.loopPC k.base k.tab q.route 0 u ∧
+      RegsPreserved setupTemps s u ∧
+      ∀ p, p ≠ cell k.base 50 → u.getMem p = s.getMem p := by
+  obtain ⟨u,hu,pu,u5,u6,u7,u12,u13,u14,u15,u16,u17,ru,mu⟩ := seed k s hp
+  have keep (p : Word) (h : p ≠ cell k.base 50) : u.getMem p = s.getMem p := by rw [mu,if_neg h]
+  refine ⟨u,hu,⟨pu,u5,u6,u7,by rw [u12];exact hd.1,by rw [u13];rfl,u14,u15,u16,u17,
+    ?_,?_,⟨?_,?_⟩⟩,ru,keep⟩
+  · apply keep_table k.layout ht
+    intro p hb
+    exact keep p (outside_ne k.layout.space (lo := 0) (hi := 199) (Or.inr hb)
+      (by decide) (by decide) (by decide))
+  · intro j hj
+    rw [keep _ (cell_ne k.layout.space (by omega) (by decide) (by omega)),hd.2 j hj]
+  · intro j hj
+    have : j = 0 := by omega
+    subst j
+    rw [mu,if_pos (by rfl)]
+    exact hd.1
+  · intro j hj;omega
+
+def rowTemps : List Reg := [.x2,.x5,.x6,.x7,.x8,.x11,.x12,.x13,.x14,.x15,.x16,.x17,
+  .x28,.x29,.x30]
+
+structure AtDepth (k : Caller) (s u : MachineState) (q : Digest) : Prop where
+  pc : u.pc = k.loopPC + 92
+  sp : u.getReg .x2 = k.low
+  arg : u.getReg .x10 = k.arg
+  lo : u.getReg .x11 = (k.input s).a
+  bits : Directions u k.base q
+  rows : Rows u k.base q.route 49
+  regs : RegsPreserved rowTemps s u
+  mem : ∀ p, outside p k.base 0 149 → u.getMem p = k.saved s p
+
+/-- Through the last sibling store. No oracle or encoding restrictions. -/
+theorem encode_rows (k : Caller) (s : MachineState) (q : Digest)
+    (hp : s.pc = k.entry) (hs : s.getReg .x2 = k.sp) (ha : s.getReg .x10 = k.arg)
+    (hr : (k.input s).num % routes = q.2.val) (ht : Table s k.tab) :
+    ∃ u n c, Steps k.img s n c u ∧ n ≤ 1346 ∧ c ≤ 1463 ∧ AtDepth k s u q := by
+  obtain ⟨v,hv,cv,v2,rv,mv⟩ := enter k s hp hs ha
+  have rr : room k.base 50 := by
+    have hh := k.layout.space
+    unfold room at *
+    omega
+  obtain ⟨w,hw,pw,bw,rw',mw⟩ := directions k.bitsCode cv rr hr
+  have tw : Table w k.tab := by
+    intro l hl hk
+    let p := alignToDword (halfAddr k.tab l)
+    have he := k.slot_bounds
+    have hb : k.base.toNat + 8*199 ≤ p.toNat :=
+      half_apart (k := 49) k.layout.bounds k.layout.space.2 k.layout.apart hk
+    have htab : k.high.toNat < p.toNat := by
+      have hh : k.tab.toNat + 2*49 ≤ MEMORY_BYTES := k.layout.bounds
+      unfold MEMORY_BYTES at hh
+      unfold p
+      rw [alignToDword_toNat,halfAddr,BitVec.toNat_add,BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega),Nat.mod_eq_of_lt (by omega)]
+      omega
+    have hm : w.getMem p = s.getMem p := by
+      rw [mw p (Or.inr (by omega)),mv,Caller.saved,if_neg (by rw [BitVec.toNat_eq];omega),
+        if_neg (by rw [BitVec.toNat_eq];omega)]
+    unfold MachineState.getHalfword
+    rw [hm]
+    exact ht l hl hk
+  obtain ⟨t,ht',ct,rt,mt⟩ := start_ring k w q pw bw tw
+  obtain ⟨u,n,c,hu,hn,hc,pu,rows,ru,mu⟩ := ring k.ringCode k.layout ct
+  have rr1 : RegsPreserved rowTemps s w :=
+    rv.trans rw' (by simp [rowTemps,enterTemps]) (by simp [rowTemps,bitTemps])
+  have rr2 : RegsPreserved rowTemps w u :=
+    rt.trans ru (by simp [rowTemps,setupTemps]) (by simp [rowTemps,loopTemps])
+  have regs := rr1.trans rr2 (c := rowTemps) (fun _ e => e) (fun _ e => e)
+  have stay (j : ℕ) (hj : j < 50) : u.getMem (cell k.base j) = w.getMem (cell k.base j) := by
+    rw [mu _ (Or.inl (by rw [cell_nat rr hj.le];omega)),
+        mt _ (cell_ne rr hj.le (by decide) hj.ne)]
+  refine ⟨u,_,_,((hv.trans hw).trans ht').trans hu,by omega,by omega,
+    ⟨pu,?_,(regs _ (by decide)).trans ha,?_,⟨?_,?_⟩,rows,regs,?_⟩⟩
+  · rw [ru .x2 (by decide),rt .x2 (by decide),rw' .x2 (by decide),v2]
+  · rw [ru .x11 (by decide),rt .x11 (by decide),rw' .x11 (by decide),cv.word]
+  · rw [stay 0 (by decide),bw.1]
+  · intro j hj;rw [stay _ (by omega),bw.2 j hj]
+  · intro p h
+    unfold outside at h
+    rw [mu _ (by unfold outside;omega),
+      mt _ (outside_ne k.layout.space h (by decide) (by decide) (by decide)),
+      mw _ (by unfold outside;omega),mv]
+
+end Routing
+end ShrincsGolfCandidate.Match.Tapered.Native
