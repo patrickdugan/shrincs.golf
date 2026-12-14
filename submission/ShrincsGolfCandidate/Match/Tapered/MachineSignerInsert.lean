@@ -7999,3 +7999,875 @@ theorem initTree {l : ℕ} (hl : l < 4) (s : MachineState) (hs : Input s (root l
   obtain ⟨u,k,st,hk,hu⟩ := run layoutOK _ hs
   exact ⟨u,k,st,by omega,hu⟩
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-! ## The two entry cases of fillM -/
+
+namespace Model
+open ShrincsGolfCandidate.S2769 (Tr St VT Ctx Half nextM fillM merkleNodeOf)
+open KeyRoot.Search.Queue (request reject accept fill_request)
+open KeyRoot.Search.Replay (seen)
+
+variable {s v u f : MachineState} {sp ix base b n l tr k i : ℕ}
+  {es : List Search.Replay.Entry} {t : Tree} {h : Half}
+  {nl nr : St → OracleComp HashSpec (Option VT × St)}
+
+def Answer (ix base l tr k i : ℕ) (es : List Search.Replay.Entry) (t : Tree)
+    (f : MachineState) (z : Bool × Half) : Prop :=
+  match z.1,z.2.q with
+  | true,(a,b)::_ => CanInsert f ix base l tr k i es t a b
+  | _,_ => Stalled f ix base es
+
+theorem Ended.response {Q : Output} {z : Bool × Half} {r : ℕ}
+    (endp : Ended v (sp+80) Q f z r)
+    (post : Answer ix base l tr k i es t f z) :
+    FillResponse v sp ix base l tr k i es t f z :=
+  ⟨endp.pc,endp.regs,fun q hi => endp.keep q (by omega),post⟩
+
+theorem Driver.drive (D : Driver v (sp+80) ix b nl nr)
+    (call : SignerMore.FillCall s v sp ix)
+    (no : h.q = []) (cur : v.getMem (field ix 8) = 0)
+    (cnt : v.getMem (field ix 6) = countOf h)
+    (inv : ∀ u, Search.Stable v u (sp+88) (sp+192) → D.live n h u)
+    (post : ∀ f z r, D.out f z r → Answer ix base l tr k i es t f z) :
+    Within signImage v (fillM b nl nr n h) (36 + D.amount n h)
+      (FillResponse v sp ix base l tr k i es t) := by
+  have := D.hi
+  obtain ⟨u,steps,loop,stable⟩ := (requestMore call (by omega)).empty cur
+  rw [cnt] at loop
+  have active : Active v u (sp+80) ix h :=
+    ⟨loop,no,fun q high => stable q (.inr high)⟩
+  have run := D.run (inv u stable) active
+  exact Within.prefix_steps steps (run.finish fun _ _ _ r =>
+    r.response (post _ _ _ r.post)) le_rfl le_rfl
+
+/-- A reference to the logical front of the cursor. The parity-dependent
+order agrees with that of the next pair returned by the ideal queue. -/
+structure Pending (v : MachineState) (ix base l tr k i : ℕ)
+    (es : List Search.Replay.Entry) (t : Tree) (a b : VT) (p : SignerMore.Pair) : Prop where
+  material : Material v ix base es.length l tr k i t p
+  off : v.getMem (field ix 9) = addr p.x
+  cur : v.getMem (field ix 8) = addr p.y
+  left : (orient (v.getMem (field ix 6)) p).left = a.val
+  right : (orient (v.getMem (field ix 6)) p).right = b.val
+
+theorem Pending.solve {a d : VT} {p : SignerMore.Pair} {qs : List (VT × VT)}
+    (ref : Pending v ix base l tr k i es t a d p)
+    (call : SignerMore.FillCall s v sp ix) (q : h.q = (a,d)::qs) :
+    Within signImage v (fillM b nl nr n h) 57 (FillResponse v sp ix base l tr k i es t) := by
+  obtain ⟨f,c,st,le,filled,_⟩ := deliver call ref.material ref.off ref.cur
+  obtain ⟨pc,regs,above,avail⟩ := filled
+  rw [fillReady (by rw [q];simp)]
+  refine Within.prefix_steps st (Within.ret _ ⟨pc,regs,above,?_⟩) le le
+  simp only [q]
+  unfold CanInsert
+  rw [←ref.left,←ref.right]
+  exact ⟨_,_,avail⟩
+/-! ## Amortized costs of recursive more and fill
+
+One successful more decreases the local capacity by one. One terminal
+attempt is also available per tree. In either case its cost includes 94
+cycles for its caller, 1711 in more and 73 in fill. Unused capacity in
+both child subtrees is retained on every successful result.
+-/
+def reserve : Tr → St → ℕ
+  | .tip n,.tip vs => (n - vs.length + 1) * 1878
+  | .join _ n lt rt,.join es x y _ _ _ =>
+      (n - es.length + 1) * 1878 + reserve lt x + reserve rt y
+  | _,_ => 1878
+
+def rate (tr : Tr) (st : St) := reserve tr st - 94
+
+def both (lt rt : Tr) (h : Half) := reserve lt h.l + reserve rt h.r
+
+def amount (lt rt : Tr) : Limit := fun _ h => 37 + both lt rt h
+
+def carry (tr : Tr) (z : Option VT × St) := if z.1.isSome then reserve tr z.2 else 0
+
+def enough (lt rt : Tr) (z : Bool × Half) (r : ℕ) := z.1 = true → both lt rt z.2 ≤ r
+
+theorem reserveMin (tr : Tr) (st : St) : 1878 ≤ reserve tr st := by
+  cases tr <;> cases st <;> simp only [reserve] <;> omega
+
+theorem rateMin (tr : Tr) (st : St) : 1784 ≤ rate tr st := by
+  have := reserveMin tr st;rw [rate];omega
+
+theorem rateExact (tr : Tr) (st : St) : rate tr st + 94 = reserve tr st := by
+  have := reserveMin tr st;rw [rate];omega
+
+theorem tipCredit {n : ℕ} {vs : List Node} (yes : vs.length < n) (a : Node) :
+    1709 + carry (.tip n) (tipOut vs a) ≤ rate (.tip n) (.tip vs) := by
+  simp only [tipOut,carry,rate,reserve,List.length_append,List.length_cons,List.length_nil]
+  split <;> simp <;> omega
+
+variable {lt rt : Tr}
+
+def held (n : ℕ) (es : List Search.Replay.Entry) := (n-es.length)*1878
+
+theorem joinCredit (lt rt : Tr) (n b : ℕ) (es : List Search.Replay.Entry) (h : Half) :
+    19 + (73 + both lt rt h + (1692 + held n es)) =
+    rate (.join b n lt rt) (waiting es h) := by
+  rw [rate,waiting,reserve,both,held];omega
+
+theorem joinCarry {a d : VT} {qs : List (VT × VT)} {x : Node} {r : ℕ}
+    (yes : es.length < n) (cost : both lt rt h ≤ r) :
+    carry (.join b n lt rt) (joinOut es h a d qs x) ≤ held n es + r := by
+  simp only [joinOut,carry,reserve,held,both,List.length_append,List.length_cons,List.length_nil] at *
+  split <;> simp;omega
+
+theorem leftBudget (lt rt : Tr) (n : ℕ) (h : Half) :
+    rate lt h.l + (89 + 37 + reserve rt h.r) = amount lt rt n h - 5 := by
+  have := rateExact lt h.l;rw [amount,both];omega
+
+theorem rightBudget (lt rt : Tr) (n : ℕ) (h : Half) :
+    rate rt h.r + (89 + 37 + reserve lt h.l) = amount lt rt n h - 5 := by
+  have := rateExact rt h.r;rw [amount,both];omega
+
+theorem reserved {α : Type} {p : OracleComp HashSpec α}
+    {P : MachineState → α → Prop} {Q : MachineState → α → ℕ → Prop} {d e : ℕ}
+    (run : Within signImage s p d P) (le : d ≤ e)
+    (charge : ∀ u x, P u x → ∃ r, Q u x r ∧ d+r ≤ e) :
+    Reserves signImage s p e Q := by
+  refine SimRun.conseq run le ?_
+  rintro u x c ⟨post,hc⟩ hs
+  obtain ⟨r,proof,fee⟩ := charge u x post
+  exact ⟨r,proof,by omega,by omega⟩
+
+theorem plusReserve {α : Type} {p : OracleComp HashSpec α}
+    {P Q : MachineState → α → ℕ → Prop} {d e : ℕ}
+    (run : Reserves signImage s p d P)
+    (charge : ∀ u x r, P u x r → Q u x (r+e)) :
+    Reserves signImage s p (d+e) Q :=
+  run.spend (by omega) (fun _ _ _ h => ⟨_,charge _ _ _ h,by omega⟩)
+
+def total : Tr → ℕ
+  | .tip n => (n+1)*1878
+  | .join _ n lt rt => (n+1)*1878 + total lt + total rt
+
+theorem reserveStart (tr : Tr) : reserve tr (St.init tr) = total tr := by
+  induction tr with
+  | tip n => simp [reserve,St.init,total]
+  | join b n lt rt il ir => simp [reserve,St.init,total,il,ir]
+
+theorem total_eq (tr : Tr) :
+    total tr = 939*Search.Init.values tr + 1878*Search.Init.rows tr := by
+  induction tr with
+  | tip n => rw [total,Search.Init.values,Search.Init.rows];omega
+  | join b n lt rt il ir =>
+    rw [total,Search.Init.values,Search.Init.rows,il,ir];omega
+
+end Model
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-- 15 instructions, 15 ordinary cycles. -/
+def qSaveCode : List (BitVec 32) := [
+  0xf2010113#32, 0x0c113c23#32, 0x0c813823#32, 0x0c913423#32, 0x0d213023#32,
+  0x0b313c23#32, 0x0b413823#32, 0x0b513423#32, 0x0b613023#32, 0x09713c23#32,
+  0x09813823#32, 0x09913423#32, 0x09a13023#32, 0x07b13c23#32, 0x0e010413#32]
+
+shrincs_block qSaveRun := symRun {noAlias := true} qSaveCode 0x2610#64 15
+
+theorem qSave_at : CodeAt signImage 0x2610#64 qSaveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+/-- The caller of the lower three searches has a 384-byte attempt frame. -/
+def callerSP (l : ℕ) := spAt l 0 + 224#64
+def searchSlot (l j : ℕ) := saveAddr l 0 j
+
+structure Entry (s : MachineState) (l : ℕ) : Prop where
+  pc : s.pc = 0x2610
+  sp : s.getReg .x2 = callerSP l
+  arg : s.getReg .x10 = word l
+  tables : TablesOK s
+
+def savedReg : ℕ → Reg
+  | 15 => .x27 | 16 => .x26 | 17 => .x25 | 18 => .x24 | 19 => .x23 | 20 => .x22 | 21 => .x21 | 22 => .x20 | 23 => .x19 | 24 => .x18 | 25 => .x9 | 26 => .x8 | _ => .x1
+def Saved (s u : MachineState) (l : ℕ) :=
+  ∀ j, 15 ≤ j → j ≤ 27 → u.getMem (searchSlot l j) = s.getReg (savedReg j)
+def savedState (s : MachineState) := qSaveRun.res.toState s
+
+theorem frame_nat (l : ℕ) {j : ℕ} (hj : j ≤ 28) :
+    (searchSlot l j).toNat = stackAt l 0 + 8*j := by
+  unfold searchSlot saveAddr spAt word stackAt
+  rw [BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  split <;> omega
+
+theorem saved_steps {s : MachineState} {l : ℕ} (h : Entry s l) :
+    Steps signImage s 15 15 (savedState s) ∧ (savedState s).getReg .x2 = spAt l 0 ∧
+    (savedState s).getReg .x8 = callerSP l := by
+  refine ⟨symRun_sound qSaveRun qSave_at s h.pc ?_,?_,?_⟩
+  · simp only [Result.obligs,qSaveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.sp,callerSP,spAt,stackAt]
+    split <;> decide
+  · simp only [savedState,Result.toState,SymState.toState_getReg,qSaveRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.sp,callerSP,spAt,stackAt]
+    split <;> decide
+  · simp only [savedState,Result.toState,SymState.toState_getReg,qSaveRun.res,RegFile.get,
+      E.eval,h.sp]
+
+def savedMem (s : MachineState) (l : ℕ) (p : Word) :=
+  if p = searchSlot l 15 then s.getReg .x27 else
+  if p = searchSlot l 16 then s.getReg .x26 else
+  if p = searchSlot l 17 then s.getReg .x25 else
+  if p = searchSlot l 18 then s.getReg .x24 else
+  if p = searchSlot l 19 then s.getReg .x23 else
+  if p = searchSlot l 20 then s.getReg .x22 else
+  if p = searchSlot l 21 then s.getReg .x21 else
+  if p = searchSlot l 22 then s.getReg .x20 else
+  if p = searchSlot l 23 then s.getReg .x19 else
+  if p = searchSlot l 24 then s.getReg .x18 else
+  if p = searchSlot l 25 then s.getReg .x9 else
+  if p = searchSlot l 26 then s.getReg .x8 else
+  if p = searchSlot l 27 then s.getReg .x1 else s.getMem p
+
+theorem saved_mem {s : MachineState} {l : ℕ} (h : Entry s l) (p : Word) :
+    (savedState s).getMem p = savedMem s l p := by
+  simp only [savedState,Result.toState,SymState.toState_getMem,qSaveRun.res,memEval,Addr.eval,E.eval,h.sp,savedMem]
+  by_cases h3 : l = 3
+  · subst l;rfl
+  · have hs : callerSP l = 16769088 := by unfold callerSP spAt stackAt;rw [if_neg h3];rfl
+    have ha (j : ℕ) : searchSlot l j = 16768864#64 + word (8*j) := by
+      unfold searchSlot saveAddr spAt stackAt;rw [if_neg h3];rfl
+    simp only [ha,hs]
+    rfl
+
+theorem saved_out {s : MachineState} {l : ℕ} (h : Entry s l) (p : Word)
+    (hp : p.toNat < stackAt l 0 + 120 ∨ stackAt l 0 + 224 ≤ p.toNat) :
+    (savedState s).getMem p = s.getMem p := by
+  have e (j : ℕ) (hj : 15 ≤ j) (hk : j ≤ 27) : p ≠ searchSlot l j := by
+    intro eq
+    rw [eq,frame_nat l (by omega)] at hp
+    omega
+  rw [saved_mem h,savedMem]
+  repeat' rw [if_neg (e _ (by decide) (by decide))]
+
+theorem saved_ok {s : MachineState} {l : ℕ} (h : Entry s l) : Saved s (savedState s) l := by
+  intro j hj hk
+  rw [saved_mem h,savedMem]
+  have he (k : ℕ) (hle : k ≤ 27) : searchSlot l j = searchSlot l k ↔ j = k := by
+    rw [BitVec.toNat_eq,frame_nat l (by omega),frame_nat l (by omega)]
+    omega
+  simp only [he 15 (by decide),
+    he 16 (by decide),
+    he 17 (by decide),
+    he 18 (by decide),
+    he 19 (by decide),
+    he 20 (by decide),
+    he 21 (by decide),
+    he 22 (by decide),
+    he 23 (by decide),
+    he 24 (by decide),
+    he 25 (by decide),
+    he 26 (by decide),
+    he 27 (by decide)]
+  interval_cases j <;> simp [savedReg]
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-- 15 instructions, 15 ordinary cycles. -/
+def qReturnCode : List (BitVec 32) := [
+  0x0d813083#32, 0x0d013403#32, 0x0c813483#32, 0x0c013903#32, 0x0b813983#32,
+  0x0b013a03#32, 0x0a813a83#32, 0x0a013b03#32, 0x09813b83#32, 0x09013c03#32,
+  0x08813c83#32, 0x08013d03#32, 0x07813d83#32, 0x0e010113#32, 0x00008067#32]
+
+shrincs_block qReturnRun := symRun {noAlias := true} qReturnCode 0x2cd0#64 15
+
+theorem qReturn_at : CodeAt signImage 0x2cd0#64 qReturnCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def onReturn (s : MachineState) := qReturnRun.res.toState s
+
+structure Returned (s u : MachineState) (v : Word) : Prop where
+  pc : u.pc = s.getReg .x1
+  sp : u.getReg .x2 = s.getReg .x2
+  result : u.getReg .x10 = v
+  saved : ∀ j, 15 ≤ j → j ≤ 26 → u.getReg (savedReg j) = s.getReg (savedReg j)
+
+theorem return_steps {s u : MachineState} {l : ℕ}
+    (he : Entry s l) (h : Saved s u l) (hp : u.pc = 0x2cd0) (hs : u.getReg .x2 = spAt l 0)
+    (hal : s.getReg .x1 &&& 18446744073709551614#64 = s.getReg .x1) :
+    Steps signImage u 15 15 (onReturn u) ∧ Returned s (onReturn u) (u.getReg .x10) ∧
+      ∀ p, (onReturn u).getMem p = u.getMem p := by
+  have ho : qReturnRun.res.obligs u := by
+    simp only [Result.obligs,qReturnRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs,spAt,stackAt]
+    split <;> decide
+  refine ⟨symRun_sound qReturnRun qReturn_at u hp ho,⟨?_,?_,rfl,?_⟩,fun _ => rfl⟩
+  · have hr : u.getMem (spAt l 0+216#64) = s.getReg .x1 := h 27 (by decide) (by decide)
+    simp only [onReturn,Result.toState,SymState.toState_pc,qReturnRun.res,E.eval,BinOp.eval,hs,hr]
+    exact hal
+  · simp only [onReturn,Result.toState,SymState.toState_getReg,qReturnRun.res,RegFile.get,
+      E.eval,BinOp.eval,hs,he.sp]
+    rfl
+  · intro j hj hk
+    interval_cases j <;>
+      simp only [savedReg,onReturn,Result.toState,SymState.toState_getReg,qReturnRun.res,RegFile.get,
+        E.eval,BinOp.eval,hs]
+    · exact h 15 (by decide) (by decide)
+    · exact h 16 (by decide) (by decide)
+    · exact h 17 (by decide) (by decide)
+    · exact h 18 (by decide) (by decide)
+    · exact h 19 (by decide) (by decide)
+    · exact h 20 (by decide) (by decide)
+    · exact h 21 (by decide) (by decide)
+    · exact h 22 (by decide) (by decide)
+    · exact h 23 (by decide) (by decide)
+    · exact h 24 (by decide) (by decide)
+    · exact h 25 (by decide) (by decide)
+    · exact h 26 (by decide) (by decide)
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def qStartCode : List (BitVec 32) := [
+  0x001ce5b7#32, 0xd4a5b823#32, 0x001ce637#32, 0x00200593#32, 0xd4b63c23#32,
+  0x001ce4b7#32, 0xf2a43823#32]
+
+shrincs_block qStartRun := symRun {noAlias := true} qStartCode 0x264c#64 7
+
+theorem qStart_at : CodeAt signImage 0x264c#64 qStartCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 14 instructions, 14 ordinary cycles. -/
+def qNextCode : List (BitVec 32) := [
+  0x00351513#32, 0x00fff5b7#32, 0x19858593#32, 0x00a58533#32, 0x00053583#32,
+  0xd604b023#32, 0x001ce537#32, 0xd6050423#32, 0x00100513#32, 0x00000613#32,
+  0x00000693#32, 0x00000713#32, 0x00001097#32, 0x398080e7#32]
+
+shrincs_block qNextRun := symRun {noAlias := true} qNextCode 0x2668#64 14
+
+theorem qNext_at : CodeAt signImage 0x2668#64 qNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def started (s : MachineState) := qStartRun.res.toState (savedState s)
+def called (s : MachineState) := qNextRun.res.toState (started s)
+
+theorem start_steps {s : MachineState} {l : ℕ} (h : Entry s l) :
+    Steps signImage s 22 22 (started s) ∧ (started s).getReg .x2 = spAt l 0 ∧
+    (started s).getReg .x8 = callerSP l ∧ (started s).getReg .x10 = word l := by
+  obtain ⟨st,sp,fp⟩ := saved_steps h
+  have ho : qStartRun.res.obligs (savedState s) := by
+    simp only [Result.obligs,qStartRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,fp,
+      callerSP,spAt,stackAt]
+    split <;> decide
+  exact ⟨st.trans (symRun_sound qStartRun qStart_at _ rfl ho),sp,fp,h.arg⟩
+
+theorem start_mem {s : MachineState} {l : ℕ} (h : Entry s l) (p : Word) :
+    (started s).getMem p =
+      if p = searchSlot l 2 then word l else if p = 1891672 then 2 else
+      if p = 1891664 then word l else (savedState s).getMem p := by
+  have fp := (saved_steps h).2.2
+  have arg : (savedState s).getReg .x10 = word l := h.arg
+  simp only [started,Result.toState,SymState.toState_getMem,qStartRun.res,memEval,
+    Addr.eval,E.eval,fp,arg,callerSP,spAt,stackAt,searchSlot,saveAddr]
+  by_cases e : l = 3 <;> simp only [e,↓reduceIte] <;> rfl
+
+theorem next_mem (s : MachineState) (p : Word) :
+    (called s).getMem p =
+      if p = 1891688 then replaceByte ((started s).getMem 1891688) 0 0 else
+      if p = 1891680 then 0 else (started s).getMem p := by
+  simp only [called,Result.toState,SymState.toState_getMem,qNextRun.res,memEval,
+    Addr.eval,E.eval,BinOp.eval,StoreKind.merge]
+  rw [show (started s).getReg .x9 = 1892352#64 from rfl];rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+theorem frame_eqs (l : ℕ) :
+    16768864 ≤ stackAt l 0 ∧ stackAt l 0 ≤ 16769248 := by
+  unfold stackAt;split <;> decide
+
+theorem start_tables {s : MachineState} {l : ℕ} (h : Entry s l) :
+    TablesOK (started s) := by
+  intro p hp
+  have m := frame_eqs l
+  rw [start_mem h,saved_out h _ (by omega),h.tables _ hp]
+  have n : p ≠ searchSlot l 2 := by rw [ne_eq,BitVec.toNat_eq,frame_nat l (by decide)];omega
+  rw [if_neg n]
+  repeat' rw [if_neg (by intro eq;subst p;exact absurd hp (by decide))]
+
+theorem called_frame {s : MachineState} {l : ℕ} (h : Entry s l) (p : Word)
+    (hp : p.toNat < 1891664 ∨ 1891696 ≤ p.toNat) (hn : p ≠ searchSlot l 2) :
+    (called s).getMem p = (savedState s).getMem p := by
+  rw [next_mem]
+  repeat' rw [if_neg (by intro eq;subst p;exact absurd hp (by decide))]
+  rw [start_mem h,if_neg hn]
+  repeat' rw [if_neg (by intro eq;subst p;exact absurd hp (by decide))]
+
+theorem call_input {s : MachineState} {l : ℕ} (h : Entry s l) (hl : l < 4) :
+    Steps signImage s 36 36 (called s) ∧ Input (called s) (root l) := by
+  obtain ⟨st,sp,fp,arg⟩ := start_steps h
+  have nine : (started s).getReg .x9 = 1892352#64 := rfl
+  have ho : qNextRun.res.obligs (started s) := by
+    simp only [Result.obligs,qNextRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,arg,nine]
+    interval_cases l <;> decide
+  have step := symRun_sound qNextRun qNext_at _ (by rfl) ho
+  have n (p : Word) (hp : p.toNat < 1891696) : p ≠ searchSlot l 2 := by
+    have := frame_eqs l
+    rw [ne_eq,BitVec.toNat_eq,frame_nat l (by decide)];omega
+  refine ⟨st.trans step,rfl,sp,.inl rfl,rfl,?_,rfl,rfl,rfl,?_,?_,?_,?_⟩
+  · simp only [called,Result.toState,SymState.toState_getReg,qNextRun.res,RegFile.get,E.eval,arg]
+    change (started s).getMem ((word l <<< 3) + 16773528#64) = _
+    rw [add_comm (word l <<< 3)]
+    exact (start_tables h).height hl
+  · rw [next_mem,if_neg (by decide),if_neg (by decide),start_mem h,
+      if_neg (n _ (by decide)),if_neg (by decide),if_pos rfl];rfl
+  · rw [next_mem,if_neg (by decide),if_neg (by decide),start_mem h,
+      if_neg (n _ (by decide)),if_pos rfl];rfl
+  · rw [next_mem,if_neg (by decide),if_pos rfl];rfl
+  · intro p hp
+    rw [next_mem]
+    repeat' rw [if_neg (by intro eq;subst p;exact absurd hp (by decide))]
+    exact start_tables h _ hp
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def bucketCount (l : ℕ) := nextBucket (treeShape l) (root l)
+theorem bucket_bounds {l : ℕ} (hl : l < 4) : 0 < bucketCount l ∧ bucketCount l ≤ 160000 := by
+  have m := all_layouts l hl
+  refine ⟨?_,m.2.2.2⟩
+  have shape := m.1
+  unfold bucketCount
+  cases he : treeShape l with
+  | tip n =>
+    rw [he] at shape
+    exact False.elim ((layout_tip.mp shape).2.2.2 rfl)
+  | join b n u v =>
+    simp only [nextBucket,buckets,fan]
+    positivity
+
+def Outer (s u : MachineState) (l : ℕ) :=
+  ∀ p : Word, p.toNat < 1891664 ∨ stackAt l 0 + 224 ≤ p.toNat → u.getMem p = s.getMem p
+
+structure HeaderOK (s u : MachineState) (l : ℕ) : Prop where
+  sp : u.getReg .x2 = spAt l 0
+  fp : u.getReg .x8 = callerSP l
+  level : u.getMem 1891664 = word l
+  localLevel : u.getMem (searchSlot l 2) = word l
+  saved : Saved s u l
+  outer : Outer s u l
+  dirty : u.getByte 1891688 = 0
+  tid : u.getMem 1891672 = word (nextId (treeShape l) (root l))
+  bid : u.getMem 1891680 = word (bucketCount l)
+  forest : Forest u (treeShape l) (root l)
+
+structure Allocated (s u : MachineState) (l : ℕ) : Prop extends HeaderOK s u l where
+  pc : u.pc = 0x26a0
+  base : u.getReg .x9 = 1892352
+
+theorem call_outer {s : MachineState} {l : ℕ} (h : Entry s l) : Outer s (called s) l := by
+  intro p hp
+  have m := frame_eqs l
+  have e : p ≠ searchSlot l 2 := by rw [ne_eq,BitVec.toNat_eq,frame_nat l (by decide)];omega
+  rw [called_frame h _ (by omega) e,saved_out h _ (by omega)]
+
+theorem call_saved {s : MachineState} {l : ℕ} (h : Entry s l) : Saved s (called s) l := by
+  intro j hj hk
+  have m := frame_eqs l
+  have e : searchSlot l j ≠ searchSlot l 2 := by
+    rw [ne_eq,BitVec.toNat_eq,frame_nat l (by omega),frame_nat l (by decide)];omega
+  rw [called_frame h _ (by rw [frame_nat l (by omega)];omega) e,saved_ok h j hj hk]
+
+theorem call_local {s : MachineState} {l : ℕ} (h : Entry s l) :
+    (called s).getMem (searchSlot l 2) = word l := by
+  have m := frame_eqs l
+  rw [next_mem,if_neg (by rw [BitVec.toNat_eq,show (1891688 : Word).toNat = 1891688 by rfl,frame_nat l (by decide)];omega),
+    if_neg (by rw [BitVec.toNat_eq,show (1891680 : Word).toNat = 1891680 by rfl,frame_nat l (by decide)];omega),start_mem h,if_pos rfl]
+
+theorem call_dirty (s : MachineState) : (called s).getByte 1891688 = 0 := by
+  rw [MachineState.getByte,show alignToDword 1891688 = 1891688 by rfl,next_mem,if_pos rfl]
+  change extractByte (replaceByte _ 0 0) 0 = 0
+  exact getByte_setByte_eq (started s) 1891688 0
+
+theorem allocate {s : MachineState} {l : ℕ} (h : Entry s l) (hl : l < 4) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ 173946 ∧ Allocated s u l := by
+  obtain ⟨st,hi⟩ := call_input h hl
+  obtain ⟨u,k,steps,hk,hu⟩ := initTree hl _ hi
+  have m := frame_eqs l
+  have atStack (j : ℕ) (hj : j ≤ 27) :
+      u.getMem (searchSlot l j) = (called s).getMem (searchSlot l j) := by
+    apply hu.keep
+    rw [frame_nat l (by omega)]
+    exact Or.inr (Or.inr (Or.inr (Or.inr (by change stackAt l 0 ≤ _;omega))))
+  refine ⟨_,_,st.trans steps,by omega,⟨hu.sp,(hu.regs _ (by decide)).trans (start_steps h).2.2.1,
+    hu.keep.level.trans hi.level,(atStack 2 (by decide)).trans (call_local h),?_,?_,?_,
+    hu.tid,hu.bid,hu.forest⟩,hu.pc,(hu.regs _ (by decide)).trans rfl⟩
+  · intro j hj hk;exact (atStack j hk).trans (call_saved h j hj hk)
+  · intro p hp
+    have keep : Keeps (called s) u l 0 := hu.keep
+    exact (keep _ (by omega)).trans (call_outer h _ hp)
+  · rw [MachineState.getByte,hu.keep _ (.inr (.inl (by decide)))]
+    exact call_dirty _
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open KeyRoot.Search (ptr32 ptr32_next room32 ptr32_valid ptr32_nat Stable Erased
+  store32_other store32_same sw_zero)
+
+theorem room_keys : room32 1891688 160001 := by unfold room32;decide
+
+theorem key_ptr (i : ℕ) : ptr32 1891692 i = ptr32 1891688 (i+1) := by
+  rw [ptr32,ptr32,show 1891692+4*i = 1891688+4*(i+1) by omega]
+
+theorem key_nat {i : ℕ} (hi : i ≤ 160000) : (ptr32 1891692 i).toNat = 1891692+4*i := by
+  rw [key_ptr,ptr32_nat room_keys (by omega)];omega
+
+theorem erased_step {s : MachineState} {i : ℕ} (h : Erased s 1891692 i) (hi : i < 160000) :
+    Erased (s.setWord32 (ptr32 1891692 i) 0) 1891692 (i+1) := by
+  intro j hj
+  by_cases he : j = i
+  · subst j;exact store32_same _ _ _
+  have h1 := key_nat hi.le
+  have h2 := key_nat (i:=j) (by omega)
+  rw [store32_other _ _ _ _ (by rw [h1];omega) (by rw [h2];omega)
+    (by intro eq;rw [eq,h1] at h2;omega)]
+  exact h _ (by omega)
+
+/-- The first bucket shares a doubleword with the status byte at offset zero. -/
+theorem dirty_low (s : MachineState) :
+    s.getByte 1891688 = (s.getWord32 1891688).truncate 8 := by
+  change (s.getMem 1891688 >>> 0).truncate 8 = ((s.getMem 1891688 >>> 0).truncate 32).truncate 8
+  simp
+
+theorem dirty_step {s : MachineState} {i : ℕ} (hi : i < 160000) :
+    (s.setWord32 (ptr32 1891692 i) 0).getByte 1891688 = s.getByte 1891688 := by
+  have h1 := key_nat hi.le
+  rw [dirty_low,dirty_low,store32_other _ _ _ _ (by rw [h1];omega) (by decide)
+    (by rw [ne_eq,BitVec.toNat_eq,h1,show (1891688:Word).toNat = 1891688 by rfl];omega)]
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open KeyRoot.Search (ptr32 ptr32_next room32 ptr32_valid ptr32_nat Stable Erased sw_zero)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def qReadCode : List (BitVec 32) := [
+  0xd604b503#32, 0x00050e63#32]
+
+shrincs_block qReadRun := symRun {noAlias := true} qReadCode 0x26a0#64 2
+
+theorem qRead_at : CodeAt signImage 0x26a0#64 qReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def qKeyInitCode : List (BitVec 32) := [
+  0x001ce5b7#32, 0xd6c58593#32]
+
+shrincs_block qKeyInitRun := symRun {noAlias := true} qKeyInitCode 0x26a8#64 2
+
+theorem qKeyInit_at : CodeAt signImage 0x26a8#64 qKeyInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def qAdvanceCode : List (BitVec 32) := [
+  0xfff50513#32, 0x00458593#32, 0xfe051ae3#32]
+
+shrincs_block qAdvanceRun := symRun {noAlias := true} qAdvanceCode 0x26b4#64 3
+
+theorem qAdvance_at : CodeAt signImage 0x26b4#64 qAdvanceCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def qKeyLoopCode : List (BitVec 32) := [
+  0x0005a023#32]
+
+
+
+theorem qKeyLoop_at : CodeAt signImage 0x26b0#64 qKeyLoopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def keyPC (n i : ℕ) : Word := if i = n then 0x26c0 else 0x26b0
+
+structure KeyAt (s u : MachineState) (n i : ℕ) : Prop where
+  pc : u.pc = keyPC n i
+  sp : u.getReg .x2 = s.getReg .x2
+  fp : u.getReg .x8 = s.getReg .x8
+  todo : u.getReg .x10 = BitVec.ofNat 64 (n-i)
+  dst : u.getReg .x11 = ptr32 1891692 i
+  zero : Erased u 1891692 i
+  dirty : u.getByte 1891688 = s.getByte 1891688
+  rest : Stable s u 1891688 2531692
+
+theorem start_keys {s u : MachineState} {l : ℕ} (h : Allocated s u l) (hl : l < 4) :
+    ∃ v, Steps signImage u 4 4 v ∧ KeyAt u v (bucketCount l) 0 := by
+  let t := qReadRun.res.toState u
+  obtain ⟨pos,bound⟩ := bucket_bounds hl
+  have ho : qReadRun.res.obligs u := by
+    simp only [Result.obligs,qReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.base]
+    decide
+  have step := symRun_sound qReadRun qRead_at u h.pc ho
+  have read : t.getReg .x10 = word (bucketCount l) := by
+    simp only [t,Result.toState,SymState.toState_getReg,qReadRun.res,RegFile.get,E.eval,h.base]
+    exact h.bid
+  have pc : t.pc = 0x26a8 := by
+    have ne : word (bucketCount l) ≠ 0#64 := by
+      rw [ne_eq,BitVec.toNat_eq,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat];omega
+    simp only [t,Result.toState,SymState.toState_pc,qReadRun.res,E.eval,BinOp.eval,CmpOp.eval,
+      h.base,show (1892352:Word)+18446744073709550944#64 = 1891680 by rfl,h.bid,beq_iff_eq,if_neg ne]
+    rfl
+  have next := symRun_sound qKeyInitRun qKeyInit_at _ pc (by trivial)
+  refine ⟨_,step.trans next,?_,rfl,rfl,read,rfl,by intro j hj;omega,rfl,fun _ _ => rfl⟩
+  rw [keyPC,if_neg (by omega)];rfl
+
+theorem key_step {s u : MachineState} {n i : ℕ} (hn : n ≤ 160000) (h : KeyAt s u n i) (hi : i < n) :
+    ∃ v, Steps signImage u 4 4 v ∧ KeyAt s v n (i+1) := by
+  have hp := h.pc.trans (if_neg hi.ne)
+  have hf : fetch signImage u = some (.base (.SW .x11 .x0 0)) :=
+    CodeAt.fetch_at qKeyLoop_at 0 0x0005a023#32 rfl u hp
+  let z := (u.setWord32 (ptr32 1891692 i) 0).setPC 0x26b4
+  have hw : Steps signImage u 1 1 z := by
+    have hh := sw_zero hf h.dst (by rw [key_ptr];exact ptr32_valid room_keys (by omega))
+    rw [hp] at hh
+    exact hh
+  have hh := symRun_sound qAdvanceRun qAdvance_at z rfl (by trivial)
+  have ht : z.getReg .x10 + 18446744073709551615#64 = BitVec.ofNat 64 (n-(i+1)) := by
+    rw [show z.getReg .x10 = BitVec.ofNat 64 (n-i) from h.todo,BitVec.toNat_eq,
+      BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  have he : BitVec.ofNat 64 (n-(i+1)) = 0#64 ↔ i+1 = n := by
+    rw [BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  refine ⟨_,hw.trans hh,?_,h.sp,h.fp,ht,?_,?_,?_,?_⟩
+  · simp only [Result.toState,SymState.toState_pc,qAdvanceRun.res,E.eval,BinOp.eval,
+      CmpOp.eval,bne_iff_ne,ht,ne_eq,he,keyPC]
+    by_cases e : i+1 = n
+    · rw [if_neg (not_not.mpr e),if_pos e];rfl
+    · rw [if_pos e,if_neg e];rfl
+  · change u.getReg .x11 + 4#64 = _
+    rw [h.dst,ptr32_next]
+  · intro j hj
+    exact erased_step h.zero (by omega) j hj
+  · exact (dirty_step (s:=u) (i:=i) (by omega)).trans h.dirty
+  · intro a ha
+    change (u.setWord32 (ptr32 1891692 i) 0).getMem a = _
+    rw [key_ptr]
+    exact (Stable.store (s:=u) room_keys (i:=i+1) (by omega) a ha).trans (h.rest a ha)
+
+
+theorem keys {s u : MachineState} {l : ℕ} (h : Allocated s u l) (hl : l < 4)
+    (i : ℕ) (hi : i ≤ bucketCount l) :
+    ∃ v, Steps signImage u (4+4*i) (4+4*i) v ∧ KeyAt u v (bucketCount l) i := by
+  induction i with
+  | zero => exact start_keys h hl
+  | succ i ih =>
+    obtain ⟨v,st,hv⟩ := ih (by omega)
+    obtain ⟨w,next,hw⟩ := key_step (bucket_bounds hl).2 hv hi
+    exact ⟨_,(st.trans next).of_eq (by omega) (by omega),hw⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open KeyRoot.Search (ptr32 ptr32_next room32 ptr32_valid ptr32_nat Stable Erased sw_zero)
+
+theorem HeaderOK.move {s u v : MachineState} {l : ℕ} (h : HeaderOK s u l) (hl : l < 4)
+    (sp : v.getReg .x2 = u.getReg .x2) (fp : v.getReg .x8 = u.getReg .x8)
+    (dirty : v.getByte 1891688 = u.getByte 1891688)
+    (rest : ∀ p : Word, p.toNat < 1891688 ∨ (2531704 ≤ p.toNat ∧ p.toNat < 2646392) ∨
+      2646400 ≤ p.toNat → v.getMem p = u.getMem p) : HeaderOK s v l := by
+  have m := frame_eqs l
+  refine ⟨sp.trans h.sp,fp.trans h.fp,(rest _ (by decide)).trans h.level,
+    (rest _ (by rw [frame_nat l (by decide)];omega)).trans h.localLevel,?_,?_,
+    dirty.trans h.dirty,(rest _ (by decide)).trans h.tid,(rest _ (by decide)).trans h.bid,
+    h.forest.move (all_layouts l hl).1 ?_⟩
+  · intro j hj hk;exact (rest _ (by rw [frame_nat l (by omega)];omega)).trans (h.saved j hj hk)
+  · intro p hp;exact (rest p (by omega)).trans (h.outer p hp)
+  · intro t ht _
+    constructor
+    · intro j hj;exact rest _ (by rw [row_nat ht hj];omega)
+    · have off := (seen_aligned ht).floor
+      unfold seenAt at off
+      unfold half MachineState.getHalfword
+      rw [rest _ (by unfold seenAt;omega)]
+
+structure Ready (s u : MachineState) (l : ℕ) : Prop extends HeaderOK s u l where
+  pc : u.pc = 0x26c0
+  zero : Erased u 1891692 (bucketCount l)
+
+theorem prepared {s : MachineState} {l : ℕ} (h : Entry s l) (hl : l < 4) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ 173950+4*bucketCount l ∧ Ready s u l := by
+  obtain ⟨u,j,hj,b,hu⟩ := allocate h hl
+  obtain ⟨v,st,hv⟩ := keys hu hl _ le_rfl
+  have header := hu.toHeaderOK.move hl hv.sp hv.fp hv.dirty (fun p hp => hv.rest p (by omega))
+  exact ⟨_,_,hj.trans st,by omega,header,hv.pc.trans (if_pos rfl),hv.zero⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open KeyRoot.Search (ptr32 ptr32_next room32 ptr32_valid ptr32_nat Stable Erased sw_zero)
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def qFillCode : List (BitVec 32) := [
+  0x0026a637#32, 0x0026a937#32, 0x17890913#32, 0x07093503#32, 0x00d00593#32,
+  0x16b63823#32, 0x00286a37#32, 0x16aa3c23#32, 0x00100513#32, 0x00001097#32,
+  0x5d0080e7#32]
+
+shrincs_block qFillRun := symRun {noAlias := true} qFillCode 0x26c0#64 11
+
+theorem qFill_at : CodeAt signImage 0x26c0#64 qFillCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def firstFill (s : MachineState) := qFillRun.res.toState s
+
+theorem Forest.row {s : MachineState} {tr : Tr} {a : Args} (h : Forest s tr a) : Row s tr a := by
+  cases tr <;> rw [Forest] at h
+  · exact h
+  · exact h.1
+
+theorem Ready.capacity {s u : MachineState} {l : ℕ} (h : Ready s u l) :
+    u.getMem 2531816 = word (treeShape l).cap := h.forest.row.1 0 (by decide)
+
+theorem fill_mem {s u : MachineState} {l : ℕ} (h : Ready s u l) (p : Word) :
+    (firstFill u).getMem p =
+      if p = 2646392 then word (treeShape l).cap else
+      if p = 2531696 then 13 else u.getMem p := by
+  simp only [firstFill,Result.toState,SymState.toState_getMem,qFillRun.res,memEval,Addr.eval,E.eval]
+  have cap' : u.getMem 2531816#64 = word (treeShape l).cap := h.capacity
+  rw [cap'];rfl
+
+structure AtFill (s u : MachineState) (l : ℕ) : Prop extends HeaderOK s u l where
+  pc : u.pc = 0x3cb4
+  tree : u.getReg .x10 = 1
+  ret : u.getReg .x1 = 0x26ec
+  table : u.getReg .x18 = 2531704
+  counter : u.getReg .x20 = 2646016
+  skipped : u.getMem 2531696 = 13
+  offers : u.getMem 2646392 = word (treeShape l).cap
+  zero : Erased u 1891692 (bucketCount l)
+
+theorem call_fill {s u : MachineState} {l : ℕ} (h : Ready s u l) (hl : l < 4) :
+    Steps signImage u 11 11 (firstFill u) ∧ AtFill s (firstFill u) l := by
+  have keep (p : Word) (hp : p.toNat < 2531696 ∨ (2531704 ≤ p.toNat ∧ p.toNat < 2646392) ∨
+      2646400 ≤ p.toNat) : (firstFill u).getMem p = u.getMem p := by
+    rw [fill_mem h]
+    repeat' rw [if_neg (by intro eq;subst p;exact absurd hp (by decide))]
+  have dirty : (firstFill u).getByte 1891688 = u.getByte 1891688 := by
+    rw [MachineState.getByte,keep _ (by decide)];rfl
+  have head := h.toHeaderOK.move (v:=firstFill u) hl rfl rfl dirty (fun p hp => keep p (by omega))
+  refine ⟨symRun_sound qFillRun qFill_at _ h.pc (by trivial),head,rfl,rfl,rfl,rfl,rfl,?_,?_,?_⟩
+  · rw [fill_mem h,if_neg (by decide),if_pos rfl]
+  · rw [fill_mem h,if_pos rfl]
+  · intro j hj
+    have := (bucket_bounds hl).2
+    rw [MachineState.getWord32,keep _ (by rw [alignToDword_toNat,key_nat (by omega)];omega)]
+    exact h.zero _ hj
+
+/-- Signer search up to the first streaming merge, with one store per allocated bucket. -/
+theorem setup {s : MachineState} {l : ℕ} (h : Entry s l) (hl : l < 4) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ 173961+4*bucketCount l ∧ AtFill s u l := by
+  obtain ⟨u,k,st,b,hu⟩ := prepared h hl
+  obtain ⟨step,ready⟩ := call_fill hu hl
+  exact ⟨_,_,st.trans step,by omega,ready⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
