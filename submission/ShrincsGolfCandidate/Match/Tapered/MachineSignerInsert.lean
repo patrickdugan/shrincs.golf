@@ -1181,3 +1181,451 @@ theorem Source.batchHit {s : MachineState} {sp ix base n x y : ℕ} {t pt : Tree
       ((ch.row layout h.space.below h.layout.2.2.1 (by decide)).trans r.pending.count)
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerInsert
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerInsert
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-! ## Tip branches -/
+
+def leafOffset (l k i : ℕ) := if k = 1 then 2*i else 2*i + deep l / 2
+def leafSlot (j : ℕ) := 339552 + 16*j
+def depthSlot (l : ℕ) := 16773336 + 8*l
+
+theorem depthFacts {l : ℕ} (hl : l < 4) :
+    deep l ≤ 960 ∧ deep l % 2 = 0 ∧ N l ≤ 992 := by
+  interval_cases l <;> decide
+
+theorem leafOffset_spec {l k i : ℕ} (hl : l < 4) (hk : 0 < k)
+    (tip : k = 1 ∨ deep l / 2 ≤ 2*i) :
+    leafAt l (k-1) (2*i) = leafOffset l k i ∧
+    leafAt l (k-1) (2*i+1) = leafOffset l k i+1 := by
+  have even := (depthFacts hl).2.1
+  by_cases one : k = 1
+  · simp [leafAt,leafOffset,one]
+  · simp only [leafAt,leafOffset,if_neg one,if_neg (by omega : ¬ k-1 = 0)]
+    omega
+
+theorem depthPtr {l : ℕ} (hl : l < 4) :
+    (addr l <<< 3) + 16773336#64 = addr (depthSlot l) ∧ Aligned (depthSlot l) 8 := by
+  interval_cases l <;> exact ⟨rfl,⟨by decide,by decide⟩⟩
+
+theorem depthOffset {l i : ℕ} (hl : l < 4) (_hi : i < 1024) :
+    (addr i <<< 1) + (addr (deep l) >>> 1) = addr (2*i + deep l/2) := by
+  have := (depthFacts hl).1
+  simp only [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_shiftLeft,BitVec.toNat_ushiftRight,
+    Nat.shiftLeft_eq,Nat.shiftRight_eq_div_pow,addr,BitVec.toNat_ofNat];omega
+
+theorem leafPtr {j : ℕ} (_hj : j < 992) :
+    (addr j <<< 4) + 339552#64 = addr (leafSlot j) := by
+  rw [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,addr,
+    BitVec.toNat_ofNat]
+  change (_ + 339552) % 2^64 = (339552 + 16*j) % 2^64
+  omega
+
+theorem leafData {s : MachineState} {j : ℕ} (hj : j+1 < 992)
+    (pc : s.pc = 0x4c24) (arg : s.getReg .x11 = addr j) :
+    ∃ u, Readonly s u [.x11,.x12,.x13,.x15] 9 ∧ u.pc = 0x4c94 ∧
+      SignerParent.leftRegs u = nodeAt s (leafSlot j) ∧
+      SignerParent.rightRegs u = nodeAt s (leafSlot (j+1)) := by
+  let a := b4c24Run.res.toState s
+  have sa : Readonly s a [.x11,.x12,.x13,.x15] 4 :=
+    .pure (symRun_sound b4c24Run b4c24_at s pc (by trivial)) rfl (SymState.regsPreserved rfl s _)
+  have ptr : a.getReg .x12 = addr (leafSlot j) := by
+    change (s.getReg .x11 <<< 4) + 339552#64 = _
+    rw [arg,leafPtr (by omega)]
+  have p8 : a.getReg .x12 + 8#64 = addr (leafSlot j+8) := by rw [ptr];exact Walk.plus _ 8
+  have p16 : a.getReg .x12 + 16#64 = addr (leafSlot (j+1)) := by
+    rw [ptr,show 16#64 = addr 16 from rfl,Walk.plus,
+      show leafSlot j+16 = leafSlot (j+1) by unfold leafSlot;omega]
+  have p24 : a.getReg .x12 + 24#64 = addr (leafSlot (j+1)+8) := by
+    rw [ptr,show 24#64 = addr 24 from rfl,Walk.plus,
+      show leafSlot j+24 = leafSlot (j+1)+8 by unfold leafSlot;omega]
+  have ob : b4c34Run.res.obligs a := by
+    change accessValid (a.getReg .x12+24#64) 8 = true ∧ accessValid (a.getReg .x12+16#64) 8 = true ∧
+      accessValid (a.getReg .x12+8#64) 8 = true ∧ accessValid (a.getReg .x12+0#64) 8 = true
+    rw [p24,p16,p8,BitVec.add_zero,ptr]
+    unfold leafSlot
+    exact ⟨Aligned.valid ⟨by omega,by omega⟩,Aligned.valid ⟨by omega,by omega⟩,
+      Aligned.valid ⟨by omega,by omega⟩,Aligned.valid ⟨by omega,by omega⟩⟩
+  let u := b4c34Run.res.toState a
+  have su : Readonly a u [.x11,.x12,.x13,.x15] 5 :=
+    .pure (symRun_sound b4c34Run b4c34_at a rfl ob) rfl (SymState.regsPreserved rfl a _)
+  refine ⟨u,sa.join su le_rfl (by simp) (by simp),rfl,?_,?_⟩
+  · change Triple.mk (s.getMem (a.getReg .x12)) (s.getMem (a.getReg .x12+8#64)) 0 = _
+    rw [p8,ptr];rfl
+  · change Triple.mk (s.getMem (a.getReg .x12+16#64)) (s.getMem (a.getReg .x12+24#64)) 0 = _
+    rw [p16,p24];rfl
+
+def offsetRegs : List Reg := [.x10,.x11,.x12,.x16]
+
+theorem tipIndex {s : MachineState} {ix l tr k i : ℕ}
+    (coord : Coordinates s ix l tr k i) (hi : ix < 1024)
+    (pc : s.pc = 0x4b84) (row : s.getReg .x21 = addr (treeAt ix 0))
+    (deepMem : k ≠ 1 → s.getMem (addr (depthSlot l)) = addr (deep l)) :
+    ∃ u, Readonly s u offsetRegs 14 ∧ u.pc = 0x4c24 ∧
+      u.getReg .x10 = addr k ∧ u.getReg .x16 = addr i ∧
+      u.getReg .x11 = addr (leafOffset l k i) := by
+  have kPtr := rowField row 2 16#64 rfl
+  have iPtr := rowField row 3 24#64 rfl
+  have ob : b4b84Run.res.obligs s := by
+    change accessValid (s.getReg .x21+16#64) 8 = true
+    rw [kPtr];exact (tree_valid hi (by decide)).1.valid
+  let a := b4b84Run.res.toState s
+  have sa : Readonly s a offsetRegs 3 :=
+    .pure (symRun_sound b4b84Run b4b84_at s pc ob) rfl (SymState.regsPreserved rfl s _)
+  have height : a.getReg .x10 = addr k := by
+    change s.getMem (s.getReg .x21+16#64) = _
+    rw [kPtr,coord.height]
+  have pa : a.pc = if k = 1 then 0x4b90 else 0x4bf8 := by
+    change (if a.getReg .x10 != 1#64 then 0x4bf8 else 0x4b90) = _
+    have eq : addr k = 1#64 ↔ k = 1 := by
+      rw [BitVec.toNat_eq,addr_small (by have := coord.size;omega)];rfl
+    simp only [height,bne_iff_ne,ne_eq,eq,ite_not]
+  by_cases one : k = 1
+  · rw [if_pos one] at pa
+    have ok : b4b90Run.res.obligs a := by
+      change accessValid (s.getReg .x21+24#64) 8 = true
+      rw [iPtr];exact (tree_valid hi (by decide)).1.valid
+    let b := b4b90Run.res.toState a
+    have sb : Readonly a b offsetRegs 3 :=
+      .pure (symRun_sound b4b90Run b4b90_at a pa ok) rfl (SymState.regsPreserved rfl a _)
+    have index : b.getReg .x16 = addr i := by
+      change s.getMem (s.getReg .x21+24#64) = _
+      rw [iPtr,coord.index]
+    refine ⟨b,sa.join sb (by decide) (by simp) (by simp),rfl,height,index,?_⟩
+    change b.getReg .x16 <<< 1 = _
+    rw [index,leafOffset,if_pos one,BitVec.toNat_eq,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq]
+    simp only [addr,BitVec.toNat_ofNat];have := coord.width;omega
+  · rw [if_neg one] at pa
+    let b := b4bf8Run.res.toState a
+    have sb : Readonly a b offsetRegs 6 :=
+      .pure (symRun_sound b4bf8Run b4bf8_at a pa (by trivial)) rfl (SymState.regsPreserved rfl a _)
+    have ptr : b.getReg .x11 = addr (depthSlot l) := by
+      change (s.getMem 1891664 <<< 3) + 16773336#64 = _
+      rw [coord.globals.1];exact (depthPtr coord.layer).1
+    have ok : b4c10Run.res.obligs b := by
+      change accessValid (s.getReg .x21+24#64) 8 = true ∧ accessValid (b.getReg .x11+0#64) 8 = true
+      rw [iPtr,BitVec.add_zero,ptr]
+      exact ⟨(tree_valid hi (by decide)).1.valid,(depthPtr coord.layer).2.valid⟩
+    let u := b4c10Run.res.toState b
+    have su : Readonly b u offsetRegs 5 :=
+      .pure (symRun_sound b4c10Run b4c10_at b rfl ok) rfl (SymState.regsPreserved rfl b _)
+    have index : u.getReg .x16 = addr i := by
+      change s.getMem (s.getReg .x21+24#64) = _
+      rw [iPtr,coord.index]
+    have ab : Readonly s b offsetRegs 9 := sa.join sb le_rfl (by simp) (by simp)
+    refine ⟨u,ab.join su le_rfl (by simp) (by simp),rfl,height,index,?_⟩
+    change (u.getReg .x16 <<< 1) + (s.getMem (b.getReg .x11) >>> 1) = _
+    rw [index,ptr,deepMem one,leafOffset,if_neg one,depthOffset coord.layer coord.width]
+
+theorem Source.tip {s : MachineState} {sp ix base n x y l tr k i : ℕ} {t : Tree}
+    {left right : Node} (h : Source s sp ix base n x y t)
+    (coord : Coordinates s ix l tr k i) (tip : s.getMem (addr (treeAt ix 4)) ≠ 0)
+    (deepMem : k ≠ 1 → sp+192 ≤ 16773336 ∧ s.getMem (addr (depthSlot l)) = addr (deep l))
+    (range : leafOffset l k i + 1 < 992)
+    (leftData : (nodeAt s (leafSlot (leafOffset l k i))).Holds left)
+    (rightData : (nodeAt s (leafSlot (leafOffset l k i+1))).Holds right) :
+    Within signImage s (parent l tr k i n left right) 1671 (Inserted s sp ix base n x y t) := by
+  obtain ⟨v,start⟩ := h.start
+  have pc := start.pc
+  rw [if_neg tip] at pc
+  have hi := h.layout.2.2.1
+  have coord' : Coordinates v ix l tr k i :=
+    coord.move hi (fun q low => start.low q (by omega))
+  have ok (ne : k ≠ 1) : v.getMem (addr (depthSlot l)) = addr (deep l) := by
+    obtain ⟨high,read⟩ := deepMem ne
+    exact (start.mem _ (.inr (by
+      rw [(depthPtr coord.layer).2.nat];unfold depthSlot;omega))).trans read
+  obtain ⟨a,sa,pa,height,index,slot⟩ := tipIndex coord' hi pc start.pending.row ok
+  obtain ⟨u,su,pu,first,second⟩ := leafData range pa slot
+  have ro : Readonly v u temps 23 := sa.join su le_rfl (by decide) (by decide)
+  have pending := start.pending.ro ro
+  have hold (j : ℕ) (hj : j < 992) : nodeAt a (leafSlot j) = nodeAt s (leafSlot j) := by
+    have eq (q : Word) (low : q.toNat < 12859520) : a.getMem q = s.getMem q := by
+      change a.mem q = _;rw [sa.mem];exact start.low q low
+    rw [nodeAt,eq _ (by rw [addr,BitVec.toNat_ofNat];unfold leafSlot;omega),
+      eq _ (by rw [addr,BitVec.toNat_ofNat];unfold leafSlot;omega)];rfl
+  have input : SignerParent.Input u (addr sp) l tr k i n left right := by
+    refine ⟨⟨pending.frame.rsp,pending.frame.fp,pending.frame.space.stack,?_,?_,?_,?_,?_⟩,pu,?_⟩
+    · rw [su.pres _ (by decide),height,addr_small (by have := coord.size;omega)]
+    · rw [su.pres _ (by decide),index,addr_small (by have := coord.width;omega)]
+    · rw [su.pres _ (by decide),sa.pres _ (by decide),start.count,
+        addr_small (by have := h.layout.1;omega)]
+    · rw [first,hold _ (by omega)];exact leftData
+    · rw [second,hold _ range];exact rightData
+    · exact (coord'.move hi (by intro q _;unfold MachineState.getMem;rw [ro.mem])).globals
+  have run := pending.finish coord.layer coord.tree coord.positive coord.size coord.width
+    (by have := h.layout.1;omega) input
+  obtain ⟨c,st,le⟩ := ro.steps
+  have cost : 31+c ≤ 54 := by omega
+  refine (Within.prefix_steps (start.steps.trans st) run cost cost).weaken le_rfl ?_
+  intro f node result
+  refine ⟨result.returned,u,?_,result⟩
+  intro q away;change u.mem q = _;rw [ro.mem];exact start.mem q away
+
+/-- A relation covering the actual leaf buffer at the start of insert. -/
+def Leaves (s : MachineState) (xs : List Node) : Prop :=
+  ∀ j, j < xs.length → (nodeAt s (leafSlot j)).Holds (xs.getD j 0)
+
+theorem Source.tipContext {s : MachineState} {sp ix base n x y l k i : ℕ} {t : Tree}
+    {pos : Pos} {xs : List Node} (h : Source s sp ix base n x y t)
+    (coord : Coordinates s ix l (HT.tree pos l) k i)
+    (tip : s.getMem (addr (treeAt ix 4)) ≠ 0) (shape : k = 1 ∨ deep l / 2 ≤ 2*i)
+    (deepMem : k ≠ 1 → sp+192 ≤ 16773336 ∧ s.getMem (addr (depthSlot l)) = addr (deep l))
+    (len : xs.length = N l) (range : leafOffset l k i + 1 < N l) (leaves : Leaves s xs) :
+    let ctx := context pos l xs
+    let pair := ctx.lv k i
+    Within signImage s
+      (S2769.merkleNodeOf <$> S2795.Scheme.hQuery (ctx.ask k i n pair.1 pair.2))
+      1671 (Inserted s sp ix base n x y t) := by
+  obtain ⟨a,b⟩ := leafOffset_spec coord.layer coord.positive shape
+  have cap := (depthFacts coord.layer).2.2
+  change Within signImage s
+    (parent l (HT.tree pos l) k i n (xs.getD (leafAt l (k-1) (2*i)) 0)
+      (xs.getD (leafAt l (k-1) (2*i+1)) 0)) _ _
+  rw [a,b]
+  exact h.tip coord tip deepMem (by omega) (leaves _ (by omega)) (leaves _ (by omega))
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerInsert
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerInsert
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-! ## Observable effects of a fresh insertion -/
+
+def slotOwner (t : Tree) (n : ℕ) (node : Node) := (chosen t ⟨node.toNat,n+1⟩).id
+
+
+
+def dupAfter (s : MachineState) (base n i : ℕ) (t : Tree) (node : Node) : BitVec 8 :=
+  if lookup t node.toNat ≠ none ∧ (i = globalSlot base (slotOwner t n node) ∨ i = base+n)
+  then 1 else if i = base+n then 0 else s.getByte (addr (dupAt i))
+
+structure Fresh (s f : MachineState) (ix base n x y : ℕ) (t : Tree) (node : Node) : Prop where
+  ret : Returned s f (base+n)
+  value : Value f (base+n) node
+  children : f.getMem (addr (childrenAt (base+n))) = Unwind.children x y
+  count : f.getMem (addr (treeAt ix 7)) = addr (n+1)
+  owner : ∀ i, i < 160000 → half f (ownerAt i) =
+    if i = base+n then slotOwner t n node else half s (ownerAt i)
+  flags : ∀ i, i < 160000 → f.getByte (addr (dupAt i)) = dupAfter s base n i t node
+  dirty : f.getByte (addr dirtyFlag) =
+    if lookup t node.toNat = none then s.getByte (addr dirtyFlag) else 1
+  seen : Rep f (.seen ix base) (n+1) (insert t ⟨node.toNat,n+1⟩).tree
+
+theorem Fresh.duplicate {s f : MachineState} {ix base n x y : ℕ} {t : Tree} {node : Node}
+    (h : Fresh s f ix base n x y t node) :
+    f.getByte (addr (dupAt (base+n))) = if lookup t node.toNat = none then 0 else 1 := by
+  have cap := h.seen.layout.2.2.2.2
+  rw [h.flags _ (by omega),dupAfter];simp only [or_true,and_true,ne_eq,if_true,ite_not]
+
+theorem staged_owner (s : MachineState) {g i : ℕ} (hg : g < 160000) (hi : i < 160000)
+    (x y : ℕ) : half (staged s g x y) (ownerAt i) = half s (ownerAt i) := by
+  have ok := owner_valid hi
+  have fp := ok.1.floor
+  have val := (valueValid hg).2.2.2.2.1
+  rw [staged,half,MachineState.getHalfword,
+    stage_keep s hg _ _ _ _ _ (.inr (by omega)) (.inr (by omega))];rfl
+
+theorem staged_dirty (s : MachineState) {g : ℕ} (hg : g < 160000) (x y : ℕ) :
+    (staged s g x y).getByte (addr dirtyFlag) = s.getByte (addr dirtyFlag) := by
+  have fp := dirtyValid.floor
+  have lo := (valueValid hg).2.2.2.1
+  have val : dirtyFlag = 1891688 := rfl
+  rw [staged,MachineState.getByte,
+    stage_keep s hg _ _ _ _ _ (.inl (by omega)) (.inl (by omega))];rfl
+
+theorem staged_dup (s : MachineState) {g i : ℕ} (hg : g < 160000) (hi : i < 160000)
+    (x y : ℕ) : (staged s g x y).getByte (addr (dupAt i)) =
+    if i = g then 0 else s.getByte (addr (dupAt i)) := by
+  by_cases eq : i = g
+  · rw [if_pos eq,eq];exact (stage_data s hg x y _ _).2.2.2
+  have sep : addr (dupAt g) ≠ addr (dupAt i) := by
+    rw [ne_eq,BitVec.toNat_eq,(dupValid hg).nat,(dupValid hi).nat];unfold dupAt;omega
+  have pos := (dupValid hi).floor
+  have d : dupAt i = 9225616+i := rfl
+  obtain ⟨a,b,c,lo,up,k⟩ := valueValid hg
+  rw [if_neg eq,staged,stage,flag,getByte_setByte_ne _ _ _ _ (Ne.symm sep),MachineState.getByte,
+    writeValue_mem,if_neg (by rw [BitVec.toNat_eq,c.nat];omega),
+    if_neg (by rw [BitVec.toNat_eq,b.nat];omega),if_neg (by rw [BitVec.toNat_eq,a.nat];omega)]
+  rfl
+
+def Below (s u : MachineState) := ∀ q : Word, q.toNat + 8 ≤ 9705616 → u.getMem q = s.getMem q
+
+theorem Below.owner {s u : MachineState} (h : Below s u) {i : ℕ} (hi : i < 160000) :
+    half u (ownerAt i) = half s (ownerAt i) := by
+  have p := owner_valid hi
+  rw [half,MachineState.getHalfword,h _ (by rw [p.1.floor];omega)];rfl
+
+theorem Below.dup {s u : MachineState} (h : Below s u) {i : ℕ} (hi : i < 160000) :
+    u.getByte (addr (dupAt i)) = s.getByte (addr (dupAt i)) := by
+  rw [MachineState.getByte,h _ (by rw [(dupValid hi).floor];unfold dupAt;omega)];rfl
+
+theorem Below.dirty {s u : MachineState} (h : Below s u) :
+    u.getByte (addr dirtyFlag) = s.getByte (addr dirtyFlag) := by
+  rw [MachineState.getByte,h _ (by decide)];rfl
+
+theorem Completed.fresh {s u f : MachineState} {sp ix base n x y : ℕ} {t : Tree} {node : Node}
+    (h : Completed s u sp ix base n x y t f node) (space : Space sp) (mem : Below s u) :
+    Fresh s f ix base n x y t node := by
+  obtain ⟨a,b,c,z,hash,stage,mb⟩ := h.trace
+  obtain ⟨v,_,mv,seen⟩ := stage.body
+  have cap := seen.array.layout.2.2.2.2
+  have hg : base+n < 160000 := by omega
+  have low := space.below.extra
+  have old : Below s a := fun q inside =>
+    (hash.mem q (.inl (by rw [space.nat];omega))).trans (mem q inside)
+  have owner : z.owner = slotOwner t n node := by
+    rw [seen.verified.matchesRun.owner,hash.value];rfl
+  have byte (q : Word) : f.getByte q = b.getByte q := by
+    unfold MachineState.getByte MachineState.getMem;rw [mb]
+  have read (q : Word) : f.getMem q = b.getMem q := by unfold MachineState.getMem;rw [mb]
+  have flags (q : Word) : v.getByte q = (staged a (base+n) x y).getByte q := by
+    unfold MachineState.getByte MachineState.getMem;rw [mv]
+  refine ⟨h.returned,?_,(read _).trans stage.child,(read _).trans seen.count,?_,?_,?_,?_⟩
+  · rw [Value,nodeAt,read,read,stage.first,stage.second];exact hash.node
+  · intro i hi
+    have eq : half f (ownerAt i) = half b (ownerAt i) := by
+      unfold half MachineState.getHalfword MachineState.getMem;rw [mb]
+    have vs : half v (ownerAt i) = half (staged a (base+n) x y) (ownerAt i) := by
+      unfold half MachineState.getHalfword MachineState.getMem;rw [mv]
+    rw [eq,seen.owners _ hi,owner,vs,staged_owner _ hg hi,old.owner hi]
+  · intro i hi
+    rw [byte,seen.flags _ hi,hash.value,owner,flags,staged_dup _ hg hi,old.dup hi];rfl
+  · rw [byte,seen.dirty,hash.value,flags,staged_dirty _ hg,old.dirty]
+  · have rep := rep_mem seen.dictionary mb
+    rw [hash.value] at rep
+    exact rep
+
+theorem Inserted.fresh {s f : MachineState} {sp ix base n x y : ℕ} {t : Tree} {node : Node}
+    (h : Inserted s sp ix base n x y t f node) (space : Space sp) :
+    Fresh s f ix base n x y t node := by
+  obtain ⟨u,mem,done⟩ := h.trace
+  exact done.fresh space (fun q lo => mem q (.inl (by have := space.below.extra;omega)))
+
+theorem BatchFresh.fresh {s f : MachineState} {sp ix base n x y : ℕ} {t pt : Tree} {node : Node}
+    (h : BatchFresh s sp ix base n x y t pt f node) :
+    Fresh s f ix base n x y t node := by
+  obtain ⟨w,v,c,z,r,ch,u,m,done⟩ := h.trace
+  have space := r.pending.frame.space
+  have low := space.below.extra
+  have layout := r.batch.array.layout
+  apply done.fresh space
+  intro q hq
+  have away : OutsideWord .pairs (n+1) sp q := by
+    refine ⟨.inl (by omega),.inl hq,.inl (by simp only [Table.links];omega),?_⟩
+    intro _
+    have a := layout.key (i := n+1) ⟨by omega,le_rfl⟩
+    rw [ne_eq,BitVec.toNat_eq,a.1.nat,Table.keyAt];omega
+  change u.mem q = _
+  rw [m]
+  exact (ch.frame layout away).trans (r.opened q (.inl (by omega)))
+
+/-! ## Preservation of unrelated dictionaries and the outer frame -/
+
+theorem stage_free {d : Table} {ix base n k : ℕ}
+    (layout : Layout (.seen ix base) (n+1)) (valid : Layout d k)
+    (apart : Apart d k (.seen ix base) (n+1)) : Unused d k (base+n) := by
+  obtain ⟨_,_,_,hb,high⟩ := layout
+  cases d with
+  | pairs => exact Unused.pairs (by omega) _
+  | seen j start =>
+    intro i hi
+    simp only [keyWidth,if_true,Table.keyAt,valueAt]
+    simp only [Apart] at apart
+    unfold Memory.Index at hi
+    have := valid.2.2.2.1
+    omega
+
+theorem Completed.other {s u f : MachineState} {sp ix base n x y k : ℕ} {t p : Tree}
+    {node : Node} {d : Table} (h : Completed s u sp ix base n x y t f node)
+    (space : Space sp) (apart : Apart d k (.seen ix base) (n+1)) (rep : Rep u d k p) :
+    Rep f d k p := by
+  obtain ⟨a,b,c,z,hash,stage,mb⟩ := h.trace
+  obtain ⟨v,_,mv,seen⟩ := stage.body
+  obtain ⟨w,changes,mem⟩ := seen.writes
+  have layout := seen.array.layout
+  have cap := layout.2.2.2.2
+  have low := space.below.extra
+  have ra : Rep a d k p := rep.stable
+    (fun q _ hi => hash.mem q (.inl (by rw [space.nat];omega)))
+  have rv : Rep v d k p := rep_mem
+    (Rep.stage ra (g := base+n) (by omega) (stage_free layout rep.layout apart) x y _ _) mv
+  have rw' := changes.other space.below layout apart rv
+  have published := Rep.sparse rw' (publishSeen_sparse w layout seen.verified.owner.2.1)
+  exact rep_mem published (mb.trans mem)
+
+theorem Inserted.other {s f : MachineState} {sp ix base n x y k : ℕ} {t p : Tree}
+    {node : Node} {d : Table} (h : Inserted s sp ix base n x y t f node)
+    (space : Space sp) (apart : Apart d k (.seen ix base) (n+1)) (rep : Rep s d k p) :
+    Rep f d k p := by
+  obtain ⟨u,mem,done⟩ := h.trace
+  exact done.other space apart
+    (rep.stable (fun q _ hi => mem q (.inl (by have := space.below.extra;omega))))
+
+theorem BatchFresh.other {s f : MachineState} {sp ix base n x y k : ℕ} {t pt p : Tree}
+    {node : Node} {d : Table} (h : BatchFresh s sp ix base n x y t pt f node)
+    (apart : Apart d k (.seen ix base) (n+1)) (other : Apart d k .pairs (n+1))
+    (rep : Rep s d k p) : Rep f d k p := by
+  obtain ⟨w,v,c,z,r,ch,u,m,done⟩ := h.trace
+  have space := r.pending.frame.space
+  have rw' : Rep w d k p := rep.stable
+    (fun q _ hi => r.opened q (.inl (by have := space.below.extra;omega)))
+  exact done.other space apart (rep_mem (ch.other space.below r.batch.array.layout other rw') m)
+
+theorem BatchFresh.pairs {s f : MachineState} {sp ix base n x y : ℕ} {t pt : Tree}
+    {node : Node} (h : BatchFresh s sp ix base n x y t pt f node) :
+    Rep f .pairs (n+1) (insert pt ⟨pairInput s x y,n+1⟩).tree := by
+  obtain ⟨w,v,c,z,r,_,u,m,done⟩ := h.trace
+  have rep := rep_mem r.batch.dictionary m
+  rw [r.key] at rep
+  exact done.other r.pending.frame.space trivial rep
+
+theorem Completed.above {s u f : MachineState} {sp ix base n x y : ℕ} {t : Tree}
+    {node : Node} (h : Completed s u sp ix base n x y t f node)
+    (space : Space sp) (q : Word) (hq : sp+104 ≤ q.toNat) :
+    f.getMem q = u.getMem q := by
+  obtain ⟨a,b,c,z,hash,stage,mb⟩ := h.trace
+  change f.mem q = _
+  rw [mb]
+  exact (StageResult.stack stage space.below q (by omega)).trans
+    (hash.mem q (.inr (by rw [space.nat];omega)))
+
+theorem Inserted.above {s f : MachineState} {sp ix base n x y : ℕ} {t : Tree}
+    {node : Node} (h : Inserted s sp ix base n x y t f node)
+    (space : Space sp) (q : Word) (hq : sp+192 ≤ q.toNat) :
+    f.getMem q = s.getMem q := by
+  obtain ⟨u,mem,done⟩ := h.trace
+  exact (done.above space q (by omega)).trans (mem q (.inr hq))
+
+theorem BatchFresh.above {s f : MachineState} {sp ix base n x y : ℕ} {t pt : Tree}
+    {node : Node} (h : BatchFresh s sp ix base n x y t pt f node)
+    (q : Word) (hq : sp+192 ≤ q.toNat) : f.getMem q = s.getMem q := by
+  obtain ⟨w,v,c,z,r,ch,u,m,done⟩ := h.trace
+  have space := r.pending.frame.space
+  have low := space.below.extra
+  rw [done.above space q (by omega)]
+  change u.mem q = _
+  rw [m]
+  exact (ch.word r.batch.array.layout q (.inr (by omega)) (.inr (by omega))).trans
+    (r.opened q (.inr hq))
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerInsert
