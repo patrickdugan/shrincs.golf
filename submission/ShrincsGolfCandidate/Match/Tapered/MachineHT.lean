@@ -1999,3 +1999,431 @@ theorem to_tests {s : MachineState} {l r : ℕ} (h : AtUnrank s l r) (hl : l < 4
 
 end CarryWord
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace CarryWord
+open Routing Limbs Contest RingWalk FtsVerify Levels
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def atZeroCode : List (BitVec 32) := [
+  0x00000513#32, 0x04049c63#32]
+
+shrincs_block atZeroRun := symRun {noAlias := true} atZeroCode 0x1000#64 2
+
+theorem atZero_at : CodeAt verifyImage 0x2668#64 atZeroCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def atFullCode : List (BitVec 32) := [
+  0x00300593#32, 0x04b37863#32]
+
+shrincs_block atFullRun := symRun {noAlias := true} atFullCode 0x1000#64 2
+
+theorem atFull_at : CodeAt verifyImage 0x2670#64 atFullCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def getTripleCode : List (BitVec 32) := [
+  0x00329293#32, 0x005382b3#32, 0x0002b583#32, 0x00379793#32, 0x00f387b3#32,
+  0x0007b603#32, 0x00371713#32, 0x00e38733#32, 0x00073683#32, 0x00200513#32,
+  0xffd80713#32]
+
+shrincs_block getTripleRun := symRun {noAlias := true} getTripleCode 0x1000#64 11
+
+theorem getTriple_at : CodeAt verifyImage 0x2678#64 getTripleCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def foldNoCode : List (BitVec 32) := [
+  0x00000513#32]
+
+shrincs_block foldNoRun := symRun {noAlias := true} foldNoCode 0x1000#64 1
+
+theorem foldNo_at : CodeAt verifyImage 0x26c0#64 foldNoCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def foldFiveCode : List (BitVec 32) := [
+  0x00500513#32]
+
+shrincs_block foldFiveRun := symRun {noAlias := true} foldFiveCode 0x1000#64 1
+
+theorem foldFive_at : CodeAt verifyImage 0x26b4#64 foldFiveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def foldYesCode : List (BitVec 32) := [
+  0xffa80793#32, 0x00100513#32]
+
+shrincs_block foldYesRun := symRun {noAlias := true} foldYesCode 0x1000#64 2
+
+theorem foldYes_at : CodeAt verifyImage 0x26e8#64 foldYesCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def foldBitCode : List (BitVec 32) := [
+  0x0105b533#32, 0x00154513#32, 0xfc5ff06f#32]
+
+shrincs_block foldBitRun := symRun {noAlias := true} foldBitCode 0x1000#64 3
+
+theorem foldBit_at : CodeAt verifyImage 0x26f8#64 foldBitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 8 instructions, 8 ordinary cycles. -/
+def popDigitsCode : List (BitVec 32) := [
+  0x03813083#32, 0x03013403#32, 0x02813483#32, 0x02013903#32, 0x01813983#32,
+  0x01013a03#32, 0x00813a83#32, 0x04010113#32]
+
+shrincs_block popDigitsRun := symRun {noAlias := true} popDigitsCode 0x1000#64 8
+
+theorem popDigits_at : CodeAt verifyImage 0x26c4#64 popDigitsCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem branch_only (s : MachineState) (pc : Word) (i : Instr)
+    (hf : fetch verifyImage (initialMachine.setPC pc) = some (.base i))
+    (ho : ordinaryStep (s.setPC pc) (.base i) = some (execInstrBr (s.setPC pc) i))
+    (hc : instructionCycles (.base i) = 1) :
+    Steps verifyImage (s.setPC pc) 1 1 (execInstrBr (s.setPC pc) i) :=
+  (Steps.step (s := s.setPC pc) hf ho (.refl _)).of_eq rfl (by rw [hc])
+
+
+structure Triple (s : MachineState) (m x y z : ℕ) : Prop where
+  a : (s.getReg .x11).toNat = x
+  b : (s.getReg .x12).toNat = y
+  c : (s.getReg .x13).toNat = z
+  bound : (s.getReg .x14).toNat = m-3
+  dim : (s.getReg .x16).toNat = m
+  min : 6 ≤ m
+
+def resultWord (ok : Bool) : Word := if ok then 1 else 0
+def foldRegs : List Reg := [.x10,.x15]
+
+def TestRun (s : MachineState) (b : Bool) (limit : ℕ) : Prop :=
+  ∃ u k, Steps verifyImage s k k u ∧ k ≤ limit ∧ u.pc = 0x26c4 ∧
+    u.getReg .x10 = resultWord b ∧ RegsPreserved foldRegs s u ∧ u.mem = s.mem
+
+theorem TestRun.pre {s u : MachineState} {b : Bool} {n k m : ℕ} (h : TestRun u b n)
+    (hu : Steps verifyImage s k k u) (hk : k+n ≤ m) (hg : RegsPreserved foldRegs s u)
+    (hm : u.mem = s.mem) : TestRun s b m := by
+  obtain ⟨v,i,hv,hi,pv,rv,gv,mv⟩ := h
+  exact ⟨v,_,hu.trans hv,by omega,pv,rv,hg.trans gv (fun _ => id) (fun _ => id),mv.trans hm⟩
+
+theorem TestRun.jump {s : MachineState} {p q : Word} {b : Bool} {n k m : ℕ}
+    (h : TestRun (s.setPC q) b n) (hu : Steps verifyImage (s.setPC p) k k (s.setPC q))
+    (hk : k+n ≤ m) : TestRun (s.setPC p) b m :=
+  h.pre hu hk (fun _ _ => rfl) rfl
+
+theorem fold_no (s : MachineState) : TestRun (s.setPC 0x26c0) false 1 := by
+  have hh := symRun_reloc foldNoRun rfl foldNo_at (s.setPC 0x26c0) rfl (by trivial)
+  exact ⟨_,_,hh,by decide,rfl,rfl,SymState.regsPreserved rfl _ _,rfl⟩
+
+theorem Triple.keep {s u : MachineState} {m x y z : ℕ} (h : Triple s m x y z)
+    (g : RegsPreserved foldRegs s u) : Triple u m x y z := by
+  refine ⟨?_,?_,?_,?_,?_,h.min⟩ <;> rw [g _ (by decide)]
+  · exact h.a
+  · exact h.b
+  · exact h.c
+  · exact h.bound
+  · exact h.dim
+
+theorem fold_bit {s : MachineState} {m x y z : ℕ} (h : Triple s m x y z) :
+    TestRun (s.setPC 0x26f8) (decide (m ≤ x)) 3 := by
+  have hh := symRun_reloc foldBitRun rfl foldBit_at (s.setPC 0x26f8) rfl (by trivial)
+  refine ⟨_,_,hh,by decide,rfl,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  simp only [SymState.toState_getReg,foldBitRun.res,RegFile.get,E.eval,BinOp.eval,
+    MachineState.getReg_setPC,BitVec.ult_iff_toNat_lt,h.a,h.dim,resultWord,decide_eq_true_eq]
+  split_ifs <;> first | rfl | omega
+
+theorem at_one (s : MachineState) (h : s.getReg .x10 = 1) :
+    TestRun (s.setPC 0x26c4) true 0 :=
+  ⟨_,0,.refl _,le_rfl,rfl,h,.refl _ _,rfl⟩
+
+theorem finish_fold {s : MachineState} {m x y z : ℕ} (h : Triple s m x y z)
+    (ho : s.getReg .x10 = 1) (h₆ : (s.getReg .x15).toNat = m-6) :
+    TestRun (s.setPC 0x26f0) (decide (m-6 ≤ z) || decide (m-3 ≤ y) || decide (m ≤ x)) 5 := by
+  have h₀ := branch_only s 0x26f0 (.BGEU .x13 .x15 8148) rfl rfl rfl
+  have h₁ := branch_only s 0x26f4 (.BGEU .x12 .x14 8144) rfl rfl rfl
+  simp only [execInstrBr,MachineState.getReg_setPC,BitVec.ult_iff_toNat_lt,h.b,h.c,
+    h.bound,h₆] at h₀ h₁
+  by_cases hz : m-6 ≤ z
+  · rw [if_pos (by omega)] at h₀
+    rw [show (s.setPC 0x26f0).pc + signExtend13 8148 = 0x26c4 by change (0x26f0 : Word) + _ = _;decide] at h₀
+    simp only [decide_eq_true hz,Bool.true_or]
+    exact (at_one s ho).jump h₀ (by decide)
+  rw [if_neg (by omega)] at h₀
+  simp only [decide_eq_false hz,Bool.false_or]
+  by_cases hy : m-3 ≤ y
+  · rw [if_pos (by omega)] at h₁
+    rw [show (s.setPC 0x26f4).pc + signExtend13 8144 = 0x26c4 by change (0x26f4 : Word) + _ = _;decide] at h₁
+    simp only [decide_eq_true hy,Bool.true_or]
+    exact (at_one s ho).jump (h₀.trans h₁) (by decide)
+  rw [if_neg (by omega)] at h₁
+  simp only [decide_eq_false hy,Bool.false_or]
+  exact (fold_bit h).jump (h₀.trans h₁) (by decide)
+
+theorem fold_third {s : MachineState} {m x y z : ℕ} (h : Triple s m x y z) :
+    TestRun (s.setPC 0x26e8) (decide (m-6 ≤ z) || decide (m-3 ≤ y) || decide (m ≤ x)) 7 := by
+  have hh := symRun_reloc foldYesRun rfl foldYes_at (s.setPC 0x26e8) rfl (by trivial)
+  have hv : ∃ v, Steps verifyImage (s.setPC 0x26e8) 2 2 v ∧ v.pc = 0x26f0 ∧
+      v.getReg .x10 = 1 ∧ v.getReg .x15 = s.getReg .x16 + 18446744073709551610#64 ∧
+      RegsPreserved foldRegs (s.setPC 0x26e8) v ∧ v.mem = s.mem :=
+    ⟨_,hh,rfl,rfl,rfl,SymState.regsPreserved rfl _ _,rfl⟩
+  obtain ⟨u,hu,pu,ou,vu,gu,mu⟩ := hv
+  have hm : (u.getReg .x15).toNat = m-6 := by
+    have := h.min
+    have hb := (s.getReg .x16).isLt
+    rw [h.dim] at hb
+    rw [vu,BitVec.toNat_add,h.dim,show (18446744073709551610#64).toNat = 18446744073709551610 by rfl]
+    omega
+  have he := finish_fold (h.keep (show RegsPreserved foldRegs s u from gu)) ou hm
+  rw [← pu,show u.setPC u.pc = u by rfl] at he
+  exact he.pre hu (by decide) gu mu
+
+def lastOK (m x y z : ℕ) := decide (m-6 ≤ z) || decide (m-3 ≤ y) || decide (m ≤ x)
+def twoOK (m x y z : ℕ) :=
+  (decide (3 ≤ y) || decide (6 ≤ x) || decide (m ≤ z)) && lastOK m x y z
+
+theorem fold_tail {s : MachineState} {m x y z : ℕ} (h : Triple s m x y z)
+    (ha : s.getReg .x10 = 5) (hy : y < 3) :
+    TestRun (s.setPC 0x26b8) (twoOK m x y z) 9 := by
+  have h₀ := branch_only s 0x26b8 (.BLTU .x10 .x11 48) rfl rfl rfl
+  have h₁ := branch_only s 0x26bc (.BGEU .x13 .x16 44) rfl rfl rfl
+  simp only [execInstrBr,MachineState.getReg_setPC,BitVec.ult_iff_toNat_lt,h.a,h.c,ha,h.dim,
+    show (5 : Word).toNat = 5 by rfl] at h₀ h₁
+  simp only [twoOK,decide_eq_false (by omega : ¬3 ≤ y),Bool.false_or]
+  by_cases hx : 6 ≤ x
+  · rw [if_pos (by omega)] at h₀
+    simp only [decide_eq_true hx,Bool.true_or,Bool.true_and]
+    exact (fold_third h).jump h₀ (by decide)
+  rw [if_neg (by omega)] at h₀
+  simp only [decide_eq_false hx,Bool.false_or]
+  by_cases hz : m ≤ z
+  · rw [if_pos (by omega)] at h₁
+    simp only [decide_eq_true hz,Bool.true_and]
+    exact (fold_third h).jump (h₀.trans h₁) (by decide)
+  rw [if_neg (by omega)] at h₁
+  simp only [decide_eq_false hz,Bool.false_and]
+  exact (fold_no s).jump (h₀.trans h₁) (by decide)
+
+theorem fold_second {s : MachineState} {m x y z : ℕ} (h : Triple s m x y z)
+    (ha : s.getReg .x10 = 2) :
+    TestRun (s.setPC 0x26b0) (twoOK m x y z) 11 := by
+  have h₀ := branch_only s 0x26b0 (.BLTU .x10 .x12 56) rfl rfl rfl
+  simp only [execInstrBr,MachineState.getReg_setPC,BitVec.ult_iff_toNat_lt,h.b,ha,
+    show (2 : Word).toNat = 2 by rfl] at h₀
+  by_cases hy : 3 ≤ y
+  · rw [if_pos (by omega)] at h₀
+    simp only [twoOK,decide_eq_true hy,Bool.true_or,Bool.true_and]
+    exact (fold_third h).jump h₀ (by decide)
+  rw [if_neg (by omega)] at h₀
+  have hh := symRun_reloc foldFiveRun rfl foldFive_at (s.setPC 0x26b4) rfl (by trivial)
+  have hv : ∃ v, Steps verifyImage (s.setPC 0x26b4) 1 1 v ∧ v.pc = 0x26b8 ∧
+      v.getReg .x10 = 5 ∧ RegsPreserved foldRegs (s.setPC 0x26b4) v ∧ v.mem = s.mem :=
+    ⟨_,hh,rfl,rfl,SymState.regsPreserved rfl _ _,rfl⟩
+  obtain ⟨u,hu,pu,ou,gu,mu⟩ := hv
+  have he := fold_tail (h.keep (show RegsPreserved foldRegs s u from gu)) ou (by omega)
+  rw [← pu,show u.setPC u.pc = u by rfl] at he
+  exact he.pre (h₀.trans hu) (by decide) gu mu
+
+theorem fold_all {s : MachineState} {m x y z : ℕ} (h : Triple s m x y z)
+    (ha : s.getReg .x10 = 2) :
+    TestRun (s.setPC 0x26a4) (!foldBad m x y z) 14 := by
+  have h₀ := branch_only s 0x26a4 (.BLTU .x10 .x11 12) rfl rfl rfl
+  have h₁ := branch_only s 0x26a8 (.BGEU .x13 .x14 8) rfl rfl rfl
+  have h₂ := branch_only s 0x26ac (.BLTU .x12 .x16 20) rfl rfl rfl
+  simp only [execInstrBr,MachineState.getReg_setPC,BitVec.ult_iff_toNat_lt,h.a,h.b,h.c,
+    h.bound,h.dim,ha,show (2 : Word).toNat = 2 by rfl] at h₀ h₁ h₂
+  simp only [foldBad,Bool.not_not,Bool.and_assoc]
+  by_cases hx : 3 ≤ x
+  · rw [if_pos (by omega)] at h₀
+    simp only [decide_eq_true hx,Bool.true_or,Bool.true_and]
+    exact (fold_second h ha).jump h₀ (by decide)
+  rw [if_neg (by omega)] at h₀
+  simp only [decide_eq_false hx,Bool.false_or]
+  by_cases hz : m-3 ≤ z
+  · rw [if_pos (by omega)] at h₁
+    simp only [decide_eq_true hz,Bool.true_or,Bool.true_and]
+    exact (fold_second h ha).jump (h₀.trans h₁) (by decide)
+  rw [if_neg (by omega)] at h₁
+  simp only [decide_eq_false hz,Bool.false_or]
+  by_cases hy : m ≤ y
+  · rw [if_neg (by omega)] at h₂
+    simp only [decide_eq_true hy,Bool.true_and]
+    exact (fold_second h ha).jump ((h₀.trans h₁).trans h₂) (by decide)
+  rw [if_pos (by omega)] at h₂
+  simp only [decide_eq_false hy,Bool.false_and]
+  exact (fold_no s).jump ((h₀.trans h₁).trans h₂) (by decide)
+
+def verdictRegs : List Reg := [.x5,.x10,.x11,.x12,.x13,.x14,.x15]
+
+structure Tested (s u : MachineState) (b : Bool) : Prop where
+  pc : u.pc = 0x26c4
+  value : u.getReg .x10 = resultWord b
+  regs : RegsPreserved verdictRegs s u
+  mem : u.mem = s.mem
+
+def countPC (ds : List ℕ) (l : ℕ) : Word :=
+  if ds.count (w l-1) ≤ 2 then 0x2678 else 0x26c4
+
+theorem test_count {s u : MachineState} {l : ℕ} {ds : List ℕ} (h : AtTests s u l ds)
+    (hl : l < 4) :
+    ∃ v, Steps verifyImage u 4 4 v ∧ v.pc = countPC ds l ∧ v.getReg .x10 = 0 ∧
+      RegsPreserved [.x10,.x11] u v ∧ v.mem = u.mem := by
+  have hh := symRun_reloc atZeroRun rfl atZero_at u h.pc (by trivial)
+  obtain ⟨t,ht,pt,ot,gt,mt⟩ : ∃ t, Steps verifyImage u 2 2 t ∧ t.pc = 0x2670 ∧
+      t.getReg .x10 = 0 ∧ RegsPreserved [.x10] u t ∧ t.mem = u.mem := by
+    refine ⟨_,hh,?_,rfl,SymState.regsPreserved rfl _ _,rfl⟩
+    simp only [SymState.toState_pc,atZeroRun.res,E.eval,CmpOp.eval,h.done]
+    rfl
+  have hf := symRun_reloc atFullRun rfl atFull_at t pt (by trivial)
+  obtain ⟨v,hv,pv,gv,mv⟩ : ∃ v, Steps verifyImage t 2 2 v ∧ v.pc = countPC ds l ∧
+      RegsPreserved [.x11] t v ∧ v.mem = t.mem := by
+    refine ⟨_,hf,?_,SymState.regsPreserved rfl _ _,rfl⟩
+    have hcnt : ds.count (w l-1) ≤ L l := h.len ▸ List.count_le_length
+    have hh' := (gt _ (by decide : Reg.x6 ∉ [.x10])).trans h.full
+    have := smallL hl
+    simp only [SymState.toState_pc,atFullRun.res,E.eval,CmpOp.eval,hh',
+      Bool.not_eq_true',← Bool.not_eq_true,BitVec.ult_iff_toNat_lt,
+      bv_ofNat_toNat_of_lt (by omega : ds.count (w l-1) < 2^64),
+      show (3#64).toNat = 3 by rfl,countPC]
+    split_ifs <;> first | rfl | omega
+  exact ⟨_,ht.trans hv,pv,(gv _ (by decide)).trans ot,
+    gt.trans gv (by simp) (by simp),mv.trans mt⟩
+
+theorem read_triple {s u v : MachineState} {l : ℕ} {ds : List ℕ} (h : AtTests s u l ds)
+    (hl : l < 4) (hp : v.pc = 0x2678) (hg : RegsPreserved [.x10,.x11] u v)
+    (hm : v.mem = u.mem) :
+    ∃ t, Steps verifyImage v 11 11 t ∧ t.pc = 0x26a4 ∧ t.getReg .x10 = 2 ∧
+      Triple t (fM l) (ds.getD (L l-3) 0) (ds.getD (L l-3+1) 0) (ds.getD (L l-3+2) 0) ∧
+      RegsPreserved verdictRegs v t ∧ t.mem = v.mem := by
+  have en := h.endRegs
+  have a := (hg _ (by decide : Reg.x5 ∉ [.x10,.x11])).trans en.first
+  have b := (hg _ (by decide : Reg.x15 ∉ [.x10,.x11])).trans en.second
+  have c := (hg _ (by decide : Reg.x14 ∉ [.x10,.x11])).trans en.third
+  have d := (hg _ (by decide : Reg.x7 ∉ [.x10,.x11])).trans en.addr
+  have m := (hg _ (by decide : Reg.x16 ∉ [.x10,.x11])).trans en.m
+  have len := smallL hl
+  have valid (i : ℕ) (hi : i < L l) : accessValid (digs i) 8 = true :=
+    cell_valid digs_room (hi.trans_le len.2)
+  have ho : getTripleRun.res.obligs v := by
+    simp only [Result.obligs,getTripleRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BinOp.eval,a,b,c,d,show (3#64).toNat % 64 = 3 by rfl,digs_address,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    repeat' first | constructor | exact valid _ (by omega)
+  have hh := symRun_reloc getTripleRun rfl getTriple_at v hp ho
+  have val (i : ℕ) (hi : i < L l) : (v.getMem (digs i)).toNat = ds.getD i 0 :=
+    (congrArg BitVec.toNat (congrFun hm _)).trans (h.read i hi).1
+  refine ⟨_,hh,rfl,rfl,⟨?_,?_,?_,?_,?_,?_⟩,SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [SymState.toState_getReg,getTripleRun.res,RegFile.get,E.eval,BinOp.eval,
+      a,d,show (3#64).toNat % 64 = 3 by rfl,digs_address]
+    exact val _ (by omega)
+  · simp only [SymState.toState_getReg,getTripleRun.res,RegFile.get,E.eval,BinOp.eval,
+      b,d,show (3#64).toNat % 64 = 3 by rfl,digs_address]
+    rw [show L l-3+1 = L l-2 by omega];exact val _ (by omega)
+  · simp only [SymState.toState_getReg,getTripleRun.res,RegFile.get,E.eval,BinOp.eval,
+      c,d,show (3#64).toNat % 64 = 3 by rfl,digs_address]
+    rw [show L l-3+2 = L l-1 by omega];exact val _ (by omega)
+  · simp only [SymState.toState_getReg,getTripleRun.res,RegFile.get,E.eval,BinOp.eval,m]
+    interval_cases l <;> rfl
+  · simp only [SymState.toState_getReg,getTripleRun.res,RegFile.get,E.eval,m]
+    interval_cases l <;> rfl
+  · interval_cases l <;> decide
+
+theorem verdict {s u : MachineState} {l : ℕ} {ds : List ℕ} (h : AtTests s u l ds)
+    (hl : l < 4) : ∃ v k, Steps verifyImage u k k v ∧ k ≤ 29 ∧ Tested u v (HT.validDigits l ds) := by
+  obtain ⟨v,hv,pv,ov,gv,mv⟩ := test_count h hl
+  have gr : RegsPreserved verdictRegs u v := gv.mono (by simp [verdictRegs])
+  rw [h.valid]
+  unfold countPC at pv
+  split at pv
+  · rename_i he
+    simp only [decide_eq_true he,Bool.true_and]
+    obtain ⟨t,ht,pt,ot,ct,gt,mt⟩ := read_triple h hl pv gv mv
+    have hh := fold_all ct ot
+    rw [← pt,show t.setPC t.pc = t by rfl] at hh
+    obtain ⟨z,k,hz,hk,pz,oz,gz,mz⟩ := hh
+    exact ⟨_,_,(hv.trans ht).trans hz,by omega,pz,oz,
+      (gr.trans gt (fun _ => id) (fun _ => id)).trans gz (fun _ => id)
+        (by simp [foldRegs,verdictRegs]),mz.trans (mt.trans mv)⟩
+  · rename_i he
+    simp only [decide_eq_false he,Bool.false_and]
+    exact ⟨v,4,hv,by decide,pv,ov,gr,mv⟩
+
+theorem retDigit_at : CodeAt verifyImage 0x26e4#64 [0x00008067#32] :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def digitPopped (s : MachineState) := popDigitsRun.res.st.toState s 0x26e4
+
+theorem unwind_regs {s u : MachineState} (h : Saved s u) (hu : u.getReg .x2 = 16320272)
+    (hs : s.getReg .x2 = 16320336) (hg : RegsPreserved insideRegs s u)
+    (r : Reg) (hr : r ∈ preserved) : (digitPopped u).getReg r = s.getReg r := by
+  simp only [preserved,List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+  all_goals simp only [digitPopped,SymState.toState_getReg,popDigitsRun.res,RegFile.get,E.eval,
+    BinOp.eval,hu]
+  · exact h.r1
+  · rw [hs];rfl
+  · exact h.r8
+  · exact h.r9
+  · exact h.r18
+  · exact h.r19
+  · exact h.r20
+  · exact h.r21
+  all_goals exact hg _ (by decide)
+
+structure ReturnedWord (s v : MachineState) (l : ℕ) (ds : List ℕ) : Prop where
+  pc : v.pc = 0x1740
+  ok : v.getReg .x10 = resultWord (HT.validDigits l ds)
+  regs : ∀ r ∈ preserved, v.getReg r = s.getReg r
+  read : ∀ k < L l, (v.getMem (digs k)).toNat = ds.getD k 0 ∧ ds.getD k 0 < w l
+  mem : ∀ a, outsideStack a → (a.toNat < 74792 ∨ 74968 ≤ a.toNat) → v.getMem a = s.getMem a
+
+theorem unwind {s u v : MachineState} {l r : ℕ} {ds : List ℕ} (h : AtUnrank s l r)
+    (hs : s.getReg .x2 = 16320336) (hu : AtTests s u l ds)
+    (hv : Tested u v (HT.validDigits l ds)) :
+    ∃ z, Steps verifyImage v 9 9 z ∧ ReturnedWord s z l ds := by
+  have sp := (hv.regs _ (by decide : Reg.x2 ∉ verdictRegs)).trans hu.endRegs.sp
+  have sv := hu.saved.keep (v:=v) (fun a _ _ => congrFun hv.mem a)
+  have hg : RegsPreserved insideRegs s v := hu.regs.trans hv.regs (fun _ => id)
+    (by simp [verdictRegs,insideRegs])
+  have rg := unwind_regs sv sp hs hg
+  have ho : popDigitsRun.res.obligs v := by
+    simp only [Result.obligs,popDigitsRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,sp]
+    decide
+  have ht : Steps verifyImage v 8 8 (digitPopped v) :=
+    symRun_reloc popDigitsRun rfl popDigits_at v hv.pc ho
+  have hz := Steps.of_ret retDigit_at 0 rfl (digitPopped v) rfl
+  refine ⟨_,ht.trans hz,?_,?_,?_,?_,?_⟩
+  · change (digitPopped v).getReg .x1 &&& ~~~1#64 = _
+    rw [rg _ (by decide),h.ret]
+  · simp only [MachineState.getReg_setPC,digitPopped,SymState.toState_getReg,
+      popDigitsRun.res,RegFile.get,E.eval,hv.value]
+  · intro r hr;rw [MachineState.getReg_setPC,rg r hr]
+  · intro k hk
+    have he : v.getMem (digs k) = u.getMem (digs k) := congrFun hv.mem _
+    change (v.getMem _).toNat = _ ∧ _
+    rw [he]
+    exact hu.read k hk
+  · intro a ha hb
+    exact (congrFun hv.mem a).trans (hu.mem a ha hb)
+
+/-- Full verifier unranking, from entry through RET. The bound includes
+the maximum-count rejection and every path through the folded digit tests. -/
+theorem unrank_run {s : MachineState} {l r : ℕ} (h : AtUnrank s l r) (hl : l < 4)
+    (hp : Parameters s l) (hsp : s.getReg .x2 = 16320336) (hr : r < NX l)
+    (hs : HasRows s l) :
+    ∃ u m k, Steps verifyImage s m k u ∧ m ≤ 2769 ∧ k ≤ 2772 ∧
+      ReturnedWord s u l (wordDigits l r) := by
+  obtain ⟨v,n,k,hv,hn,hk,cv⟩ := to_tests h hl hp hsp hr hs
+  obtain ⟨t,i,ht,hi,ct⟩ := verdict cv hl
+  obtain ⟨u,hu,cu⟩ := unwind h hsp cv ct
+  exact ⟨_,_,_,(hv.trans ht).trans hu,by omega,by omega,cu⟩
+
+end CarryWord
+end ShrincsGolfCandidate.Match.Tapered.Native
