@@ -3050,3 +3050,213 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! Internal-node insertion from the child loads to either continuation. -/
+namespace Search
+open Init (word)
+namespace Pairs
+
+open Init (rowAddr)
+
+structure Input (s : MachineState) (a : Params) (t : ℕ) (b : Bool) (is : List ℕ) : Prop where
+  pc : s.pc = 0x29e8
+  row : s.getReg .x17 = rowAddr t 0
+  tag : s.getReg .x16 = word t
+  mask : s.getReg .x28 = 65535#64
+  base : s.getReg .x7 = valBase
+  high : s.getReg .x5 = word a.hi <<< 32
+  lo : s.getReg .x31 = word a.lo
+  hi : s.getReg .x6 = word a.hi
+  batch : s.getReg .x13 = if b then 1#64 else 0#64
+  left : firstId (s.getReg .x15) < 160000
+  right : firstId (s.getReg .x14) < 160000
+  args : inputs s a.lo a.hi = a
+  head : s.getWord32 (ptr32 722072 (hash a t)) = BitVec.ofNat 32 (headId is)
+  links : Links s 6001064 is
+  tok : t < 1024
+  low : a.lo ≤ a.hi
+  iok : a.hi < 160000
+
+structure Prepared (s : MachineState) (a : Params) (t : ℕ) (b : Bool) (is : List ℕ)
+    : Prop where
+  toEnv : Env s a
+  toHeader : Header s t a.hi (hash a t) (headId is)
+  pc : s.pc = startPC b is
+  cursor : run b is = true → s.getReg .x13 = word (headId is)
+  links : Links s 6001064 is
+
+def preRegs := loadedRegs ++ ([Reg.x9,.x30] ++ selectRegs)
+
+theorem prepare_steps {s : MachineState} {a : Params} {t : ℕ} {b : Bool} {is : List ℕ}
+    (h : Input s a t b is) :
+    ∃ u n k, Steps keygenImage s n k u ∧ n ≤ k ∧ k ≤ 38 ∧
+      RegsPreserved preRegs s u ∧ u.mem = s.mem ∧ Prepared u a t b is := by
+  obtain ⟨sv,pv,rv,mv,hv⟩ := value_steps h.pc h.base h.left h.right a.lo a.hi
+  rw [h.args] at hv
+  obtain ⟨sw,pw,rw',mw,hw⟩ := hash_steps pv hv ((rv _ (by decide)).trans h.tag)
+    ((rv _ (by decide)).trans h.mask)
+  have hs : Search.Stable s (hashed (readPair s)) 0 0 :=
+    fun p _ => congrFun (mw.trans mv) p
+  have hl := hs.links roomNext (by decide) h.links
+  have hb := (rw' .x13 (by decide)).trans ((rv _ (by decide)).trans h.batch)
+  have he := (hs.read32 roomHead (hash_lt a t) (by decide)).trans h.head
+  obtain ⟨u,k,su,hk,hu⟩ := select_steps pw hw hb (hash_lt _ _) he hl
+  have rr : RegsPreserved ([Reg.x9,.x30] ++ selectRegs) (readPair s) u :=
+    rw'.trans hu.regs (fun _ e => List.mem_append_left _ e) (fun _ e => List.mem_append_right _ e)
+  have r : RegsPreserved preRegs s u :=
+    rv.trans rr (fun _ e => List.mem_append_left _ e) (fun _ e => List.mem_append_right _ e)
+  have m := hu.mem.trans (mw.trans mv)
+  have hm : Search.Stable s u 0 0 := fun p _ => congrFun m p
+  have env : Env u a :=
+    ⟨(r _ (by decide)).trans h.lo,(r _ (by decide)).trans h.hi,(r _ (by decide)).trans h.base,
+      hu.next,(rr _ (by decide)).trans hv.x,(rr _ (by decide)).trans hv.y,
+      (rr _ (by decide)).trans hv.z,(rr _ (by decide)).trans hv.w,h.low,h.iok.le⟩
+  have head : Header u t a.hi (hash a t) (headId is) :=
+    ⟨(r _ (by decide)).trans h.row,hu.next,(hu.regs _ (by decide)).trans hw,hu.head,
+      (r _ (by decide)).trans h.high,env.hi,h.tok,h.iok,hash_lt _ _⟩
+  exact ⟨_,_,_,sv.trans (sw.trans su),by omega,by omega,r,m,
+    {toEnv := env, toHeader := head, pc := hu.pc, cursor := hu.idx,
+      links := hm.links roomNext (by decide) h.links}⟩
+
+
+end Pairs
+end Search
+
+namespace Search
+open Init (word)
+namespace Pairs
+
+open Init (rowAddr)
+
+def lookup (s : MachineState) (a : Params) (b : Bool) (is : List ℕ) :=
+  if run b is then is.find? (twin s a) else none
+
+def cost (s : MachineState) (a : Params) (b : Bool) (is : List ℕ) :=
+  if run b is then charge s a is else 0
+
+theorem cost_batch (s : MachineState) (a : Params) (is : List ℕ) :
+    cost s a true is = charge s a is := by cases is <;> rfl
+
+theorem lookup_batch (s : MachineState) (a : Params) (is : List ℕ) :
+    lookup s a true is = is.find? (twin s a) := by cases is <;> rfl
+
+def afterProbe := changed ++ written
+
+def Outcome (s u : MachineState) (a : Params) (t : ℕ) (is : List ℕ) : Option ℕ → Prop
+  | some i => u.pc = 0x2d0c ∧ u.getReg .x6 = word i ∧
+    u.mem = (setChildren s i (s.getReg .x15) (s.getReg .x14)).mem
+  | none => u.pc = 0x2b70 ∧ u.getReg .x13 = word a.hi ∧
+    u.getReg .x20 = s.getMem (rowAddr t 3) ∧ u.getReg .x31 = s.getMem (rowAddr t 2) ∧
+    u.getReg .x30 = 0 ∧ Values u a ∧
+    u.mem = (prepend s 6001064 722072 a.hi (hash a t) (headId is)).mem
+
+theorem to_loop {s : MachineState} {a : Params} {t : ℕ} {b : Bool} {is : List ℕ}
+    (h : Prepared s a t b is) (hr : run b is = true) : s.pc = loopPC is := by
+  have hn : is ≠ [] := by intro he;subst is;simp [run] at hr
+  rw [h.pc,startPC,if_pos hr,loopPC,if_neg hn]
+
+theorem no_hit {s : MachineState} {a : Params} {t : ℕ} {b : Bool} {is : List ℕ}
+    (h : Prepared s a t b is) (hc : children s a is) (hl : lookup s a b is = none) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ cost s a b is ∧ Same s u ∧ u.pc = 0x2af8 := by
+  by_cases hr : run b is = true
+  · rw [lookup,if_pos hr] at hl
+    obtain ⟨u,k,su,hk,hu,pu,_⟩ := scan h.toEnv (to_loop h hr) (h.cursor hr) h.links hc
+    rw [hl] at pu
+    exact ⟨_,_,su,by rw [cost,if_pos hr];exact hk,hu,pu⟩
+  · exact ⟨_,_,Steps.refl _,Nat.zero_le _,Same.refl _,h.pc.trans (if_neg hr)⟩
+
+theorem perform {s : MachineState} {a : Params} {t : ℕ} {b : Bool} {is : List ℕ}
+    (h : Prepared s a t b is) (hc : children s a is) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ cost s a b is + 9 ∧ RegsPreserved afterProbe s u ∧
+      Outcome s u a t is (lookup s a b is) := by
+  cases hl : lookup s a b is with
+  | some i =>
+    have hr : run b is = true := by
+      by_contra hn
+      rw [lookup,if_neg hn] at hl
+      contradiction
+    rw [lookup,if_pos hr] at hl
+    obtain ⟨u,k,su,hk,pu,ju,ru,mu⟩ := rebind h.toEnv (to_loop h hr) (h.cursor hr) h.links hc hl
+    exact ⟨_,_,su,by rw [cost,if_pos hr];omega,
+      ru.mono (fun _ e => List.mem_append_left _ e),pu,ju,mu⟩
+  | none =>
+    obtain ⟨v,k,sv,hk,hv,pv⟩ := no_hit h hc hl
+    have hd := h.toHeader
+    have hh : Header v t a.hi (hash a t) (headId is) :=
+      ⟨(hv.regs _ (by decide)).trans hd.row,(hv.regs _ (by decide)).trans hd.next,
+        (hv.regs _ (by decide)).trans hd.first,(hv.regs _ (by decide)).trans hd.old,
+        (hv.regs _ (by decide)).trans hd.high,(hv.regs _ (by decide)).trans hd.idx,
+        hd.tok,hd.iok,hd.zok⟩
+    obtain ⟨u,su,pu,ju,iu,ku,zu,ru,mu⟩ := miss_steps hh pv
+    have he := h.toEnv.move hv
+    have vals : Values u a := ⟨(ru _ (by decide)).trans he.x,(ru _ (by decide)).trans he.y,
+      (ru _ (by decide)).trans he.z,(ru _ (by decide)).trans he.w⟩
+    refine ⟨_,_,sv.trans su,by omega,hv.regs.trans ru
+      (fun _ e => List.mem_append_left written (List.mem_cons_of_mem Reg.x6 e))
+      (fun _ e => List.mem_append_right _ e),pu,ju,iu.trans (hv.mem _),ku.trans (hv.mem _),
+      zu,vals,mu.trans ?_⟩
+    have hm : v.mem = s.mem := funext hv.mem
+    simp only [prepend,MachineState.setWord32,MachineState.setMem,MachineState.getMem,hm]
+
+
+theorem twin_congr {s v : MachineState} (hm : v.mem = s.mem) (a : Params) :
+    twin v a = twin s a := by
+  funext i
+  simp only [twin,matchesPair,equalAt,child,MachineState.getWord32,MachineState.getMem,hm]
+
+theorem cost_congr {s v : MachineState} (hm : v.mem = s.mem)
+    (a : Params) (b : Bool) (is : List ℕ) : cost v a b is = cost s a b is := by
+  have he : charge v a is = charge s a is := by
+    induction is with
+    | nil => rfl
+    | cons i is ih => rw [charge,charge,ih,twin_congr hm]
+  rw [cost,cost,he]
+
+theorem outcome_move {s v u : MachineState} {a : Params} {t : ℕ} {is : List ℕ}
+    {x : Option ℕ} (hm : v.mem = s.mem) (hr : RegsPreserved preRegs s v)
+    (h : Outcome v u a t is x) : Outcome s u a t is x := by
+  cases x with
+  | none =>
+    simp only [Outcome,prepend,MachineState.setWord32,MachineState.setMem,MachineState.getMem,
+      hm] at h ⊢
+    exact h
+  | some i =>
+    simp only [Outcome,setChildren,MachineState.setWord32,MachineState.setMem,MachineState.getMem,
+      hr .x15 (by decide),hr .x14 (by decide),hm] at h ⊢
+    exact h
+
+def allRegs := preRegs ++ afterProbe
+
+/-- Both lazy insertion and batch reuse, up to the oracle header or the return sequence. -/
+theorem dispatch {s : MachineState} {a : Params} {t : ℕ} {b : Bool} {is : List ℕ}
+    (h : Input s a t b is) (hc : children s a is) :
+    ∃ u n k, Steps keygenImage s n k u ∧ n ≤ k ∧ k ≤ cost s a b is + 47 ∧
+      RegsPreserved allRegs s u ∧ Outcome s u a t is (lookup s a b is) := by
+  obtain ⟨v,n,k,sv,hn,hk,rv,mv,hv⟩ := prepare_steps h
+  have hcv : children v a is := by
+    simp only [children,valid,child,MachineState.getWord32,MachineState.getMem,mv]
+    exact hc
+  obtain ⟨u,j,su,hj,ru,hu⟩ := perform hv hcv
+  rw [cost_congr mv] at hj
+  have he : lookup v a b is = lookup s a b is := by rw [lookup,twin_congr mv];rfl
+  rw [he] at hu
+  exact ⟨_,_,_,sv.trans su,by omega,by omega,rv.trans ru
+    (fun _ e => List.mem_append_left _ e) (fun _ e => List.mem_append_right _ e),
+    outcome_move mv rv hu⟩
+
+end Pairs
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
