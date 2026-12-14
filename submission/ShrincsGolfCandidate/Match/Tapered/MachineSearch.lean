@@ -924,3 +924,336 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+/-- Tree number in the heap, height above leaves, horizontal index, depth,
+incoming bucket count and both allocation cursors on entry. -/
+structure Args where
+  t : ℕ
+  k : ℕ
+  i : ℕ
+  d : ℕ
+  slots : ℕ
+  tid : ℕ
+  bid : ℕ
+
+def root : Args := ⟨1,9,0,0,0,2,0⟩
+def fan (b : ℕ) := 2 ^ min b 10
+def rows : Tr → ℕ
+  | .tip _ => 1
+  | .join _ _ l r => 1 + rows l + rows r
+
+/-- Each non-root record reserves disjoint space for two lists of its capacity. -/
+def values : Tr → ℕ
+  | .tip n => 2*n
+  | .join _ n l r => values l + values r + 2*n
+
+def buckets : Tr → ℕ
+  | .tip _ => 0
+  | .join b _ l r => fan b + buckets l + fan b + buckets r
+
+def before (tr : Tr) (a : Args) := a.tid + (values tr - 2*tr.cap)
+def base (tr : Tr) (a : Args) := if a.t = 1 then 0 else before tr a
+def nextId (tr : Tr) (a : Args) := if a.t = 1 then before tr a else a.tid + values tr
+def nextBucket (tr : Tr) (a : Args) := a.bid + a.slots + buckets tr
+def left (a : Args) (b : ℕ) : Args :=
+  ⟨2*a.t,a.k-1,2*a.i,a.d+1,fan b,a.tid,a.bid+a.slots⟩
+def right (a : Args) (b : ℕ) (l : Tr) : Args :=
+  ⟨2*a.t+1,a.k-1,2*a.i+1,a.d+1,fan b,a.tid+values l,a.bid+a.slots+fan b+buckets l⟩
+
+def tip (a : Args) : Bool := decide (a.k = 1 ∨ a.k = 2 ∧ 156 ≤ 2*a.i)
+def bits (a : Args) : ℕ :=
+  if a.k = 2 ∨ a.k = 3 ∧ 156 ≤ 4*a.i then 0 else (mb.getD 3 []).getD a.d 0
+def cap (a : Args) : ℕ :=
+  if a.d = 0 then 1 else (ls.getD 3 []).getD (a.d-1) 1
+
+def Args.ok (a : Args) : Bool :=
+  decide (1 ≤ a.t ∧ a.t < 1024 ∧ 1 ≤ a.k ∧ a.k + a.d = 9 ∧ a.i < 256 ∧
+    a.slots ≤ 1024 ∧ 2 ≤ a.tid ∧ a.tid ≤ 103838 ∧ a.bid+a.slots ≤ 8110)
+
+/-- Check the compiler's two height tests and both table indices at each node. -/
+def layout : Tr → Args → Bool
+  | .tip n, a => a.ok && tip a && n == 12 && a.t != 1
+  | .join b n l r, a => a.ok && !tip a && b == bits a && n == cap a &&
+    layout l (left a b) && layout r (right a b l)
+
+theorem top_sizes :
+    rows (treeShape 3) = 411 ∧ nextId (treeShape 3) root = 103838 ∧
+    nextBucket (treeShape 3) root = 8110 := by decide +kernel
+
+theorem top_layout : layout (treeShape 3) root = true := by decide +kernel
+
+
+theorem ok_iff {a : Args} : a.ok = true ↔
+    1 ≤ a.t ∧ a.t < 1024 ∧ 1 ≤ a.k ∧ a.k+a.d = 9 ∧ a.i < 256 ∧
+    a.slots ≤ 1024 ∧ 2 ≤ a.tid ∧ a.tid ≤ 103838 ∧ a.bid+a.slots ≤ 8110 :=
+  decide_eq_true_iff
+
+theorem layout_tip {a : Args} {n : ℕ} :
+    layout (.tip n) a = true ↔ a.ok = true ∧ tip a = true ∧ n = 12 ∧ a.t ≠ 1 := by
+  simp [layout,and_assoc]
+
+theorem layout_join {a : Args} {b n : ℕ} {l r : Tr} :
+    layout (.join b n l r) a = true ↔ a.ok = true ∧ tip a = false ∧
+      b = bits a ∧ n = cap a ∧ layout l (left a b) = true ∧
+      layout r (right a b l) = true := by
+  simp [layout,and_assoc]
+
+def word (n : ℕ) := BitVec.ofNat 64 n
+
+theorem key_deep {s : MachineState} (h : TablesOK s) :
+    s.getMem 16776888 = 312 := by
+  rw [h _ (by decide)]
+  decide +kernel
+
+theorem key_nonce {s : MachineState} (h : TablesOK s) :
+    s.getMem 16776920 = 12 := by
+  rw [h _ (by decide)]
+  decide +kernel
+
+theorem key_bits {s : MachineState} (h : TablesOK s) :
+    s.getMem 16776952 = 0x4040406070813 := by
+  rw [h _ (by decide)]
+  decide +kernel
+
+theorem key_cap {s : MachineState} (h : TablesOK s) (d : ℕ) (hd : 1 ≤ d) (hu : d ≤ 7) :
+    s.getMem (word (16777144+8*d)) = word ((ls.getD 3 []).getD (d-1) 1) := by
+  rw [h _ (by interval_cases d <;> decide)]
+  interval_cases d <;> decide +kernel
+
+def rowAddr (t j : ℕ) := cell 1246360 (14*t+j)
+theorem row_room : room 1246360 (14*1024) := by unfold room;decide
+
+theorem row_nat {t j : ℕ} (ht : t < 1024) (hj : j < 14) :
+    (rowAddr t j).toNat = 1246360 + 112*t + 8*j := by
+  rw [rowAddr,cell_nat row_room (by omega),show (1246360:Word).toNat = 1246360 by rfl]
+  omega
+
+theorem row_valid {t j : ℕ} (ht : t < 1024) (hj : j < 14) :
+    accessValid (rowAddr t j) 8 = true :=
+  cell_valid row_room (by omega)
+
+theorem row_offset (t j : ℕ) :
+    rowAddr t 0 + word (8*j) = rowAddr t j := by
+  rw [rowAddr,rowAddr,cell,cell,word,add_assoc,bv_ofNat_add,Nat.add_zero,Nat.mul_add]
+
+theorem row_distinct {t j v k : ℕ} (ht : t < 1024) (hv : v < 1024)
+    (hj : j < 14) (hk : k < 14) (hne : t ≠ v ∨ j ≠ k) :
+    rowAddr t j ≠ rowAddr v k := by
+  intro he
+  have e := congrArg BitVec.toNat he
+  rw [row_nat ht hj,row_nat hv hk] at e
+  omega
+
+def mask (tr : Tr) := match tr with
+  | .tip _ => 0
+  | .join b _ _ _ => 2^b-1
+
+def header (tr : Tr) (a : Args) : ℕ → ℕ
+  | 0 => tr.cap
+  | 1 => mask tr
+  | 2 => a.k
+  | 3 => a.i
+  | 4 => if tip a then 1 else 0
+  | 5 => base tr a
+  | 12 => a.bid
+  | 13 => a.slots
+  | _ => 0
+
+def Row (s : MachineState) (tr : Tr) (a : Args) :=
+  ∀ j, j < 14 → s.getMem (rowAddr a.t j) = word (header tr a j)
+
+def Forest (s : MachineState) : Tr → Args → Prop
+  | .tip n, a => Row s (.tip n) a
+  | .join b n l r, a => Row s (.join b n l r) a ∧ Forest s l (left a b) ∧
+    Forest s r (right a b l)
+
+end Init
+end Search
+
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+/-- Descendants in the binary heap, including the node itself. -/
+def Below (t x : ℕ) := ∃ n : ℕ, t*2^n ≤ x ∧ x < (t+1)*2^n
+
+theorem Below.self (t : ℕ) : Below t t := ⟨0,by simp⟩
+
+theorem Below.le {t x : ℕ} (h : Below t x) : t ≤ x := by
+  obtain ⟨n,h,_⟩ := h
+  exact (Nat.le_mul_of_pos_right _ (by positivity)).trans h
+
+theorem Below.parent {t c x : ℕ} (h : Below c x) (hc : c = 2*t ∨ c = 2*t+1) :
+    Below t x := by
+  obtain ⟨n,hn,hu⟩ := h
+  refine ⟨n+1,?_,?_⟩
+  · rw [pow_succ',← Nat.mul_assoc]
+    exact (Nat.mul_le_mul_right _ (by omega)).trans hn
+  · rw [pow_succ',← Nat.mul_assoc]
+    exact hu.trans_le (Nat.mul_le_mul_right _ (by omega))
+
+theorem Below.disjoint {t x : ℕ} (ht : 1 ≤ t) (hl : Below (2*t) x) :
+    ¬ Below (2*t+1) x := by
+  obtain ⟨m,lo,hi⟩ := hl
+  rintro ⟨n,lo',hi'⟩
+  by_cases h : m ≤ n
+  · exact hi.not_ge ((Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) h)).trans lo')
+  · have he : (2*t+1+1)*2^n ≤ 2*t*2^m := by
+      calc
+        _ ≤ 2*t*2*2^n := Nat.mul_le_mul_right _ (by omega)
+        _ = 2*t*2^(n+1) := by rw [pow_succ',Nat.mul_assoc]
+        _ ≤ _ := Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) (by omega))
+    exact hi'.not_ge (he.trans lo)
+
+def RowsSame (s u : MachineState) (t : ℕ) :=
+  ∀ j, j < 14 → u.getMem (rowAddr t j) = s.getMem (rowAddr t j)
+
+def RowsExcept (s u : MachineState) (t : ℕ) :=
+  ∀ v, v < 1024 → ¬ Below t v → RowsSame s u v
+
+theorem Forest.move {s u : MachineState} {tr : Tr} {a : Args}
+    (h : Forest s tr a) (ok : layout tr a = true)
+    (hu : ∀ v, v < 1024 → Below a.t v → RowsSame s u v) : Forest u tr a := by
+  induction tr generalizing a with
+  | tip n =>
+    have ha := (ok_iff.mp (layout_tip.mp ok).1).2.1
+    rw [Forest] at h ⊢
+    exact fun j hj => (hu _ ha (Below.self _) _ hj).trans (h j hj)
+  | join b n l r il ir =>
+    obtain ⟨ha,_,_,_,hl,hr⟩ := layout_join.mp ok
+    rw [Forest] at h ⊢
+    exact ⟨fun j hj => (hu _ (ok_iff.mp ha).2.1 (Below.self _) _ hj).trans (h.1 j hj),
+      il h.2.1 hl (fun v hv hb => hu v hv (hb.parent (Or.inl rfl))),
+      ir h.2.2 hr (fun v hv hb => hu v hv (hb.parent (Or.inr rfl)))⟩
+
+theorem Forest.sibling {s u : MachineState} {tr : Tr} {a : Args} {b : ℕ}
+    (ha : a.ok = true) (h : Forest s tr (left a b)) (ok : layout tr (left a b) = true)
+    (hu : RowsExcept s u (2*a.t+1)) : Forest u tr (left a b) :=
+  h.move ok fun v hv hb => hu v hv (Below.disjoint (ok_iff.mp ha).1 hb)
+
+/-- The clearing pass touches none of the 112-byte records. -/
+theorem Forest.clear {s u : MachineState} (h : Forest s (treeShape 3) root)
+    (hc : Stable s u 82072 1246360) : Forest u (treeShape 3) root := by
+  apply h.move top_layout
+  intro v hv _ j hj
+  exact hc _ (Or.inr (by rw [row_nat hv hj];omega))
+
+def stackAt (d : ℕ) := 16776704 - 80*d
+def spAt (d : ℕ) := word (stackAt d)
+def Keeps (s u : MachineState) (d : ℕ) :=
+  ∀ a : Word, a.toNat < 82056 ∨ stackAt d ≤ a.toNat → u.getMem a = s.getMem a
+
+theorem Keeps.trans {s u v : MachineState} {d : ℕ} (h : Keeps s u d)
+    (g : Keeps u v d) : Keeps s v d := fun p hp => (g p hp).trans (h _ hp)
+
+theorem Keeps.outer {s u : MachineState} {d : ℕ} (h : Keeps s u (d+1)) :
+    Keeps s u d := by
+  intro p hp
+  apply h
+  unfold stackAt at *
+  omega
+
+structure Input (s : MachineState) (a : Args) : Prop where
+  pc : s.pc = 0x1e48
+  sp : s.getReg .x2 = spAt a.d
+  link : s.getReg .x1 = 0x1310 ∨ s.getReg .x1 = 0x20a4 ∨ s.getReg .x1 = 0x20c0
+  tree : s.getReg .x10 = word a.t
+  height : s.getReg .x11 = word a.k
+  index : s.getReg .x12 = word a.i
+  depth : s.getReg .x13 = word a.d
+  slots : s.getReg .x14 = word a.slots
+  level : s.getByte 82048 = 1
+  tid : s.getMem 82056 = word a.tid
+  bid : s.getMem 82064 = word a.bid
+  tables : TablesOK s
+
+def Preserved (s u : MachineState) :=
+  ∀ r : Reg, r ∈ [.x8,.x9,.x18,.x19,.x20,.x21,.x22,.x23] → u.getReg r = s.getReg r
+
+structure Output (s u : MachineState) (tr : Tr) (a : Args) : Prop where
+  pc : u.pc = s.getReg .x1
+  sp : u.getReg .x2 = spAt a.d
+  regs : Preserved s u
+  tid : u.getMem 82056 = word (nextId tr a)
+  bid : u.getMem 82064 = word (nextBucket tr a)
+  forest : Forest u tr a
+  rest : RowsExcept s u a.t
+  keep : Keeps s u a.d
+
+def Run (tr : Tr) (a : Args) :=
+  ∀ s, Input s a → ∃ u k, Steps keygenImage s k k u ∧ k ≤ 160 * rows tr ∧ Output s u tr a
+
+
+structure Ready (s : MachineState) (xs : List Leaf) : Prop where
+  tables : TablesOK s
+  level : s.getByte 82048 = 1
+  leaves : LeavesAt s xs
+  forest : Forest s (treeShape 3) root
+  empty : EmptyTables s
+  tid : s.getMem 82056 = 103838
+  bid : s.getMem 82064 = 8110
+
+theorem input_root {s : MachineState} {xs : List Leaf} (h : InitStart s xs) :
+    Input s root :=
+  ⟨h.pc,h.saved.sp,Or.inl h.link,h.tree,h.height,h.index,h.depth,h.slots,h.level,
+    h.tid,h.bid,h.tables⟩
+
+theorem Keeps.level {s u : MachineState} {d : ℕ} (h : Keeps s u d) :
+    u.getByte 82048 = s.getByte 82048 := by
+  unfold MachineState.getByte
+  rw [h _ (Or.inl (by decide))]
+
+theorem Keeps.tables {s u : MachineState} {d : ℕ} (h : Keeps s u d) (ht : TablesOK s) :
+    TablesOK u := by
+  intro p hp
+  rw [h p (Or.inr (by unfold stackAt;omega))]
+  exact ht p hp
+
+theorem ready_of_output {s u v : MachineState} {xs : List Leaf} (h : InitStart s xs)
+    (hu : Output s u (treeShape 3) root) (hv : Stable u v 82072 1246360)
+    (he : EmptyTables v) : Ready v xs := by
+  have hk : Keeps s v 0 := hu.keep.trans (by
+    intro p hp
+    apply hv
+    rw [show stackAt root.d = 16776704 by rfl] at hp
+    omega)
+  refine ⟨hk.tables h.tables,hk.level.trans h.level,⟨h.leaves.len,?_⟩,hu.forest.clear hv,
+    he,?_,?_⟩
+  · intro i hi
+    rw [leafWords,hk _ (Or.inl (by rw [leaf_addr hi.le];omega)),
+      hk _ (Or.inl (by rw [leaf_mid hi];omega))]
+    exact h.leaves.data i hi
+  · rw [hv _ (by decide),hu.tid,top_sizes.2.1];rfl
+  · rw [hv _ (by decide),hu.bid,top_sizes.2.2];rfl
+
+theorem spec_of_run (hr : Run (treeShape 3) root) : InitSpec Ready 65760 := by
+  intro s xs hs
+  obtain ⟨u,k,st,hk,h⟩ := hr s (input_root hs)
+  rw [top_sizes.1] at hk
+  refine ⟨u,k,k,st,hk,hk,⟨h.pc.trans hs.link,⟨h.sp,?_,?_,?_⟩,
+    (h.regs _ (by decide)).trans hs.base,?_⟩,fun _ hv he => ready_of_output hs h hv he⟩
+  · exact (h.keep _ (Or.inr (by decide))).trans hs.saved.link
+  · exact (h.keep _ (Or.inr (by decide))).trans hs.saved.fp
+  · exact (h.keep _ (Or.inr (by decide))).trans hs.saved.outer
+  · rw [h.bid,top_sizes.2.2];rfl
+
+end Init
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
