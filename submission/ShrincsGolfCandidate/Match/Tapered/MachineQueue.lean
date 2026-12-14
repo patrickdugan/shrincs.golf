@@ -2052,6 +2052,476 @@ theorem entered_root_bucket {s u : MachineState} {xs : List Leaf} {b : ℕ}
     rfl
   exact ⟨trivial,hh.trans (initial_bucket hi hb).head,fun h => absurd rfl h⟩
 
+/-- The pair ABI uses the positions in the two ideal delivered prefixes. -/
+def contiguousPick (lo ro : ℕ) : Pick :=
+  fun h p => Fill.pair (lo+(Replay.values h.xs).idxOf p.1.val)
+    (ro+(Replay.values h.ys).idxOf p.2.val)
+
+theorem contiguous_pick_ids {lo ro i j : ℕ} {h : Half}
+    (hl : (Replay.values h.xs).Nodup) (hr : (Replay.values h.ys).Nodup)
+    (hi : i < h.xs.length) (hj : j < h.ys.length) :
+    contiguousPick lo ro h (h.xs[i],h.ys[j]) = Fill.pair (lo+i) (ro+j) := by
+  unfold contiguousPick
+  have hix : i < (Replay.values h.xs).length := by simpa [Replay.values] using hi
+  have hiy : j < (Replay.values h.ys).length := by simpa [Replay.values] using hj
+  have hfindl := hl.idxOf_getElem i hix
+  have hfindr := hr.idxOf_getElem j hiy
+  simp only [Replay.values,List.getElem_map] at hfindl hfindr
+  simp only [Replay.values,hfindl,hfindr]
+
+private theorem val_address {i j : ℕ} (hi : i < 160000) (hj : j ≤ 1) :
+    (cell valBase (3*i+j)).toNat = 1361064+24*i+8*j := by
+  rw [cell_nat val_room (by omega),show valBase.toNat = 1361064 from rfl]
+  omega
+
+private theorem enqueue_cell {s : MachineState} {t id b opp i j : ℕ}
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hh : i < 160000)
+    (hj : j ≤ 1) (hTail : Fill.TailBound s b) :
+    (Fill.enqueue s t id b opp).getMem (cell valBase (3*i+j)) =
+      s.getMem (cell valBase (3*i+j)) := by
+  have hrow (k : ℕ) (hk : k < 14) : cell valBase (3*i+j) ≠ rowAddr t k := by
+    rw [ne_eq,BitVec.toNat_eq,val_address hh hj,row_nat ht hk]
+    omega
+  have hptr {base size k : ℕ} (hr : room32 base size) (hk : k ≤ size)
+      (hgap : base+4*size < 1361064 ∨ 5201064 ≤ base) :
+      cell valBase (3*i+j) ≠ alignToDword (ptr32 base k) := by
+    rw [ne_eq,BitVec.toNat_eq,val_address hh hj,alignToDword_toNat,ptr32_nat hr hk]
+    have hm := hr.1
+    omega
+  have had : cell valBase (3*i+j) ≠ alignToDword (Fill.appendDest s b) := by
+    unfold Fill.appendDest
+    split
+    · exact hptr room_keys hb.le (by decide)
+    · rename_i he
+      exact hptr Fill.roomNext (hTail he).le (by decide)
+  rw [Fill.enqueue,Fill.bucketFinished,MachineState.getMem_setMem_ne (hrow 8 (by decide)),
+    MachineState.setWord32,MachineState.getMem_setMem_ne (hptr Fill.roomNext hi.le (by decide)),
+    Fill.setHits,MachineState.setWord32,MachineState.getMem_setMem_ne (hptr Fill.roomHits hb.le (by decide)),
+    Fill.linked,MachineState.setWord32,MachineState.getMem_setMem_ne had,
+    Fill.bookkeep,MachineState.getMem_setMem_ne (hrow 9 (by decide)),
+    MachineState.getMem_setMem_ne (hrow 6 (by decide))]
+
+theorem enqueue_stored {s : MachineState} {t id b opp i : ℕ}
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hh : i < 160000)
+    (hTail : Fill.TailBound s b) :
+    KeyRoot.stored (Fill.enqueue s t id b opp) i = KeyRoot.stored s i := by
+  unfold KeyRoot.stored valPtr
+  rw [cell_next,enqueue_cell ht hi hb hh (j:=1) (by decide) hTail]
+  have he := enqueue_cell ht hi hb hh (j:=0) (by decide) (opp:=opp) hTail
+  rw [Nat.add_zero] at he
+  rw [he]
+
+def partition (s : MachineState) (c lo n b : ℕ) : List ℕ :=
+  ((List.range n).map (lo+·)).filter (fun id => Fill.bucket s c (s.getMem (valPtr id)) == b)
+
+theorem mem_partition {s : MachineState} {c lo n b id : ℕ} :
+    id ∈ partition s c lo n b ↔
+      lo ≤ id ∧ id < lo+n ∧ Fill.bucket s c (s.getMem (valPtr id)) = b := by
+  simp only [partition,List.mem_filter,List.mem_map,List.mem_range,beq_iff_eq]
+  constructor
+  · rintro ⟨⟨j,hj,rfl⟩,hb⟩
+    exact ⟨by omega,by omega,hb⟩
+  · rintro ⟨hx,hy,hb⟩
+    exact ⟨⟨id-lo,by omega,by omega⟩,hb⟩
+
+theorem partition_nodup (s : MachineState) (c lo n b : ℕ) :
+    (partition s c lo n b).Nodup := by
+  apply List.Nodup.filter
+  apply List.Nodup.map
+  · intro x y h
+    change lo+x = lo+y at h
+    omega
+  · exact List.nodup_range
+
+private theorem enqueued_bucket {s : MachineState} {t id b opp c i : ℕ}
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hc : c < 1024)
+    (hne : c ≠ t) (hh : i < 160000) (hTail : Fill.TailBound s b) :
+    let u := Fill.enqueue s t id b opp
+    Fill.bucket u c (u.getMem (valPtr i)) = Fill.bucket s c (s.getMem (valPtr i)) := by
+  have he (j : ℕ) (hj : j < 14) :
+      (Fill.enqueue s t id b opp).getMem (rowAddr c j) = s.getMem (rowAddr c j) := by
+    rw [enqueue_row ht hi hb hc hj hTail]
+    simp [hne]
+  have hv := enqueue_cell ht hi hb hh (opp:=opp) (j:=0) (by decide) hTail
+  rw [Nat.add_zero] at hv
+  simp only [Fill.bucket,Fill.bucketWord,he 12 (by decide),he 13 (by decide),valPtr,hv]
+
+theorem partition_enqueue {s : MachineState} {t id b opp c lo n k : ℕ}
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hc : c < 1024)
+    (hne : c ≠ t) (hl : lo+n ≤ 160000) (hTail : Fill.TailBound s b) :
+    partition (Fill.enqueue s t id b opp) c lo n k = partition s c lo n k := by
+  unfold partition
+  apply List.filter_congr
+  intro i hi'
+  obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hi'
+  have hj' := List.mem_range.mp hj
+  rw [enqueued_bucket ht hi hb hc hne (by omega : lo+j < 160000) hTail]
+
+/-- All buckets owned by one child are the order-preserving partition of
+the delivered record interval. Geometry is immutable during `fill`. -/
+structure BucketTable (s : MachineState) (c bid m lo n : ℕ) : Prop where
+  offset : s.getMem (rowAddr c 12) = word bid
+  size : s.getMem (rowAddr c 13) = word (2^m)
+  bits : m ≤ 10
+  room : bid+2^m ≤ 8110
+  first : 0 < lo
+  count : lo+n ≤ 160000
+  lists : ∀ b, bid ≤ b → b < bid+2^m → BucketList s b (partition s c lo n b)
+
+theorem BucketTable.bucket_range {s : MachineState} {c bid m lo n : ℕ}
+    (hs : BucketTable s c bid m lo n) (v : Word) :
+    bid ≤ Fill.bucket s c v ∧ Fill.bucket s c v < bid+2^m := by
+  rw [bucket_index hs.offset hs.size hs.bits hs.room]
+  have := Nat.mod_lt v.toNat (Nat.two_pow_pos m)
+  omega
+
+theorem BucketTable.first_delivery {s : MachineState} {c bid m lo : ℕ} {xs : List Leaf}
+    (hi : Init.Ready s xs) (hof : s.getMem (rowAddr c 12) = word bid)
+    (hsz : s.getMem (rowAddr c 13) = word (2^m)) (hm : m ≤ 10)
+    (hroom : bid+2^m ≤ 8110) (hlo : 0 < lo ∧ lo ≤ 160000) :
+    BucketTable s c bid m lo 0 :=
+  ⟨hof,hsz,hm,hroom,hlo.1,by omega,fun b _ hb => initial_bucket hi (by omega)⟩
+
+private theorem enqueue_geometry {s : MachineState} {t id b opp c bid m lo n : ℕ}
+    (hs : BucketTable s c bid m lo n) (ht : t < 1024) (hc : c < 1024)
+    (hne : c ≠ t) (hi : id < 160000) (hb : b < 8110) (hTail : Fill.TailBound s b) :
+    let u := Fill.enqueue s t id b opp
+    u.getMem (rowAddr c 12) = word bid ∧ u.getMem (rowAddr c 13) = word (2^m) := by
+  dsimp only
+  rw [enqueue_row ht hi hb hc (by decide : 12 < 14) hTail,
+    enqueue_row ht hi hb hc (by decide : 13 < 14) hTail]
+  simp [hne,hs.offset,hs.size]
+
+/-- Allocating the next record extends exactly its selected FIFO. -/
+theorem BucketTable.append_store {s : MachineState} {t c bid m lo n opp : ℕ}
+    (hs : BucketTable s c bid m lo n) (ht : t < 1024) (hc : c < 1024)
+    (hne : c ≠ t) (hi : lo+n < 160000) :
+    let id := lo+n
+    let b := Fill.bucket s c (s.getMem (valPtr id))
+    BucketTable (Fill.enqueue s t id b opp) c bid m lo (n+1) := by
+  dsimp only
+  let id := lo+n
+  let b := Fill.bucket s c (s.getMem (valPtr id))
+  obtain ⟨hl,hr⟩ := hs.bucket_range (s.getMem (valPtr id))
+  have hbr : b < 8110 := by have := hs.room; change b < bid+2^m at hr; omega
+  have hbs := hs.lists b hl hr
+  have htail := hbs.tail_bound
+  obtain ⟨hof,hsz⟩ := enqueue_geometry hs ht hc hne hi hbr htail
+  refine ⟨hof,hsz,hs.bits,hs.room,hs.first,by omega,?_⟩
+  intro k hkl hkr
+  have hm : k < 8110 := by have := hs.room; omega
+  have hold := hs.lists k hkl hkr
+  rw [partition_enqueue ht hi hbr hc hne (by omega) htail]
+  have hpart : partition s c lo (n+1) k =
+      partition s c lo n k ++ if k = b then [id] else [] := by
+    unfold partition
+    rw [List.range_succ,List.map_append,List.filter_append]
+    congr 1
+    simp only [List.map_cons,List.map_nil,List.filter_cons,List.filter_nil,beq_iff_eq]
+    change (if b = k then [id] else []) = if k = b then [id] else []
+    by_cases he : k = b
+    · simp [he]
+    · simp [he,Ne.symm he]
+  rw [hpart]
+  have hf : ∀ k, id ∉ partition s c lo n k := by
+    intro k hh
+    exact Nat.lt_irrefl _ (mem_partition.mp hh).2.1
+  by_cases he : k = b
+  · subst k
+    rw [if_pos rfl]
+    exact append_bucket ht hi (by have := hs.first; omega) hbr hbs (partition_nodup ..) (hf _)
+  · rw [if_neg he,List.append_nil]
+    exact other_bucket ht hi hbr hm he hbs hold (hf _) (fun i hi' hj => he
+      ((mem_partition.mp hi').2.2.symm.trans (mem_partition.mp hj).2.2))
+
+/-- Buckets and records of a disjoint child survive a single append. -/
+theorem BucketTable.other_store {s : MachineState} {t c c' base exp lo n base' exp' lo' n' opp : ℕ}
+    (hs : BucketTable s c base exp lo n) (ho : BucketTable s c' base' exp' lo' n')
+    (ht : t < 1024) (hc' : c' < 1024) (hne' : c' ≠ t) (hi : lo+n < 160000)
+    (br : base+2^exp ≤ base' ∨ base'+2^exp' ≤ base)
+    (ir : lo+n < lo' ∨ lo'+n' ≤ lo) :
+    let id := lo+n
+    let b := Fill.bucket s c (s.getMem (valPtr id))
+    BucketTable (Fill.enqueue s t id b opp) c' base' exp' lo' n' := by
+  dsimp only
+  let id := lo+n
+  let b := Fill.bucket s c (s.getMem (valPtr id))
+  obtain ⟨hl,hr⟩ := hs.bucket_range (s.getMem (valPtr id))
+  change base ≤ b at hl
+  change b < base+2^exp at hr
+  have hb : b < 8110 := by have := hs.room; omega
+  have hbs := hs.lists b hl hr
+  have htail := hbs.tail_bound
+  obtain ⟨hof,hsz⟩ := enqueue_geometry ho ht hc' hne' hi hb htail
+  refine ⟨hof,hsz,ho.bits,ho.room,ho.first,ho.count,?_⟩
+  intro k hk hk'
+  rw [partition_enqueue ht hi hb hc' hne' ho.count htail]
+  refine other_bucket ht hi hb (by have := ho.room;omega) (show k ≠ b from by omega)
+    hbs (ho.lists k hk hk') ?_ ?_
+  · intro he
+    obtain ⟨hlo,hhi,_⟩ := mem_partition.mp he
+    change lo' ≤ id at hlo
+    change id < lo'+n' at hhi
+    unfold id at hlo hhi
+    omega
+  · intro j hjo hjs
+    obtain ⟨hlo,hhi,_⟩ := mem_partition.mp hjo
+    obtain ⟨hlo',hhi',_⟩ := mem_partition.mp hjs
+    omega
+
+/-- A full match always hashes to the same coarse bucket. Filtering the
+selected FIFO therefore discovers all matches in their delivered order. -/
+theorem partition_agree {s : MachineState} {c bid m lo n b id : ℕ} {x : VT} {read : ℕ → VT}
+    (hc : BucketTable s c bid m lo n) (hb : m ≤ b)
+    (hx : (KeyRoot.stored s id).Holds x.val)
+    (hy : ∀ i, lo ≤ i → i < lo+n → (KeyRoot.stored s i).Holds (read i).val) :
+    let k := Fill.bucket s c (s.getMem (valPtr id))
+    (partition s c lo n k).filter (fun i => agree b x.val (read i).val) =
+      ((List.range n).map (lo+·)).filter (fun i => agree b x.val (read i).val) := by
+  dsimp only
+  unfold partition
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro i hs
+  obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hs
+  have hj' := List.mem_range.mp hj
+  by_cases he : agree b x.val (read (lo+j)).val = true
+  · simp only [he,Bool.true_and,beq_iff_eq]
+    have hlow := congrArg (fun x : ℕ => x % 2^m) (beq_iff_eq.mp he)
+    change x.val.toNat % 2^b % 2^m = (read (lo+j)).val.toNat % 2^b % 2^m at hlow
+    rw [Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hb),Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hb),
+      stored_low_mod hx (by have := hc.bits;omega),
+      stored_low_mod (hy (lo+j) (by omega) (by omega)) (by have := hc.bits;omega)] at hlow
+    rw [bucket_index hc.offset hc.size hc.bits hc.room,bucket_index hc.offset hc.size hc.bits hc.room,hlow]
+  · have hh : agree b x.val (read (lo+j)).val = false := Bool.eq_false_iff.mpr he
+    simp [hh]
+
+/-- Relate the exact hardware bucket scan to filtering the full
+opposite record interval by the ideal matcher. -/
+theorem fifo_partition {s : MachineState} {t c bid m lo n b id : ℕ}
+    {x : VT} {read : ℕ → VT}
+    (hc : BucketTable s c bid m lo n) (hb : m ≤ b) (hw : b ≤ 64)
+    (hm : s.getMem (rowAddr t 1) = word (2^b-1))
+    (hx : (KeyRoot.stored s id).Holds x.val)
+    (hy : ∀ i, lo ≤ i → i < lo+n → (KeyRoot.stored s i).Holds (read i).val) :
+    let k := Fill.bucket s c (s.getMem (valPtr id))
+    fifoPairs s t id (partition s c lo n k) =
+      (((List.range n).map (lo+·)).filter (fun i => agree b x.val (read i).val)).map
+        (pairAt s t id) := by
+  dsimp only
+  rw [fifo_agree hw hm hx (read:=read) (fun j hj =>
+    hy j (mem_partition.mp hj).1 (mem_partition.mp hj).2.1),
+    partition_agree hc hb hx hy]
+
+private theorem prefix_readback (lo : ℕ) (xs : List VT) (d : VT) :
+    ((List.range xs.length).map (lo+·)).map (fun i => xs[i-lo]?.getD d) = xs := by
+  apply List.ext_getElem
+  · simp
+  · intro i hi hj
+    simp only [List.getElem_map,List.getElem_range,show lo+i-lo = i by omega,
+      List.getElem?_eq_getElem hj,Option.getD_some]
+
+/-- A physical opposite FIFO after a delivery encodes precisely the ideal
+queue assembled from the delivered prefix. Only the orientation of packed
+IDs, fixed by the parity of the updated count, is a separate hypothesis. -/
+theorem fifo_prefix {s : MachineState} {t c bid m lo b id : ℕ}
+    {x : VT} {xs : List VT} {encode : VT → Word}
+    (hc : BucketTable s c bid m lo xs.length) (hb : m ≤ b) (hw : b ≤ 64)
+    (hm : s.getMem (rowAddr t 1) = word (2^b-1))
+    (hx : (KeyRoot.stored s id).Holds x.val)
+    (hy : ∀ j (hj : j < xs.length), (KeyRoot.stored s (lo+j)).Holds xs[j].val)
+    (hp : ∀ j (hj : j < xs.length), agree b x.val xs[j].val = true →
+      pairAt s t id (lo+j) = encode xs[j]) :
+    let k := Fill.bucket s c (s.getMem (valPtr id))
+    fifoPairs s t id (partition s c lo xs.length k) =
+      (xs.filter fun v => agree b x.val v.val).map encode := by
+  dsimp only
+  let read (i : ℕ) := xs[i-lo]?.getD x
+  have hread (j : ℕ) (hj : j < xs.length) : read (lo+j) = xs[j] := by
+    simp [read,hj]
+  have hhold (j : ℕ) (hlo : lo ≤ j) (hhi : j < lo+xs.length) :
+      (KeyRoot.stored s j).Holds (read j).val := by
+    obtain ⟨k,rfl⟩ := Nat.exists_eq_add_of_le hlo
+    rw [hread k (by omega)]
+    exact hy k (by omega)
+  rw [fifo_partition hc hb hw hm hx hhold]
+  conv => rhs; rw [← prefix_readback lo xs x]
+  simp only [List.filter_map,List.map_map,Function.comp_def]
+  apply List.map_congr_left
+  intro i hi
+  obtain ⟨hj,he'⟩ := List.mem_filter.mp hi
+  have hi' := List.mem_range.mp hj
+  change agree b x.val (read (lo+i)).val = true at he'
+  change pairAt s t id (lo+i) = encode (read (lo+i))
+  rw [hread i hi'] at he' ⊢
+  exact hp i hi' he'
+
+
+private theorem pair_parity {s : MachineState} {t cnt x y : ℕ}
+    (h : s.getMem (rowAddr t 6) = word cnt) (hn : cnt < 2^64) :
+    pairAt s t x y = if cnt%2 = 0 then Fill.pair y x else Fill.pair x y := by
+  unfold pairAt
+  rw [h]
+  have hlo : (word cnt &&& 1#64).toNat = cnt%2 := by
+    rw [BitVec.toNat_and,show (1#64).toNat = 2^1-1 from rfl,Nat.and_two_pow_sub_one_eq_mod,
+      word,BitVec.toNat_ofNat,Nat.mod_eq_of_lt hn]
+  simp only [BitVec.toNat_eq,hlo,show (0#64).toNat = 0 from rfl]
+
+/-- Immediately after a left delivery, the opposite FIFO represents the
+new ideal head and its tail, with physical IDs in left/right order. -/
+theorem fifo_accept_left {s : MachineState} {t c bid m lo ro b : ℕ}
+    {h : Half} {a : St} {x : VT} (he : h.xs.length = h.ys.length)
+    (hc : BucketTable s c bid m ro h.ys.length) (hb : m ≤ b) (hw : b ≤ 64)
+    (hm : s.getMem (rowAddr t 1) = word (2^b-1))
+    (hcount : s.getMem (rowAddr t 6) = word (h.xs.length+h.ys.length+1))
+    (hn : h.xs.length+h.ys.length+1 < 2^64)
+    (hx : (KeyRoot.stored s (lo+h.xs.length)).Holds x.val)
+    (hy : ∀ j (hj : j < h.ys.length), (KeyRoot.stored s (ro+j)).Holds h.ys[j].val)
+    (hl : (Replay.values (h.xs ++ [x])).Nodup) (hr : (Replay.values h.ys).Nodup) :
+    let id := lo+h.xs.length
+    let k := Fill.bucket s c (s.getMem (valPtr id))
+    let h' := accept b h x a
+    fifoPairs s t id (partition s c ro h.ys.length k) = h'.q.map (contiguousPick lo ro h') := by
+  dsimp only
+  let h' := accept b h x a
+  have hxs : h'.xs = h.xs ++ [x] := by simp [h',accept,he]
+  have hys : h'.ys = h.ys := by simp [h',accept,he]
+  have hq : h'.q = (h.ys.filter fun v => agree b x.val v.val).map (fun v => (x,v)) := by
+    simp [h',accept,he]
+  have hi : h.xs.length < h'.xs.length := by simp [hxs]
+  have hit : h'.xs[h.xs.length] = x := by
+    apply Option.some.inj
+    rw [← List.getElem?_eq_getElem hi,hxs]
+    simp
+  have hp : ∀ i (hi' : i < h.ys.length), agree b x.val h.ys[i].val = true →
+      pairAt s t (lo+h.xs.length) (ro+i) = contiguousPick lo ro h' (x,h.ys[i]) := by
+    intro i hj _
+    have hj' : i < h'.ys.length := by simpa only [hys] using hj
+    have hey : h'.ys[i] = h.ys[i] := by
+      apply Option.some.inj
+      rw [← List.getElem?_eq_getElem hj',← List.getElem?_eq_getElem hj,hys]
+    have hpick := contiguous_pick_ids (lo:=lo) (ro:=ro) (h:=h')
+      (by rw [hxs]; exact hl) (by rw [hys]; exact hr) hi hj'
+    rw [hit,hey] at hpick
+    rw [hpick,pair_parity hcount hn,if_neg (by omega)]
+  change _ = h'.q.map _
+  rw [hq,List.map_map]
+  exact fifo_prefix hc hb hw hm hx hy hp
+
+/-- The right-hand delivery uses the same FIFO comparison with the packed
+IDs reversed to keep the left record in the low word. -/
+theorem fifo_accept_right {s : MachineState} {t c bid m lo ro b : ℕ}
+    {h : Half} {a : St} {x : VT} (he : h.xs.length = h.ys.length+1)
+    (hc : BucketTable s c bid m lo h.xs.length) (hb : m ≤ b) (hw : b ≤ 64)
+    (hm : s.getMem (rowAddr t 1) = word (2^b-1))
+    (hcount : s.getMem (rowAddr t 6) = word (h.xs.length+h.ys.length+1))
+    (hn : h.xs.length+h.ys.length+1 < 2^64)
+    (hx : (KeyRoot.stored s (ro+h.ys.length)).Holds x.val)
+    (hy : ∀ j (hj : j < h.xs.length), (KeyRoot.stored s (lo+j)).Holds h.xs[j].val)
+    (hl : (Replay.values h.xs).Nodup) (hr : (Replay.values (h.ys ++ [x])).Nodup) :
+    let id := ro+h.ys.length
+    let k := Fill.bucket s c (s.getMem (valPtr id))
+    let h' := accept b h x a
+    fifoPairs s t id (partition s c lo h.xs.length k) = h'.q.map (contiguousPick lo ro h') := by
+  dsimp only
+  let h' := accept b h x a
+  have hf : h.xs.length ≠ h.ys.length := by omega
+  have hxs : h'.xs = h.xs := by simp [h',accept,hf]
+  have hys : h'.ys = h.ys ++ [x] := by simp [h',accept,hf]
+  have hc' (v : VT) : agree b v.val x.val = agree b x.val v.val := by
+    unfold agree
+    exact Bool.beq_comm
+  have hq : h'.q = (h.xs.filter fun v => agree b x.val v.val).map (fun v => (v,x)) := by
+    simp [h',accept,hf,hc']
+  have hi : h.ys.length < h'.ys.length := by simp [hys]
+  have hit : h'.ys[h.ys.length] = x := by
+    apply Option.some.inj
+    rw [← List.getElem?_eq_getElem hi,hys]
+    simp
+  have hp : ∀ i (hi' : i < h.xs.length), agree b x.val h.xs[i].val = true →
+      pairAt s t (ro+h.ys.length) (lo+i) = contiguousPick lo ro h' (h.xs[i],x) := by
+    intro i hj _
+    have hj' : i < h'.xs.length := by simpa only [hxs] using hj
+    have hex : h'.xs[i] = h.xs[i] := by
+      apply Option.some.inj
+      rw [← List.getElem?_eq_getElem hj',← List.getElem?_eq_getElem hj,hxs]
+    have hpick := contiguous_pick_ids (lo:=lo) (ro:=ro) (h:=h')
+      (by rw [hxs]; exact hl) (by rw [hys]; exact hr) hj' hi
+    rw [hex,hit] at hpick
+    rw [hpick,pair_parity hcount hn,if_pos (by omega)]
+  change _ = h'.q.map _
+  rw [hq,List.map_map]
+  exact fifo_prefix hc hb hw hm hx hy hp
+
+
+theorem contiguous_pair_values {s : MachineState} {h : Half} {lo ro i j : ℕ}
+    (hl : (Replay.values h.xs).Nodup) (hr : (Replay.values h.ys).Nodup)
+    (hi : i < h.xs.length) (hj : j < h.ys.length)
+    (hlo : lo+i < 160000) (hro : ro+j < 160000)
+    (hx : (KeyRoot.stored s (lo+i)).Holds h.xs[i].val)
+    (hy : (KeyRoot.stored s (ro+j)).Holds h.ys[j].val) :
+    PairValues s (contiguousPick lo ro h (h.xs[i],h.ys[j])) (h.xs[i],h.ys[j]) := by
+  have hp := Fill.pair_ids hlo hro
+  unfold PairValues
+  rw [contiguous_pick_ids hl hr hi hj,hp.1,hp.2]
+  exact ⟨hx,hy⟩
+
+/-- Locate both affected queues from their static child geometry and the
+delivered record value. A recursive child need only supply the
+representation of each child's bucket interval. -/
+theorem BucketTable.access {s : MachineState} {t id leftBase rightBase lm rm ll rl ln rn : ℕ}
+    {h : Half}
+    (hl : BucketTable s (selected t h) leftBase lm ll ln)
+    (hr : BucketTable s (opposite t h) rightBase rm rl rn)
+    (hd : leftBase+2^lm ≤ rightBase ∨ rightBase+2^rm ≤ leftBase) :
+    BucketAccess s t id h := by
+  obtain ⟨hb0,hb1⟩ := hl.bucket_range (s.getMem (valPtr id))
+  obtain ⟨hb2,hb3⟩ := hr.bucket_range (s.getMem (valPtr id))
+  change leftBase ≤ bucketHere s t id h at hb0
+  change bucketHere s t id h < leftBase+2^lm at hb1
+  change rightBase ≤ bucketThere s t id h at hb2
+  change bucketThere s t id h < rightBase+2^rm at hb3
+  exact ⟨by have := hl.room;omega,by have := hr.room;omega,by omega,
+    ⟨_,hl.lists _ hb0 hb1⟩,⟨_,hr.lists _ hb2 hb3⟩⟩
+
+
+theorem opposite_cursor_after_store {s : MachineState} {t c bid m lo n id b : ℕ}
+    (hs : BucketTable s c bid m lo n) (ht : t < 1024) (hc : c < 1024)
+    (hne : c ≠ t) (hi : id < 160000) (hb : b < 8110) (hTail : Fill.TailBound s b)
+    (hd : Fill.bucket s c (s.getMem (valPtr id)) ≠ b) :
+    let k := Fill.bucket s c (s.getMem (valPtr id))
+    let u := Fill.enqueue s t id b k
+    Fill.oppositeId (Fill.linked s t id b) id b k =
+        headId (partition u c lo n (Fill.bucket u c (u.getMem (valPtr id)))) := by
+  dsimp only
+  let k := Fill.bucket s c (s.getMem (valPtr id))
+  obtain ⟨hb0,hb1⟩ := hs.bucket_range (s.getMem (valPtr id))
+  have hk : k < 8110 := hb1.trans_le hs.room
+  rw [enqueued_bucket ht hi hb hc hne hi hTail,partition_enqueue ht hi hb hc hne hs.count hTail]
+  exact append_next_head ht hb hk hd hTail (hs.lists _ hb0 hb1)
+
+/-- Read the post-append cursor using the opposite child's bucket
+representation. This supplies the native re-entry PC and linked candidates. -/
+theorem append_bucket_view {s u : MachineState} {t b c id bid m lo n : ℕ} {h : Half}
+    {pick : Pick}
+    (hd : BucketTable u c bid m lo n) (hi : 0 < id ∧ id < 160000)
+    (hnext : Fill.oppositeId (Fill.linked s t id b) id b
+      (Fill.bucket s c (s.getMem (valPtr id))) =
+        headId (partition u c lo n (Fill.bucket u c (u.getMem (valPtr id)))))
+    (hpc : u.pc = Fill.loopPC (Fill.oppositeId (Fill.linked s t id b) id b
+      (Fill.bucket s c (s.getMem (valPtr id)))))
+    (hpos : u.getReg .x13 = word (Fill.oppositeId (Fill.linked s t id b) id b
+      (Fill.bucket s c (s.getMem (valPtr id)))))
+    (hcur : u.getMem (rowAddr t 8) = word (Fill.oppositeId (Fill.linked s t id b) id b
+      (Fill.bucket s c (s.getMem (valPtr id)))))
+    (hoff : u.getMem (rowAddr t 9) = word id)
+    (hq : h.q.map (pick h) = fifoPairs u t id
+      (partition u c lo n (Fill.bucket u c (u.getMem (valPtr id))))) :
+    Bucket u t id (partition u c lo n (Fill.bucket u c (u.getMem (valPtr id)))) h pick := by
+  obtain ⟨hb0,hb1⟩ := hd.bucket_range (u.getMem (valPtr id))
+  exact ⟨Or.inl (hpc.trans (congrArg Fill.loopPC hnext)),hpos.trans (congrArg word hnext),
+    hcur.trans (congrArg word hnext),hoff,hi.2,fun _ => hi.1,(hd.lists _ hb0 hb1).links,hq⟩
+
 end Queue
 end Search
 end KeyRoot
