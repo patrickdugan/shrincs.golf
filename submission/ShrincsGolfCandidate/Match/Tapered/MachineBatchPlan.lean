@@ -1,3 +1,4 @@
+import ShrincsGolfCandidate.Match.Tapered.MachineQueueWorld
 import ShrincsGolfCandidate.Match.Tapered.MachineBatchRoot
 import ShrincsGolfCandidate.Match.Tapered.MachineDiscovery
 
@@ -347,6 +348,305 @@ theorem finish {c : Shape} {e s : MachineState} {lo fee : ℕ} {z : List Entry}
     obtain ⟨u,k,vu,hk,out⟩ := BatchJoin.output (h.pending mv start)
     exact ⟨v,_,_,mv,sv.trans vu,by rw [Shape.exitCost];omega,out⟩
 
+
+
+open Batch BatchJoin Search.Insert
+open Replay (Entry lookupVal Probe)
+open S2769 (addM)
+
+theorem drop_split {α : Type} {xs : List α} {i : ℕ} {x : α} (hi : xs[i]? = some x) :
+    xs.take i ++ (x::xs.drop (i+1)) = xs := by
+  obtain ⟨h,rfl⟩ := List.getElem?_eq_some_iff.mp hi
+  rw [← List.drop_eq_getElem_cons h,List.take_append_drop]
+
+theorem clean_sub {c : Shape} {s : MachineState} {i j a b n : ℕ}
+    {p : VT × VT} {ps : List (VT × VT)}
+    (r : CleanScan.Requested c.clean s i j a b p)
+    (hi : c.l[i]? = some p.1) (hj : c.r[j]? = some p.2)
+    (tail : ps = (CleanScan.suffix c.clean i j p.1).take (c.cap-(n+1)))
+    (lim : n < c.cap) : ps.length < c.pairs.length := by
+  have ha : agree c.bits p.1.val p.2.val = true := r.matchBits
+  have h : (CleanScan.suffix c.clean i j p.1).length < (pairs c.bits c.l c.r).length := by
+    have l := congrArg (fun v => pairs c.bits v c.r) (drop_split hi)
+    have y := congrArg (fun v => Replay.newLeft c.bits p.1 v) (drop_split hj)
+    change Replay.newLeft c.bits p.1 _ = _ at y
+    rw [Replay.newLeft,List.filter_append,List.filter_cons,if_pos ha,List.map_append,
+      List.map_cons] at y
+    rw [← l,pairs,List.flatMap_append,List.flatMap_cons]
+    change (Replay.newLeft c.bits p.1 (c.r.drop (j+1)) ++ pairs c.bits
+      (c.l.drop (i+1)) c.r).length <
+      (_ ++ (Replay.newLeft c.bits p.1 c.r ++ _)).length
+    rw [← y]
+    simp only [List.length_append,List.length_cons,Replay.newLeft,pairs,List.length_map]
+    omega
+  rw [tail,Shape.pairs,CleanScan.candidates,List.length_take,List.length_take]
+  change _ < min c.cap (pairs c.bits c.l c.r).length
+  omega
+
+
+def input (s : MachineState) (lo k : ℕ) : Pairs.Params :=
+  let i := firstId (s.getReg .x11)
+  let j := firstId (s.getReg .x12)
+  ⟨lo,lo+k,s.getMem (valPtr i),s.getMem (valPtr i+8#64),
+    s.getMem (valPtr j),s.getMem (valPtr j+8#64)⟩
+
+structure Port (c : Shape) (s : MachineState) (key : Node × Node) : Prop where
+  pc : s.pc = 0x295c
+  sp : s.getReg .x2 = c.p
+  tree : s.getReg .x10 = word c.t
+  batch : s.getReg .x13 = 1
+  link : Insert.Link (s.getReg .x1)
+  left : firstId (s.getReg .x11) < 160000
+  right : firstId (s.getReg .x12) < 160000
+  actual : ∀ lo k, Pairs.key (input s lo k) = key
+  compatible : agree c.bits key.1 key.2 = true
+
+theorem id_eq {a : ℕ} (h : a < 160000) : firstId (word a) = a := by
+  rw [firstId,word,BitVec.toNat_ofNat];omega
+
+theorem actual {s : MachineState} {i j : ℕ} {x y : Node} (a : i < 160000)
+    (b : j < 160000) (u : s.getReg .x11 = word i) (v : s.getReg .x12 = word j)
+    (l : (KeyRoot.stored s i).Holds x) (r : (KeyRoot.stored s j).Holds y) :
+    ∀ lo k, Pairs.key (input s lo k) = (x,y) := by
+  intro lo k
+  simp only [input,u,v,id_eq a,id_eq b,Pairs.key]
+  exact Prod.ext l.1 r.1
+
+theorem event_port {c : Shape} {s : MachineState} {fee : ℕ}
+    {key : Node × Node} {ps : List (Node × Node)} (h : Event c s (key::ps) fee) :
+    Port c s key := by
+  cases h with
+  | first r _ _ _ _ _ _ _ =>
+    exact ⟨r.push.pc,r.push.sp,r.push.treeArg,r.push.batch,Or.inr (Or.inr (Or.inl r.push.link)),
+      by rw [r.push.left,id_eq r.left];exact r.left,
+      by rw [r.push.rightArg,id_eq r.right];exact r.right,
+      actual r.left r.right r.push.left r.push.rightArg r.first r.second,r.matchesKey⟩
+  | clean r _ _ _ _ _ =>
+    exact ⟨r.push.pc,r.push.sp,r.push.treeArg,r.push.batch,Or.inl r.push.link,
+      by rw [r.push.leftArg,id_eq r.left];exact r.left,
+      by rw [r.push.rightArg,id_eq r.right];exact r.right,
+      actual r.left r.right r.push.leftArg r.push.rightArg r.first r.second,r.matchBits⟩
+
+
+open Batch BatchJoin Search.Insert
+open Replay (Entry lookupVal Probe)
+open S2769 (addM)
+
+def slot (c : Shape) := word (c.p.toNat-160)
+
+structure Context (c : Shape) (a : Init.Args) (lo : ℕ) : Prop where
+  tree : a.t = c.t
+  ok : a.ok = true
+  above : 8609064 ≤ c.p.toNat
+  high : c.p.toNat ≤ 16776888
+  pos : 0 < lo
+
+theorem slot_eq {c : Shape} (h : 8609064 ≤ c.p.toNat) :
+    room (slot c) 20 ∧ cell (slot c) 20 = c.p ∧ 7281064 ≤ (slot c).toNat := by
+  have hs : (slot c).toNat = c.p.toNat - 160 := by
+    rw [slot,word,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by have := c.p.isLt;omega)]
+  have hr : room (slot c) 20 := by
+    obtain ⟨hi,hm⟩ := c.stack
+    unfold room
+    rw [hs]
+    exact ⟨by omega,by omega⟩
+  refine ⟨hr,?_,by omega⟩
+  rw [BitVec.toNat_eq,cell_nat hr le_rfl];omega
+
+structure Data (c : Shape) (a : Init.Args) (s : MachineState) (lo k fee : ℕ) : Prop where
+  kind : s.getMem (rowAddr c.t 4) = 0
+  base : s.getMem (rowAddr c.t 5) = word lo
+  size : s.getMem (rowAddr c.t 7) = word k
+  limit : lo+k < 160000
+  height : s.getMem (rowAddr c.t 2) = word a.k
+  index : s.getMem (rowAddr c.t 3) = word a.i
+  level : s.getByte 82048 = 1
+  chains : Buckets s c.t lo (lo+k) fee
+
+theorem source {c : Shape} {a : Init.Args} {s : MachineState} {lo k fee : ℕ}
+    {key : Node × Node} (ctx : Context c a lo) (d : Data c a s lo k fee)
+    (h : Port c s key) :
+    Source s (slot c) a (input s lo k).lo ((input s lo k).hi-(input s lo k).lo) fee false := by
+  obtain ⟨hr,he,hb⟩ := slot_eq ctx.above
+  have hh := ctx.high
+  rw [← he,cell_nat hr le_rfl] at hh
+  change Source s (slot c) a lo (lo+k-lo) fee false
+  rw [Nat.add_sub_cancel_left]
+  refine ⟨⟨⟨?_,?_,?_,?_,?_,d.limit⟩,h.pc,h.sp.trans he.symm,hr,by omega,h.link⟩,
+    hb,by omega,ctx.ok,?_,?_,d.level,?_⟩
+  all_goals rw [ctx.tree]
+  all_goals first | exact h.tree | exact d.kind | exact d.base | exact d.size |
+    exact c.toConfig.range | exact d.height | exact d.index | exact d.chains
+
+structure Chain (s : MachineState) (t : ℕ) (q : Pairs.Params) (is : List ℕ) : Prop where
+  head : s.getWord32 (ptr32 722072 (Pairs.hash q t)) = BitVec.ofNat 32 (headId is)
+  links : Links s 6001064 is
+  children : Pairs.children s q is
+
+theorem table {c : Shape} {a : Init.Args} {s : MachineState} {lo k : ℕ}
+    {is : List ℕ} {key : Node × Node} (ctx : Context c a lo)
+    (d : Chain s c.t (input s lo k) is) (h : Port c s key) :
+    PairTable s a (input s lo k) true is :=
+  ⟨h.batch,h.left,h.right,rfl,rfl,rfl,rfl,by rw [ctx.tree];exact d.head,d.links,d.children⟩
+
+
+open Batch Search.Insert
+
+/-- Updating a pair link may change child pointers, but preserves node values
+and the dictionary of previously seen values. -/
+structure Shield (s u : MachineState) : Prop where
+  heads : ∀ q : Word, 984216 ≤ q.toNat → q.toNat < 1246360 → u.getMem q = s.getMem q
+  links : ∀ q : Word, 6641064 ≤ q.toNat → q.toNat < 7281064 → u.getMem q = s.getMem q
+  flags : ∀ q : Word, 5841064 ≤ q.toNat → q.toNat < 6001064 → u.getMem q = s.getMem q
+  low : ∀ i, i < 160000 → u.getMem (valPtr i) = s.getMem (valPtr i)
+  high : ∀ i, i < 160000 → u.getMem (valPtr i + 8#64) = s.getMem (valPtr i + 8#64)
+
+theorem Shield.head {s u : MachineState} (h : Shield s u) {z : ℕ} (hz : z < 65536) :
+    u.getWord32 (ptr32 984216 z) = s.getWord32 (ptr32 984216 z) := by
+  rw [MachineState.getWord32,h.heads]
+  · rfl
+  all_goals rw [alignToDword_toNat,ptr32_nat Seen.roomHead hz.le];omega
+
+theorem Shield.chain {s u : MachineState} (h : Shield s u) {is : List ℕ}
+    (hl : Links s 6641064 is) : Links u 6641064 is := by
+  induction is with
+  | nil => trivial
+  | cons i is ih =>
+    obtain ⟨a,b,c,d⟩ := hl
+    refine ⟨a,b,?_,ih d⟩
+    rw [MachineState.getWord32,h.links]
+    · exact c
+    all_goals rw [alignToDword_toNat,ptr32_nat Seen.roomNext b.le];omega
+
+theorem Shield.spare {s u : MachineState} (h : Shield s u) {lo k stop fee : ℕ}
+    (hs : Spare s lo k stop fee) : Spare u lo k stop fee := by
+  intro z hz
+  obtain ⟨is,hd,hl,rest⟩ := hs z hz
+  exact ⟨is,(h.head hz).trans hd,h.chain hl,rest⟩
+
+theorem Shield.ledger {s u : MachineState} (h : Shield s u) {t lo : ℕ} {vs : List Node}
+    (hl : Ledger s t lo vs) (size : lo+vs.length ≤ 160000) : Ledger u t lo vs := by
+  constructor
+  · intro j hj
+    rw [value,h.low _ (by omega),h.high _ (by omega)]
+    exact hl.slot j hj
+  · intro j hj
+    rw [keepId,byte_unchanged (s:=s) (by omega) h.flags]
+    exact hl.keep j hj
+  · intro z hz
+    obtain ⟨is,hd,he,cov⟩ := hl.cover z hz
+    refine ⟨is,(h.head hz).trans hd,h.chain he,?_⟩
+    intro j hj hk hjz
+    apply cov j hj hk
+    rw [← h.low _ (by omega)]
+    exact hjz
+
+theorem hit_shield {s w : MachineState} {i : ℕ} {p : Word} (h : HitResult s w p i)
+    (hp : 7281064 ≤ p.toNat) (hi : i < 160000) : Shield s w := by
+  obtain ⟨v,sv,mw⟩ := h.effect
+  have ok (q : Word) (low : q.toNat < 7281064) (ne : q.toNat ≠ 1361064+24*i+16) :
+      w.getMem q = s.getMem q :=
+    (congrFun mw q).trans ((children_mem hi _ _ _ q ne).trans (sv q (by omega)))
+  refine ⟨fun q l r => ok q (by omega) (by omega),
+    fun q l r => ok q (by omega) (by omega),fun q l r => ok q (by omega) (by omega),?_,?_⟩
+  · intro j hj; apply ok <;> rw [value_nat hj] <;> omega
+  · intro j hj; apply ok <;> rw [second_nat hj] <;> omega
+
+
+open Batch Search.Insert
+open Replay (Entry lookupVal Probe)
+
+/-- Before the seen-table update, the pair insertion touches only its own
+link and bucket and the insert call frame. -/
+def Before (s v : MachineState) (p : Word) :=
+  ∀ d : Word, (d.toNat < 722072 ∨ 984216 ≤ d.toNat) →
+    (d.toNat < 6001064 ∨ 6641064 ≤ d.toNat) →
+    (d.toNat < p.toNat+8 ∨ p.toNat+160 ≤ d.toNat) → v.getMem d = s.getMem d
+
+theorem Before.shield {s v : MachineState} {p : Word} (h : Before s v p)
+    (hp : 7281064 ≤ p.toNat) : Shield s v := by
+  refine ⟨fun q l r => h q (by omega) (by omega) (by omega),
+    fun q l r => h q (by omega) (by omega) (by omega),
+    fun q l r => h q (by omega) (by omega) (by omega),?_,?_⟩
+  · intro j hj; apply h <;> rw [value_nat hj] <;> omega
+  · intro j hj; apply h <;> rw [second_nat hj] <;> omega
+
+theorem miss_before {s w : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {x : Node} (hw : MissResult s p a q is w x) (hi : q.hi < 160000) :
+    ∃ v, Before s v p ∧ Created s v w p a.t q.lo q.hi x := by
+  obtain ⟨u,y,hu,hy,_,_,v,hv,hc⟩ := hw
+  have hz := Pairs.hash_lt q a.t
+  have hl := Batch.write32_range (s:=u) Pairs.roomNext hi (BitVec.ofNat 32 (headId is))
+  have hh := Batch.write32_range (s:=u.setWord32 (ptr32 6001064 q.hi)
+    (BitVec.ofNat 32 (headId is))) Pairs.roomHead hz (BitVec.ofNat 32 q.hi)
+  refine ⟨v,?_,hc⟩
+  intro d l r stack
+  exact (hv.mem d (by omega)).trans ((congrFun hy d).trans
+    ((hh d (by omega)).trans ((hl d (by omega)).trans (hu d (by omega)))))
+
+theorem miss_ledger {s w : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {vs : List Node} {x : Node} {stop fee : ℕ}
+    (hw : MissResult s p a q is w x) (hp : 7281064 ≤ p.toNat)
+    (ht : a.t < 1024) (hi : q.hi < 160000) (hn : 0 < q.lo)
+    (le : q.hi = q.lo+vs.length) (he : q.hi < stop)
+    (hs : Spare s q.lo q.hi stop fee) (h : Ledger s a.t q.lo vs) :
+    Ledger w a.t q.lo (vs++[x]) := by
+  obtain ⟨v,b,c⟩ := miss_before hw hi
+  have hv := b.shield hp
+  have h' := hv.ledger h (by omega)
+  obtain ⟨z,ids,hlo,hhi,hx,hd,hl,hm⟩ := c.effect
+  rw [← hlo] at h' ⊢
+  rw [← hx]
+  have sp : Spare v z.lo z.hi stop fee := by rw [hlo,hhi];exact hv.spare hs
+  exact h'.insert sp ht (by omega) (by omega) (by omega) (by omega) hd hl hm
+
+/-- Memory outside the changed row and new record, excluding the two
+dictionary regions. This includes both result arrays and the parent frame. -/
+structure Preserved (s w : MachineState) (p : Word) (t idx : ℕ) : Prop where
+  common : ∀ d : Word, (d.toNat < 722072 ∨ 7281064 ≤ d.toNat) →
+    (d.toNat < p.toNat+8 ∨ p.toNat+160 ≤ d.toNat) → w.getMem d = s.getMem d
+  rows : ∀ d : Word, 1246360 ≤ d.toNat → d.toNat < 1361064 → d ≠ rowAddr t 7 →
+    w.getMem d = s.getMem d
+  values : ∀ i, i < 160000 → i ≠ idx → value w i = value s i
+
+theorem miss_preserved {s w : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {x : Node} (hw : MissResult s p a q is w x) (hp : 7281064 ≤ p.toNat)
+    (ht : a.t < 1024) (hi : q.hi < 160000) :
+    Preserved s w p a.t q.hi ∧ value w q.hi = x ∧
+      w.getMem (rowAddr a.t 7) = s.getMem (rowAddr a.t 7)+1#64 := by
+  obtain ⟨v,b,c⟩ := miss_before hw hi
+  have f := Queue.World.created_publication c ht hi
+  have r := b.shield hp
+  refine ⟨⟨?_,?_,?_⟩,f.node.1,?_⟩
+  · intro d h g
+    exact (c.stable d (by omega)).trans (b d (by omega) (by omega) g)
+  · intro d l h n
+    exact (f.rest d l (by omega) n (by omega)).trans (b d (by omega) (by omega) (by omega))
+  · intro i hi ne
+    have g (d : Word) (hd : d.toNat = 1361064+24*i ∨ d.toNat = 1361064+24*i+8) :
+        w.getMem d = v.getMem d := by
+      apply f.rest d (by omega) (by omega) _ (by omega)
+      rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide)]
+      omega
+    rw [value,g _ (Or.inl (value_nat hi)),g _ (Or.inr (second_nat hi)),r.low i hi,r.high i hi]
+    rfl
+  · have h := row_nat ht (show 7 < 14 by decide)
+    rw [f.count,b _ (by omega) (by omega) (by omega)]
+
+theorem hit_preserved {s w : MachineState} {p : Word} {i : ℕ} (h : HitResult s w p i)
+    (hp : 7281064 ≤ p.toNat) (hi : i < 160000) (t idx : ℕ) (ht : t < 1024) :
+    Preserved s w p t idx ∧ value w i = value s i ∧
+      w.getMem (rowAddr t 7) = s.getMem (rowAddr t 7) := by
+  have a := hit_shield h hp hi
+  have f (j : ℕ) (hj : j < 160000) : value w j = value s j := by
+    rw [value,a.low j hj,a.high j hj];rfl
+  obtain ⟨v,sv,mw⟩ := h.effect
+  have ok (q : Word) (low : q.toNat < p.toNat+8 ∨ p.toNat+160 ≤ q.toNat)
+      (ne : q.toNat ≠ 1361064+24*i+16) : w.getMem q = s.getMem q :=
+    (congrFun mw q).trans ((children_mem hi _ _ _ q ne).trans (sv q (by omega)))
+  have hrow := row_nat ht (show 7 < 14 by decide)
+  exact ⟨⟨fun d hd g => ok d g (by omega),fun d l r _ => ok d (by omega) (by omega),
+    fun j hj _ => f j hj⟩,f i hi,ok _ (by omega) (by omega)⟩
 
 end BatchPlan
 end Search

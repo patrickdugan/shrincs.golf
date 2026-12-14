@@ -2102,7 +2102,7 @@ def Effect (s : MachineState) (p : Word) (a : Init.Args) (q : Pairs.Params) (is 
     (m : List Entry) (fee d : ℕ) (w : MachineState) (z : List Entry) (r : ℕ) : Prop :=
   ∃ i, Insert.Returned s w p i ∧ i < 160000 ∧
     ((∃ x, m.lookup (Pairs.key q) = some x ∧ value s i = x ∧
-      HitResult s w p i ∧ z = m ∧ r = d-(Pairs.charge s q is+86)) ∨
+      (HitResult s w p i ∧ Pairs.lookup s q true is = some i) ∧ z = m ∧ r = d-(Pairs.charge s q is+86)) ∨
      (∃ x, Pairs.key q ∉ m.map Prod.fst ∧ i = q.hi ∧ MissResult s p a q is w x ∧
        z = m++[(Pairs.key q,x)] ∧ r = d-(Pairs.charge s q is+fee+308)))
 
@@ -2124,7 +2124,7 @@ theorem run {s : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
     have bound := (hit_local look).2.1.trans hi
     let j := Pairs.charge s q is + 86
     have post : Reserves keygenImage w (pure m) (d-j) (Effect s p a q is m fee d) :=
-      Reserves.pure_result _ ⟨i,hw.result,bound,Or.inl ⟨_,hx,rfl,hw,rfl,rfl⟩⟩
+      Reserves.pure_result _ ⟨i,hw.result,bound,Or.inl ⟨_,hx,rfl,⟨hw,look⟩,rfl,rfl⟩⟩
     unfold j at post
     have he := Reserves.prefix_steps st post (hn.trans hk) hk
     rw [Nat.add_sub_of_le (by omega : Pairs.charge s q is + 86 ≤ d)] at he

@@ -1265,6 +1265,497 @@ theorem keygen_measured {R : Search.Reserve}
     (batch : SharedBatch R) (sk : SecretKey) : Body .keygen sk :=
   keygen_shared (shared_lazy_measured rootPlan) batch Budget.fits sk
 
+theorem runtime_stack {s u : MachineState} {tr : Tr} {a : Init.Args} {count : ℕ → ℕ}
+    {lo hi : ℕ} (h : RuntimeForest s count tr a) (ha : Init.layout tr a = true)
+    (hm : Stable s u lo hi) (hl : 1361064 ≤ lo) : RuntimeForest u count tr a := by
+  have hrow (t j : ℕ) (ht : t < 1024) (hj : j < 14) :
+      u.getMem (rowAddr t j) = s.getMem (rowAddr t j) := hm _ (Or.inl (by rw [row_nat ht hj];omega))
+  have hlocal {tr : Tr} {a : Init.Args} (h : NodeRows s tr a (count a.t)) (ht : a.t < 1024) :
+      NodeRows u tr a (count a.t) :=
+    ⟨fun j hj hk => (hrow _ _ ht hj).trans (h.header j hj hk),
+      (hrow _ _ ht (by decide)).trans h.countWord⟩
+  induction tr generalizing a with
+  | tip n => exact hlocal h (Init.Args.tree (Init.layout_tip.mp ha).1)
+  | join b n l r ihl ihr =>
+    obtain ⟨hok,_,_,_,hl,hr⟩ := Init.layout_join.mp ha
+    exact ⟨hlocal h.1 (Init.Args.tree hok),ihl h.2.1 hl,ihr h.2.2 hr⟩
+
+private theorem environment_stack {s u : MachineState} {xs : List Leaf} {lo hi : ℕ}
+    (he : KeyEnvironment s xs) (hm : Stable s u lo hi) (hl : 82056 ≤ lo) (hh : hi ≤ 16776888) :
+    KeyEnvironment u xs := by
+  refine ⟨⟨he.leaves.len,?_⟩,?_,(hm 16776888 (Or.inr (by exact hh))).trans he.deep⟩
+  · intro i hi
+    rw [leafWords,hm _ (Or.inl (by rw [leaf_addr hi.le];omega)),
+      hm _ (Or.inl (by rw [leaf_mid hi];omega))]
+    exact he.leaves.data i hi
+  · rw [MachineState.getByte,hm _ (Or.inl (by change 82048 < lo;omega))]
+    exact he.level
+
+def rootLeftArgs := Init.left Init.root 19
+def rootRightArgs := Init.right Init.root 19 (subTree 0)
+def rootLeftRecord := Init.base (subTree 0) rootLeftArgs
+def rootRightRecord := Init.base (subTree 1) rootRightArgs
+
+private theorem child_layouts :
+    Init.layout (subTree 0) rootLeftArgs = true ∧ Init.layout (subTree 1) rootRightArgs = true := by
+  have h := Init.top_layout
+  rw [root_shape] at h
+  exact ⟨(Init.layout_join.mp h).2.2.2.2.1,(Init.layout_join.mp h).2.2.2.2.2⟩
+
+private theorem forest_row {s : MachineState} {tr : Tr} {a : Init.Args} (h : Init.Forest s tr a) :
+    Init.Row s tr a := by cases tr <;> first | exact h | exact h.1
+
+private theorem child_initial_buckets {s u : MachineState} {xs : List Leaf} {tr : Tr} {a : Init.Args}
+    (hi : Init.Ready s xs) (he : Entered s u rootFrame 1 0)
+    (hrow : Init.Row s tr a) (ha : a.ok = true)
+    (hm : a.slots = 2^10) (hbase : 0 < Init.base tr a ∧ Init.base tr a ≤ 160000) :
+    BucketTable u a.t a.bid 10 (Init.base tr a) 0 := by
+  have h := Init.ok_iff.mp ha
+  have hcap : a.bid+2^10 ≤ 8110 := by rw [← hm];exact h.2.2.2.2.2.2.2.2
+  have hstatic (j : ℕ) (hj : j < 14) : u.getMem (rowAddr a.t j) = word (Init.header tr a j) := by
+    exact (he.stable _ (Or.inl (by
+      rw [row_nat (Init.Args.tree ha) hj,show rootFrame.toNat = 16776608 from rfl]
+      omega))).trans (hrow j hj)
+  refine ⟨hstatic 12 (by decide),?_,le_rfl,hcap,hbase.1,by omega,?_⟩
+  · simp only [Init.header,hm] at hstatic
+    simpa only [Init.header,hm] using hstatic 13 (by decide)
+  · intro b _ hb
+    exact entered_root_bucket hi he (by omega)
+
+set_option maxHeartbeats 3200000 in
+theorem root_record_limits :
+    (0 < rootLeftRecord ∧ rootLeftRecord+(subTree 0).cap ≤ rootRightRecord) ∧
+    (0 < rootRightRecord ∧ rootRightRecord+(subTree 1).cap ≤ 160000) ∧
+    rootLeftArgs.bid+2^10 ≤ rootRightArgs.bid := by decide +kernel
+
+theorem root_buckets {s u : MachineState} {xs : List Leaf}
+    (hi : Init.Ready s xs) (he : Entered s u rootFrame 1 0) :
+    BucketTable u 2 rootLeftArgs.bid 10 rootLeftRecord 0 ∧
+    BucketTable u 3 rootRightArgs.bid 10 rootRightRecord 0 := by
+  have hforest := hi.forest
+  rw [root_shape] at hforest
+  have hlo := root_record_limits
+  refine ⟨child_initial_buckets hi he (forest_row hforest.2.1) ?_ (by decide) ⟨hlo.1.1,?_⟩,
+    child_initial_buckets hi he (forest_row hforest.2.2) ?_ (by decide) ⟨hlo.2.1.1,?_⟩⟩
+  · cases ht : subTree 0 with
+    | tip n => exact (Init.layout_tip.mp (ht ▸ child_layouts.1)).1
+    | join b n l r => exact (Init.layout_join.mp (ht ▸ child_layouts.1)).1
+  · change rootLeftRecord ≤ 160000
+    have hl := hlo.1.2
+    have hr := hlo.2.1.2
+    omega
+  · cases ht : subTree 1 with
+    | tip n => exact (Init.layout_tip.mp (ht ▸ child_layouts.2)).1
+    | join b n l r => exact (Init.layout_join.mp (ht ▸ child_layouts.2)).1
+  · change rootRightRecord ≤ 160000
+    have hr := hlo.2.1.2
+    omega
+
+/-- All static and table components needed by the root loop are obtained
+from the actual machine setup and its proven frame entry. -/
+theorem root_entered_storage {s u : MachineState} {xs : List Leaf}
+    (hi : Init.Ready s xs) (he : Entered s u rootFrame 1 0) :
+    RuntimeForest u (fun _ => 0) (treeShape 3) Init.root ∧
+    World.Tables u (recordOwner (treeShape 3) Init.root)
+      ⟨RecordsUsed (treeShape 3) Init.root (fun _ => 0),fun _ => False⟩ ∧
+    KeyEnvironment u xs ∧ BucketTable u 2 rootLeftArgs.bid 10 rootLeftRecord 0 ∧
+      BucketTable u 3 rootRightArgs.bid 10 rootRightRecord 0 := by
+  obtain ⟨hforest,htables,henv⟩ := root_runtime hi
+  exact ⟨runtime_stack hforest Init.top_layout he.stable (by decide),
+    ⟨htables.seen.stack he.stable (by decide),htables.pairs.stack he.stable (by decide)⟩,
+    environment_stack henv he.stable (by decide) (by decide),root_buckets hi he⟩
+
+def rootComparisonBudget := 23*((subTree 0).cap*(subTree 1).cap)
+
+def rootExtraBudget := Budget.traversal-(33+rootComparisonBudget)
+
+theorem root_extra_fee : 32 ≤ rootExtraBudget ∧
+    33+rootComparisonBudget+rootExtraBudget = Budget.traversal := by
+  obtain ⟨_,_,_,_,_,_,_,_,h⟩ := Budget.top_numbers
+  unfold rootExtraBudget
+  rw [h]
+  decide +kernel
+
+/-- A root settlement names the represented head on success and keeps the
+actual reserve with the fallback state on exhaustion or a stalled child. -/
+structure RootSettlement (R : Search.Reserve) (s u : MachineState) (xs : List Leaf)
+    (a : Bool × Half) (r : ℕ) : Prop where
+  saved : KeepsAbove 16776704 s u
+  shape : a.1 = !a.2.q.isEmpty
+  members : QueueMembers a.2
+  leftNodup : (Replay.values a.2.xs).Nodup
+  rightNodup : (Replay.values a.2.ys).Nodup
+  leftLength : a.2.xs.length ≤ (subTree 0).cap
+  rightLength : a.2.ys.length ≤ (subTree 1).cap
+  leftValues : RecordPrefix u rootLeftRecord (Replay.values a.2.xs)
+  rightValues : RecordPrefix u rootRightRecord (Replay.values a.2.ys)
+  fallback : a.2.q = [] → R u xs a.2 r
+
+theorem RootSettlement.result {R : Search.Reserve} {s u : MachineState} {xs : List Leaf}
+    {a : Bool × Half} {r : ℕ} (h : RootSettlement R s u xs a r) :
+    KeepsAbove 16776704 s u ∧
+      (match a.2.q with
+        | p :: _ => PairValues u (packFill (contiguousPick rootLeftRecord rootRightRecord) a) p
+        | [] => R u xs a.2 r) := by
+  refine ⟨h.saved,?_⟩
+  rcases a with ⟨ok,h'⟩
+  cases he : h'.q with
+  | nil => exact h.fallback he
+  | cons p ps =>
+    have ht : ok = true := by simpa [he] using h.shape
+    subst ok
+    have hb := root_record_limits
+    have hleft := h.leftLength
+    have hright := h.rightLength
+    have hl : 0 < rootLeftRecord ∧ rootLeftRecord+h'.xs.length ≤ 160000 := by
+      have := hb.1.2
+      have := hb.2.1.2
+      exact ⟨hb.1.1,by change h'.xs.length ≤ (subTree 0).cap at hleft;omega⟩
+    have hr : 0 < rootRightRecord ∧ rootRightRecord+h'.ys.length ≤ 160000 := by
+      have := hb.2.1.2
+      exact ⟨hb.2.1.1,by change h'.ys.length ≤ (subTree 1).cap at hright;omega⟩
+    exact (packed_values he h.members h.leftNodup h.rightNodup hl hr h.leftValues h.rightValues).2
+
+/-- Remaining root obligations after discharging initial storage, frame,
+queue, and budget setup. The root loop uses the concrete contiguous
+records and initialized bucket geometry. -/
+structure RootLoopModel (R : Search.Reserve) (s : MachineState) (xs : List Leaf) where
+  W : Type
+  w : W
+  policy : LoopPolicy W s rootFrame 1 19 (subTree 0).cap (subTree 1).cap rootLeftRecord rootRightRecord
+    (nextM (ctx xs) (subTree 0) 8 0) (nextM (ctx xs) (subTree 1) 8 1)
+  boot : ∀ u, PhysicalLoop s u rootFrame 1 (subTree 0).cap (subTree 1).cap rootHalf
+      (contiguousPick rootLeftRecord rootRightRecord) ⟨w,0,[],rootExtraBudget⟩ →
+    RuntimeForest u (fun _ => 0) (treeShape 3) Init.root →
+    World.Tables u (recordOwner (treeShape 3) Init.root)
+      ⟨RecordsUsed (treeShape 3) Init.root (fun _ => 0),fun _ => False⟩ →
+    KeyEnvironment u xs → BucketTable u 2 rootLeftArgs.bid 10 rootLeftRecord 0 →
+      BucketTable u 3 rootRightArgs.bid 10 rootRightRecord 0 →
+    policy.state ⟨w,0,[],rootExtraBudget⟩ rootFuel rootHalf u
+  ready : ∀ u z w' r, policy.final w' z u r → RootSettlement R s u xs z r
+
+def root_measured_plan {R : Search.Reserve} {s : MachineState} {xs : List Leaf}
+    (M : RootLoopModel R s xs) (hi : Init.Ready s xs) :
+    MeasuredRootPlan R Budget.traversal s xs := by
+  refine ⟨LoopData M.W,contiguousPick rootLeftRecord rootRightRecord,
+    ⟨M.w,0,[],rootExtraBudget⟩,M.policy.driver,?_,?_,?_⟩
+  · intro u he
+    obtain ⟨hf,ht,henv,hl,hr⟩ := root_entered_storage hi he
+    exact M.boot u (root_initial_loop hi he root_extra_fee.1) hf ht henv hl hr
+  · exact le_of_eq (by simpa [LoopPolicy.driver,LoopData.budget,rootHalf,comparisonReserve,rootComparisonBudget,
+      Nat.add_assoc] using root_extra_fee.2)
+  · intro u z w r h
+    exact (M.ready u z w r h).result
+
+theorem shared_lazy_from_model {R : Search.Reserve}
+    (model : ∀ s xs, FillStart s → Init.Ready s xs → Nonempty (RootLoopModel R s xs)) :
+    SharedLazy R Budget.traversal := by
+  apply shared_lazy_measured
+  intro s xs hs hi
+  obtain ⟨M⟩ := model s xs hs hi
+  exact ⟨root_measured_plan M hi⟩
+
+structure SeenAllowance where
+  tree : ℕ
+  capacity : ℕ
+  laterLazy : ℕ
+  deriving DecidableEq
+
+def seenAllowances : Tr → Init.Args → ℕ → List SeenAllowance
+  | .tip n,a,later => [⟨a.t,n,later⟩]
+  | .join b n l r,a,later =>
+    seenAllowances l (Init.left a b) (later+n+(Budget.profile r true).lazySlots) ++
+    seenAllowances r (Init.right a b l) (later+n) ++ [⟨a.t,2*n,later⟩]
+
+def rootSeenAllowances :=
+  seenAllowances (subTree 0) (Init.left Init.root 19) (Budget.profile (subTree 1) true).lazySlots ++
+  seenAllowances (subTree 1) (Init.right Init.root 19 (subTree 0)) 0
+
+def countSum (rows : List SeenAllowance) (count : ℕ → ℕ) :=
+  (rows.map fun a => count a.tree).sum
+
+def seenRowSpent (row : SeenAllowance) (n : ℕ) :=
+  11*Budget.tri n+n*row.laterLazy
+
+def seenDebit (rows : List SeenAllowance) (count : ℕ → ℕ) :=
+  5*Budget.tri (countSum rows count)+(rows.map fun a => seenRowSpent a (count a.tree)).sum
+
+def seenAllocation (rows : List SeenAllowance) :=
+  5*Budget.tri (rows.map SeenAllowance.capacity).sum +
+    (rows.map fun a => seenRowSpent a a.capacity).sum
+
+def seenRemaining (rows : List SeenAllowance) (count : ℕ → ℕ) :=
+  seenAllocation rows - seenDebit rows count
+
+private theorem sum_le_map {α : Type} {xs : List α} {f g : α → ℕ}
+    (h : ∀ x ∈ xs, f x ≤ g x) : (xs.map f).sum ≤ (xs.map g).sum := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.map_cons,List.sum_cons]
+    exact Nat.add_le_add (h x (by simp)) (ih (fun y hy => h y (List.mem_cons_of_mem _ hy)))
+
+theorem seenLedger_fits {rows : List SeenAllowance} {count : ℕ → ℕ}
+    (h : ∀ a ∈ rows, count a.tree ≤ a.capacity) :
+    seenDebit rows count ≤ seenAllocation rows := by
+  have hc : countSum rows count ≤ (rows.map SeenAllowance.capacity).sum := sum_le_map h
+  unfold seenDebit seenAllocation
+  refine Nat.add_le_add (Nat.mul_le_mul_left _ (Budget.tri_mono hc)) (sum_le_map ?_)
+  intro a ha
+  unfold seenRowSpent
+  exact Nat.add_le_add (Nat.mul_le_mul_left _ (Budget.tri_mono (h a ha)))
+    (Nat.mul_le_mul_right _ (h a ha))
+
+private theorem increment_sum {rows : List SeenAllowance} {count : ℕ → ℕ}
+    {chosen : SeenAllowance} {f : SeenAllowance → ℕ → ℕ} {price : ℕ}
+    (hn : (rows.map SeenAllowance.tree).Nodup) (hm : chosen ∈ rows)
+    (hf : f chosen (count chosen.tree+1) = f chosen (count chosen.tree)+price) :
+    (rows.map fun a => f a (if a.tree = chosen.tree then count a.tree+1 else count a.tree)).sum =
+      (rows.map fun a => f a (count a.tree)).sum+price := by
+  induction rows with
+  | nil => cases hm
+  | cons a rows ih =>
+    obtain ⟨hn',hn⟩ := List.nodup_cons.mp hn
+    simp only [List.map_cons,List.sum_cons]
+    rcases List.mem_cons.mp hm with rfl | hm
+    · rw [if_pos rfl,hf]
+      have he : (rows.map fun a' => f a' (if a'.tree = chosen.tree then
+          count a'.tree+1 else count a'.tree)).sum = (rows.map fun a => f a (count a.tree)).sum := by
+        congr 1
+        apply List.map_congr_left
+        intro a' ha'
+        have hne : a'.tree ≠ chosen.tree := fun h => hn' (List.mem_map.mpr ⟨a',ha',h⟩)
+        rw [if_neg hne]
+      rw [he]
+      omega
+    · have hne : a.tree ≠ chosen.tree := fun h => hn' (List.mem_map.mpr ⟨chosen,hm,h.symm⟩)
+      rw [if_neg hne,ih hn hm]
+      omega
+
+theorem seen_debit_step {rows : List SeenAllowance} {count : ℕ → ℕ} {a : SeenAllowance}
+    (hn : (rows.map SeenAllowance.tree).Nodup) (hm : a ∈ rows) :
+    seenDebit rows (fun t => if t = a.tree then count t+1 else count t) =
+      seenDebit rows count + Budget.seenCharge (countSum rows count) (count a.tree) a.laterLazy := by
+  have hc := increment_sum (count:=count) (f:=fun _ n => n) (price:=1) hn hm rfl
+  have hr : seenRowSpent a (count a.tree+1) =
+      seenRowSpent a (count a.tree)+(11*count a.tree+a.laterLazy) := by
+    simp only [seenRowSpent,Budget.tri_succ,Nat.mul_add,Nat.add_mul,one_mul]
+    omega
+  have hsum := increment_sum hn hm hr
+  unfold seenDebit countSum
+  rw [hc,Budget.tri_succ,hsum]
+  unfold Budget.seenCharge
+  omega
+
+/-- Each insertion charges the current global record count, local prefix,
+and the fixed bound on allocations in later rows. Its reserve is exactly
+the drop in the global seen ledger. -/
+theorem seen_remaining_step {rows : List SeenAllowance} {count : ℕ → ℕ} {a : SeenAllowance}
+    (hn : (rows.map SeenAllowance.tree).Nodup) (hm : a ∈ rows)
+    (hcount : ∀ r ∈ rows, (if r.tree = a.tree then count r.tree+1 else count r.tree) ≤ r.capacity) :
+    Budget.seenCharge (countSum rows count) (count a.tree) a.laterLazy +
+      seenRemaining rows (fun t => if t = a.tree then count t+1 else count t) =
+    seenRemaining rows count := by
+  have hfit := seenLedger_fits (rows:=rows) (count:=fun t => if t = a.tree then count t+1 else count t) hcount
+  have hs := seen_debit_step (count:=count) hn hm
+  unfold seenRemaining
+  rw [hs]
+  omega
+
+theorem seen_remaining_initial (rows : List SeenAllowance) :
+    seenRemaining rows (fun _ => 0) = seenAllocation rows := by
+  have htri : Budget.tri 0 = 0 := rfl
+  have hr : ∀ a, seenRowSpent a 0 = 0 := by intro a; simp [seenRowSpent,htri]
+  simp [seenRemaining,seenDebit,countSum,htri,hr]
+
+
+private theorem allowance_subtree {tr : Tr} {a : Init.Args} {later : ℕ} {r : SeenAllowance}
+    (h : r ∈ seenAllowances tr a later) : Init.Below a.t r.tree := by
+  induction tr generalizing a later with
+  | tip _ =>
+    obtain rfl := List.mem_singleton.mp h
+    exact Init.Below.self a.t
+  | join b n l v ihl ihr =>
+    rw [seenAllowances,List.mem_append,List.mem_append] at h
+    rcases h with (hl | hr) | he
+    · exact (ihl hl).parent (Or.inl rfl)
+    · exact (ihr hr).parent (Or.inr rfl)
+    · obtain rfl := List.mem_singleton.mp he
+      exact Init.Below.self a.t
+
+private theorem allowance_unique (tr : Tr) (a : Init.Args) (later : ℕ) (ht : 0 < a.t) :
+    ((seenAllowances tr a later).map SeenAllowance.tree).Nodup := by
+  induction tr generalizing a later with
+  | tip _ => simp [seenAllowances]
+  | join b n l r ihl ihr =>
+    unfold List.Nodup
+    rw [seenAllowances,List.map_append,List.map_append,List.pairwise_append,List.pairwise_append]
+    refine ⟨⟨ihl _ _ (by change 0 < 2*a.t;omega),ihr _ _ (by change 0 < 2*a.t+1;omega),?_⟩,by simp,?_⟩
+    · intro x hx y hy
+      obtain ⟨xr,hxr,rfl⟩ := List.mem_map.mp hx
+      obtain ⟨yr,hyr,rfl⟩ := List.mem_map.mp hy
+      have hx' : Init.Below (2*a.t) xr.tree := allowance_subtree hxr
+      have hy' : Init.Below (2*a.t+1) yr.tree := allowance_subtree hyr
+      intro he
+      exact Init.Below.disjoint ht hx' (he.symm ▸ hy')
+    · intro x hx y hy
+      simp only [List.map_cons,List.map_nil,List.mem_singleton] at hy
+      subst y
+      rw [List.mem_append] at hx
+      rcases hx with hx | hx
+      · obtain ⟨xr,hxr,rfl⟩ := List.mem_map.mp hx
+        have hx' : Init.Below (2*a.t) xr.tree := allowance_subtree hxr
+        have := hx'.le
+        omega
+      · obtain ⟨xr,hxr,rfl⟩ := List.mem_map.mp hx
+        have hx' : Init.Below (2*a.t+1) xr.tree := allowance_subtree hxr
+        have := hx'.le
+        omega
+
+theorem root_seen_unique : (rootSeenAllowances.map SeenAllowance.tree).Nodup := by
+  unfold rootSeenAllowances List.Nodup
+  rw [List.map_append,List.pairwise_append]
+  refine ⟨allowance_unique _ _ _ (by decide),allowance_unique _ _ _ (by decide),?_⟩
+  intro x hx y hy
+  obtain ⟨xr,hxr,rfl⟩ := List.mem_map.mp hx
+  obtain ⟨yr,hyr,rfl⟩ := List.mem_map.mp hy
+  have hx' : Init.Below 2 xr.tree := allowance_subtree hxr
+  have hy' : Init.Below 3 yr.tree := allowance_subtree hyr
+  intro he
+  exact Init.Below.disjoint (t:=1) (by decide) hx' (he.symm ▸ hy')
+
+private theorem allowance_values (tr : Tr) (a : Init.Args) (later : ℕ) (side : Bool) :
+    ((seenAllowances tr a later).map SeenAllowance.capacity).sum = (Budget.profile tr side).values := by
+  induction tr generalizing a later side with
+  | tip n => simp [seenAllowances,Budget.profile]
+  | join b n l r ihl ihr =>
+    simp only [seenAllowances,List.map_append,List.sum_append,List.map_cons,List.map_nil,List.sum_cons,
+      List.sum_nil,Nat.add_zero,Budget.profile,Budget.append,Budget.record]
+    rw [ihl (side:=false),ihr (side:=true)]
+
+private theorem allowance_spent (tr : Tr) (a : Init.Args) (later : ℕ) (side : Bool) :
+    ((seenAllowances tr a later).map fun r => seenRowSpent r r.capacity).sum =
+      11*(Budget.profile tr side).localSeen+(Budget.profile tr side).later+(Budget.profile tr side).values*later := by
+  induction tr generalizing a later side with
+  | tip n => simp [seenAllowances,Budget.profile,seenRowSpent]
+  | join b n l r ihl ihr =>
+    simp only [seenAllowances,List.map_append,List.sum_append,List.map_cons,List.map_nil,List.sum_cons,
+      List.sum_nil,Nat.add_zero]
+    rw [ihl (side:=false),ihr (side:=true)]
+    simp only [Budget.profile,Budget.append,Budget.record,seenRowSpent,Nat.add_zero,Nat.add_mul,Nat.mul_add]
+    omega
+
+theorem root_seen_allocation : seenAllocation rootSeenAllowances = Budget.seenBudget Budget.top := by
+  unfold seenAllocation rootSeenAllowances Budget.seenBudget Budget.top
+  simp only [List.map_append,List.sum_append,Budget.append]
+  rw [allowance_values (side:=false),allowance_values (side:=true),
+    allowance_spent (side:=false),allowance_spent (side:=true)]
+  simp only [Nat.mul_zero,Nat.add_zero]
+  omega
+
+theorem root_seen_initial :
+    seenRemaining rootSeenAllowances (fun _ => 0) = Budget.seenBudget Budget.top := by
+  rw [seen_remaining_initial,root_seen_allocation]
+
+/-- A local duplicate scan costs no more than the current global ledger
+charge. Local visits are bounded by the number of slots in the current
+record prefix, with the future component supplied by traversal order. -/
+theorem buckets_seen_charge {s : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    {row : SeenAllowance} {rows : List SeenAllowance} {count : ℕ → ℕ} {lo : ℕ} {pool : List ℕ}
+    (h : SeenPartition s owner used) (hall : ∀ i, used i → i ∈ pool)
+    (hpool : pool.length ≤ countSum rows count)
+    (hfuture : (pool.filter fun i => decide (lo+count row.tree ≤ i)).length ≤ row.laterLazy) :
+    Insert.Buckets s row.tree lo (lo+count row.tree)
+      (Budget.seenCharge (countSum rows count) (count row.tree) row.laterLazy) := by
+  apply h.duplicates (by omega)
+  intro ids hnd hu
+  have hs : ids ⊆ pool := by intro i hi; exact hall i (hu i hi)
+  have ht := (hnd.length_le_of_subset hs).trans hpool
+  let localIds := ids.filter (fun i => decide (lo ≤ i ∧ i < lo+count row.tree))
+  have hl : localIds.length ≤ count row.tree := by
+    have hsub : localIds ⊆ (List.range (count row.tree)).map (lo+·) := by
+      intro i hi
+      have hh := of_decide_eq_true (List.mem_filter.mp hi).2
+      apply List.mem_map.mpr
+      exact ⟨i-lo,List.mem_range.mpr (by omega),by omega⟩
+    have hlen := (hnd.filter _).length_le_of_subset hsub
+    simpa only [List.length_map,List.length_range] using hlen
+  have hf := ((hnd.filter _).length_le_of_subset
+    (List.filter_subset (fun i => decide (lo+count row.tree ≤ i)) hs)).trans hfuture
+  unfold Budget.seenCharge
+  unfold localIds at hl
+  omega
+
+theorem seen_insertion_credit {rows : List SeenAllowance} {count : ℕ → ℕ} {a : SeenAllowance}
+    {pre post : Residual} {ordinary : ℕ}
+    (hn : (rows.map SeenAllowance.tree).Nodup) (ha : a ∈ rows)
+    (hcount : ∀ r ∈ rows, (if r.tree = a.tree then count r.tree+1 else count r.tree) ≤ r.capacity)
+    (hpre : pre.seen = seenRemaining rows count)
+    (hpost : post.seen = seenRemaining rows (fun t => if t = a.tree then count t+1 else count t))
+    (ho : ordinary+post.ordinary ≤ pre.ordinary)
+    (hc : post.comparisons ≤ pre.comparisons) (hm : post.map ≤ pre.map) (hf : post.fallback ≤ pre.fallback) :
+    Budget.seenCharge (countSum rows count) (count a.tree) a.laterLazy+ordinary+post.total ≤ pre.total := by
+  have hseen := seen_remaining_step hn ha hcount
+  rw [← hpre,← hpost] at hseen
+  unfold Residual.total
+  omega
+
+def ChildPre (M : RecursiveState) (l r : Tr) (a : Init.Args) (b : ℕ) (w : M.W)
+    (h : Half) (s : MachineState) (d : ℕ) : Prop :=
+  if h.xs.length = h.ys.length then M.pre l (Init.left a b) w h.l s d
+  else M.pre r (Init.right a b l) w h.r s d
+
+def ChildPost (M : RecursiveState) (l r : Tr) (a : Init.Args) (b : ℕ) (w w' : M.W)
+    (h : Half) (s u : MachineState) (z : Option VT × St) (d : ℕ) : Prop :=
+  if h.xs.length = h.ys.length then M.post l (Init.left a b) w w' h.l s z u d
+  else M.post r (Init.right a b l) w w' h.r s z u d
+
+/-- The physical child selected by fill is exactly the left or right
+recursive contract of the checked layout. -/
+theorem recursive_request {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+    {entry s : MachineState} {p : Word} {a : Init.Args} {l r : Tr} {h : Half}
+    {b d : ℕ} {w : M.W} {marks : TableMarks}
+    (hl : RecursiveNext M xs owner l (Init.left a b)) (hr : RecursiveNext M xs owner r (Init.right a b l))
+    (hc : Called entry s p a.t h) (hp : ChildStack p) (ht : a.t < 512)
+    (hpre : ChildPre M l r a b w h s d) (hm : World.Tables s owner marks) :
+    Reserves keygenImage s
+      (request (nextM (ctx xs) l (a.k-1) (2*a.i)) (nextM (ctx xs) r (a.k-1) (2*a.i+1)) h) d
+      (fun u z rem => ∃ w' now, ChildPost M l r a b w w' h s u z rem ∧ World.Tables u owner now ∧
+        TableDelta owner (Queue.selected a.t h) marks now ∧ ∃ id, Delivery entry u p a.t id h z) := by
+  by_cases he : h.xs.length = h.ys.length
+  · have ha : (Init.left a b).t = Queue.selected a.t h := by simp [Init.left,Queue.selected,he]
+    have hpre' : M.pre l (Init.left a b) w h.l s d := by simpa [ChildPre,he] using hpre
+    rw [request,if_pos he]
+    have hrun := hl hpre' hc ha hp ht hm
+    refine hrun.spend le_rfl ?_
+    rintro u z d ⟨w',now,hpost,hm,hdelta,id,hdel⟩
+    exact ⟨d,⟨w',now,by simpa [ChildPost,he] using hpost,hm,hdelta,id,hdel⟩,le_rfl⟩
+  · have ha : (Init.right a b l).t = Queue.selected a.t h := by simp [Init.right,Queue.selected,he]
+    have hpre' : M.pre r (Init.right a b l) w h.r s d := by simpa [ChildPre,he] using hpre
+    rw [request,if_neg he]
+    have hrun := hr hpre' hc ha hp ht hm
+    refine hrun.spend le_rfl ?_
+    rintro u z d ⟨w',now,hpost,hm,hdelta,id,hdel⟩
+    exact ⟨d,⟨w',now,by simpa [ChildPost,he] using hpost,hm,hdelta,id,hdel⟩,le_rfl⟩
+
+/-- Child reserve and queue credit compose directly. The machine returns
+the selected child's actual residual, which is added back to the credit
+protected for scan, append, or failure return. -/
+theorem recursive_request_with_credit {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+    {entry s : MachineState} {p : Word} {a : Init.Args} {l r : Tr} {h : Half}
+    {b child credit d : ℕ} {w : M.W} {marks : TableMarks}
+    (hl : RecursiveNext M xs owner l (Init.left a b)) (hr : RecursiveNext M xs owner r (Init.right a b l))
+    (hc : Called entry s p a.t h) (hp : ChildStack p) (ht : a.t < 512)
+    (hpre : ChildPre M l r a b w h s child) (hm : World.Tables s owner marks)
+    (hbudget : child+credit ≤ d) :
+    Reserves keygenImage s
+      (request (nextM (ctx xs) l (a.k-1) (2*a.i)) (nextM (ctx xs) r (a.k-1) (2*a.i+1)) h) d
+      (fun u z rem => ∃ q w' now, rem = credit+q ∧ ChildPost M l r a b w w' h s u z q ∧
+        World.Tables u owner now ∧ TableDelta owner (Queue.selected a.t h) marks now ∧
+          ∃ id, Delivery entry u p a.t id h z) := by
+  refine (carry_child_reserve (recursive_request hl hr hc hp ht hpre hm) hbudget).spend le_rfl ?_
+  rintro u z d ⟨q,hq,w',now,hpost,hm,hdelta,id,hdel⟩
+  exact ⟨d,⟨q,w',now,hq,hpost,hm,hdelta,id,hdel⟩,le_rfl⟩
 
 end Plan
 end Queue
