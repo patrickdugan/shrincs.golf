@@ -1309,3 +1309,170 @@ theorem clear_work {s : MachineState} (hp : s.pc = 0x1ab8) (hf : UnpackFrame s)
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+def wireBase : Word := 70296
+def wireCell (i : ℕ) := cell wireBase i
+def WireCopy (s : MachineState) (n : ℕ) := ∀ i, i < 344 → s.getMem (wireCell i) = limbAt n i
+
+theorem wire_room : room wireBase 344 := by unfold room;decide
+
+theorem wire_cell {i : ℕ} (hi : i ≤ 344) : (wireCell i).toNat = 70296 + 8*i :=
+  cell_nat wire_room hi
+
+theorem wire_valid {i : ℕ} (hi : i < 344) : accessValid (wireCell i) 8 = true :=
+  cell_valid wire_room hi
+
+theorem WireCopy.preserve {s u : MachineState} {n : ℕ} (h : WireCopy s n) (hm : keepWork s u) :
+    WireCopy u n := by
+  intro i hi
+  rw [hm _ (Or.inl (by rw [wire_cell hi.le];omega)),h i hi]
+
+def tailPC (i : ℕ) : Word := if i = 31 then 0x1b00 else 0x1adc
+
+structure TailAt (s : MachineState) (i : ℕ) : Prop where
+  pc : s.pc = tailPC i
+  limit : s.getReg .x12 = limbCell 31
+  dst : s.getReg .x19 = limbCell i
+  src : s.getReg .x10 = wireCell (312+i+1)
+
+def tailRegs : List Reg := [.x10,.x11,.x13,.x19]
+
+theorem begin_tail {s : MachineState} (hp : s.pc = 0x1ad0) (hf : UnpackFrame s)
+    (hw : WireRegs s) (hd : s.getReg .x19 = 16319976) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ TailAt u 0 ∧ UnpackFrame u ∧
+      u.getReg .x9 = 65552#64 ∧ u.mem = s.mem := by
+  have hv := symRun_reloc tailStartRun rfl tailStart_at s hp (by trivial)
+  refine ⟨_,hv,⟨rfl,?_,hd,?_⟩,⟨hf.sp,hf.fp,hf.link,hf.saved,hf.outer⟩,hw.1,rfl⟩
+  · change s.getReg .x8 + 18446744073709551504#64 = _
+    rw [hf.fp];rfl
+  · simp only [SymState.toState_getReg,tailStartRun.res,RegFile.get,E.eval,BinOp.eval,hw.2]
+    rfl
+
+theorem tail_join (n i : ℕ) :
+    (limbAt n (312+i+1) <<< 30) ||| (limbAt n (312+i) >>> 34) = limbAt (n/2^20002) i := by
+  have he : limbAt n (312+i+1) = hi64 (chunk n (312+i)) := by
+    rw [limbAt,chunk_next];rfl
+  rw [he,limbAt,show 30 = 64-34 by rfl,join_slice _ _ (by decide),chunk,slice_add,
+    limbAt,chunk,Nat.div_div_eq_div_mul,← pow_add]
+  change slice n _ = slice n _
+  congr 1;omega
+
+theorem tail_step {s : MachineState} {i n : ℕ} (hi : i < 31) (h : TailAt s i)
+    (hx : WireCopy s n) :
+    ∃ u, Steps verifyImage s 9 9 u ∧ TailAt u (i+1) ∧ RegsPreserved tailRegs s u ∧
+      ∀ a, u.getMem a = if a = limbCell i then limbAt (n/2^20002) i else s.getMem a := by
+  have hd := limb_valid (i:=i) (by omega)
+  have hl := wire_valid (i:=312+i) (by omega)
+  have hr := wire_valid (i:=312+i+1) (by omega)
+  have hp : wireCell (312+i+1) + 18446744073709551608#64 = wireCell (312+i) := cell_prev _ _
+  have ho : tailFillRun.res.obligs s := by
+    simp only [Result.obligs,tailFillRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.src,h.dst,
+      hp,show 0#64 = (0 : Word) by rfl,add_zero,hd,hl,hr,and_self]
+  have hv := symRun_reloc tailFillRun rfl tailFill_at s (h.pc.trans (if_neg hi.ne)) ho
+  refine ⟨_,hv,⟨?_,h.limit,?_,?_⟩,SymState.regsPreserved rfl _ _,?_⟩
+  · have he : limbCell (i+1) = limbCell 31 ↔ i+1=31 := by
+      rw [BitVec.toNat_eq,limb_nat (by omega),limb_nat (by decide)];omega
+    simp only [SymState.toState_pc,tailFillRun.res,E.eval,BinOp.eval,CmpOp.eval,h.limit,h.dst,
+      limb_next,bne_iff_ne,ne_eq,he,tailPC]
+    by_cases eh : i+1=31
+    · rw [if_neg (not_not.mpr eh),if_pos eh];rfl
+    · rw [if_pos eh,if_neg eh];rfl
+  · change s.getReg .x19 + 8#64 = _
+    rw [h.dst,limb_next]
+  · change s.getReg .x10 + 8#64 = _
+    rw [h.src,wireCell,wireCell,cell_next]
+    rfl
+  · intro a
+    simp only [SymState.toState_getMem,tailFillRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      h.src,h.dst,hp,show 0#64 = (0 : Word) by rfl,add_zero,hx (312+i) (by omega),
+      hx (312+i+1) (by omega),show (30#64).toNat % 64 = 30 by rfl,
+      show (34#64).toNat % 64 = 34 by rfl,tail_join]
+
+
+theorem tail_loop {s : MachineState} {n : ℕ} (h : TailAt s 0) (hx : WireCopy s n)
+    (i : ℕ) (hi : i ≤ 31) :
+    ∃ u, Steps verifyImage s (9*i) (9*i) u ∧ TailAt u i ∧ RegsPreserved tailRegs s u ∧
+      vectorAt u (n/2^20002) i ∧ beyond s u i := by
+  induction i with
+  | zero =>
+    exact ⟨s,.refl _,h,fun _ _ => rfl,fun _ hj => False.elim (by omega),fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,hv,cv,gv,xv,mv⟩ := ih (by omega)
+    have hvx : WireCopy v n := by
+      intro j hj
+      rw [mv _ (Or.inl (by rw [wire_cell hj.le];omega)),hx _ hj]
+    obtain ⟨u,hu,cu,gu,mu⟩ := tail_step hi cv hvx
+    refine ⟨_,(hv.trans hu).of_eq (by omega) (by omega),cu,
+      gv.trans gu (fun _ g => g) (fun _ g => g),?_,?_⟩
+    · intro j hj
+      rw [mu]
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+      · rw [if_neg (limb_ne (by omega) (by omega) (by omega)),xv _ lt]
+      · rw [if_pos rfl]
+    · intro a ha
+      unfold outBuffer at ha
+      rw [mu,if_neg,mv _ (by unfold outBuffer;omega)]
+      intro he
+      rw [he,limb_nat (by omega)] at ha
+      omega
+
+structure BeforeTail (s : MachineState) (sig : Sig) : Prop where
+  pc : s.pc = 0x1ab8
+  frame : UnpackFrame s
+  ptrs : WireRegs s
+  copy : WireCopy s sig.toNat
+  tables : UnpackTables s
+  low : ∀ i, i < 134 → lowPair s sig.toNat i
+
+set_option exponentiation.threshold 24000 in
+theorem load_tail {s : MachineState} {sig : Sig} (h : BeforeTail s sig) :
+    ∃ u, Steps verifyImage s 1115 1115 u ∧ BeforeWide u sig ∧ keepWork s u := by
+  obtain ⟨v,hv,pv,fv,wv,dv,zv,mv⟩ := clear_work h.pc h.frame h.ptrs
+  obtain ⟨t,ht,ct,ft,gt,mt⟩ := begin_tail pv fv wv dv
+  have mm : keepWork s t := fun a ha => (congrFun mt a).trans (mv a ha)
+  obtain ⟨u,hu,cu,gu,xu,mu⟩ := tail_loop ct (h.copy.preserve mm) 31 le_rfl
+  have hm : keepWork s u := by
+    intro a ha
+    rw [mu _ (by unfold offWork at ha;unfold outBuffer;omega),mm _ ha]
+  refine ⟨_,(hv.trans ht).trans hu,⟨cu.pc,hm.frame h.frame ((gu _ (by decide)).trans ft.sp)
+    ((gu _ (by decide)).trans ft.fp),(gu _ (by decide)).trans gt,cu.limit,?_,?_,?_⟩,hm⟩
+  · intro i hi
+    by_cases he : i < 31
+    · exact xu _ he
+    have hn : sig.toNat / 2^20002 < 2^(64*31) := by
+      rw [Nat.div_lt_iff_lt_mul (by decide +kernel)]
+      exact lt_of_lt_of_le sig.isLt (by decide +kernel)
+    rw [mu _ (Or.inr (by rw [limb_nat (by omega)];omega)),
+      show t.getMem (limbCell i) = v.getMem _ from congrFun mt _,zv _ (by omega),
+      zero_limb hn (by omega)]
+  · intro a ha
+    rw [hm _ (Or.inr (by omega)),h.tables _ ha]
+  · intro i hi
+    rw [lowPair,hm _ (Or.inl (by rw [headAddr_nat (by omega)];unfold headSlot;split <;> omega)),
+      hm _ (Or.inl (by rw [headAddr_inc (by omega) _ (by decide),
+        show (8#64).toNat = 8 by rfl];unfold headSlot;split <;> omega))]
+    exact h.low _ hi
+
+theorem unpack_tail {s : MachineState} {sig : Sig} (h : BeforeTail s sig) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 26174 ∧ c ≤ 40238 ∧ u.pc = 0x10dc ∧
+      Frame .verify u ∧ u.getReg .x8 = 16320800 ∧ (u.getReg .x10 ≠ 0 ↔ sig.toNat < layout.size) ∧
+      WideData u sig.toNat 8 ∧ HeadData u sig.toNat 166 ∧
+      ∀ a, initialFields a → offWork a → u.getMem a = s.getMem a := by
+  obtain ⟨v,hv,cv,mv⟩ := load_tail h
+  obtain ⟨u,k,c,hu,hk,hc,pu,fu,gu,zu,dw,dh,mu⟩ := wide_then_heads cv
+  exact ⟨_,_,_,hv.trans hu,by omega,by omega,pu,fu,gu,zu,dw,dh,
+    fun a e f => (mu a e).trans (mv a f)⟩
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
