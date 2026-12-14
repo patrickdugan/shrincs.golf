@@ -2560,6 +2560,7 @@ theorem Args.offer {α : Type} {f : Answer → OracleComp HashSpec α}
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Offer
 
 
+
 namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
 open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
@@ -3294,6 +3295,415 @@ set_option maxHeartbeats 1300000
 set_option Elab.async false
 set_option backward.isDefEq.respectTransparency false
 
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf REJ_CAP)
+open ShrincsGolfCandidate.S2795.Scheme (compBlocks compBlocks_bind evalWithAnswerFn_hQuery)
+open ShrincsGolfCandidate.S2795.Transfer (calls calls_bind)
+open ShrincsGolfCandidate.S2769 (fullU)
+open OracleComp.EvalDist
+
+/-- Native code computes the remainder even if an independently supplied
+answer differs from the one that won the search. The two programs agree
+at every fixed answer function, including the charge for the second read. -/
+def traceTree (seed : Seed) (p : Pos) (l : Nat) (s : Contest.Saved) (ds : List Nat) (above : Node) :
+    OracleComp HashSpec (Option (OpenLayer × List Nat)) := do
+  let leaves ← remainingM seed p l ds s
+  let ctx := context p l (leaves.map Leaf.node)
+  let t := above.toNat % CT (l+1)
+  let pair ← fullU (up ctx p l) (judge (l+1) t) (treeShape l) (ht l)
+  match pair with
+  | none => pure none
+  | some q =>
+    let ans ← ask (HT.wordBlock p (l+1) 0 (nodes q))
+    let i := HT.leaf p l
+    let path := topPath p l q
+    let o := OpenLayer.mk (leaves.getD (i ^^^ 1) default).node path.1 path.2
+      ((leaves.getD i default).chains.map Chain.cut)
+    pure (some (o,HT.unrank (w (l+1)) (L (l+1)) (V (l+1)) (ans.toNat % 2^144 % NX (l+1))))
+
+def traceAttempt (seed : Seed) (t : Top) (n : Nonce) (d : Digest) :
+    OracleComp HashSpec (Nat ⊕ Sig) := do
+  let p := d.1
+  let s0 ← saveM seed p 0
+  let f ← ftsSignM ask d.route seed
+  match ← counterM p s0.leaf.node f.roots with
+  | none => pure (.inl 0)
+  | some (ctr,ds) =>
+    let s1 ← saveM seed p 1
+    match ← traceTree seed p 0 s0 ds s1.leaf.node with
+    | none => pure (.inl 1)
+    | some (a,u) =>
+      let s2 ← saveM seed p 2
+      match ← traceTree seed p 1 s1 u s2.leaf.node with
+      | none => pure (.inl 2)
+      | some (b,v) =>
+        let s3 ← siblingM seed t p 3
+        match ← traceTree seed p 2 s2 v s3 with
+        | none => pure (.inl 3)
+        | some (c,z) =>
+          let o ← openTopM t p z
+          let hd : Header := (n.1,n.2,low (2^24) ctr)
+          pure (.inr (encode (hd,packFts f,packHT p a b c o)))
+
+
+def Same {α : Type} (h : Hash) (x y : OracleComp HashSpec α) : Prop :=
+  evalWithAnswerFn h x = evalWithAnswerFn h y ∧ compBlocks h x = compBlocks h y ∧ calls h x = calls h y
+
+theorem Same.refl {α : Type} (h : Hash) (x : OracleComp HashSpec α) : Same h x x := ⟨rfl,rfl,rfl⟩
+
+theorem Same.bind {α β : Type} {h : Hash} {x y : OracleComp HashSpec α}
+    {p q : α → OracleComp HashSpec β} (hp : Same h x y)
+    (hn : Same h (p (evalWithAnswerFn h x)) (q (evalWithAnswerFn h x))) :
+    Same h (x >>= p) (y >>= q) := by
+  simp only [Same,evalWithAnswerFn_bind,compBlocks_bind,calls_bind,← hp.1,← hp.2.1,← hp.2.2,
+    hn.1,hn.2.1,hn.2.2,and_self]
+
+theorem same_tree (h : Hash) (seed : Seed) (p : Pos) (l : ℕ) (o : Contest.Saved)
+    (ds : List ℕ) (above : Node) :
+    Same h (traceTree seed p l o ds above) (cachedTreeM seed p l o ds above) := by
+  unfold traceTree cachedTreeM
+  refine Same.bind (.refl h _) ?_
+  dsimp only
+  refine Same.bind (.refl h _) ?_
+  generalize eq : evalWithAnswerFn h (fullU ..) = pair
+  cases pair with
+  | none => exact .refl _ _
+  | some q =>
+    obtain ⟨_,ds',hh,_⟩ := SearchProof.up_good h _ _ _ _ _ eq
+    refine Same.bind (.refl h _) ?_
+    rw [show evalWithAnswerFn h (ask (HT.wordBlock p (l+1) 0 (nodes q))) =
+      h (asQuery (HT.wordBlock p (l+1) 0 (nodes q))) from evalWithAnswerFn_hQuery _ _]
+    unfold Contest.hit at hh ⊢
+    dsimp only at hh ⊢
+    split at hh
+    · rename_i cond
+      rw [if_pos cond]
+      exact .refl _ _
+    · cases hh
+
+
+theorem same_attempt (h : Hash) (seed : Seed) (t : Top) (n : Nonce) (d : Digest) :
+    Same h (traceAttempt seed t n d) (attemptM seed t n d) := by
+  unfold traceAttempt attemptM
+  dsimp only
+  refine Same.bind (.refl h _) ?_
+  refine Same.bind (.refl h _) ?_
+  refine Same.bind (.refl h _) ?_
+  cases evalWithAnswerFn h (counterM ..) with
+  | none => exact .refl _ _
+  | some y =>
+    obtain ⟨ctr,ds⟩ := y
+    refine Same.bind (.refl h _) ?_
+    refine Same.bind (same_tree h _ _ _ _ _ _) ?_
+    cases evalWithAnswerFn h (traceTree ..) with
+    | none => exact .refl _ _
+    | some z =>
+      obtain ⟨a,u⟩ := z
+      refine Same.bind (.refl h _) ?_
+      refine Same.bind (same_tree h _ _ _ _ _ _) ?_
+      cases evalWithAnswerFn h (traceTree ..) with
+      | none => exact .refl _ _
+      | some w =>
+        obtain ⟨b,v⟩ := w
+        refine Same.bind (.refl h _) ?_
+        refine Same.bind (same_tree h _ _ _ _ _ _) (.refl _ _)
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf REJ_CAP)
+open ShrincsGolfCandidate.S2795.Scheme (compBlocks compBlocks_bind evalWithAnswerFn_hQuery)
+open ShrincsGolfCandidate.S2795.Transfer (calls calls_bind)
+open ShrincsGolfCandidate.S2769 (fullU)
+open OracleComp.EvalDist
+
+def traceLoop (seed : Seed) (m : Answer) (t : Top) (r : Salt) :
+    ℕ → ℕ → Tops → Pairs → OracleComp HashSpec (Option Sig)
+  | 0, _, _, _ => pure none
+  | f+1, left, a, b => do
+    let n := trialNonce r (current (f+1))
+    match chooseDigest t a b (← ask (msgBlock n m)) with
+    | none => traceLoop seed m t r f left a b
+    | some d =>
+      match ← traceAttempt seed t n d with
+      | .inr sig => pure (some sig)
+      | .inl l =>
+        if left = 0 then pure none
+        else traceLoop seed m t r f (left-1) (new3 l d a) (new2 l d b)
+
+def TraceSpec (R : Region) (seed : Seed) (t : Top) (m : Answer) (A : ℕ) : Prop :=
+  ∀ (r : Salt) (i : Trial) (left : ℕ) (a : Tops) (b : Pairs) (d : Digest) (s : MachineState),
+    left ≤ REJ_CAP → AttemptEntry R t m r i left a b d s →
+    SimRun signImage s (traceAttempt seed t (trialNonce r i) d) A
+      (fun u y fee => AttemptResult R t m r i left a b d u y ∧ fee.cycles ≤ A)
+def traceFollow (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
+    (a : Tops) (b : Pairs) (d : Digest) : ℕ ⊕ Sig → OracleComp HashSpec (Option Sig)
+  | .inr y => pure (some y)
+  | .inl l =>
+    if left = 0 then pure none else
+      traceLoop seed m t r f (left-1) (new3 l d a) (new2 l d b)
+
+def traceDispatch (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
+    (a : Tops) (b : Pairs) (x : Answer) : OracleComp HashSpec (Option Sig) :=
+  match chooseDigest t a b x with
+  | none => traceLoop seed m t r f left a b
+  | some d => traceAttempt seed t (trialNonce r (current (f+1))) d >>= traceFollow seed t m r f left a b d
+
+theorem traceDispatch_eq (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
+    (a : Tops) (b : Pairs) :
+    traceLoop seed m t r (f+1) left a b =
+      ask (msgBlock (trialNonce r (current (f+1))) m) >>= traceDispatch seed t m r f left a b := by
+  rw [traceLoop]
+  apply congrArg (Bind.bind (ask (msgBlock (trialNonce r (current (f+1))) m)))
+  funext x
+  unfold traceDispatch
+  cases chooseDigest t a b x with
+  | none => rfl
+  | some d =>
+    apply congrArg (Bind.bind (traceAttempt seed t (trialNonce r (current (f+1))) d))
+    funext y
+    cases y <;> rfl
+
+theorem same_loop (h : Hash) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
+    (a : Tops) (b : Pairs) :
+    Same h (traceLoop seed m t r f left a b) (signLoopM seed m t r f left a b) := by
+  induction f generalizing left a b with
+  | zero => rw [traceLoop,signLoopM];exact .refl _ _
+  | succ f ih =>
+    rw [traceDispatch_eq,dispatch_eq]
+    refine Same.bind (.refl _ _) ?_
+    unfold traceDispatch dispatch
+    cases chooseDigest .. with
+    | none => exact ih _ _ _
+    | some d =>
+      refine Same.bind (same_attempt h _ _ _ _) ?_
+      cases evalWithAnswerFn h (traceAttempt ..) with
+      | inr sig => exact .refl _ _
+      | inl l =>
+        rw [traceFollow,follow]
+        split
+        · exact .refl _ _
+        · exact ih _ _ _
+
+def traceTop (sk : SecretKey) (m : Message) : Option Top → OracleComp HashSpec (Option Sig)
+  | none => pure none
+  | some t => do
+    let x ← ask (saltBlock (skPrfOf sk) m)
+    traceLoop (skSeedOf sk) m t (low (2^SALT_BITS) x.toNat) (2^CAP_POW) REJ_CAP [] []
+
+theorem same_sign (h : Hash) (sk : SecretKey) (m : Message) :
+    Same h (makeTopM (skSeedOf sk) >>= traceTop sk m) (signIdeal sk m) := by
+  rw [sign_program]
+  refine Same.bind (.refl _ _) ?_
+  cases evalWithAnswerFn h (makeTopM ..) with
+  | none => exact .refl _ _
+  | some t =>
+    rw [traceTop,afterTop]
+    exact Same.bind (.refl _ _) (same_loop h _ _ _ _ _ _ _ _)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf REJ_CAP)
+open ShrincsGolfCandidate.S2795.Scheme (compBlocks compBlocks_bind evalWithAnswerFn_hQuery)
+open ShrincsGolfCandidate.S2795.Transfer (calls calls_bind)
+open ShrincsGolfCandidate.S2769 (fullU)
+open OracleComp.EvalDist
+def TraceFuel (R : Region) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (A f : ℕ) : Prop :=
+  ∀ (left : ℕ) (a : Tops) (b : Pairs) (s : MachineState), left ≤ REJ_CAP →
+    Ready R t m r (2^26-f) left a b s →
+    s.pc = (if f = 0 then 0x1758 else 0x12dc) →
+    SimRun signImage s (traceLoop seed m t r f left a b) (limit A f left)
+      (fun u out cost => Done u out ∧ cost.cycles ≤ limit A f left)
+
+section
+variable {R : Region} {seed : Seed} {t : Top} {m : Answer} {r : Salt}
+  {A f left : ℕ} {a : Tops} {b : Pairs} {s v : MachineState} {d : Digest}
+
+theorem trace_after (ih : TraceFuel R seed t m r A f) (hf : f+1 ≤ 2^26)
+    (hi : (current (f+1)).val = 2^26-(f+1)) (hl : left ≤ REJ_CAP)
+    (y : ℕ ⊕ Sig) (h : AttemptResult R t m r (current (f+1)) left a b d s y) :
+    SimRun signImage s (traceFollow seed t m r f left a b d y) (tailLimit A f left)
+      (fun u out cost => Done u out ∧ cost.cycles ≤ tailLimit A f left) := by
+  cases y with
+  | inr sig =>
+    obtain ⟨u,su,hu⟩ := accept_steps s h.1 h.2.1 h.2.2.1 sig h.2.2.2
+    rw [traceFollow]
+    refine (SimRun.of_steps_val _ su).conseq (by unfold tailLimit;omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨hu,by change 4 ≤ _;unfold tailLimit;omega⟩
+  | inl l =>
+    rw [traceFollow]
+    cases left with
+    | zero =>
+      obtain ⟨u,su,hu⟩ := exhausted h
+      rw [if_pos rfl]
+      refine (SimRun.of_steps_val _ su).conseq (by unfold tailLimit;omega) ?_
+      rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+      exact ⟨hu,by change 7 ≤ _;unfold tailLimit;omega⟩
+    | succ left =>
+      rw [if_neg (Nat.succ_ne_zero _),Nat.add_sub_cancel]
+      obtain ⟨u,k,su,hk,pu,hu⟩ := restart h (by omega)
+      have hj : (current (f+1)).val + 1 = 2^26-f := by omega
+      rw [hj] at hu
+      have pc : u.pc = (if f = 0 then 0x1758 else 0x12dc) := by
+        rw [pu]; split_ifs <;> first | rfl | omega
+      have aux := ih left _ _ u (by omega) hu pc
+      refine (SimRun.steps_then su aux).conseq (by unfold limit tailLimit;omega) ?_
+      rintro _ _ _ ⟨fee,⟨hd,hc⟩,_,rfl⟩ _
+      exact ⟨hd,by simp only [ExecCost.add];unfold tailLimit;unfold limit at hc;omega⟩
+
+theorem trace_tail (spec : TraceSpec R seed t m A) (ih : TraceFuel R seed t m r A f)
+    (hf : f+1 ≤ 2^26) (hi : (current (f+1)).val = 2^26-(f+1)) (hl : left ≤ REJ_CAP)
+    (h : Ready R t m r (2^26-(f+1)) left a b s)
+    (x : Answer) (fee : ExecCost) (he : Decision s v t a b x fee) :
+    SimRun signImage v (traceDispatch seed t m r f left a b x) (3 + limit A f left)
+      (fun u out cost => Done u out ∧ cost.cycles ≤ 3 + limit A f left) := by
+  unfold traceDispatch
+  cases hd : chooseDigest t a b x with
+  | none =>
+    have hn : ¬ eligible t a b x := by rw [choose_spec,hd];simp
+    have pv : v.pc = 0x12d0 := he.destination.elim (fun e => (hn e.2).elim) And.left
+    have hv := h.keep he.regs he.mem (j := 2^26-(f+1)) (by rw [he.counter,h.loop.trial])
+    obtain ⟨u,su,pu,hu⟩ := advance hv pv (by omega)
+    rw [show 2^26-(f+1)+1 = 2^26-f by omega] at hu
+    have pc : u.pc = (if f = 0 then 0x1758 else 0x12dc) := by
+      rw [pu];split_ifs <;> first | rfl | omega
+    refine (SimRun.steps_then su (ih left a b u hl hu pc)).conseq le_rfl ?_
+    rintro _ _ _ ⟨fee,⟨ho,hc⟩,_,rfl⟩ _
+    exact ⟨ho,Nat.add_le_add_left hc 3⟩
+  | some d =>
+    obtain ⟨u,k,c,su,hk,hc,hu⟩ := route_hit h he hd hi
+    have call := spec r (current (f+1)) left a b d u hl hu
+    have full := call.bind (ideal₂ := traceFollow seed t m r f left a b d)
+      (m₂ := tailLimit A f left)
+      (P₂ := fun _ _ _ w out cost => Done w out ∧ cost.cycles ≤ tailLimit A f left)
+      (fun w y _ h _ => trace_after ih hf hi hl y h.1)
+    have hbound : 2981 + (A + tailLimit A f left) = limit A f left := by
+      unfold tailLimit limit
+      rw [Nat.mul_succ (A + 3014) left]
+      omega
+    refine (SimRun.steps_then su full).conseq (by omega) ?_
+    rintro _ _ _ ⟨_,⟨_,_,_,_,⟨_,ha⟩,_,⟨ho,hz⟩,_,rfl⟩,_,rfl⟩ _
+    exact ⟨ho,by simp only [ExecCost.add];omega⟩
+
+/-- All oracle answers, including arbitrary sequences of ineligible digests
+and failed layers. Each consumed trial pays at most 258 cycles. A routed
+attempt pays at most 2,981 cycles of setup and 33 of retry control flow. -/
+theorem trace_loop (spec : TraceSpec R seed t m A) (r : Salt) (f : ℕ)
+    (hf : f ≤ 2^26) : TraceFuel R seed t m r A f := by
+  induction f with
+  | zero =>
+    intro left a b s _ h hp
+    obtain ⟨u,su,hu⟩ := fail_steps s hp h.frame
+    rw [traceLoop]
+    refine (SimRun.of_steps_val _ su).conseq (by unfold limit;omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨hu,by change 1 ≤ _;unfold limit;omega⟩
+  | succ f ih =>
+    intro left a b s hl h hp
+    have hi : (current (f+1)).val = 2^26-(f+1) := by
+      change (2^26-(f+1)) % 2^26 = _
+      exact Nat.mod_eq_of_lt (by omega)
+    have scanOne := trial s r m (current (f+1)) t a b h.tables (hi.symm ▸ h.loop) hp
+    rw [traceDispatch_eq]
+    refine (scanOne.bind (m₂ := 3 + limit A f left)
+      (P₂ := fun _ _ _ u out cost => Done u out ∧ cost.cycles ≤ 3 + limit A f left)
+      (fun _ x fee he _ => trace_tail spec (ih (by omega)) hf hi hl h x fee he)).conseq
+      (by unfold limit;omega) ?_
+    rintro _ _ _ ⟨_,_,_,_,he,_,⟨ho,hc⟩,_,rfl⟩ _
+    have := he.cycles
+    exact ⟨ho,by simp only [ExecCost.add];unfold limit at *;omega⟩
+
+end
+theorem run_trace_top {Q : Top → MachineState → Prop} {R : Top → Region}
+    {sk : SecretKey} {m : Message} {P A : ℕ} (init : InitSpec Q R sk m P)
+    (att : ∀ t, TraceSpec (R t) (skSeedOf sk) t m A)
+    (s : MachineState) (a : Option Top) (h : TopResult Q s a) :
+    SimRun signImage s (traceTop sk m a) (P + 190 + scanLimit A)
+      (fun u out c => Done u out ∧ c.cycles ≤ P + 190 + scanLimit A) := by
+  cases a with
+  | none =>
+    obtain ⟨v,sv,pv,hv,fv⟩ := early_fail .sign (by decide) s h.1 h.2.2 h.2.1
+    have he : Done v none := by
+      refine ⟨pv,fv,?_⟩
+      rw [sign_return,hv]; rfl
+    rw [traceTop]
+    refine (SimRun.of_steps_val _ (show Steps signImage s 2 2 v from sv)).conseq (by omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨he,by change 2 ≤ _;omega⟩
+  | some t =>
+    obtain ⟨v,k,c,sv,hk,hc,hv⟩ := init t s h
+    have hs := SaltSetup.run hv
+    have full := hs.bind
+      (ideal₂ := fun x => traceLoop (skSeedOf sk) m t (low (2^SALT_BITS) x.toNat)
+        (2^CAP_POW) REJ_CAP [] [])
+      (m₂ := scanLimit A)
+      (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ scanLimit A)
+      (fun u x _ hh _ => trace_loop (att t) (low (2^SALT_BITS) x.toNat) (2^26)
+        le_rfl REJ_CAP [] [] u le_rfl hh.2.1 hh.1)
+    rw [traceTop]
+    refine (SimRun.steps_then sv full).conseq (by omega) ?_
+    rintro _ _ _ ⟨_,⟨_,_,_,_,⟨_,_,hsalt,_⟩,_,⟨ho,hz⟩,_,rfl⟩,_,rfl⟩ _
+    exact ⟨ho,by simp only [ExecCost.add];omega⟩
+
+/-- The cycle envelope includes one top-tree construction, one initialization,
+the salt query, 2^26 trial opportunities and at most 26 signing attempts.
+The final 42 cycles cover the outer setup, restore and entry/exit stubs. -/
+theorem trace_body {Q : Top → MachineState → Prop} {R : Top → Region}
+    {sk : SecretKey} {m : Message} {T P A : ℕ}
+    (top : TopSpec Q sk m T) (init : InitSpec Q R sk m P)
+    (att : ∀ t, TraceSpec (R t) (skSeedOf sk) t m A)
+    (bound : T + P + 190 + scanLimit A + 42 < CYCLE_LIMIT) :
+    Body .sign (sk,m) := by
+  have full := SimRun.bind (ideal₂ := traceTop sk m) (m₂ := P + 190 + scanLimit A)
+    (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ P + 190 + scanLimit A)
+    top (fun s a _ h _ => run_trace_top init att s a h.1)
+  refine ⟨makeTopM (skSeedOf sk) >>= traceTop sk m,?_,?_⟩
+  case refine_2 =>
+    intro h
+    obtain ⟨ho,hb,hc⟩ := same_sign h sk m
+    exact ⟨ho,hb,hc.ge⟩
+  apply inner_to_body .sign (sk,m) _ (T + (P + 190 + scanLimit A))
+  · change 18 + (_ + 16) ≤ CYCLE_LIMIT - 9
+    omega
+  refine full.conseq le_rfl ?_
+  rintro u y _ ⟨_,_,_,_,⟨_,hc⟩,_,⟨⟨pu,fu,hu⟩,hz⟩,_,rfl⟩ _
+  refine ⟨pu,fu,hu,?_⟩
+  simp only [ExecCost.add,setupCost,restoreCost,exitSteps,reduceCtorEq,↓reduceIte]
+  omega
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
 
 variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
 variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
@@ -3303,15 +3713,15 @@ open RingBuild (attemptRingState digitAt)
 def lowerM (seed : Seed) (t : Top) (p : Pos) (n : Nonce) (s0 : Contest.Saved) (f : Signed)
     (ctr : ℕ) (ds : List ℕ) : OracleComp HashSpec (ℕ ⊕ Sig) := do
     let s1 ← saveM seed p 1
-    match ← cachedTreeM seed p 0 s0 ds s1.leaf.node with
+    match ← traceTree seed p 0 s0 ds s1.leaf.node with
     | none => pure (.inl 1)
     | some (a,u) =>
       let s2 ← saveM seed p 2
-      match ← cachedTreeM seed p 1 s1 u s2.leaf.node with
+      match ← traceTree seed p 1 s1 u s2.leaf.node with
       | none => pure (.inl 2)
       | some (b,v) =>
         let s3 ← siblingM seed t p 3
-        match ← cachedTreeM seed p 2 s2 v s3 with
+        match ← traceTree seed p 2 s2 v s3 with
         | none => pure (.inl 3)
         | some (c,z) =>
           let o ← openTopM t p z
@@ -3327,7 +3737,7 @@ def LowerSpec (seed : Seed) (t : Top) (m : Answer) (A : ℕ) :=
       (AttemptResult (Init.region seed t) t m r i left a b d)
 
 theorem attempt_of_lower {A : ℕ} (hl : 18 ≤ A) (lower : LowerSpec seed t m A) :
-    AttemptSpec (Init.region seed t) seed t m (287867299+A) := by
+    TraceSpec (Init.region seed t) seed t m (287867299+A) := by
   intro r i left a b d s cap entry
   let P := AttemptResult (Init.region seed t) t m r i left a b d
   let k (o : Contest.Saved) (f : Signed) : Option (ℕ × List ℕ) → OracleComp HashSpec (ℕ ⊕ Sig) :=
@@ -3353,5 +3763,15 @@ theorem attempt_of_lower {A : ℕ} (hl : 18 ≤ A) (lower : LowerSpec seed t m A
   | some y =>
     obtain ⟨j,ds⟩ := y
     exact lower cap entry (first_hit hr hw)
+
+
+theorem body_of_lower {sk : SecretKey} {msg : Message} {A : ℕ} (lo : 18 ≤ A)
+    (hi : A ≤ 1667034289)
+    (lower : ∀ t, LowerSpec (ShrincsGolfCandidate.S2795.skSeedOf sk) t msg A) :
+    Body .sign (sk,msg) := by
+  refine trace_body (AVL.TreeInit.Batch.native_batch_top sk msg)
+    (Init.initialization sk msg) (fun t => attempt_of_lower lo (lower t)) ?_
+  apply (CycleBudget.fits_iff _ _).mpr
+  omega
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
