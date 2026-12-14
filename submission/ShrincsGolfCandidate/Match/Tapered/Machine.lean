@@ -2326,3 +2326,445 @@ theorem after_hash (s : MachineState) (x : Answer) (t : Top)
 
 end Scan
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Scan
+open Limbs Contest
+
+def queryCode : List (BitVec 32) := [
+    0x009a8533#32, 0x015535b3#32, 0x00bb05b3#32, 0x01f59593#32, 0x01f5d593#32,
+    0x4aac3023#32, 0x4abc3423#32, 0x0079b423#32, 0x00a9b823#32, 0x00b9bc23#32,
+    0x03003503#32, 0x03803583#32, 0x04003603#32, 0x04803683#32, 0x02a9b023#32,
+    0x02b9b423#32, 0x02c9b823#32, 0x02d9bc23#32, 0x0599b023#32, 0x80040513#32,
+    0x9f050513#32, 0x04000593#32, 0x80040613#32, 0xa3060613#32, 0x000c8293#32]
+
+shrincs_block queryRun := symRun {noAlias := true} queryCode 0x1000#64 25
+
+theorem query_at : CodeAt signImage 0x12dc#64 queryCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def tickCode : List (BitVec 32) := [
+    0x00148493#32, 0x04000537#32, 0x48a48063#32]
+
+shrincs_block tickRun := symRun {noAlias := true} tickCode 0x1000#64 3
+
+theorem tick_at : CodeAt signImage 0x12d0#64 tickCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def lo (s : MachineState) := s.getReg .x21 + s.getReg .x9
+def hi (s : MachineState) :=
+  let c : Word := if BitVec.ult (lo s) (s.getReg .x21) then 1 else 0
+  ((s.getReg .x22 + c) <<< 31) >>> 31
+
+def message (s : MachineState) (msg : Answer) : Prop :=
+  (s.getMem 48).toNat + (s.getMem 56).toNat * 2^64 +
+    (s.getMem 64).toNat * 2^128 + (s.getMem 72).toNat * 2^192 = msg.toNat
+
+structure Loop (s : MachineState) (r : Salt) (msg : Answer) (i : ℕ) : Prop extends Constants s where
+  mark : s.getReg .x7 = 3
+  sp : s.getReg .x8 = 16773152
+  global : s.getReg .x24 = 0x1f000
+  zero : s.getReg .x25 = 0
+  salt : ((s.getReg .x21).toNat + (s.getReg .x22).toNat * 2^64) % 2^97 = r.val
+  trial : (s.getReg .x9).toNat = i
+  input : message s msg
+
+def queryState (s : MachineState) := queryRun.res.st.toState s 0x1340
+
+theorem prepare (s : MachineState) (r : Salt) (msg : Answer) (i : ℕ) (hl : Loop s r msg i)
+    (hp : s.pc = 0x12dc) :
+    Steps signImage s 25 25 (queryState s) ∧
+    RegsPreserved [.x5,.x10,.x11,.x12,.x13] s (queryState s) ∧
+    saved s (queryState s) := by
+  have ho : queryRun.res.obligs s := by
+    simp only [Result.obligs,queryRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      hl.base,hl.global]
+    decide
+  refine ⟨symRun_reloc queryRun rfl query_at s hp ho,
+    SymState.regsPreserved (st := queryRun.res.st) rfl s _,?_⟩
+  apply SymState.memEqOutside (st := queryRun.res.st)
+  intro kv hk z hz
+  have hz1 : z.toNat < 128160 ∨ 128176 ≤ z.toNat := hz (128160,128176) (by simp)
+  have hz2 : z.toNat < 16769552 ∨ 16769648 ≤ z.toNat := hz (16769552,16769648) (by simp)
+  simp only [queryRun.res,List.mem_cons,List.not_mem_nil,or_false] at hk
+  rcases hk with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;>
+    simp only [Addr.eval,E.eval,hl.base,hl.global] <;> intro he <;>
+    rw [he] at hz1 hz2 <;> first | exact absurd hz1 (by decide) | exact absurd hz2 (by decide)
+
+theorem nonce (s : MachineState) (r : Salt) (m : Answer) (i : Trial)
+    (hl : Loop s r m i.val) :
+    (lo s).toNat + (hi s).toNat * 2^64 = nonceNum (trialNonce r i) := by
+  have hs := hl.salt
+  have ht := hl.trial
+  have h := (s.getReg .x21).isLt
+  have h' := (s.getReg .x22).isLt
+  have hi' : i.val < 2^26 := i.isLt
+  dsimp only [hi,lo]
+  rw [trial_number]
+  unfold SALT_BITS
+  rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,
+    BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,BitVec.toNat_add,BitVec.toNat_add]
+  simp only [BitVec.ult_iff_toNat_lt,BitVec.toNat_add]
+  split <;> simp only [show (0 : Word).toNat = 0 from rfl,show (1 : Word).toNat = 1 from rfl] <;>
+    omega
+
+theorem query_regs (s : MachineState) (r : Salt) (m : Answer) (i : ℕ)
+    (h : Loop s r m i) :
+    (queryState s).getReg .x10 = 16769552 ∧ (queryState s).getReg .x11 = 64 ∧
+    (queryState s).getReg .x12 = 16769616 ∧ (queryState s).getReg .x5 = 0 := by
+  simp only [queryState,SymState.toState_getReg,queryRun.res,RegFile.get,E.eval,BinOp.eval,
+    h.sp,h.zero]
+  exact ⟨rfl,rfl,rfl,trivial⟩
+
+def inputAt (s : MachineState) (i : ℕ) :=
+  (queryState s).getMem ((16769552 : Word) + BitVec.ofNat 64 (8*i))
+
+theorem query_words (s : MachineState) (r : Salt) (m : Answer) (i : ℕ)
+    (h : Loop s r m i) :
+    inputAt s 0 = 3 ∧ inputAt s 1 = lo s ∧ inputAt s 2 = hi s ∧
+    inputAt s 3 = s.getMem 48 ∧ inputAt s 4 = s.getMem 56 ∧
+    inputAt s 5 = s.getMem 64 ∧ inputAt s 6 = s.getMem 72 ∧ inputAt s 7 = 0 := by
+  simp only [inputAt,queryState,SymState.toState_getMem,queryRun.res,memEval,Addr.eval,
+    E.eval,BinOp.eval,h.global,h.base,h.mark,h.zero]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+
+set_option exponentiation.threshold 1024 in
+theorem ask_exact (s : MachineState) (r : Salt) (m : Answer) (i : Trial)
+    (hl : Loop s r m i.val) :
+    hashInput (queryState s) = asQuery (msgBlock (trialNonce r i) m) := by
+  obtain ⟨ha,hb,_,_⟩ := query_regs _ _ _ _ hl
+  obtain ⟨e0,e1,e2,e3,e4,e5,e6,e7⟩ := query_words _ _ _ _ hl
+  unfold hashInput
+  rw [ha,hb]
+  apply congrArg (fun block : Block => asQuery block)
+  apply BitVec.eq_of_toNat_eq
+  have he := readBuffer_eq_packWords (queryState s) 16769552 8 (by decide) (by decide)
+  change (readBuffer _ _ (8*8)).toNat = _
+  rw [he,BitVec.toNat_cast,msgBlock_exact]
+  change (S2795.Wire.packWords 8 (inputAt s)).toNat = _
+  simp only [S2795.Wire.packWords_toNat,Finset.sum_range_succ,Finset.sum_range_zero,
+    e0,e1,e2,e3,e4,e5,e6,e7]
+  have hm := hl.input
+  unfold message at hm
+  rw [← hm,← nonce _ _ _ _ hl]
+  norm_num [show (0 : Word).toNat = 0 from rfl,show (3 : Word).toNat = 3 from rfl]
+  ring
+
+private theorem count {s t : MachineState} {k c : ℕ} (h : Steps signImage s k c t) : k ≤ c := by
+  induction h with
+  | refl => exact le_rfl
+  | @step s t u i k c _ _ _ ih =>
+    have he : 0 < instructionCycles i := by unfold instructionCycles; split <;> decide
+    omega
+
+theorem tick (s : MachineState) (i : ℕ) (hi : i < 2^26) (hs : s.pc = 0x12d0)
+    (h9 : (s.getReg .x9).toNat = i) :
+    ∃ u, Steps signImage s 3 3 u ∧
+      u.pc = (if i+1 = 2^26 then 0x1758 else 0x12dc) ∧
+      (u.getReg .x9).toNat = i+1 ∧ RegsPreserved [.x9,.x10] s u ∧ u.mem = s.mem := by
+  have he : (s.getReg .x9 + 1#64).toNat = i+1 := by
+    rw [BitVec.toNat_add,h9,show (1#64).toNat = 1 from rfl,Nat.mod_eq_of_lt (by omega)]
+  have h := symRun_reloc tickRun rfl tick_at s hs (by simp only [Result.obligs,tickRun.res,Oblig.all])
+  refine ⟨_,h,?_,he,SymState.regsPreserved rfl s _,rfl⟩
+  simp only [SymState.toState_pc,tickRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,
+    BitVec.toNat_eq,he,show (67108864#64).toNat = 2^26 from rfl]
+  split <;> rfl
+
+
+def volatileRegs : List Reg := [.x5,.x9,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x27]
+
+theorem Loop.kept {s u : MachineState} {r : Salt} {msg : Answer} {i j : ℕ}
+    (h : Loop s r msg i) (hr : RegsPreserved volatileRegs s u) (hm : saved s u)
+    (hj : (u.getReg .x9).toNat = j) : Loop u r msg j := by
+  have he (a : Word) (ha : a.toNat ≤ 72) : u.getMem a = s.getMem a := by
+    apply hm
+    simp only [List.mem_cons,List.not_mem_nil,or_false]
+    rintro w (rfl|rfl) <;> left <;> dsimp <;> omega
+  refine ⟨⟨(hr _ (by decide)).trans h.base,(hr _ (by decide)).trans h.boundD,
+    (hr _ (by decide)).trans h.boundC,(hr _ (by decide)).trans h.boundB,
+    (hr _ (by decide)).trans h.modulus,(hr _ (by decide)).trans h.mask,
+    (hr _ (by decide)).trans h.target,(hr _ (by decide)).trans h.recip,
+    (hr _ (by decide)).trans h.stackBase,(hr _ (by decide)).trans h.negTarget⟩,
+    (hr _ (by decide)).trans h.mark,(hr _ (by decide)).trans h.sp,
+    (hr _ (by decide)).trans h.global,(hr _ (by decide)).trans h.zero,?_,hj,?_⟩
+  · rw [hr .x21 (by decide),hr .x22 (by decide)]; exact h.salt
+  · rw [message,he 48 (by decide),he 56 (by decide),he 64 (by decide),he 72 (by decide)]
+    exact h.input
+
+private theorem mem_same {s u : MachineState} (hm : u.mem = s.mem) : saved s u := by
+  intro a _
+  unfold MachineState.getMem
+  rw [hm]
+
+structure Decision (s u : MachineState) (t : Top) (bad3 : List ℕ)
+    (bad2 : List (ℕ × ℕ)) (x : Answer) (cost : ExecCost) : Prop where
+  destination : selected t bad3 bad2 x u.pc
+  regs : RegsPreserved volatileRegs s u
+  counter : u.getReg .x9 = s.getReg .x9
+  mem : saved s u
+  cycles : cost.cycles ≤ 255
+  blocks : cost.blocks = 1
+  calls : cost.calls = 1
+  answerMem : u.mem = (writeHash (queryState s) x).mem
+
+/-- From the first nonce addition to the branch into the signing attempt
+or the retry increment. No assumption on the answer supplied by HASH. -/
+theorem trial (s : MachineState) (r : Salt) (m : Answer) (i : Trial) (t : Top)
+    (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) (ht : ReadyTables s t bad3 bad2)
+    (hl : Loop s r m i.val) (hp : s.pc = 0x12dc) :
+    SimRun signImage s (ask (msgBlock (trialNonce r i) m)) 126
+      (fun u x cost => Decision s u t bad3 bad2 x cost) := by
+  obtain ⟨hpre,hr,hm⟩ := prepare _ _ _ _ hl hp
+  obtain ⟨ha,hb,hd,hz⟩ := query_regs _ _ _ _ hl
+  have hf : fetch signImage (queryState s) = some (.base .ECALL) := by
+    unfold fetch
+    rw [show (queryState s).pc = 0x1340 from rfl]
+    rfl
+  have hv : hashArgumentsValid (queryState s) = true := by
+    unfold hashArgumentsValid
+    rw [ha,hb,hd]
+    decide
+  have hq : Loop (queryState s) r m i.val :=
+    hl.kept (hr.mono (by simp [volatileRegs])) hm (by rw [hr .x9 (by decide),hl.trial])
+  have hh := SimRun.of_hash hf hz hv (ask_exact _ _ _ _ hl)
+  have hrun := hh.then_steps_var (M := 100)
+    (Q := fun u x cost => Decision s u t bad3 bad2 x (ExecCost.add ⟨25,25,0,0⟩ cost)) (by
+      rintro _ x _ ⟨rfl,rfl⟩ _
+      obtain ⟨u,k,c,hu,hc,hs,ru,mu,_⟩ := after_hash (queryState s) x _ _ _
+        (ht.keep hm) rfl hd hq.toConstants
+      refine ⟨k,c,u,(count hu).trans hc,hu,hs,
+        hr.trans ru (by simp [volatileRegs]) (by simp [volatileRegs,touched]),
+        (ru _ (by decide)).trans (hr _ (by decide)),?_,?_,rfl,rfl,mu⟩
+      · exact MemEqOutside.trans hm (MemEqOutside.trans (saved_hash _ _ hd) (mem_same mu))
+      · change 25 + (130+c) ≤ 255; omega)
+  refine (SimRun.steps_then hpre hrun).conseq le_rfl ?_
+  rintro _ _ _ ⟨_,he,_,rfl⟩ _
+  exact he
+
+
+def current (fuel : ℕ) : Trial :=
+  ⟨(2^CAP_POW - fuel) % 2^CAP_POW, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
+
+def chooseDigest (t : Top) (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) (x : Answer) : Option Digest :=
+  match decodeHMsgTarget (topTarget t) x with
+  | none => none
+  | some q =>
+    if bad3.contains (HT.leaf q.1 3) || bad2.contains (HT.leaf q.1 3,HT.leaf q.1 2)
+    then none else some q
+
+theorem choose_spec (t : Top) (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) (x : Answer) :
+    eligible t bad3 bad2 x ↔ ∃ q, chooseDigest t bad3 bad2 x = some q := by
+  unfold eligible chooseDigest
+  cases decodeHMsgTarget (topTarget t) x with
+  | none => simp
+  | some q => split <;> simp_all
+
+structure Hit where
+  rest : ℕ
+  answer : Answer
+  digest : Digest
+
+def first (m : Answer) (r : Salt) (t : Top) (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) :
+    ℕ → OracleComp HashSpec (Option Hit)
+  | 0 => pure none
+  | f+1 => do
+    let x ← ask (msgBlock (trialNonce r (current (f+1))) m)
+    match chooseDigest t bad3 bad2 x with
+    | none => first m r t bad3 bad2 f
+    | some q => pure (some ⟨f,x,q⟩)
+
+def resume (seed : Seed) (m : Answer) (r : Salt) (t : Top) (left : ℕ)
+    (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) :
+    Option Hit → OracleComp HashSpec (Option Sig)
+  | none => pure none
+  | some h => do
+    let n := trialNonce r (current (h.rest+1))
+    let i := HT.leaf h.digest.1 3
+    let j := HT.leaf h.digest.1 2
+    match ← attemptM seed t n h.digest with
+    | .inr sig => pure (some sig)
+    | .inl l =>
+      if left = 0 then pure none
+      else
+        signLoopM seed m t r h.rest (left-1) (if l = 3 then i::bad3 else bad3)
+          (if l = 2 then (i,j)::bad2 else bad2)
+
+/-- Factor the existing oracle program at the first admissible digest.
+The suffix retains the unused trial budget, including after a failure. -/
+theorem signLoop_eq (seed : Seed) (m : Answer) (r : Salt) (t : Top) (left fuel : ℕ)
+    (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) :
+    signLoopM seed m t r fuel left bad3 bad2 =
+      first m r t bad3 bad2 fuel >>= resume seed m r t left bad3 bad2 := by
+  induction fuel with
+  | zero => rw [signLoopM,first,pure_bind]; rfl
+  | succ f ih =>
+    rw [signLoopM,first,bind_assoc]
+    apply congrArg (Bind.bind (ask (msgBlock (trialNonce r (current (f+1))) m)))
+    funext x
+    unfold chooseDigest
+    cases decodeHMsgTarget (topTarget t) x with
+    | none => exact ih
+    | some q =>
+      by_cases h : (bad3.contains (HT.leaf q.1 3) ||
+        bad2.contains (HT.leaf q.1 3,HT.leaf q.1 2)) = true
+      · simp only [h,↓reduceIte]; exact ih
+      · simp only [h,Bool.false_eq_true,↓reduceIte,pure_bind]; rfl
+
+
+def unused : Option Hit → ℕ
+  | none => 0
+  | some h => h.rest
+
+def exitState (u : MachineState) (m : Answer) (r : Salt) (t : Top)
+    (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) (fuel : ℕ) : Option Hit → Prop
+  | none => u.pc = 0x1758 ∧ Loop u r m (2^26)
+  | some h =>
+    u.pc = 0x1468 ∧ h.rest < fuel ∧ Loop u r m (2^26 - (h.rest+1)) ∧
+      chooseDigest t bad3 bad2 h.answer = some h.digest ∧
+      ∃ prev, Loop prev r m (2^26-(h.rest+1)) ∧
+        u.mem = (writeHash (queryState prev) h.answer).mem
+
+structure ResultAt (s : MachineState) (m : Answer) (r : Salt) (t : Top)
+    (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) (fuel : ℕ)
+    (u : MachineState) (a : Option Hit) (cost : ExecCost) : Prop where
+  done : exitState u m r t bad3 bad2 fuel a
+  regs : RegsPreserved volatileRegs s u
+  mem : saved s u
+  tables : ReadyTables u t bad3 bad2
+  used : cost.calls + unused a = fuel
+  blocks : cost.blocks = cost.calls
+  cycles : cost.cycles ≤ 258 * cost.calls
+
+private theorem ResultAt.retry {s v u : MachineState} {m : Answer} {r : Salt} {t : Top}
+    {bad3 : List ℕ} {bad2 : List (ℕ × ℕ)} {f : ℕ} {a : Option Hit}
+    {cost fee : ExecCost} (h : ResultAt v m r t bad3 bad2 f u a cost)
+    (hr : RegsPreserved volatileRegs s v) (hm : saved s v)
+    (hc : fee.cycles ≤ 255) (hb : fee.blocks = 1) (hq : fee.calls = 1) :
+    ResultAt s m r t bad3 bad2 (f+1) u a (fee.add ((ExecCost.mk 3 3 0 0).add cost)) := by
+  have hu := h.used
+  have hv := h.cycles
+  have hbl := h.blocks
+  refine ⟨?_,hr.trans h.regs (fun _ e => e) (fun _ e => e),
+    MemEqOutside.trans hm h.mem,h.tables,?_,?_,?_⟩
+  · have he := h.done
+    cases a with
+    | none => exact he
+    | some x => exact ⟨he.1,Nat.lt_succ_of_lt he.2.1,he.2.2⟩
+  all_goals simp only [ExecCost.add]; omega
+
+private theorem Decision.hit {s u : MachineState} {m : Answer} {r : Salt} {t : Top}
+    {bad3 : List ℕ} {bad2 : List (ℕ × ℕ)} {f : ℕ} {q : Digest} {x : Answer}
+    {fee : ExecCost} (h : Decision s u t bad3 bad2 x fee)
+    (ht : ReadyTables s t bad3 bad2) (hl : Loop s r m (2^26-(f+1)))
+    (hx : chooseDigest t bad3 bad2 x = some q) :
+    ResultAt s m r t bad3 bad2 (f+1) u (some ⟨f,x,q⟩) (fee.add ⟨0,0,0,0⟩) := by
+  have he := (choose_spec _ _ _ _).mpr ⟨_,hx⟩
+  have hp : u.pc = 0x1468 := h.destination.elim And.left (fun e => (e.2 he).elim)
+  have hc := h.cycles
+  refine ⟨⟨hp,Nat.lt_succ_self _,hl.kept h.regs h.mem (by rw [h.counter,hl.trial]),hx,s,hl,h.answerMem⟩,
+    h.regs,h.mem,ht.keep h.mem,?_,?_,?_⟩
+  all_goals simp only [ExecCost.add,unused,h.calls,h.blocks] <;> omega
+
+/-- Repeated misses and exclusions consume exactly one call and one block
+per trial. The bound includes nonce wraparound and the last failed trial. -/
+theorem scan (s : MachineState) (m : Answer) (r : Salt) (t : Top)
+    (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) (f : ℕ) (hf : f ≤ 2^26)
+    (ht : ReadyTables s t bad3 bad2) (hl : Loop s r m (2^26-f))
+    (hp : s.pc = if f = 0 then 0x1758 else 0x12dc) :
+    SimRun signImage s (first m r t bad3 bad2 f) (129*f)
+      (ResultAt s m r t bad3 bad2 f) := by
+  induction f generalizing s with
+  | zero =>
+    rw [first]
+    refine (SimRun.of_steps_val none (Steps.refl (image := signImage) s)).conseq (by decide) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨⟨hp,hl⟩, RegsPreserved.refl _ _,MemEqOutside.refl _ _,ht,rfl,rfl,le_rfl⟩
+  | succ f ih =>
+    have ei : (current (f+1)).val = 2^26-(f+1) := by
+      change (2^26-(f+1)) % 2^26 = _
+      exact Nat.mod_eq_of_lt (by omega)
+    have hi : 2^26-(f+1) < 2^26 := by omega
+    have hq := trial s r m (current (f+1)) t bad3 bad2 ht (ei.symm ▸ hl) hp
+    rw [first]
+    refine (SimRun.bind (m₂ := 3+129*f)
+      (P₂ := fun _ _ fee u a cost => ResultAt s m r t bad3 bad2 (f+1) u a (fee.add cost))
+      hq ?_).conseq (by omega) ?_
+    · intro v x fee h _
+      cases he : chooseDigest t bad3 bad2 x with
+      | some q =>
+        refine (SimRun.of_steps_val _ (Steps.refl (image := signImage) v)).conseq (by omega) ?_
+        rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+        exact h.hit ht hl he
+      | none =>
+        have hn : ¬ eligible t bad3 bad2 x := by rw [choose_spec,he]; simp
+        have pv : v.pc = 0x12d0 := h.destination.elim (fun e => (hn e.2).elim) And.left
+        obtain ⟨w,hw,pw,cw,rw',mw⟩ := tick v _ hi pv (by rw [h.counter,hl.trial])
+        have reg : RegsPreserved volatileRegs s w :=
+          h.regs.trans rw' (fun _ he => he) (by simp [volatileRegs])
+        have mm : saved s w := by
+          have e : w.getMem = v.getMem := by unfold MachineState.getMem; rw [mw]
+          intro addr ha
+          rw [e]
+          exact h.mem _ ha
+        have idx : (w.getReg .x9).toNat = 2^26-f := by omega
+        have pc : w.pc = if f = 0 then 0x1758 else 0x12dc := by
+          rw [pw]; split_ifs <;> first | rfl | omega
+        have hr := ih w (by omega) (ht.keep mm) (hl.kept reg mm idx) pc
+        refine (SimRun.steps_then hw hr).conseq le_rfl ?_
+        rintro u a _ ⟨cost,post,_,rfl⟩ _
+        exact post.retry reg mm h.cycles h.blocks h.calls
+    · rintro _ _ _ ⟨_,_,_,_,_,_,post,_,rfl⟩ _
+      exact post
+
+theorem scan_cost {s u : MachineState} {m : Answer} {r : Salt} {t : Top}
+    {bad3 : List ℕ} {bad2 : List (ℕ × ℕ)} {f : ℕ} {a : Option Hit} {cost : ExecCost}
+    (h : ResultAt s m r t bad3 bad2 f u a cost) (hf : f ≤ 2^26) :
+    cost.cycles + 258 * unused a ≤ 17314086912 ∧ cost.blocks + unused a = f := by
+  have := h.used
+  have := h.cycles
+  have := h.blocks
+  omega
+
+
+theorem hit_payload {s u : MachineState} {m : Answer} {r : Salt} {t : Top}
+    {bad3 : List ℕ} {bad2 : List (ℕ × ℕ)} {f : ℕ} {hit : Hit} {cost : ExecCost}
+    (h : ResultAt s m r t bad3 bad2 f u (some hit) cost) :
+    u.getMem 16769616 = a hit.answer ∧ u.getMem 16769624 = b hit.answer ∧
+    u.getMem 16769632 = c hit.answer ∧ u.getMem 16769640 = d hit.answer ∧
+    (u.getMem 128160).toNat + (u.getMem 128168).toNat * 2^64 =
+      nonceNum (trialNonce r (current (hit.rest+1))) := by
+  obtain ⟨_,_,_,_,v,hv,hm⟩ := h.done
+  have em : u.getMem = (writeHash (queryState v) hit.answer).getMem := by
+    unfold MachineState.getMem; rw [hm]
+  have hd := (query_regs _ _ _ _ hv).2.2.1
+  obtain ⟨e0,e8,e16,e24⟩ := writeHash_getMem_words (queryState v) hit.answer
+  rw [hd] at e0 e8 e16 e24
+  rw [em]
+  refine ⟨e0,e8,e16,e24,?_⟩
+  have global (p : Word) (hp : p = 128160 ∨ p = 128168) :
+      (writeHash (queryState v) hit.answer).getMem p = (queryState v).getMem p := by
+    apply writeHash_getMem_ne
+    all_goals rw [hd]; rcases hp with rfl|rfl <;> decide
+  rw [global 128160 (.inl rfl),global 128168 (.inr rfl)]
+  have ht : (current (hit.rest+1)).val = 2^26-(hit.rest+1) := by
+    change (2^26-(hit.rest+1)) % 2^26 = _
+    exact Nat.mod_eq_of_lt (by omega)
+  have hl : (queryState v).getMem 128160 = lo v := by
+    simp only [queryState,SymState.toState_getMem,queryRun.res,memEval,Addr.eval,
+      E.eval,BinOp.eval,hv.global,hv.base]; rfl
+  have hh : (queryState v).getMem 128168 = hi v := by
+    simp only [queryState,SymState.toState_getMem,queryRun.res,memEval,Addr.eval,
+      E.eval,BinOp.eval,hv.global,hv.base]; rfl
+  rw [hl,hh]
+  exact nonce v r m _ (ht.symm ▸ hv)
+
+end Scan
+end ShrincsGolfCandidate.Match.Tapered.Native
