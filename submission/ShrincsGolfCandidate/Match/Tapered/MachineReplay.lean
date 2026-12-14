@@ -3158,7 +3158,7 @@ def Outcome (s u : MachineState) (a : Params) (t : ℕ) (is : List ℕ) : Option
     u.mem = (setChildren s i (s.getReg .x15) (s.getReg .x14)).mem
   | none => u.pc = 0x2b70 ∧ u.getReg .x13 = word a.hi ∧
     u.getReg .x20 = s.getMem (rowAddr t 3) ∧ u.getReg .x31 = s.getMem (rowAddr t 2) ∧
-    u.getReg .x30 = 0 ∧ Values u a ∧
+    u.getReg .x30 = 0 ∧ Values u a ∧ u.getReg .x6 = word a.hi ∧
     u.mem = (prepend s 6001064 722072 a.hi (hash a t) (headId is)).mem
 
 theorem to_loop {s : MachineState} {a : Params} {t : ℕ} {b : Bool} {is : List ℕ}
@@ -3205,7 +3205,7 @@ theorem perform {s : MachineState} {a : Params} {t : ℕ} {b : Bool} {is : List 
     refine ⟨_,_,sv.trans su,by omega,hv.regs.trans ru
       (fun _ e => List.mem_append_left written (List.mem_cons_of_mem Reg.x6 e))
       (fun _ e => List.mem_append_right _ e),pu,ju,iu.trans (hv.mem _),ku.trans (hv.mem _),
-      zu,vals,mu.trans ?_⟩
+      zu,vals,(ru _ (by decide)).trans hh.idx,mu.trans ?_⟩
     have hm : v.mem = s.mem := funext hv.mem
     simp only [prepend,MachineState.setWord32,MachineState.setMem,MachineState.getMem,hm]
 

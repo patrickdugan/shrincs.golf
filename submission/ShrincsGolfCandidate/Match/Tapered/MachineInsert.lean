@@ -564,3 +564,135 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! Full insertion for terminal tree records. -/
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+structure Source (s : MachineState) (p : Word) (a : Init.Args) (lo n fee : ℕ) (tip : Bool)
+    : Prop extends Call s p a.t lo n tip where
+  frameLow : 7281064 ≤ p.toNat
+  frameHigh : p.toNat + 160 ≤ 16776888
+  ok : a.ok = true
+  height : s.getMem (rowAddr a.t 2) = word a.k
+  index : s.getMem (rowAddr a.t 3) = word a.i
+  level : s.getByte 82048 = 1
+  chains : Buckets s a.t lo (lo+n) fee
+
+structure Started (s u : MachineState) (p : Word) (a : Init.Args) (lo n fee : ℕ) (tip : Bool)
+    : Prop where
+  source : Source s p a lo n fee tip
+  frame : FrameAt s u p
+  data : Data (stackPush s) u a.t lo n tip
+  fp : u.getReg .x8 = cell p 20
+  mem : Search.Stable s u (p.toNat+104) (p.toNat+160)
+  left : u.getReg .x15 = s.getReg .x11
+  right : u.getReg .x14 = s.getReg .x12
+  batch : u.getReg .x13 = s.getReg .x13
+  height : u.getMem (rowAddr a.t 2) = word a.k
+  index : u.getMem (rowAddr a.t 3) = word a.i
+  base : u.getMem (rowAddr a.t 5) = word lo
+  level : u.getByte 82048 = 1
+  chains : Buckets u a.t lo (lo+n) fee
+
+theorem start {s : MachineState} {p : Word} {a : Init.Args} {lo n fee : ℕ} {tip : Bool}
+    (h : Source s p a lo n fee tip) :
+    ∃ u, Steps keygenImage s 29 29 u ∧ Started s u p a lo n fee tip := by
+  obtain ⟨st,hd,hs,hb,hk,hm⟩ := enter_steps h.toCall
+  have ha := h.frameLow
+  have ht := h.tok
+  have he (j : ℕ) (hj : j < 14) :
+      (entered s).getMem (rowAddr a.t j) = s.getMem (rowAddr a.t j) := by
+    exact hm _ (Or.inl (by rw [Init.row_nat ht hj];omega))
+  refine ⟨_,st,h,begin_frame h.toCall ha hs hk,hd,hb,hm,hd.left,hd.right,
+    hd.regs .x13 (by decide),(he 2 (by decide)).trans h.height,
+    (he 3 (by decide)).trans h.index,(he 5 (by decide)).trans h.base,?_,
+    h.chains.keep hm (by omega) (by omega)⟩
+  rw [MachineState.getByte,hm _ (Or.inl (by
+    change 82048 < p.toNat+104
+    omega))]
+  exact h.level
+
+
+theorem Started.tip_pre {s u : MachineState} {p : Word} {a : Init.Args} {lo n fee : ℕ}
+    {xs : List Leaf} (h : Started s u p a lo n fee true)
+    (pos : Horizontal a) (tip : Init.tip a = true) (leaves : LeavesAt s xs)
+    (deep : s.getMem 16776888 = 312) : AtTip u a (lo+n) xs := by
+  have ha := h.frame.above
+  have hb := h.source.frameHigh
+  refine ⟨h.data.pc,pos,tip,h.source.ok,h.data.tree,h.data.high,h.source.limit,
+    h.height,h.index,h.level,(h.mem 16776888 (Or.inr hb)).trans deep,leaves.len,?_⟩
+  intro i hi
+  have he : leafWords u i = leafWords s i := by
+    rw [leafWords,h.mem _ (Or.inl (by rw [leaf_addr hi.le];omega)),
+      h.mem _ (Or.inl (by rw [leaf_mid hi];omega))];rfl
+  rw [he]
+  exact leaves.data _ hi
+
+theorem tip_pending {s u v : MachineState} {p : Word} {a : Init.Args} {lo n fee : ℕ}
+    {xs : List Leaf} (h : Started s u p a lo n fee true) (hv : FromTip u v a (lo+n) xs) :
+    Pending s v p a.t lo (lo+n) fee ∧
+    Parent.Input v p a.k a.i n ((ctx xs).lv a.k a.i).1 ((ctx xs).lv a.k a.i).2 := by
+  have hf := h.frame.move hv.regs (by decide) (by
+    intro r e
+    simp only [protectedRegs,List.mem_cons,List.not_mem_nil,or_false] at e
+    rcases e with rfl|rfl|rfl|rfl|rfl|rfl <;> decide) (fun q _ => congrFun hv.mem q)
+  have hm : Search.Stable u v 0 0 := fun q _ => congrFun hv.mem q
+  have he := Init.ok_iff.mp h.source.ok
+  have hi := h.source.limit
+  refine ⟨⟨hf,(hv.regs _ (by decide)).trans h.data.tree,(hv.regs _ (by decide)).trans h.data.tag,
+    (hv.regs _ (by decide)).trans h.data.mask,(hv.regs _ (by decide)).trans h.data.val,
+    hv.idxReg,(hv.regs _ (by decide)).trans h.data.idx,(congrFun hv.mem _).trans h.base,
+    h.chains.keep hm (by decide) (by decide),h.source.tok,by omega,hi⟩,
+    ⟨hv.pc,hf.sp,(hv.regs _ (by decide)).trans h.fp,hf.room,?_,?_,?_,?_,hv.l,hv.r⟩⟩
+  · simp only [MachineState.getByte,MachineState.getMem,hv.mem];exact h.level
+  · rw [hv.height,word_nat (by omega)]
+  · rw [hv.index,word_nat (by omega)]
+  · rw [hv.regs _ (by decide),h.data.size,word_nat (by omega)]
+
+def tipOracle (xs : List Leaf) (a : Init.Args) (n : ℕ) :=
+  let pair := (ctx xs).lv a.k a.i
+  fresh xs a.k a.i n pair.1 pair.2
+
+def TipResult (s : MachineState) (p : Word) (a : Init.Args) (lo n : ℕ)
+    (w : MachineState) (x : Node) :=
+  ∃ v, Search.Stable s v (p.toNat+104) (p.toNat+160) ∧
+    v.getReg .x15 = s.getReg .x11 ∧ v.getReg .x14 = s.getReg .x12 ∧
+    Completed s v p a.t lo (lo+n) w x
+
+/-- From the first instruction of insert through the caller's return address.
+The two leaf addresses and the nonce are the ones used by the search oracle. -/
+theorem tip_insert {s : MachineState} {p : Word} {a : Init.Args} {lo n fee : ℕ}
+    {xs : List Leaf} (h : Source s p a lo n fee true)
+    (pos : Horizontal a) (tip : Init.tip a = true) (leaves : LeavesAt s xs)
+    (deep : s.getMem 16776888 = 312) :
+    Within keygenImage s (tipOracle xs a n) (fee+285) (TipResult s p a lo n) := by
+  obtain ⟨u,su,hu⟩ := start h
+  obtain ⟨v,k,sv,hk,hv⟩ := tip_steps (hu.tip_pre pos tip leaves deep)
+  obtain ⟨hp,ha⟩ := tip_pending hu hv
+  have he := Init.ok_iff.mp h.ok
+  have hi := h.limit
+  have hw := finish hp ha (by omega) (by omega) (by omega) (by omega) xs
+  have hr := Within.prefix_steps (e:=53) (su.trans sv) hw (by omega) (by omega)
+  refine hr.weaken (by omega) ?_
+  intro w x hc
+  exact ⟨v,stable_move hu.mem hv.mem,(hv.regs _ (by decide)).trans hu.left,
+    (hv.regs _ (by decide)).trans hu.right,hc⟩
+
+end Insert
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
