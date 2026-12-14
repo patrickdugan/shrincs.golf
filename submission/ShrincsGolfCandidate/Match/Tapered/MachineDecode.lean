@@ -1665,3 +1665,215 @@ theorem verify_parsed {s : MachineState} {pk : BitVec 128} {msg : Answer} {x : P
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+attribute [local irreducible] decode layout HT.verifyDigest HT.verifyIdeal Contest.verifyIdeal
+
+theorem on_wire (msg : Message) (pk : PublicKey) (sig : Sig) {x : ParsedSig}
+    (hd : decode sig = some x) :
+    idealProgram .verify (msg,pk,sig) =
+      (fun ok => if ok then some () else none) <$> verifyParsed pk msg x := by
+  have he : HT.verifyIdeal ask pk msg sig = verifyParsed pk msg x := by
+    unfold HT.verifyIdeal
+    rw [hd]
+    rfl
+  rw [idealProgram,Contest.verifyIdeal,he]
+
+theorem enter_parsed {s : MachineState} (hp : s.pc = 0x10dc) (hz : s.getReg .x10 ≠ 0) :
+    Steps verifyImage s 1 1 (s.setPC 0x10e0) := by
+  have he : fetch verifyImage s = some (.base (.BEQ .x10 .x0 0x7a8)) := by
+    unfold fetch;rw [hp];rfl
+  have ha : Steps verifyImage s 1 1 (execInstrBr s (.BEQ .x10 .x0 0x7a8)) :=
+    Steps.step he rfl (.refl _)
+  simp only [execInstrBr,show s.getReg .x0 = 0 from rfl,beq_iff_eq,if_neg hz,hp] at ha
+  exact ha
+
+theorem canonical (msg : Message) (pk : PublicKey) (sig : Sig) {x : ParsedSig}
+    (hd : decode sig = some x) {k c : ℕ} {s : MachineState}
+    (hu : Steps verifyImage (innerStart .verify (msg,pk,sig)) k c s)
+    (hp : s.pc = 0x10dc) (hz : s.getReg .x10 ≠ 0)
+    (hf : Unpacked s pk msg x) (hk : k ≤ 86633) (hc : c ≤ 86633) :
+    Body .verify (msg,pk,sig) := by
+  have hv := hu.trans (enter_parsed hp hz)
+  have hi : Unpacked (s.setPC 0x10e0) pk msg x :=
+    ⟨hf.frame,hf.fp,hf.payload.keep (fun _ _ => rfl),hf.digit,hf.nonce,hf.message⟩
+  have hh := verify_parsed rfl hi
+  apply body_of_lockstep
+  refine inner_to_body .verify _ _ (k+1+213173) ?_ ?_
+  · change 17 + (k + 1 + 213173 + 15) ≤ 2^36 - 9
+    omega
+  · rw [on_wire msg pk sig hd]
+    refine (SimRun.steps_then hv (hh.map (fun ok => if ok then some () else none))).conseq le_rfl ?_
+    rintro u a d ⟨cost,⟨ok,⟨hw,_,_,_,hcw⟩,rfl⟩,_,rfl⟩ _
+    refine ⟨hw.1,hw.2.1,Levels.Finished.result hw,?_⟩
+    simp only [↓reduceIte,ExecCost.add]
+    omega
+
+
+/-- All inputs, including noncanonical encodings, use the same unpacker. -/
+theorem after_unpack (msg : Message) (pk : PublicKey) (sig : Sig)
+    {k c : ℕ} {s : MachineState}
+    (hu : Steps verifyImage (innerStart .verify (msg,pk,sig)) k c s)
+    (hp : s.pc = 0x10dc) (hf : Frame .verify s)
+    (hz : s.getReg .x10 ≠ 0 ↔ sig.toNat < layout.size)
+    (hx : ∀ x, decode sig = some x → Unpacked s pk msg x)
+    (hk : k ≤ 86633) (hc : c ≤ 86633) : Body .verify (msg,pk,sig) := by
+  cases hd : decode sig with
+  | none =>
+    have hh := (reject_high sig).mp hd
+    exact noncanonical msg pk sig hh hu hp
+      (by by_contra hn;exact (not_lt.mpr hh) (hz.mp hn)) hf (by omega) (by omega)
+  | some x =>
+    have hh : sig.toNat < layout.size := lt_of_not_ge fun h =>
+      (by have he := (reject_high sig).mpr h;rw [hd] at he;contradiction)
+    exact canonical msg pk sig hd hu hp (hz.mpr hh) (hx x hd) hk hc
+
+/-- 40 instructions, 40 ordinary cycles. -/
+def checkTailCode : List (BitVec 32) := [
+  0xe9843503#32, 0xea043583#32, 0x00b56533#32, 0xea843583#32, 0xeb043603#32,
+  0xeb843683#32, 0xec043703#32, 0xec843783#32, 0x00c5e5b3#32, 0x00b56533#32,
+  0x00e6e6b3#32, 0x00f6e6b3#32, 0xed043583#32, 0xed843603#32, 0xee043703#32,
+  0xee843783#32, 0x00d56533#32, 0x00c5e5b3#32, 0x00e5e5b3#32, 0x00f5e5b3#32,
+  0x00b56533#32, 0xef043583#32, 0xef843603#32, 0xf0043683#32, 0xf0843703#32,
+  0xf1043783#32, 0x00c5e5b3#32, 0x00d5e5b3#32, 0x00e5e5b3#32, 0x00f5e5b3#32,
+  0xf1843603#32, 0xf2043683#32, 0xf2843703#32, 0xf3043783#32, 0x00b56533#32,
+  0x00d66633#32, 0x00e66633#32, 0x00f66633#32, 0x00c56533#32, 0x00153513#32]
+
+shrincs_block checkTailRun := symRun {noAlias := true} checkTailCode 0x1000#64 40
+
+theorem checkTail_at : CodeAt verifyImage 0x1d70#64 checkTailCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def unpackPopCode : List (BitVec 32) := [
+  0x16813083#32, 0x16013403#32, 0x15813483#32, 0x15013903#32, 0x14813983#32,
+  0x14013a03#32, 0x13813a83#32, 0x13013b03#32, 0x12813b83#32, 0x12013c03#32,
+  0x11813c83#32, 0x17010113#32]
+
+shrincs_block unpackPopRun := symRun {noAlias := true} unpackPopCode 0x1000#64 12
+
+theorem unpackPop_at : CodeAt verifyImage 0x1e10#64 unpackPopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def limbCell (i : ℕ) : Word := BitVec.ofNat 64 (16319976+8*i)
+def cleared (s : MachineState) := ∀ i, i < 20 → s.getMem (limbCell i) = 0#64
+def tailState (s : MachineState) := checkTailRun.res.st.toState s 0x1e10
+
+theorem check_tail {s : MachineState} (hp : s.pc = 0x1d70) (hf : s.getReg .x8 = 16320336) :
+    Steps verifyImage s 40 40 (tailState s) ∧ ((tailState s).getReg .x10 ≠ 0 ↔ cleared s) := by
+  have ho : checkTailRun.res.obligs s := by
+    simp only [Result.obligs,checkTailRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    decide
+  refine ⟨symRun_reloc checkTailRun rfl checkTail_at s hp ho,?_⟩
+  simp only [tailState,SymState.toState_getReg,checkTailRun.res,RegFile.get,E.eval,
+    BinOp.eval,hf]
+
+  have one (x : Word) : ((if x.ult 1#64 then (1 : Word) else 0) ≠ 0) ↔ x = 0#64 := by
+    simp only [BitVec.ult_iff_toNat_lt,show (1#64).toNat = 1 from rfl,Nat.lt_one_iff,
+      show x.toNat = 0 ↔ x = 0#64 from (BitVec.toNat_eq (x:=x) (y:=0#64)).symm]
+    split <;> rename_i hx <;> simp [hx]
+  rw [one]
+  simp only [BitVec.or_eq_zero_iff]
+  constructor
+  · intro h i hi
+    rcases h with ⟨⟨⟨⟨⟨⟨h0,h1⟩,⟨h2,h3⟩⟩,⟨⟨h4,h5⟩,h6⟩⟩,⟨⟨⟨h7,h8⟩,h9⟩,h10⟩⟩,⟨⟨⟨⟨h11,h12⟩,h13⟩,h14⟩,h15⟩⟩,⟨⟨⟨h16,h17⟩,h18⟩,h19⟩⟩
+    interval_cases i
+    · exact h0
+    · exact h1
+    · exact h2
+    · exact h3
+    · exact h4
+    · exact h5
+    · exact h6
+    · exact h7
+    · exact h8
+    · exact h9
+    · exact h10
+    · exact h11
+    · exact h12
+    · exact h13
+    · exact h14
+    · exact h15
+    · exact h16
+    · exact h17
+    · exact h18
+    · exact h19
+  · intro h
+    repeat' apply And.intro
+    · exact h 0 (by decide)
+    · exact h 1 (by decide)
+    · exact h 2 (by decide)
+    · exact h 3 (by decide)
+    · exact h 4 (by decide)
+    · exact h 5 (by decide)
+    · exact h 6 (by decide)
+    · exact h 7 (by decide)
+    · exact h 8 (by decide)
+    · exact h 9 (by decide)
+    · exact h 10 (by decide)
+    · exact h 11 (by decide)
+    · exact h 12 (by decide)
+    · exact h 13 (by decide)
+    · exact h 14 (by decide)
+    · exact h 15 (by decide)
+    · exact h 16 (by decide)
+    · exact h 17 (by decide)
+    · exact h 18 (by decide)
+    · exact h 19 (by decide)
+
+
+structure UnpackFrame (s : MachineState) : Prop where
+  sp : s.getReg .x2 = 16319968
+  fp : s.getReg .x8 = 16320336
+  link : s.getMem 16320328 = 0x10dc
+  saved : s.getMem 16320320 = 16320800
+  outer : s.getMem 16320792 = 0x1018
+
+theorem unpackRet_at : CodeAt verifyImage 0x1e40#64 [0x00008067#32] :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def popTail (s : MachineState) := unpackPopRun.res.st.toState s 0x1e40
+
+theorem pop_unpacked {s : MachineState} (hp : s.pc = 0x1e10) (hf : UnpackFrame s) :
+    ∃ u, Steps verifyImage s 13 13 u ∧ u.pc = 0x10dc ∧ Frame .verify u ∧
+      u.getReg .x8 = 16320800 ∧ u.getReg .x10 = s.getReg .x10 ∧
+      ∀ a, u.getMem a = s.getMem a := by
+  have ho : unpackPopRun.res.obligs s := by
+    simp only [Result.obligs,unpackPopRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf.sp]
+    decide
+  have hu : Steps verifyImage s 12 12 (popTail s) :=
+    symRun_reloc unpackPopRun rfl unpackPop_at s hp ho
+  have hv := Steps.of_ret unpackRet_at 0 rfl (popTail s) rfl
+  refine ⟨_,hu.trans hv,?_,⟨?_,hf.outer⟩,?_,rfl,fun _ => rfl⟩
+  · change (popTail s).getReg .x1 &&& ~~~1#64 = _
+    simp only [popTail,SymState.toState_getReg,unpackPopRun.res,RegFile.get,E.eval,hf.sp]
+    change s.getMem 16320328 &&& ~~~1#64 = _
+    rw [hf.link];rfl
+  · change (popTail s).getReg .x2 = _
+    simp only [popTail,SymState.toState_getReg,unpackPopRun.res,RegFile.get,E.eval,BinOp.eval,hf.sp]
+    rfl
+  · change (popTail s).getReg .x8 = _
+    simp only [popTail,SymState.toState_getReg,unpackPopRun.res,RegFile.get,E.eval,hf.sp]
+    exact hf.saved
+
+theorem residual_return {s : MachineState} (hp : s.pc = 0x1d70) (hf : UnpackFrame s) :
+    ∃ u, Steps verifyImage s 53 53 u ∧ u.pc = 0x10dc ∧ Frame .verify u ∧
+      u.getReg .x8 = 16320800 ∧ (u.getReg .x10 ≠ 0 ↔ cleared s) ∧
+      ∀ a, u.getMem a = s.getMem a := by
+  obtain ⟨hu,hz⟩ := check_tail hp hf.fp
+  obtain ⟨v,hv,pv,fv,gv,av,mv⟩ := pop_unpacked (s:=tailState s) rfl
+    ⟨hf.sp,hf.fp,hf.link,hf.saved,hf.outer⟩
+  exact ⟨v,hu.trans hv,pv,fv,gv,by rw [av,hz],mv⟩
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
