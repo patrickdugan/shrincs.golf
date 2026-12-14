@@ -1257,3 +1257,263 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def iPushCode : List (BitVec 32) := [
+  0xfb010113#32, 0x04113423#32, 0x04813023#32, 0x02913c23#32, 0x03213823#32,
+  0x03313423#32, 0x03413023#32, 0x01513c23#32, 0x01613823#32, 0x01713423#32,
+  0x05010413#32]
+
+shrincs_block iPushRun := symRun {noAlias := true} iPushCode 0x1e48#64 11
+
+theorem iPush_at : CodeAt keygenImage 0x1e48#64 iPushCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def iPopCode : List (BitVec 32) := [
+  0x04813083#32, 0x04013403#32, 0x03813483#32, 0x03013903#32, 0x02813983#32,
+  0x02013a03#32, 0x01813a83#32, 0x01013b03#32, 0x00813b83#32, 0x05010113#32,
+  0x00008067#32]
+
+shrincs_block iPopRun := symRun {noAlias := true} iPopCode 0x1f6c#64 11
+
+theorem iPop_at : CodeAt keygenImage 0x1f6c#64 iPopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+def pushed (s : MachineState) := iPushRun.res.toState s
+def restored (s : MachineState) := iPopRun.res.toState s
+def saveAddr (d j : ℕ) := spAt d + word (8*j)
+def saveReg : ℕ → Reg
+  | 1 => .x23 | 2 => .x22 | 3 => .x21 | 4 => .x20 | 5 => .x19
+  | 6 => .x18 | 7 => .x9 | 8 => .x8 | _ => .x1
+
+theorem stack_nat {d j : ℕ} (hd : d ≤ 8) (hj : j ≤ 10) :
+    (saveAddr (d+1) j).toNat = stackAt (d+1) + 8*j := by
+  unfold saveAddr spAt word stackAt
+  rw [BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+theorem stack_valid {d j : ℕ} (hd : d ≤ 8) (hj : j ≤ 9) :
+    accessValid (saveAddr (d+1) j) 8 = true := by
+  apply accessValid_of_nat <;> rw [stack_nat hd (by omega)] <;>
+    unfold stackAt <;> try unfold MEMORY_BYTES
+  all_goals omega
+
+theorem stack_delta {d : ℕ} (hd : d ≤ 8) (j : ℕ) (hj : j ≤ 9) :
+    spAt d + word (2^64-80+8*j) = saveAddr (d+1) j := by
+  rw [BitVec.toNat_eq,stack_nat hd (by omega),spAt,word,word,BitVec.toNat_add,
+    BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  unfold stackAt
+  omega
+
+theorem push_sp {s : MachineState} {d : ℕ} (hs : s.getReg .x2 = spAt d) (hd : d ≤ 8) :
+    (pushed s).getReg .x2 = spAt (d+1) := by
+  have he := stack_delta hd 0 (by decide)
+  rw [saveAddr,show word (8*0) = 0 from rfl,add_zero] at he
+  simp only [pushed,Result.toState,SymState.toState_getReg,iPushRun.res,RegFile.get,
+    E.eval,BinOp.eval,hs]
+  exact he
+
+theorem push_steps {s : MachineState} {d : ℕ} (hp : s.pc = 0x1e48)
+    (hs : s.getReg .x2 = spAt d) (hd : d ≤ 8) :
+    Steps keygenImage s 11 11 (pushed s) := by
+  refine symRun_sound iPushRun iPush_at s hp ?_
+  simp only [Result.obligs,iPushRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+  interval_cases d <;> decide
+
+def saveMem (s : MachineState) (d : ℕ) (p : Word) :=
+  if p = saveAddr (d+1) 1 then s.getReg .x23 else
+  if p = saveAddr (d+1) 2 then s.getReg .x22 else
+  if p = saveAddr (d+1) 3 then s.getReg .x21 else
+  if p = saveAddr (d+1) 4 then s.getReg .x20 else
+  if p = saveAddr (d+1) 5 then s.getReg .x19 else
+  if p = saveAddr (d+1) 6 then s.getReg .x18 else
+  if p = saveAddr (d+1) 7 then s.getReg .x9 else
+  if p = saveAddr (d+1) 8 then s.getReg .x8 else
+  if p = saveAddr (d+1) 9 then s.getReg .x1 else s.getMem p
+
+theorem push_mem {s : MachineState} {d : ℕ} (hs : s.getReg .x2 = spAt d) (hd : d ≤ 8)
+    (p : Word) : (pushed s).getMem p = saveMem s d p := by
+  simp only [pushed,Result.toState,SymState.toState_getMem,iPushRun.res,memEval,
+    Addr.eval,E.eval,hs,saveMem]
+  rw [← stack_delta hd 1 (by decide),
+    ← stack_delta hd 2 (by decide),
+    ← stack_delta hd 3 (by decide),
+    ← stack_delta hd 4 (by decide),
+    ← stack_delta hd 5 (by decide),
+    ← stack_delta hd 6 (by decide),
+    ← stack_delta hd 7 (by decide),
+    ← stack_delta hd 8 (by decide),
+    ← stack_delta hd 9 (by decide)]
+  rfl
+
+
+theorem push_same {s : MachineState} {d : ℕ} (hs : s.getReg .x2 = spAt d) (hd : d ≤ 8)
+    (p : Word) (hp : p.toNat < stackAt (d+1) ∨ stackAt d ≤ p.toNat) :
+    (pushed s).getMem p = s.getMem p := by
+  have h (j : ℕ) (hj : j ≤ 9) : p ≠ saveAddr (d+1) j := by
+    intro e
+    rw [e,stack_nat hd (by omega)] at hp
+    unfold stackAt at hp
+    omega
+  rw [push_mem hs hd,saveMem]
+  repeat' rw [if_neg (h _ (by decide))]
+
+theorem push_keeps {s : MachineState} {d : ℕ} (hs : s.getReg .x2 = spAt d) (hd : d ≤ 8) :
+    Keeps s (pushed s) d := by
+  intro p hp
+  apply push_same hs hd
+  unfold stackAt at *
+  omega
+
+theorem push_rows {s : MachineState} {d : ℕ} (hs : s.getReg .x2 = spAt d) (hd : d ≤ 8)
+    {t : ℕ} (ht : t < 1024) : RowsSame s (pushed s) t := by
+  intro j hj
+  apply push_same hs hd
+  rw [row_nat ht hj]
+  unfold stackAt
+  omega
+
+theorem stack_ne {d : ℕ} (hd : d ≤ 8) {j k : ℕ} (hj : j ≤ 9) (hk : k ≤ 9) (hne : j ≠ k) :
+    saveAddr (d+1) j ≠ saveAddr (d+1) k := by
+  rw [ne_eq,BitVec.toNat_eq,stack_nat hd (by omega),stack_nat hd (by omega)]
+  omega
+
+theorem push_saved {s : MachineState} {d : ℕ} (hs : s.getReg .x2 = spAt d) (hd : d ≤ 8)
+    (j : ℕ) (hj : 1 ≤ j) (hk : j ≤ 9) :
+    (pushed s).getMem (saveAddr (d+1) j) = s.getReg (saveReg j) := by
+  rw [push_mem hs hd,saveMem]
+  have he (k : ℕ) (hle : k ≤ 9) : saveAddr (d+1) j = saveAddr (d+1) k ↔ j = k := by
+    exact ⟨fun h => Classical.byContradiction fun ne => stack_ne hd hk hle ne h,fun e => by rw [e]⟩
+  simp only [he 1 (by decide),
+    he 2 (by decide),
+    he 3 (by decide),
+    he 4 (by decide),
+    he 5 (by decide),
+    he 6 (by decide),
+    he 7 (by decide),
+    he 8 (by decide),
+    he 9 (by decide)]
+  interval_cases j <;> simp [saveReg]
+
+def Intact (s u : MachineState) (d : ℕ) : Prop :=
+  ∀ j, 1 ≤ j → j ≤ 9 → u.getMem (saveAddr (d+1) j) = s.getReg (saveReg j)
+
+theorem intact_of_keeps {s u : MachineState} {d : ℕ} (hs : s.getReg .x2 = spAt d)
+    (hd : d ≤ 8) (hu : Keeps (pushed s) u (d+1)) : Intact s u d := by
+  intro j hj hk
+  rw [hu _ (Or.inr (by rw [stack_nat hd (by omega)];omega))]
+  exact push_saved hs hd j hj hk
+
+theorem pop_steps {s u : MachineState} {d : ℕ} (hd : d ≤ 8)
+    (hp : u.pc = 0x1f6c) (hs : u.getReg .x2 = spAt (d+1)) (h : Intact s u d)
+    (hl : s.getReg .x1 = 0x1310 ∨ s.getReg .x1 = 0x20a4 ∨ s.getReg .x1 = 0x20c0) :
+    Steps keygenImage u 11 11 (restored u) ∧ (restored u).pc = s.getReg .x1 ∧
+    (restored u).getReg .x2 = spAt d ∧ Preserved s (restored u) := by
+  have ho : iPopRun.res.obligs u := by
+    simp only [Result.obligs,iPopRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    interval_cases d <;> decide
+  refine ⟨symRun_sound iPopRun iPop_at u hp ho,?_,?_,?_⟩
+  · have hr : u.getMem (spAt (d+1)+72#64) = s.getReg .x1 := h 9 (by decide) (by decide)
+    simp only [restored,Result.toState,SymState.toState_pc,iPopRun.res,E.eval,BinOp.eval,hs,hr]
+    rcases hl with e|e|e <;> rw [e] <;> decide
+  · simp only [restored,Result.toState,SymState.toState_getReg,iPopRun.res,RegFile.get,
+      E.eval,BinOp.eval,hs]
+    interval_cases d <;> decide
+  · intro r hr
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;>
+      simp only [restored,Result.toState,SymState.toState_getReg,iPopRun.res,RegFile.get,
+        E.eval,BinOp.eval,hs]
+    · exact h 8 (by decide) (by decide)
+    · exact h 7 (by decide) (by decide)
+    · exact h 6 (by decide) (by decide)
+    · exact h 5 (by decide) (by decide)
+    · exact h 4 (by decide) (by decide)
+    · exact h 3 (by decide) (by decide)
+    · exact h 2 (by decide) (by decide)
+    · exact h 1 (by decide) (by decide)
+
+
+structure Common (s : MachineState) (a : Args) : Prop where
+  sp : s.getReg .x2 = spAt (a.d+1)
+  level : s.getByte 82048 = 1
+  tables : TablesOK s
+
+structure CoreStart (s : MachineState) (a : Args) : Prop extends Common s a where
+  pc : s.pc = 0x1e74
+  tree : s.getReg .x10 = word a.t
+  height : s.getReg .x11 = word a.k
+  index : s.getReg .x12 = word a.i
+  depth : s.getReg .x13 = word a.d
+  slots : s.getReg .x14 = word a.slots
+  tid : s.getMem 82056 = word a.tid
+  bid : s.getMem 82064 = word a.bid
+
+structure CoreEnd (s u : MachineState) (tr : Tr) (a : Args) : Prop where
+  pc : u.pc = 0x1f6c
+  sp : u.getReg .x2 = spAt (a.d+1)
+  tid : u.getMem 82056 = word (nextId tr a)
+  bid : u.getMem 82064 = word (nextBucket tr a)
+  forest : Forest u tr a
+  rest : RowsExcept s u a.t
+  keep : Keeps s u (a.d+1)
+
+def Core (tr : Tr) (a : Args) :=
+  ∀ s, CoreStart s a → ∃ u k, Steps keygenImage s k k u ∧
+    22 + k ≤ 160 * rows tr ∧ CoreEnd s u tr a
+
+theorem core_start {s : MachineState} {a : Args} (h : Input s a) (hd : a.d ≤ 8) :
+    CoreStart (pushed s) a := by
+  have hk := push_keeps h.sp hd
+  refine ⟨⟨push_sp h.sp hd,hk.level.trans h.level,hk.tables h.tables⟩,rfl,
+    h.tree,h.height,h.index,h.depth,h.slots,?_,?_⟩
+  · rw [push_same h.sp hd _ (Or.inl (by
+      rw [show (82056:Word).toNat = 82056 by rfl];unfold stackAt;omega)),h.tid]
+  · rw [push_same h.sp hd _ (Or.inl (by
+      rw [show (82064:Word).toNat = 82064 by rfl];unfold stackAt;omega)),h.bid]
+
+theorem Forest.same {s u : MachineState} {tr : Tr} {a : Args} (h : Forest s tr a)
+    (he : ∀ p, u.getMem p = s.getMem p) : Forest u tr a := by
+  induction tr generalizing a with
+  | tip n =>
+    rw [Forest] at h ⊢
+    exact fun j hj => (he _).trans (h j hj)
+  | join b n l r il ir =>
+    rw [Forest] at h ⊢
+    exact ⟨fun j hj => (he _).trans (h.1 j hj),il h.2.1,ir h.2.2⟩
+
+theorem run_of_core {tr : Tr} {a : Args} (ok : a.ok = true) (hc : Core tr a) : Run tr a := by
+  intro s h
+  have hd : a.d ≤ 8 := by have ho := ok_iff.mp ok;omega
+  have h1 := push_steps h.pc h.sp hd
+  obtain ⟨u,k,h2,hk,hu⟩ := hc _ (core_start h hd)
+  obtain ⟨h3,hp,hsp,hr⟩ := pop_steps hd hu.pc hu.sp (intact_of_keeps h.sp hd hu.keep) h.link
+  have he : ∀ p, (restored u).getMem p = u.getMem p := fun _ => rfl
+  refine ⟨_,_,h1.trans (h2.trans h3),by omega,hp,hsp,hr,hu.tid,hu.bid,
+    hu.forest.same he,?_,?_⟩
+  · intro t ht hne j hj
+    exact (hu.rest t ht hne j hj).trans (push_rows h.sp hd ht j hj)
+  · intro p hp
+    exact ((push_keeps h.sp hd).trans hu.keep.outer) p hp
+
+end Init
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
