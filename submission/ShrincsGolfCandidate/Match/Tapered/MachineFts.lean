@@ -1147,3 +1147,316 @@ theorem merge_hash {s u : MachineState} {r : Route} {o : Opening} {a b y : Node}
 
 end FtsVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace FtsVerify
+open Routing Limbs Contest RingWalk
+
+/-- 5 instructions, 8 ordinary cycles. -/
+def mergeAnsCode : List (BitVec 32) := [
+  0xf8043503#32, 0xf8843603#32, 0xf9043583#32, 0x03867633#32, 0x06098663#32]
+
+shrincs_block mergeAnsRun := symRun {noAlias := true} mergeAnsCode 0x1000#64 5
+
+theorem mergeAns_at : CodeAt verifyImage 0x2358#64 mergeAnsCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 26 instructions, 29 ordinary cycles. -/
+def advanceRowCode : List (BitVec 32) := [
+  0x03955693#32, 0x00761613#32, 0x00d66633#32, 0x0015d693#32, 0x00d60633#32,
+  0x03f59593#32, 0x43f5d593#32, 0x0445f593#32, 0x00b605b3#32, 0x0385f5b3#32,
+  0x01457533#32, 0xf7843603#32, 0x03959693#32, 0x00a6e533#32, 0x0075d593#32,
+  0xf2c43023#32, 0xf2a43423#32, 0xf2b43823#32, 0xf0098993#32, 0xfe8c8c93#32,
+  0xff8d0d13#32, 0xff8d8d93#32, 0xff848493#32, 0xff8a8a93#32, 0xfff90913#32,
+  0xe35ff06f#32]
+
+shrincs_block advanceRowRun := symRun {noAlias := true} advanceRowCode 0x1000#64 26
+
+theorem advanceRow_at : CodeAt verifyImage 0x236c#64 advanceRowCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 20 instructions, 26 ordinary cycles. -/
+def rootCode : List (BitVec 32) := [
+  0x03855693#32, 0x00861613#32, 0x00d66633#32, 0x08700693#32, 0x02d5f5b3#32,
+  0x00b605b3#32, 0x02d5f5b3#32, 0x00851513#32, 0x00855513#32, 0x03859613#32,
+  0x00a66533#32, 0xf7843603#32, 0x000126b7#32, 0xdf06c683#32, 0x0085d593#32,
+  0xf2c43023#32, 0xf2a43423#32, 0x0016f693#32, 0xf2b43823#32, 0x02069663#32]
+
+shrincs_block rootRun := symRun {noAlias := true} rootCode 0x1000#64 20
+
+theorem root_at : CodeAt verifyImage 0x23d4#64 rootCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+structure Selected (s u : MachineState) (l : ℕ) (x : Answer) : Prop where
+  pc : u.pc = if l = 0 then 0x23d4 else 0x236c
+  regs : LoopRegs u l
+  lo : u.getMem replyPtr = x.extractLsb' 0 64
+  m : u.getReg .x10 = b x
+  hi : u.getReg .x12 = rv64_remu (c x) 135
+  top : u.getReg .x11 = d x
+  keep : Quiet (framed s) u
+
+theorem select_steps {s u : MachineState} {l : ℕ} {x : Answer}
+    (h : Merged s u l x) :
+    ∃ v, Steps verifyImage u 5 8 v ∧ Selected s v l x := by
+  have hr := h.regs
+  have ho : mergeAnsRun.res.obligs u := by
+    simp only [Result.obligs,mergeAnsRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hr.fp]
+    decide
+  have ht := symRun_reloc mergeAnsRun rfl mergeAns_at u h.pc ho
+  refine ⟨_,ht,?_,hr.keep (SymState.regsPreserved rfl u _),h.reply.first,?_,?_,?_,h.keep⟩
+  · have hh : u.getReg .x19 = 0 ↔ l = 0 := by
+      rw [BitVec.toNat_eq,hr.tag,show (0 : Word).toNat = 0 by rfl]
+      omega
+    simp only [SymState.toState_pc,mergeAnsRun.res,E.eval,CmpOp.eval,beq_iff_eq,
+      show 0#64 = (0 : Word) by rfl,hh]
+    split <;> rfl
+  all_goals simp only [SymState.toState_getReg,mergeAnsRun.res,RegFile.get,E.eval,BinOp.eval,
+    hr.fp,hr.modulus]
+  · exact h.reply.second
+  · rw [show (16320336 : Word)+18446744073709551496#64 = replyPtr+16#64 by rfl,h.reply.third]
+  · exact h.reply.fourth
+
+def moveUp (u : MachineState) := advanceRowRun.res.st.toState u 0x2204
+
+theorem advance_mem {s u : MachineState} {l : ℕ} {x : Answer}
+    (h : Selected s u l x) (a : Word) :
+    (moveUp u).getMem a = storeA u (chainNode x) a := by
+  rw [moveUp,SymState.toState_getMem]
+  simp only [advanceRowRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.regs.fp,h.regs.mask,
+    h.m,h.hi,h.top,h.regs.modulus,show (16320336 : Word)+18446744073709551480#64 = replyPtr by rfl,h.lo,
+    show (63#64).toNat % 64 = 63 from rfl,parity]
+  rw [add_right_comm _ (d x >>> ((1#64).toNat % 64))]
+  rfl
+
+theorem digit_prev (j : ℕ) :
+    digit (j+1) + 18446744073709551592#64 = digit j := by
+  have hh : digit (j+1) = digit j + 24#64 := by
+    rw [digit,digit,show 24#64 = BitVec.ofNat 64 24 by rfl,bv_ofNat_add]
+    congr 1
+  rw [hh,add_assoc,show 24#64 + 18446744073709551592#64 = (0 : Word) by rfl,add_zero]
+
+theorem advance_regs {u : MachineState} {l : ℕ} (hr : LoopRegs u (l+1)) (hl : l+1 < 49) :
+    LoopRegs (moveUp u) l := by
+  constructor <;> simp only [moveUp,SymState.toState_getReg,advanceRowRun.res,RegFile.get,E.eval,
+    BinOp.eval,hr.sp,hr.fp,hr.bit,hr.ptr,hr.mask,hr.six,hr.globalPtr,hr.modulus,hr.dep,
+    hr.sibling,hr.edge,show 50+(l+1+1) = 50+(l+1)+1 by omega,
+    show 149+(l+1) = 149+l+1 by omega,show 100+(l+1) = 100+l+1 by omega,
+    show l+1+2 = l+2+1 by omega,cell_prev,digit_prev]
+  · rw [BitVec.toNat_add,hr.layer,show (18446744073709551615#64).toNat = 2^64-1 by rfl]
+    omega
+  · rw [BitVec.toNat_add,hr.tag,show (18446744073709551360#64).toNat = 2^64-256 by rfl]
+    omega
+
+theorem advance_steps {s u : MachineState} {l : ℕ} {x : Answer}
+    (h : Selected s u (l+1) x) (hl : l+1 < 49) :
+    ∃ v, Steps verifyImage u 26 29 v ∧ AtRow s v l (reduce chainRadix x) := by
+  have ho : advanceRowRun.res.obligs u := by
+    simp only [Result.obligs,advanceRowRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.regs.fp]
+    decide
+  have hh := symRun_reloc advanceRowRun rfl advanceRow_at u h.pc ho
+  obtain ⟨hm,hx⟩ := storeA_spec (advance_mem h) (chain_node x)
+  exact ⟨moveUp u,hh,rfl,advance_regs h.regs hl,hx,h.keep.trans hm⟩
+
+
+theorem merge_prefix (x : Answer) :
+    ((rv64_remu (c x) 135 <<< 8) ||| (b x >>> 56)) =
+      (b x >>> 56) + (rv64_remu (c x) 135 <<< 8) := by
+  have hb : (b x >>> 56).toNat < 2^8 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow];have := (b x).isLt;omega
+  rw [BitVec.toNat_eq,BitVec.or_comm,concatenate _ _ 8 56 rfl hb,BitVec.toNat_add,
+    BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,rv64_remu_toNat _ _ (by decide),
+    show (135 : Word).toNat = 135 by rfl]
+  omega
+
+theorem mask_mid (w : Word) :
+    (w <<< 8) >>> 8 = w &&& 0x00ffffffffffffff := by
+  rw [BitVec.toNat_eq,bv_shl_shr_toNat _ _ (by decide),BitVec.toNat_and]
+  exact (Nat.and_two_pow_sub_one_eq_mod w.toNat 56).symm
+
+def rootNode (x : Answer) : Triple :=
+  ⟨x.extractLsb' 0 64,(merkleHigh x <<< 56) ||| (b x &&& 0x00ffffffffffffff),merkleHigh x >>> 8⟩
+
+theorem root_node (x : Answer) : (rootNode x).Holds (reduce merkleRadix x) := by
+  have hh : merkleHigh x >>> 8 = 0 := by
+    rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,merkle_high,
+      show (0 : Word).toNat = 0 by rfl]
+    omega
+  unfold Triple.Holds rootNode
+  dsimp only
+  rw [BitVec.or_comm,hh]
+  exact ⟨Limbs.merkle x,by decide⟩
+
+theorem root_mem {s u : MachineState} {x : Answer} (h : Selected s u 0 x) (pc a : Word) :
+    (rootRun.res.st.toState u pc).getMem a = storeA u (rootNode x) a := by
+  rw [SymState.toState_getMem]
+  simp only [rootRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.regs.fp,h.m,h.hi,h.top,
+    show (16320336 : Word)+18446744073709551480#64 = replyPtr by rfl,h.lo,show (8#64).toNat % 64 = 8 from rfl,
+    show (56#64).toNat % 64 = 56 from rfl,merge_prefix,mask_mid]
+  rfl
+
+structure AtRoot (s u : MachineState) (bit : Bool) (x : Node) : Prop where
+  pc : u.pc = if bit then 0x244c else 0x2424
+  sp : u.getReg .x2 = 16320080
+  fp : u.getReg .x8 = 16320336
+  node : NodeAt u workA x
+  keep : Quiet (framed s) u
+
+theorem root_steps {s u : MachineState} {r : Route} {o : Opening} {y : Node} {x : Answer}
+    (g : Given s r o y) (hs : s.getReg .x2 = 16320336) (h : Selected s u 0 x) :
+    ∃ v, Steps verifyImage u 20 26 v ∧ AtRoot s v r.root (reduce merkleRadix x) := by
+  have ho : rootRun.res.obligs u := by
+    simp only [Result.obligs,rootRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.regs.fp]
+    decide
+  have hh := symRun_reloc rootRun rfl root_at u h.pc ho
+  have gg := given_of_mem g (fun a ha => frame_keeps s hs a (.inl ha))
+  have hb := (gg.keep h.keep).root
+  have he : u.getMem 73200#64 = BitVec.ofNat 64 r.root.toNat := by
+    rw [← hb,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (BitVec.isLt _)]
+    rfl
+  have hm := storeA_spec (root_mem h (E.eval u rootRun.res.pc + (0x23d4#64 - 0x1000#64)))
+    (root_node x)
+  refine ⟨_,hh,?_,h.regs.sp,h.regs.fp,hm.2,h.keep.trans hm.1⟩
+  simp only [SymState.toState_pc,rootRun.res,E.eval,CmpOp.eval,BinOp.eval,UnOp.eval,he]
+  cases r.root <;> rfl
+
+def Done (s u : MachineState) (r : Route) (l : ℕ) (x : Node) :=
+  if l = 0 then AtRoot s u r.root x else AtRow s u (l-1) x
+
+def finishNode (l : ℕ) (x : Answer) :=
+  reduce (if l = 0 then merkleRadix else chainRadix) x
+
+theorem finish_steps {s u : MachineState} {r : Route} {o : Opening}
+    {y : Node} {x : Answer} {l : ℕ} (h : Given s r o y)
+    (hs : s.getReg .x2 = 16320336) (hu : Merged s u l x) (hl : l < 49) :
+    ∃ n m v, n ≤ 31 ∧ Steps verifyImage u n m v ∧ m ≤ 37 ∧ Done s v r l (finishNode l x) := by
+  obtain ⟨w,hw,sw⟩ := select_steps hu
+  cases l with
+  | zero =>
+    obtain ⟨v,hv,cv⟩ := root_steps h hs sw
+    simp only [Done,finishNode,if_true]
+    exact ⟨_,_,v,by decide,hw.trans hv,by decide,cv⟩
+  | succ l =>
+    obtain ⟨v,hv,cv⟩ := advance_steps sw hl
+    simp only [Done,finishNode,Nat.succ_ne_zero,if_false,Nat.add_sub_cancel]
+    exact ⟨_,_,v,by decide,hw.trans hv,by decide,cv⟩
+
+def RowResult (s u : MachineState) (r : Route) (l : ℕ) (z : Node)
+    (c : ExecCost) (hashes cycles : ℕ) : Prop :=
+  Done s u r l z ∧ c.calls = hashes ∧ c.blocks = hashes ∧ c.cycles ≤ cycles
+
+def mergeCall (r : Route) (l : ℕ) (a b : Node) : OracleComp HashSpec Node := do
+  let p := orient (r.branch l) a b
+  let x ← ask (wire (merge r l (r.index l)) p.1 p.2)
+  pure (finishNode l x)
+
+theorem finish_merge {s u : MachineState} {r : Route} {o : Opening} {a b y : Node} {l : ℕ}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (hu : Across s u l a b) (hl : l < 49) :
+    SimRun verifyImage u (mergeCall r l a b) 83
+      (fun v z c => RowResult s v r l z c 1 218) := by
+  have hh := (merge_hash h hs hu hl).then_steps_var (M := 31)
+    (Q := fun v ans c => RowResult s v r l (finishNode l ans) c 1 218) (by
+      rintro w x fee ⟨hw,hc,hb,hy⟩ _
+      obtain ⟨n,m,v,hn,hv,hm,cv⟩ := finish_steps h hs hw hl
+      refine ⟨n,m,v,hn,hv,cv,?_,?_,?_⟩
+      · simp [ExecCost.add,hc]
+      · simp [ExecCost.add,hb]
+      · change fee.cycles + m ≤ _
+        omega)
+  have hv := hh.map (finishNode l)
+  rw [map_eq_bind_pure_comp] at hv
+  refine hv.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,hu,rfl⟩ _
+  exact hu
+
+def siblingCall (r : Route) (o : Opening) (l : ℕ) (a : Node) : OracleComp HashSpec Node := do
+  let b ← walk ask (incoming r (l+1) (r.sibling l)) (r.depth l).val (6-(r.depth l).val) (o.edge l)
+  mergeCall r l a b
+
+theorem finish_sibling {s u : MachineState} {r : Route} {o : Opening} {a y : Node} {l : ℕ}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (hu : Along s u l a) (hl : l < 49) :
+    SimRun verifyImage u (siblingCall r o l a) (141 + 52*(r.depth l).val)
+      (fun v z c => RowResult s v r l z c ((r.depth l).val+1) (276 + 191*(r.depth l).val)) := by
+  unfold siblingCall
+  refine (SimRun.bind (m₂ := 83) (P₂ := fun _ _ _ v z c => RowResult s v r l z c 1 218)
+    (across_walk h hs hu hl) ?_).conseq (by omega) ?_
+  · rintro t b c ⟨ht,_⟩ _
+    exact finish_merge h hs ht hl
+  · rintro v z c ⟨_,_,c₁,c₂,⟨_,qa,ba,ya⟩,_,⟨hv,qb,bb,yb⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add,qa,qb,ba,bb]
+    omega
+
+def rowCall (r : Route) (o : Opening) (l : ℕ) (x : Node) : OracleComp HashSpec Node := do
+  let a ← walk ask (incoming r (l+1) (r.index (l+1))) 6 0 x
+  siblingCall r o l a
+
+theorem finish_row {s u : MachineState} {r : Route} {o : Opening} {x y : Node} {l : ℕ}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (hu : AtRow s u l x) (hl : l < 49) :
+    SimRun verifyImage u (rowCall r o l x) (510 + 52*(r.depth l).val)
+      (fun v z c => RowResult s v r l z c ((r.depth l).val+7) (1479 + 191*(r.depth l).val)) := by
+  unfold rowCall
+  refine (SimRun.bind (m₂ := 141 + 52*(r.depth l).val)
+    (P₂ := fun _ _ _ v z c => RowResult s v r l z c ((r.depth l).val+1)
+      (276 + 191*(r.depth l).val)) (along_walk h hs hu hl) ?_).conseq (by omega) ?_
+  · rintro t a c ⟨ht,_⟩ _
+    exact finish_sibling h hs ht hl
+  · rintro v z c ⟨_,_,c₁,c₂,⟨_,qa,ba,ya⟩,_,⟨hv,qb,bb,yb⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add,qa,qb,ba,bb] <;> omega
+
+
+theorem unroll (r : Route) (o : Opening) (n : ℕ) :
+    ftsVerifyRoundsM ask r o (n+1) =
+      (ftsVerifyRoundsM ask r o n >>= rowCall r o (48-n)) := by
+  rw [ftsVerifyRoundsM]
+  rfl
+
+theorem rounds {s : MachineState} {r : Route} {o : Opening} {y : Node}
+    (h : Given s r o y) (hp : s.pc = 0x205c) (hs : s.getReg .x2 = 16320336)
+    (n : ℕ) (hn : n ≤ 49) :
+    SimRun verifyImage s (ftsVerifyRoundsM ask r o n)
+      (149 + 510*n + 52*depthSum r.depth n)
+      (fun v z c => RowResult s v r (49-n) z c
+        (1+7*n+depthSum r.depth n) (284+1479*n+191*depthSum r.depth n)) := by
+  induction n with
+  | zero =>
+    rw [depthSum]
+    refine (base_round h hp hs).conseq (by omega) ?_
+    rintro v z c ⟨hv,ca,ba,ya⟩ _
+    refine ⟨?_,by omega,by omega,by omega⟩
+    rw [Done,if_neg (by decide)]
+    exact hv
+  | succ n ih =>
+    rw [unroll,depthSum]
+    have hl : 48-n < 49 := by omega
+    refine (SimRun.bind (m₂ := 510 + 52*(r.depth (48-n)).val)
+      (P₂ := fun _ _ _ v z c => RowResult s v r (48-n) z c ((r.depth (48-n)).val+7)
+        (1479+191*(r.depth (48-n)).val)) (ih (by omega)) ?_).conseq (by omega) ?_
+    · rintro t x _ ⟨ht,_⟩ _
+      rw [Done,if_neg (by omega),show 49-n-1 = 48-n by omega] at ht
+      exact finish_row h hs ht hl
+    · rintro v z c ⟨_,_,c₁,c₂,⟨_,qa,ba,ya⟩,_,⟨hv,qb,bb,yb⟩,_,rfl⟩ _
+      rw [show 49-(n+1) = 48-n by omega]
+      refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add,qa,qb,ba,bb] <;> omega
+
+/-- The 99 ring walks take 414 oracle steps. The terminal bottom hash
+and the 49 parent hashes bring the total to 464 one-block calls. -/
+theorem to_root {s : MachineState} {r : Route} {o : Opening} {y : Node}
+    (h : Given s r o y) (hp : s.pc = 0x205c) (hs : s.getReg .x2 = 16320336) :
+    SimRun verifyImage s (ftsVerifyRoundsM ask r o 49) 31379
+      (fun v z c => AtRoot s v r.root z ∧ c.calls = 464 ∧ c.blocks = 464 ∧ c.cycles ≤ 95675) := by
+  have hv := rounds h hp hs 49 le_rfl
+  rw [r.total] at hv
+  refine hv.conseq (by decide) ?_
+  rintro v z c ⟨hr,hc,hb,hy⟩ _
+  rw [Done,if_pos (by decide)] at hr
+  exact ⟨hr,hc,hb,hy⟩
+
+end FtsVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
