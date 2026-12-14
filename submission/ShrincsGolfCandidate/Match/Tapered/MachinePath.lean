@@ -2008,3 +2008,296 @@ theorem choose_order {s : MachineState} {p : Pos} {z : HTFields} {l top j i : �
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathVerify
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
+
+def climbing (s : MachineState) := mergeTagRun.res.st.toState s 0x2d0c
+def nextWords (s : MachineState) :=
+  Levels.words (s.getReg .x10) 0 (siblingPair s) (orderedRight s)
+
+structure Advancing (s : MachineState) (p : Pos) (l top j i : ℕ) : Prop extends Across s l (i/2) where
+  ctr : (s.getReg .x6).toNat = j+1
+  modulus : s.getReg .x7 = 135
+  lastLayer : s.getReg .x19 = 3
+  offBase : s.getReg .x20 = 73728
+  stream : s.getReg .x21 = streamBase
+  slotBase : s.getReg .x22 = 73728
+  stop : s.getReg .x28 = BitVec.ofNat 64 (heightLeft p l)
+  lo : s.getReg .x29 = topLo top
+  hi : s.getReg .x30 = topHi top
+  tab : s.getReg .x31 = skipAddr l (HT.pathLen p l-j-2)
+
+theorem next_tag {s : MachineState} {p : Pos} {l top j i : ℕ}
+    (hl : l < 4) (hj : j < heightLeft p l) (hp : s.pc = 0x2cdc) (h : ClimbRegs s p l top j i) :
+    Steps verifyImage s 12 12 (climbing s) ∧ Advancing (climbing s) p l top j i ∧
+      (climbing s).mem = s.mem := by
+  have ho : mergeTagRun.res.obligs s := by
+    simp only [Result.obligs,mergeTagRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      h.parent.treePtr,h.side]
+    interval_cases l <;> decide
+  have hh := symRun_reloc mergeTagRun rfl mergeTag_at s hp ho
+  refine ⟨hh,⟨⟨h.sp,h.fp,h.side,h.mask,⟨h.parent.treePtr,h.parent.layerTag⟩,
+    h.layer,h.fields,?_⟩,?_,h.modulus,h.lastLayer,h.offBase,h.stream,h.slotBase,h.stop,
+    h.lo,h.hi,h.tab⟩,rfl⟩
+  · change (s.getReg .x17 >>> 1).toNat = _
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,h.idx]
+  · change (s.getReg .x6 + 1#64).toNat = _
+    have := pathLen_bounds p hl
+    unfold heightLeft at hj
+    rw [BitVec.toNat_add,h.ctr,show (1#64).toNat = 1 by rfl];omega
+
+theorem next_value {s : MachineState} {p : Pos} {l top j i : ℕ}
+    (h : ClimbRegs s p l top j i) :
+    (climbing s).getReg .x10 =
+      tag (s.getReg .x17 >>> 1) (s.getReg .x6+1#64+s.getMem (shPtr l)) 0
+        (s.getMem (cell 73136 l)) (BitVec.ofNat 64 l) := by
+  simp only [climbing,SymState.toState_getReg,mergeTagRun.res,RegFile.get,E.eval,BinOp.eval,
+    h.parent.treePtr,h.parent.layerTag,h.side,show 0#64 = (0 : Word) from rfl,tag,
+    show (0 : Word) <<< 62 = 0 by rfl]
+  simp only [show (1#64).toNat % 64 = 1 by rfl,show (10#64).toNat % 64 = 10 by rfl,
+    show (57#64).toNat % 64 = 57 by rfl,show (47#64).toNat % 64 = 47 by rfl,
+    show (0 : Word) = 0#64 from rfl,BitVec.or_zero]
+  have reorder (x y z w : Word) : ((x ||| z) ||| y) ||| w = (x ||| y) ||| (z ||| w) := by
+    rw [BitVec.or_assoc x z y,BitVec.or_comm z y,← BitVec.or_assoc,BitVec.or_assoc (x ||| y)]
+  rw [reorder]
+
+
+def nextQuery (p : Pos) (l j i : ℕ) (pair : Node × Node) :=
+  HT.parent l (HT.tree p l) (i/2) (HT.shallow p l+1+j) 0 pair
+
+theorem next_packet {s : MachineState} {p : Pos} {z : HTFields} {l top j i : ℕ}
+    {pair : Node × Node} (hl : l < 4) (hj : j < heightLeft p l) (hi : i < 1024)
+    (h : ClimbRegs s p l top j i) (ht : PathTables s p z l)
+    (hx : (siblingPair s).Holds pair.1) (hy : (orderedRight s).Holds pair.2) :
+    S2795.Wire.packWords 8 (nextWords (climbing s)) = nextQuery p l j i pair := by
+  have := pathLen_bounds p hl
+  unfold heightLeft at hj
+  have hh : HT.shallow p l ≤ 1 := by unfold HT.shallow;split <;> decide
+  have hc : (s.getReg .x6 + 1#64 + s.getMem (shPtr l)).toNat = HT.shallow p l+1+j := by
+    rw [ht.sh,BitVec.toNat_add,BitVec.toNat_add,h.ctr,show (1#64).toNat=1 by rfl,
+      BitVec.toNat_ofNat];omega
+  have hd : (s.getReg .x17 >>> 1).toNat = i/2 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,h.idx]
+  unfold nextWords nextQuery HT.parent
+  rw [next_value h]
+  apply pair_block (a:=siblingPair (climbing s)) (b:=orderedRight (climbing s)) hx hy (by decide)
+  exact parent_header (c:=0) hl (Address.tree_lt p l) (by omega) (by omega) hd hc rfl ht.tree
+    (bv_ofNat_toNat_of_lt (by omega))
+
+def sentNext (s : MachineState) := mergeSendRun.res.st.toState s 0x2d68
+def nextReply : Word := 16319544
+
+theorem next_store {s : MachineState} (hf : s.getReg .x8 = 16320336) (a : Word) :
+    (sentNext s).getMem a = storeBlock s cutOut (nextWords s) a := by
+  rw [sentNext,SymState.toState_getMem]
+  simp only [mergeSendRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf]
+  unfold storeBlock nextWords
+  simp only [Levels.words,siblingPair,orderedRight,mix40,mix41,show (0 : Word) = 0#64 from rfl,
+    BitVec.zero_shiftLeft,BitVec.zero_or,BitVec.or_zero]
+  rfl
+
+theorem Advancing.keep {s u : MachineState} {p : Pos} {l top j i : ℕ}
+    (h : Advancing s p l top j i) (hg : RegsPreserved scratchRegs s u) :
+    Advancing u p l top j i := by
+  have hp : ParentRegs u l := by
+    constructor <;> rw [hg _ (by decide)]
+    exact h.parent.treePtr
+    exact h.parent.layerTag
+  refine ⟨⟨?_,?_,?_,?_,hp,?_,?_,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  all_goals rw [hg _ (by decide)]
+  exacts [h.sp,h.fp,h.side,h.mask,h.layer,h.fields,h.idx,h.ctr,h.modulus,h.lastLayer,
+    h.offBase,h.stream,h.slotBase,h.stop,h.lo,h.hi,h.tab]
+
+theorem next_send {s : MachineState} {p : Pos} {l top j i : ℕ} (hp : s.pc = 0x2d0c)
+    (h : Advancing s p l top j i) :
+    Steps verifyImage s 23 23 (sentNext s) ∧ Advancing (sentNext s) p l top j i ∧
+    (sentNext s).getReg .x5 = 0 ∧ (sentNext s).getReg .x10 = cutOut ∧
+    (sentNext s).getReg .x11 = 64 ∧ (sentNext s).getReg .x12 = nextReply := by
+  have ho : mergeSendRun.res.obligs s := by
+    simp only [Result.obligs,mergeSendRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc mergeSendRun rfl mergeSend_at s hp ho
+  refine ⟨hh,h.keep (SymState.regsPreserved (st:=mergeSendRun.res.st) rfl _ _),rfl,?_,rfl,?_⟩
+  all_goals simp only [sentNext,SymState.toState_getReg,mergeSendRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.fp];rfl
+
+
+structure NextResponse (s : MachineState) (p : Pos) (l top j i : ℕ) (ans : Answer) : Prop where
+  pc : s.pc = 0x2d6c
+  regs : Advancing s p l top j i
+  low : s.getMem 16319544 = ans.extractLsb' 0 64
+  mid : s.getMem 16319552 = b ans
+  high : s.getMem 16319560 = c ans
+
+theorem receive_next {s u : MachineState} {f : ℕ → Word} {p : Pos} {k : ℕ}
+    (ans : Answer) (hc : Cursor s p k)
+    (hm : ∀ a, u.getMem a = storeBlock s cutOut f a) (hd : u.getReg .x12 = nextReply) :
+    Keep s (writeHash u ans) ∧ Cursor (writeHash u ans) p k := by
+  have he (a : Word) (ha : invariantAddr a ∨ (16319456 ≤ a.toNat ∧ a.toNat < 16319544)) :
+      (writeHash u ans).getMem a = s.getMem a := by
+    rw [writeHash_getMem_ne,hm,storeBlock]
+    · repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold invariantAddr;decide))]
+    all_goals rw [hd];intro he;subst a;exact absurd ha (by unfold invariantAddr;decide)
+  refine ⟨fun a ha => he a ha.1,?_,?_⟩
+  all_goals rw [he _ (by unfold invariantAddr;decide)]
+  exact hc.slot
+  exact hc.off
+
+theorem send_next {s : MachineState} {p : Pos} {l top j i k : ℕ} {q : Block} (hp : s.pc = 0x2d0c)
+    (h : Advancing s p l top j i) (hc : Cursor s p k)
+    (hq : S2795.Wire.packWords 8 (nextWords s) = q) :
+    SimRun verifyImage s (ask q) 24 (fun u ans c =>
+      NextResponse u p l top j i ans ∧ Keep s u ∧ Cursor u p k ∧
+      c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 153) := by
+  obtain ⟨hs,hr,h₅,h₁,h₂,h₃⟩ := next_send hp h
+  have hv : hashArgumentsValid (sentNext s) = true :=
+    hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hx : hashInput (sentNext s) = asQuery q := by
+    rw [read_block (next_store (s:=s) h.fp) (by decide) (by decide) h₁ h₂,hq]
+  have he : fetch verifyImage (sentNext s) = some (.base .ECALL) := by
+    unfold fetch;rw [show (sentNext s).pc = 0x2d68 from rfl];rfl
+  refine (SimRun.steps_then hs (SimRun.of_hash he h₅ hv hx)).conseq le_rfl ?_
+  rintro u ans fee ⟨cost,⟨rfl,rfl⟩,_,rfl⟩ _
+  obtain ⟨hm,hc'⟩ := receive_next ans hc (next_store h.fp) h₃
+  have hw := writeHash_getMem_words (sentNext s) ans
+  rw [h₃] at hw
+  exact ⟨⟨(writeHash_pc _ _).trans (by rfl),hr.keep (fun r _ => writeHash_getReg _ _ r),
+    hw.1,hw.2.1,hw.2.2.1⟩,hm,hc',rfl,rfl,rfl⟩
+
+def reenter (l : ℕ) : Word := if l = 3 then 0x2b94 else 0x2d94
+def nextRead (s : MachineState) (l : ℕ) := mergeReadRun.res.st.toState s (reenter l)
+
+theorem skip_prev {p : Pos} {l j : ℕ} (hl : l < 4) (hj : j < heightLeft p l) :
+    skipAddr l (HT.pathLen p l-j-2) + 18446744073709551615#64 =
+    skipAddr l (HT.pathLen p l-(j+1)-2) := by
+  have := pathLen_bounds p hl
+  unfold heightLeft at hj
+  rw [skipAddr,skipAddr,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+    BitVec.toNat_ofNat];omega
+
+theorem next_read {s : MachineState} {p : Pos} {l top j i : ℕ} {ans : Answer}
+    (hl : l < 4) (hj : j < heightLeft p l) (h : NextResponse s p l top j i ans) :
+    Steps verifyImage s 10 13 (nextRead s l) ∧ (nextRead s l).mem = s.mem ∧
+    ClimbRegs (nextRead s l) p l top (j+1) (i/2) ∧
+      (currentParent (nextRead s l)).Holds (HT.parentNode ans) := by
+  have g := h.regs
+  have ho : mergeReadRun.res.obligs s := by
+    simp only [Result.obligs,mergeReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,g.fp]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc mergeReadRun rfl mergeRead_at s h.pc ho
+  have ep : mergeReadRun.res.pc.eval s + (0x2d6c#64 - 0x1000#64) = reenter l := by
+    simp only [mergeReadRun.res,E.eval,CmpOp.eval,g.layer,g.lastLayer]
+    interval_cases l <;> rfl
+  rw [ep] at hh
+  refine ⟨hh,rfl,⟨⟨g.sp,g.fp,g.side,g.mask,⟨g.parent.treePtr,g.parent.layerTag⟩,g.layer,g.fields,
+    g.idx⟩,g.ctr,g.modulus,g.lastLayer,g.offBase,g.stream,g.slotBase,g.stop,g.lo,g.hi,?_⟩,?_⟩
+  · change s.getReg .x31 + 18446744073709551615#64 = _
+    rw [g.tab,skip_prev hl hj]
+  simp only [nextRead,currentParent,SymState.toState_getReg,mergeReadRun.res,RegFile.get,
+    E.eval,BinOp.eval,g.fp,g.mask,g.modulus,
+    show (16320336 : Word)+18446744073709550824#64 = 16319544 by rfl,
+    show (16320336 : Word)+18446744073709550832#64 = 16319552 by rfl,
+    show (16320336 : Word)+18446744073709550840#64 = 16319560 by rfl,
+    h.low,h.mid,h.high]
+  exact parent_value ans
+
+
+theorem rejoin {s : MachineState} {p : Pos} {l top j i : ℕ} {ans : Answer}
+    (hl : l < 4) (hj : j < heightLeft p l) (h : NextResponse s p l top j i ans) :
+    ∃ u m c, Steps verifyImage s m c u ∧ m ≤ 11 ∧ c ≤ 14 ∧ u.mem = s.mem ∧
+      Arrived u p l top (j+1) (i/2) (HT.parentNode ans) := by
+  obtain ⟨hv,hm,hr,hx⟩ := next_read hl hj h
+  by_cases h3 : l = 3
+  · exact ⟨_,_,_,hv,by decide,by decide,hm,hr,by rw [climbPC,if_pos h3,h3];rfl,hx⟩
+  · have hp : (nextRead s l).pc = 0x2d94 := if_neg h3
+    have hh := symRun_reloc againRun rfl again_at (nextRead s l) hp (by trivial)
+    exact ⟨_,_,_,hv.trans hh,le_rfl,le_rfl,hm,hr.keep (SymState.regsPreserved rfl _ _),
+      by rw [climbPC,if_neg h3];rfl,hx⟩
+
+theorem hash_next {s : MachineState} {p : Pos} {z : HTFields} {l top j i k : ℕ}
+    {pair : Node × Node} (hl : l < 4) (hj : j < heightLeft p l) (hi : i < 1024)
+    (hp : s.pc = 0x2cdc) (h : ClimbRegs s p l top j i) (ht : PathTables s p z l)
+    (hx : (siblingPair s).Holds pair.1) (hy : (orderedRight s).Holds pair.2) (hc : Cursor s p k) :
+    SimRun verifyImage s (ask (nextQuery p l j i pair)) 47 (fun u ans c =>
+      Arrived u p l top (j+1) (i/2) (HT.parentNode ans) ∧ Keep s u ∧ Cursor u p k ∧
+      c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles ≤ 179) := by
+  have hq := next_packet (pair:=pair) hl hj hi h ht hx hy
+  obtain ⟨hv,hr,hm⟩ := next_tag hl hj hp h
+  have hh := send_next (s:=climbing s) rfl hr (hc.keep (fun a _ => congrFun hm a)) hq
+  refine SimRun.then_steps_var (M:=11) (SimRun.steps_then hv hh) ?_
+  rintro v ans fee ⟨c,⟨hresp,hm',hc',hca,hbl,hcy⟩,_,rfl⟩ _
+  obtain ⟨u,m,cy,hu,hmu,hcu,hum,arr⟩ := rejoin hl hj hresp
+  refine ⟨_,_,_,hmu,hu,arr,((same_keep hm).trans hm').trans (same_keep hum),
+    hc'.keep (fun a _ => congrFun hum a),?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+structure AtReturn (s u : MachineState) (p : Pos) (l : ℕ) (a : Node × Node) : Prop where
+  pc : u.pc = 0x2d98
+  sp : u.getReg .x2 = PathChains.stack
+  fp : u.getReg .x8 = 16320336
+  left : (siblingPair u).Holds a.1
+  right : (orderedRight u).Holds a.2
+  cursor : Cursor u p (HT.startSlot p (l+1))
+  mem : Keep s u
+
+def ClimbPost (s : MachineState) (p : Pos) (l n : ℕ) (u : MachineState) (a : Node × Node)
+    (c : ExecCost) := AtReturn s u p l a ∧ c.calls = n ∧ c.blocks = n ∧ c.cycles ≤ 67+246*n
+
+theorem hash_and_advance {s : MachineState} {p : Pos} {z : HTFields} {l top j i : ℕ} {x : Node}
+    (hl : l < 4) (hj : j < heightLeft p l) (hi : i < 1024) (hb : top*2^19 < merkleRadix)
+    (ht : PathTables s p z l) (h : Arrived s p l top j i x) (hc : Cursor s p (atSlot p l j)) :
+    SimRun verifyImage s
+      (ask (nextQuery p l j i (orient (i.testBit 0) x (HT.sibling p z l j x)))) 114
+      (fun u ans c => Arrived u p l top (j+1) (i/2) (HT.parentNode ans) ∧ Keep s u ∧
+        Cursor u p (atSlot p l (j+1)) ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles ≤ 246) := by
+  obtain ⟨v,m,hv,hm,cv⟩ := choose_order hl hj.le h hc ht hb
+  rw [siblingOf,if_neg (fun h => hj.ne h.2),following,if_neg hj.ne] at cv
+  have hp := cv.pc
+  rw [decision,if_neg hj.ne] at hp
+  have hh := hash_next (pair:=orient (i.testBit 0) x (HT.sibling p z l j x))
+    hl hj hi hp cv.regs (ht.keep hl cv.mem) cv.left cv.right cv.cursor
+  refine (SimRun.steps_then hv hh).conseq (by omega) ?_
+  rintro u ans c ⟨fee,⟨hu,mu,cu,ha,ha',ta⟩,_,rfl⟩ _
+  refine ⟨hu,cv.mem.trans mu,cu,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+/-- Execute every remaining sibling read and internal hash, stopping with the two
+children of the root in registers. The final read needs no oracle call. -/
+theorem climb {p : Pos} {z : HTFields} {l top : ℕ}
+    (hl : l < 4) (hb : top*2^19 < merkleRadix) (n j i : ℕ) (s : MachineState) (x : Node)
+    (hj : j+n = heightLeft p l) (hi : i < 1024) (ht : PathTables s p z l)
+    (h : Arrived s p l top j i x) (hc : Cursor s p (atSlot p l j)) :
+    SimRun verifyImage s (HT.climbM ask p z l top n j i x) (67+114*n) (ClimbPost s p l n) := by
+  induction n generalizing j i s x with
+  | zero =>
+    rw [Nat.add_zero] at hj
+    obtain ⟨v,m,hv,hm,cv⟩ := choose_order hl hj.le h hc ht hb
+    simp only [siblingOf,show (l = 3 ∧ j = heightLeft p l) = (l = 3) by simp [hj],
+      following,if_pos hj] at cv
+    have hp := cv.pc
+    rw [decision,if_pos hj] at hp
+    rw [HT.climbM]
+    refine (SimRun.of_steps_val _ hv).conseq (by omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨⟨hp,cv.regs.sp,cv.regs.fp,cv.left,cv.right,cv.cursor,cv.mem⟩,rfl,rfl,hm⟩
+  | succ n ih =>
+    have hh := hash_and_advance hl (by omega) hi hb ht h hc
+    rw [HT.climbM]
+    refine (SimRun.bind (m₂:=67+114*n) (P₂:=fun v _ _ => ClimbPost v p l n) hh ?_).conseq
+      (by omega) ?_
+    · rintro v ans c ⟨hv,mv,cv,_⟩ _
+      exact ih (j+1) (i/2) v _ (by omega) (by omega) (ht.keep hl mv) hv cv
+    · rintro u a c ⟨v,ans,c₁,c₂,⟨_,mv,_,ha,ha',ta⟩,_,⟨hu,hb,hb',tb⟩,_,rfl⟩ _
+      refine ⟨{hu with mem := mv.trans hu.mem},?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+end PathVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
