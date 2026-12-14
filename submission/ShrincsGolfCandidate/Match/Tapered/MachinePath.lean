@@ -2530,7 +2530,7 @@ set_option backward.isDefEq.respectTransparency false
 namespace PathVerify
 open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
 
-def fixedCell (a : Word) := a.toNat < 70256 ∨ (70288 ≤ a.toNat ∧ a.toNat < 74792) ∨
+def fixedCell (a : Word) := a.toNat < 70256 ∨ (70288 ≤ a.toNat ∧ a.toNat < 73200) ∨
     (16320336 ≤ a.toNat ∧ a.toNat < 16320392) ∨ 16320816 ≤ a.toNat
 
 def Fixed (s u : MachineState) := ∀ a, fixedCell a → u.getMem a = s.getMem a
@@ -2813,6 +2813,89 @@ theorem four_levels {s : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields
       Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 1789 ∧ c.cycles ≤ 363418) := by
   have hh := run_levels hk hb [0,1,2,3] 0 s pair (by simp [sequenceFrom]) hd h
   exact hh
+
+end PathVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathVerify
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
+
+theorem route_clear {s u : MachineState} {pair : Node × Node} (h : ToLevels s u pair)
+    (a : Word) (ha : a.toNat < 73200 ∨ (16320336 ≤ a.toNat ∧ a.toNat < 16320392) ∨
+      16320816 ≤ a.toNat) : u.getMem a = s.getMem a := by
+  apply h.mem
+  · unfold Clear outside
+    rw [show (0x11df0 : Word).toNat = 73200 by rfl]
+    omega
+  all_goals unfold untouched;repeat' apply And.intro
+  all_goals intro he;subst a;exact absurd ha (by decide)
+
+theorem route_cursor {s u : MachineState} {pair : Node × Node} (h : ToLevels s u pair)
+    {p : Pos} (hc : Cursor s p 0) : Cursor u p 0 := by
+  constructor <;> rw [h.mem _ (by unfold Clear outside;decide) (by unfold untouched;decide)
+    (by unfold untouched;decide)]
+  exact hc.slot
+  exact hc.off
+
+theorem route_link {s u : MachineState} {pair : Node × Node} (h : ToLevels s u pair)
+    (hf : Frame .verify s) : u.getMem (Native.stack .verify - 24) = 0x1018 := by
+  rw [h.mem _ (by unfold Clear outside;decide) (by unfold untouched;decide)
+    (by unfold untouched;decide)]
+  exact hf.2
+
+structure Decoded (s : MachineState) (pk : BitVec 128) (x : ParsedSig) (q : Digest) (top : ℕ) :
+    Prop where
+  pc : s.pc = 0x1534
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  fields : s.getReg .x20 = 65552
+  fts : FtsVerify.Loaded s q x.2.1.opening x.2.1.other
+  levels : LevelData s pk q.1 x.2.2 x.1.2.2.val top
+  salts0 : (s.getMem (FtsVerify.digit 51)).toNat = salts x.2.2 0
+  cursor : Cursor s q.1 0
+  bound : top*2^19 < merkleRadix
+
+theorem enter_layers {s u : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest}
+    {top : ℕ} {pair : Node × Node} (h : Decoded s pk x q top) (hu : ToLevels s u pair)
+    (hu' : Fixed s u) :
+    ∃ v, Steps verifyImage u 9 9 v ∧ LevelAt v q.1 x.2.2 0 pair ∧
+      LevelData v pk q.1 x.2.2 x.1.2.2.val top := by
+  obtain ⟨v,hv,cv,mv⟩ := start_levels hu h.frame.1 h.fp h.fields h.salts0
+  have hm : Fixed s v := fun a ha => (congrFun mv a).trans (hu' a ha)
+  have hh := route_cursor hu h.cursor
+  refine ⟨v,hv,⟨cv.pc,⟨cv.regs.sp,?_⟩,cv.regs,cv.rest,cv.roots,?_⟩,h.levels.keep hm⟩
+  · exact (congrFun mv _).trans (route_link hu h.frame)
+  · have hm : Stable u v := fun a _ => congrFun mv a
+    exact hh.keep hm
+
+
+/-- The verifier after padding checks, through the shared return for either result. -/
+theorem verify_path {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
+    (h : Decoded s pk x q top) :
+    SimRun verifyImage s (HT.verifyPath ask pk x q.1 q.route top) 212692
+      (fun u ok c => Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 2253 ∧ c.cycles ≤ 461517) := by
+  have hh := route_and_verify h.fts h.pc h.frame.1 h.fp
+  unfold HT.verifyPath
+  refine (SimRun.bind (m₂:=179375) (P₂:=fun _ _ _ u ok c =>
+    Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 1789 ∧ c.cycles ≤ 363427) hh ?_).conseq
+      le_rfl ?_
+  · rintro u a c ⟨hu,_⟩ _
+    obtain ⟨v,hv,cv,dv⟩ := enter_layers h hu (fun b hb =>
+      route_clear hu b (by unfold fixedCell at hb;omega))
+    have hs := four_levels cv dv x.1.2.2.isLt h.bound
+    refine (SimRun.steps_then hv hs).conseq le_rfl ?_
+    rintro w ok c ⟨fee,⟨hw,ca,ba,ta⟩,_,rfl⟩ _
+    refine ⟨hw,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
