@@ -507,4 +507,236 @@ theorem fts_rejoin {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)
       (List.Subset.refl _)
   · exact he.trans (checked_fts h seed d.route).symm
 
+
+/-! Charge adaptive visits once per block. The predicate inspecting the
+answer is computed with this very entry erased. The script can branch
+arbitrarily after the first visit. -/
+open Bgs4.Ext2899.R97 (ev_const ev_const_mul)
+attribute [local irreducible] tableSign pool rootPK
+variable (b : Block)
+
+def Stable : Prop :=
+  Budget.Plain (asQuery b) ∧ ∀ u w : Answer,
+    let h1 := Function.update h (asQuery b) u
+    let h2 := Function.update h (asQuery b) w
+    evalWithAnswerFn h1 (makeTopM seed) = evalWithAnswerFn h2 (makeTopM seed) ∧
+    ∀ t, pool h1 seed t = pool h2 seed t ∧ rootPK h1 t = rootPK h2 t ∧
+      ∀ i d, reply h1 seed t i d = reply h2 seed t i d
+
+theorem stable_update (y : Answer) :
+    Stable (Function.update h (asQuery b) y) seed b ↔ Stable h seed b := by
+  simp only [Stable,Function.update_idem]
+
+theorem stable_changes (hs : Stable h seed b) (y : Answer) :
+    let h1 := Function.update h (asQuery b) y
+    evalWithAnswerFn h1 (makeTopM seed) = evalWithAnswerFn h (makeTopM seed) ∧
+    ∀ t, pool h1 seed t = pool h seed t ∧ rootPK h1 t = rootPK h t ∧
+      ∀ i d, reply h1 seed t i d = reply h seed t i d := by
+  simpa only [Function.update_eq_self] using hs.2 y (h (asQuery b))
+
+theorem stable_visits (hs : Stable h seed b) (y : Answer) (p : Script) :
+    asQuery b ∈ externalQueries (Function.update h (asQuery b) y) t a f v seed P p n LIFETIME ↔
+      asQuery b ∈ externalQueries h t a f v seed P p n LIFETIME := by
+  have hs' := ((stable_changes h seed b hs y).2 t).2.2
+  have he : tableSign (Function.update h (asQuery b) y) t a v seed P =
+      tableSign h t a v seed P := by
+    funext m
+    simp only [tableSign,reconstitute,reply_tree,hs']
+  unfold externalQueries
+  rw [he]
+  apply same_visit _ _ _ (plain_none hs.1)
+  intro q hq
+  cases heq : address q with
+  | none => rw [base_none _ _ _ heq,base_none _ _ _ heq,Function.update_of_ne hq]
+  | some u => rw [← (address_iff ..).mp heq,base_at,base_at]
+
+structure Test where
+  hit : Answer → Prop
+  price : Pr[hit | ($ᵗ Answer : ProbComp Answer)] ≤ rate
+
+def parentTest (g : Node) : Test := ⟨_,one_parent g⟩
+def merkleTest (g : Node) : Test := ⟨_,one_merkle g⟩
+def chainTest (r u : ℕ) (hr : r = chainRadix ∨ r = guardRadix)
+    (hu : u = chainRadix ∨ u = guardRadix) (x y : Node) : Test :=
+  ⟨fun z => reduce r z = x ∨ reduce u z = y,
+    (probEvent_or_le _ _ _).trans (two_chains _ _ hr hu x y)⟩
+
+abbrev Tests := Hash → Seed → Block → Test
+variable (tests : Tests)
+
+noncomputable def stake (z : Block) : RateFn := fun h t i P n f p a v =>
+  unitCost (Stable h i z ∧ asQuery z ∈ externalQueries h t a f v i P p n LIFETIME)
+
+noncomputable def strike (tests : Tests) (z : Block) : RateFn := fun h t i P n f p a v =>
+  unitCost ((tests (Function.update h (asQuery z) 0) i z).hit (h (asQuery z))) *
+    stake z h t i P n f p a v
+
+theorem strike_eq (y : Answer) :
+    live (Function.update h (asQuery b) y) adv seed n (strike tests b) =
+      unitCost ((tests (Function.update h (asQuery b) 0) seed b).hit y) *
+        live h adv seed n (stake b) := by
+  classical
+  by_cases hs : Stable h seed b
+  · obtain ⟨ht,hu⟩ := stable_changes h seed b hs y
+    cases hz : evalWithAnswerFn h (makeTopM seed) with
+    | none => rw [live,ht,hz,Option.elim_none,live,hz,Option.elim_none,mul_zero]
+    | some u =>
+      obtain ⟨he,hp,-⟩ := hu u
+      rw [live,ht,hz,Option.elim_some,he,live,hz,Option.elim_some]
+      split
+      · simp only [average,he,hp,strike,stake,stable_update,stable_visits h seed u n _ _ _ _ b hs y,
+          Function.update_idem,Function.update_self,ev_const_mul]
+      · rw [mul_zero]
+  · rcases live_cases h seed adv n with hz|⟨u,Q,hz⟩ <;>
+      rcases live_cases (Function.update h (asQuery b) y) seed adv n with h'|⟨w,R,h'⟩ <;>
+      simp only [h',hz,average,strike,stake,stable_update,hs,false_and,unitCost,if_false,
+        mul_zero,ev_const]
+
+theorem strike_price (D : Finset Query) (hd : Full D) :
+    total adv n D (strike tests b) ≤ rate * total adv n D (stake b) := by
+  rw [total,onKeys_hash,total,onKeys_hash,← ev_const_mul]
+  apply expectedValue_mono_of_support
+  intro k _
+  rw [refresh D (asQuery b) (hd b) _,← ev_const_mul]
+  apply expectedValue_mono_of_support
+  intro g _
+  simp only [strike_eq]
+  rw [ev_indicator_mul]
+  exact mul_le_mul_left (Test.price _) _
+
+open Classical in
+noncomputable def stableBlocks (xs : List Query) : Finset Block :=
+  Finset.univ.filter fun z => Stable h seed z ∧ asQuery z ∈ xs
+
+theorem stable_count (xs : List Query) :
+    (probes xs).card + (stableBlocks h seed xs).card + (rootPairs t xs).card ≤ xs.length := by
+  classical
+  let ys := (stableBlocks h seed xs).image asQuery
+  have dis : Disjoint (probes xs) ys := by
+    rw [Finset.disjoint_left]
+    intro q hq hq'
+    obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp hq'
+    obtain ⟨-,k,m,he⟩ := Finset.mem_filter.mp hq
+    have hg := (Finset.mem_filter.mp hz).2.1.1.1
+    rw [← he,Budget.salt_tag] at hg
+    exact (by decide : ¬5 ≤ 2) hg
+  have hcard : ((probes xs) ∪ ys).card = (probes xs).card + (stableBlocks h seed xs).card := by
+    rw [Finset.card_union_of_disjoint dis,Finset.card_image_of_injective _ query_inj]
+  rw [← hcard]
+  refine separate_card xs _ _ rootWire rootWire_inj ?_ ?_ ?_
+  · intro q hq
+    rcases Finset.mem_union.mp hq with hm|hm
+    · exact List.mem_toFinset.mp (Finset.mem_filter.mp hm).1
+    · obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp hm
+      exact (Finset.mem_filter.mp hz).2.2
+  · unfold rootPairs
+    exact paid_mem _ rootWire (nodes t.pair) xs
+  · intro r hr
+    rcases Finset.mem_union.mp hr with hm|hm
+    · obtain ⟨-,k,m,he⟩ := Finset.mem_filter.mp hm
+      exact salt_separate r k m he
+    · obtain ⟨z,hz,he⟩ := Finset.mem_image.mp hm
+      exact root_plain r (Finset.mem_filter.mp hz).2.1.1 he
+
+noncomputable def afterStable : RateFn := fun h t i P n f p a v =>
+  let xs := externalQueries h t a f v i P p n LIFETIME
+  rate * (xs.length - (probes xs).card - (rootPairs t xs).card - (stableBlocks h i xs).card : ℕ)
+
+theorem stable_debit (p : Script) :
+    rate * aggregate Finset.univ stake h t seed P n f p a v +
+      afterStable h t seed P n f p a v = rootRemainder h t seed P n f p a v := by
+  classical
+  unfold aggregate stake afterStable rootRemainder
+  dsimp only
+  let xs := externalQueries h t a f v seed P p n LIFETIME
+  have hf : (stableBlocks h seed xs).card ≤
+      xs.length - (probes xs).card - (rootPairs t xs).card := by
+    have := stable_count h seed t xs
+    omega
+  rw [count_cost,← mul_add,← Nat.cast_add]
+  exact congrArg (fun k : ℕ => rate * k) (Nat.add_sub_of_le hf)
+
+theorem stable_paid (D : Finset Query) (hd : Full D) :
+    total adv n D (aggregate Finset.univ (strike tests)) + total adv n D afterStable ≤
+      total adv n D rootRemainder := by
+  have hp : total adv n D (aggregate Finset.univ (strike tests)) ≤
+      total adv n D (scaleFee rate (aggregate Finset.univ stake)) := by
+    rw [total_sum,total_mul,total_sum,Finset.mul_sum]
+    exact Finset.sum_le_sum fun z _ => strike_price adv n z tests D hd
+  refine (add_le_add_left hp _).trans ?_
+  rw [← total_add]
+  exact total_mono adv n D fun h t i P f p a v _ _ _ => (stable_debit h i t n a f v P p).le
+
+theorem exclusive (p : Script) (hm : Matched h seed t n a f v P p) :
+    ¬ MissingCut h t a f v seed P n p := by
+  obtain ⟨-,w,x,c,d,ho,hk,hn,-⟩ := hm
+  rintro ⟨-,w',x',c',d',ho',hk',ha,-⟩
+  cases Option.some.inj (ho'.symm.trans ho)
+  cases Option.some.inj (hk'.2.1.symm.trans hk.2.1)
+  exact hn ha
+
+def Hit (p : Script) : Prop :=
+  ∃ z, Stable h seed z ∧ asQuery z ∈ externalQueries h t a f v seed P p n LIFETIME ∧
+    (tests (Function.update h (asQuery z) 0) seed z).hit (h (asQuery z))
+
+noncomputable def unpaid (tests : Tests) : RateFn := fun h t i P n f p a v =>
+  unitCost ((Matched h i t n a f v P p ∨ MissingCut h t a f v i P n p) ∧
+    ¬ Hit h i t n a f v P tests p)
+
+theorem settle (p : Script) :
+    matchedCost h t seed P n f p a v + missingCost h t seed P n f p a v ≤
+      unpaid tests h t seed P n f p a v +
+      aggregate Finset.univ (strike tests) h t seed P n f p a v := by
+  classical
+  let E := Matched h seed t n a f v P p
+  let F := MissingCut h t a f v seed P n p
+  have hcost : matchedCost h t seed P n f p a v + missingCost h t seed P n f p a v =
+      unitCost (E ∨ F) := by
+    change unitCost E + unitCost F = _
+    by_cases he : E
+    · have hf : ¬ F := exclusive h seed t n a f v P p he
+      simp only [unitCost,he,hf,if_true,if_false,true_or,add_zero]
+    · simp only [unitCost,he,if_false,false_or,zero_add]
+  rw [hcost]
+  by_cases hh : Hit h seed t n a f v P tests p
+  · obtain ⟨z,hs,hv,ht⟩ := hh
+    refine le_trans ?_ le_add_self
+    have hu : unitCost (E ∨ F) ≤ 1 := by unfold unitCost;split <;> simp
+    refine hu.trans (pay_single (fun z => strike tests z h t seed P n f p a v) z ?_)
+    rw [strike,stake,unitCost,if_pos ht,unitCost,if_pos (And.intro hs hv),one_mul]
+  · unfold unpaid
+    rw [and_iff_left hh]
+    exact le_self_add
+
+theorem after_refresh (D : Finset Query) (hd : Full D) :
+    total adv n D matchedCost + total adv n D missingCost + total adv n D afterStable ≤
+      total adv n D (unpaid tests) + total adv n D rootRemainder := by
+  have hu : total adv n D matchedCost + total adv n D missingCost ≤
+      total adv n D (unpaid tests) + total adv n D (aggregate Finset.univ (strike tests)) := by
+    rw [← total_add,← total_add]
+    exact total_mono adv n D fun h t i P f p a v _ _ _ => settle h i t n a f v P tests p
+  refine (add_le_add_left hu _).trans ?_
+  rw [add_assoc]
+  exact add_le_add le_rfl (stable_paid adv n tests D hd)
+
+/-- Only unsuccessful charges and the unused query allowance remain.
+The tests need not be fixed across adversaries or query bounds. -/
+theorem below_of_unpaid
+    (hr : ∀ (a : Adversary sizes) (q : ℕ), 381547 ≤ q → q ≤ 2^127 →
+      ∃ D tests, Covers a D ∧ Full D ∧
+        total a q D (unpaid tests) + ENNReal.ofReal (1 / (2 : ℝ)^160) ≤
+          total a q D afterStable + ENNReal.ofReal ((q : ℝ) / (20000 * 2^127))) : BelowRoot := by
+  intro a q hlo hhi
+  obtain ⟨D,tests,hc,hd,he⟩ := hr a q hlo hhi
+  refine ⟨D,hc,hd,?_⟩
+  have hf : total a q D afterStable ≠ ∞ := by
+    exact ne_of_lt (lt_of_le_of_lt (le_add_self.trans ((stable_paid a q tests D hd).trans
+      (le_add_self.trans (roots_paid a q D hd)))) (lt_top_iff_ne_top.mpr (unspent_finite a q D)))
+  refine ENNReal.le_of_add_le_add_left hf ?_
+  rw [← add_assoc,add_comm (total a q D afterStable) (total a q D matchedCost + _)]
+  refine (add_le_add (after_refresh a q tests D hd) le_rfl).trans ?_
+  rw [add_right_comm,add_left_comm (total a q D afterStable),← add_assoc (total a q D rootRemainder),
+    add_comm (total a q D rootRemainder),add_right_comm _ (total a q D rootRemainder)]
+  exact add_le_add he le_rfl
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
