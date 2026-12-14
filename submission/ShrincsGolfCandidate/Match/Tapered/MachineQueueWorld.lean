@@ -606,6 +606,1030 @@ theorem join_child_from_plan {entry s : MachineState} {p : Word} {t lo d : ℕ}
     exact hout u z r (join_effect_weaken h (fun _ _ _ h => h.1))
 
 
+/-- The shared seen table owns a partition of the allocated records. The
+record owner fixes the hash salt even when calls enter a sibling subtree. -/
+structure SeenPartition (s : MachineState) (owner : ℕ → ℕ) (used : ℕ → Prop) : Prop where
+  bounded : ∀ i, used i → 0 < i ∧ i < 160000
+  lists : ∀ z, z < 65536 → ∃ ids : List ℕ,
+    s.getWord32 (ptr32 984216 z) = BitVec.ofNat 32 (headId ids) ∧ Links s 6641064 ids ∧
+    ids.Nodup ∧ ∀ i, i ∈ ids ↔ used i ∧ Seen.hash (s.getMem (valPtr i)) (owner i) = z
+
+theorem SeenPartition.initial {s : MachineState} (h : EmptyTables s) (owner : ℕ → ℕ) :
+    SeenPartition s owner (fun _ => False) :=
+  ⟨fun _ h => h.elim,fun z hz => ⟨[],h.map z hz,trivial,List.nodup_nil,by simp⟩⟩
+
+private def prePublish (s : MachineState) (a : Seen.Params) (is : List ℕ) :=
+  let saved := Seen.save s a (s.getReg .x15) (s.getReg .x14)
+  let cleared := Seen.clear saved a.hi
+  Seen.marked cleared a.hi (is.find? (Seen.twin cleared a))
+
+private theorem prePublish_stable {s : MachineState} {a : Seen.Params} {is : List ℕ}
+    (hi : a.hi < 160000) : Stable s (prePublish s a is) 1246360 6001064 := by
+  let saved := Seen.save s a (s.getReg .x15) (s.getReg .x14)
+  let cleared := Seen.clear saved a.hi
+  have hs : Stable s saved (1361064+24*a.hi) (1361064+24*(a.hi+1)) :=
+    Seen.save_stable (s:=s) hi rfl
+  have hc : Stable saved cleared 5841064 6001064 :=
+    Seen.clear_stable hi rfl
+  have hm : Stable cleared (prePublish s a is) 5841064 6001064 := by
+    change Stable cleared (Seen.marked cleared a.hi (is.find? (Seen.twin cleared a))) _ _
+    unfold Seen.marked
+    split
+    · exact fun _ _ => rfl
+    · rename_i j hj
+      have hl := List.find?_some hj
+      simp only [Seen.twin,Seen.localId,Bool.and_eq_true,decide_eq_true_eq] at hl
+      exact Seen.mark_stable cleared hi (hl.1.2.trans hi)
+  intro q hq
+  exact (hm q (by omega)).trans ((hc q (by omega)).trans (hs q (by omega)))
+
+private theorem seen_ptr_align {base n i : ℕ} (hr : room32 base n) (hi : i ≤ n) :
+    (ptr32 base i).toNat % 4 = 0 := by
+  rw [ptr32_nat hr hi]
+  have := hr.1
+  omega
+
+private theorem seen_reads_row {s : MachineState} {t base n i : ℕ} {x : Word}
+    (ht : t < 1024) (h : room32 base n) (hi : i ≤ n)
+    (hh : base+4*n ≤ 1246360 ∨ 1361064 ≤ base) :
+    (s.setMem (rowAddr t 7) x).getWord32 (ptr32 base i) = s.getWord32 (ptr32 base i) := by
+  have hn : alignToDword (ptr32 base i) ≠ rowAddr t 7 := by
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat h hi,row_nat ht (by decide)]
+    have := h.1
+    omega
+  rw [MachineState.getWord32,MachineState.getMem_setMem_ne hn]
+  rfl
+
+private theorem seen_head_read {s : MachineState} {t i z j k : ℕ}
+    (ht : t < 1024) (hi : i < 160000) (hz : z < 65536) (hk : k < 65536) :
+    (Seen.publish s t i z j).getWord32 (ptr32 984216 k) =
+      if k = z then BitVec.ofNat 32 i else s.getWord32 (ptr32 984216 k) := by
+  unfold Seen.publish prepend
+  rw [seen_reads_row ht Seen.roomHead hk.le (by decide)]
+  by_cases he : k = z
+  · subst k
+    rw [if_pos rfl,store32_same]
+  · have hhead : ptr32 984216 k ≠ ptr32 984216 z := by
+      rw [ne_eq,BitVec.toNat_eq,ptr32_nat Seen.roomHead hk.le,ptr32_nat Seen.roomHead hz.le]
+      omega
+    have hnext : ptr32 984216 k ≠ ptr32 6641064 i := by
+      rw [ne_eq,BitVec.toNat_eq,ptr32_nat Seen.roomHead hk.le,ptr32_nat Seen.roomNext hi.le]
+      omega
+    rw [if_neg he,store32_other _ _ _ _ (seen_ptr_align Seen.roomHead hz.le)
+      (seen_ptr_align Seen.roomHead hk.le) hhead,store32_other _ _ _ _
+      (seen_ptr_align Seen.roomNext hi.le) (seen_ptr_align Seen.roomHead hk.le) hnext]
+
+private theorem seen_next_read {s : MachineState} {t i z j k : ℕ}
+    (ht : t < 1024) (hi : i < 160000) (hz : z < 65536) (hk : k < 160000) :
+    (Seen.publish s t i z j).getWord32 (ptr32 6641064 k) =
+      if k = i then BitVec.ofNat 32 j else s.getWord32 (ptr32 6641064 k) := by
+  unfold Seen.publish prepend
+  have hhead : ptr32 6641064 k ≠ ptr32 984216 z := by
+    rw [ne_eq,BitVec.toNat_eq,ptr32_nat Seen.roomHead hz.le,ptr32_nat Seen.roomNext hk.le]
+    omega
+  rw [seen_reads_row ht Seen.roomNext hk.le (by decide),store32_other _ _ _ _
+    (seen_ptr_align Seen.roomHead hz.le) (seen_ptr_align Seen.roomNext hk.le) hhead]
+  by_cases he : k = i
+  · subst k
+    rw [if_pos rfl,store32_same]
+  · have hnext : ptr32 6641064 k ≠ ptr32 6641064 i := by
+      rw [ne_eq,BitVec.toNat_eq,ptr32_nat Seen.roomNext hk.le,ptr32_nat Seen.roomNext hi.le]
+      omega
+    rw [if_neg he,store32_other _ _ _ _ (seen_ptr_align Seen.roomNext hi.le)
+      (seen_ptr_align Seen.roomNext hk.le) hnext]
+
+private theorem links_readback {s u : MachineState} {base : ℕ} {ids : List ℕ}
+    (hl : Links s base ids)
+    (h : ∀ i ∈ ids, i < 160000 → u.getWord32 (ptr32 base i) = s.getWord32 (ptr32 base i)) :
+    Links u base ids := by
+  induction ids with
+  | nil => trivial
+  | cons i ids ih =>
+    exact ⟨hl.1,hl.2.1,(h i (by simp) hl.2.1).trans hl.2.2.1,
+      ih hl.2.2.2 (fun j hj => h j (List.mem_cons_of_mem i hj))⟩
+
+private theorem created_seen_reads {s v u : MachineState} {p : Word} {t lo id : ℕ} {x : Node}
+    (h : Insert.Created s v u p t lo id x) (ht : t < 1024) (hi : id < 160000) :
+    ∃ is z, z < 65536 ∧ z = Seen.hash (u.getMem (valPtr id)) t ∧
+      v.getWord32 (ptr32 984216 z) = BitVec.ofNat 32 (headId is) ∧ Links v 6641064 is ∧
+      (∀ k < 65536, u.getWord32 (ptr32 984216 k) =
+        if k = z then BitVec.ofNat 32 id else v.getWord32 (ptr32 984216 k)) ∧
+      (∀ k < 160000, u.getWord32 (ptr32 6641064 k) =
+        if k = id then BitVec.ofNat 32 (headId is) else v.getWord32 (ptr32 6641064 k)) := by
+  obtain ⟨a,is,_,ha,_,hhead,hlinks,hm⟩ := h.effect
+  have hi' : a.hi < 160000 := by rw [ha]; exact hi
+  let w := prePublish v a is
+  let z := Seen.hash a.x t
+  have hz : z < 65536 := Seen.hash_lt a.x t
+  have hu : u.mem = (Seen.publish w t a.hi z (headId is)).mem := hm
+  have hs : Stable v w 1246360 6001064 := prePublish_stable hi'
+  have hv : u.getMem (valPtr id) = a.x := by
+    have hv0 := value_nat hi
+    have hwr := row_nat ht (by decide : 7 < 14)
+    have hn : valPtr id ≠ rowAddr t 7 := by rw [ne_eq,BitVec.toNat_eq,hv0,hwr];omega
+    have hs := of_decide_eq_true (Seen.save_value hi' v (v.getReg .x15) (v.getReg .x14))
+    change (Seen.save v a (v.getReg .x15) (v.getReg .x14)).getMem (valPtr a.hi) = a.x ∧ _ at hs
+    rw [ha] at hs
+    rw [show u.getMem (valPtr id) = (Seen.install v a t is).getMem (valPtr id) from congrFun hm _,
+      Seen.install,post_row_value hi' (by omega) (by omega),if_neg hn,hs.1]
+  refine ⟨is,z,hz,by rw [hv],hhead,hlinks,?_,?_⟩
+  · intro k hk
+    rw [show u.getWord32 (ptr32 984216 k) =
+      (Seen.publish w t a.hi z (headId is)).getWord32 (ptr32 984216 k) from by
+      simp only [MachineState.getWord32,MachineState.getMem,hu],
+      seen_head_read ht hi' hz hk,hs.read32 Seen.roomHead hk (by decide),ha]
+  · intro k hk
+    rw [show u.getWord32 (ptr32 6641064 k) =
+      (Seen.publish w t a.hi z (headId is)).getWord32 (ptr32 6641064 k) from by
+      simp only [MachineState.getWord32,MachineState.getMem,hu],
+      seen_next_read ht hi' hz hk,hs.read32 Seen.roomNext hk (by decide),ha]
+
+/-- Publishing a record prepends it to exactly its seen bucket and leaves
+every previously published record reachable in its bucket. -/
+theorem SeenPartition.publish {s v u : MachineState} {p : Word} {t lo id : ℕ} {x : Node}
+    {owner : ℕ → ℕ} {used : ℕ → Prop}
+    (h : SeenPartition v owner used) (hn : ¬ used id) (ho : owner id = t)
+    (hi : 0 < id ∧ id < 160000) (ht : t < 1024) (hc : Insert.Created s v u p t lo id x) :
+    SeenPartition u owner (fun j => used j ∨ j = id) := by
+  obtain ⟨is,z,hz,hhash,hhead,hlinks,hh,hnx⟩ := created_seen_reads hc ht hi.2
+  have hpub := created_publication hc ht hi.2
+  have hv (j : ℕ) (hj : used j) : u.getMem (valPtr j) = v.getMem (valPtr j) := by
+    have hjb := (h.bounded j hj).2
+    have hval := value_nat hjb
+    have hrow := row_nat ht (by decide : 7 < 14)
+    have hne : j ≠ id := fun he => hn (he ▸ hj)
+    apply hpub.rest _ (by omega) (by omega) _ (by omega)
+    rw [ne_eq,BitVec.toNat_eq,hval,hrow]
+    omega
+  refine ⟨?_,?_⟩
+  · intro j hj
+    rcases hj with hj | rfl
+    · exact h.bounded j hj
+    · exact hi
+  · intro k hk
+    obtain ⟨ks,hkhead,hklinks,hkd,hks⟩ := h.lists k hk
+    have hf : id ∉ ks := fun he => hn ((hks id).mp he).1
+    have hkl : Links u 6641064 ks := links_readback hklinks (fun i hm hi => by
+      rw [hnx i hi,if_neg (fun (he : i = id) => hf (he ▸ hm))])
+    by_cases he : k = z
+    · subst k
+      have hsame := Insert.chains_unique hlinks hklinks (hhead.symm.trans hkhead)
+      refine ⟨id :: ks,(hh _ hk).trans (if_pos rfl),⟨hi.1,hi.2,?_,hkl⟩,
+        List.nodup_cons.mpr ⟨hf,hkd⟩,?_⟩
+      · rw [hnx id hi.2,if_pos rfl,hsame]
+      · intro j
+        by_cases hj : j = id
+        · subst j
+          simp [ho,← hhash]
+        · by_cases hu : used j
+          · rw [List.mem_cons,hks j,hv j hu]
+            simp [hj,hu]
+          · rw [List.mem_cons,hks j]
+            simp [hj,hu]
+    · refine ⟨ks,(hh _ hk).trans ((if_neg he).trans hkhead),hkl,hkd,?_⟩
+      intro j
+      by_cases hj : j = id
+      · subst j
+        simp [hks,hn,ho,← hhash,Ne.symm he]
+      · by_cases hu : used j
+        · rw [hks j,hv j hu]
+          simp [hj,hu]
+        · rw [hks j]
+          simp [hj,hu]
+
+
+theorem SeenPartition.move {s u : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    (h : SeenPartition s owner used)
+    (hh : ∀ z < 65536, u.getWord32 (ptr32 984216 z) = s.getWord32 (ptr32 984216 z))
+    (hn : ∀ i < 160000, u.getWord32 (ptr32 6641064 i) = s.getWord32 (ptr32 6641064 i))
+    (hv : ∀ i, used i → u.getMem (valPtr i) = s.getMem (valPtr i)) :
+    SeenPartition u owner used := by
+  refine ⟨h.bounded,?_⟩
+  intro z hz
+  obtain ⟨ids,hs,hl,hd,hu⟩ := h.lists z hz
+  refine ⟨ids,(hh z hz).trans hs,links_readback hl (fun i _ hi => hn i hi),hd,?_⟩
+  intro i
+  rw [hu i]
+  by_cases he : used i
+  · rw [hv i he]
+  · simp [he]
+
+theorem SeenPartition.stack {s u : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop} {lo hi : ℕ}
+    (h : SeenPartition s owner used) (hs : Stable s u lo hi) (hl : 7281064 ≤ lo) :
+    SeenPartition u owner used := by
+  refine h.move (fun z hz => hs.read32 Seen.roomHead hz (Or.inl (by omega)))
+    (fun i hi => hs.read32 Seen.roomNext hi (Or.inl (by omega))) ?_
+  intro i hi'
+  have hlim := (h.bounded i hi').2
+  exact hs _ (Or.inl (by rw [value_nat hlim];omega))
+
+theorem SeenPartition.completed {s v u : MachineState} {p : Word} {t lo id : ℕ} {x : Node}
+    {owner : ℕ → ℕ} {used : ℕ → Prop}
+    (hm : SeenPartition v owner used) (hn : ¬ used id) (ho : owner id = t)
+    (hi : 0 < id ∧ id < 160000) (ht : t < 1024) (hp : 7281064 ≤ p.toNat)
+    (hc : Insert.Completed s v p t lo id u x) :
+    SeenPartition u owner (fun j => used j ∨ j = id) := by
+  obtain ⟨w,hhash,hcreated⟩ := hc
+  exact (hm.stack hhash.mem (by omega)).publish hn ho hi ht hcreated
+
+/-- The globally shared table produces the local duplicate history by
+restricting the record interval to the current tree. -/
+theorem SeenPartition.history {s : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    {lo t : ℕ} {vs : List Node}
+    (h : SeenPartition s owner used) (hv : RecordPrefix s lo vs)
+    (hm : ∀ i, lo ≤ i → i < lo+vs.length → used i ∧ owner i = t) :
+    Insert.History s t lo (lo+vs.length) vs := by
+  constructor
+  · intro x
+    constructor
+    · intro hx
+      obtain ⟨i,hi,rfl⟩ := List.mem_iff_getElem.mp hx
+      exact ⟨lo+i,by omega,by omega,(hv i hi).1⟩
+    · rintro ⟨j,hj,hj',hx⟩
+      obtain ⟨i,rfl⟩ := Nat.exists_eq_add_of_le hj
+      have hi : i < vs.length := by omega
+      have he := (hv i hi).1
+      change Insert.value s (lo+i) = vs[i] at he
+      rw [← hx,he]
+      exact List.getElem_mem hi
+  · intro z hz
+    obtain ⟨ids,hh,hl,_,ha⟩ := h.lists z hz
+    refine ⟨ids,hh,hl,?_⟩
+    intro i hi hu he
+    obtain ⟨hused,howner⟩ := hm i hi hu
+    exact (ha i).2 ⟨hused,howner.symm ▸ he⟩
+
+theorem SeenPartition.duplicates {s : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    {lo n t fee : ℕ} (h : SeenPartition s owner used) (hl : lo ≤ n)
+    (hf : ∀ ids : List ℕ, ids.Nodup → (∀ i ∈ ids, used i) →
+      Budget.seenCharge ids.length (ids.filter (fun i => decide (lo ≤ i ∧ i < n))).length
+        (ids.filter (fun i => decide (n ≤ i))).length ≤ fee) :
+    Insert.Buckets s t lo n fee := by
+  intro x y
+  obtain ⟨ids,hh,hL,hd,hm⟩ := h.lists (Seen.hash x t) (Seen.hash_lt x t)
+  refine ⟨ids,hh,hL,?_⟩
+  rw [Seen.fee_sum _ hl]
+  exact hf ids hd (fun i hi => ((hm i).mp hi).1)
+
+
+theorem SeenPartition.memEq {s u : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    (h : SeenPartition s owner used) (hm : u.mem = s.mem) : SeenPartition u owner used := by
+  apply h.move
+  · intro z _
+    simp only [MachineState.getWord32,MachineState.getMem,hm]
+  · intro i _
+    simp only [MachineState.getWord32,MachineState.getMem,hm]
+  · intro i _
+    exact congrFun hm _
+
+private theorem SeenPartition.separate {s u : MachineState}
+    {owner : ℕ → ℕ} {used : ℕ → Prop} {lo hi : ℕ}
+    (h : SeenPartition s owner used) (hm : Stable s u lo hi)
+    (hh : 1246360 ≤ lo ∨ hi ≤ 984216) (hn : 7281064 ≤ lo ∨ hi ≤ 6641064)
+    (hv : 5201064 ≤ lo ∨ hi ≤ 1361064) :
+    SeenPartition u owner used := by
+  refine h.move (fun z hz => hm.read32 Seen.roomHead hz hh) (fun i hi => hm.read32 Seen.roomNext hi hn) ?_
+  intro i hi
+  have hi' := (h.bounded i hi).2
+  exact hm _ (by rw [value_nat hi'];omega)
+
+private theorem SeenPartition.bind {s u : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    {i z j : ℕ} (h : SeenPartition s owner used) (hi : i < 160000) (hz : z < 65536)
+    (hm : u.mem = (prepend s 6001064 722072 i z j).mem) :
+    SeenPartition u owner used := by
+  let v := s.setWord32 (ptr32 6001064 i) (BitVec.ofNat 32 j)
+  have hv : Stable s v 6001064 6641064 := by
+    intro q hq
+    apply MachineState.getMem_setMem_ne
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Pairs.roomNext hi.le]
+    omega
+  have hu : Stable v u 722072 984216 := by
+    intro q hq
+    rw [show u.getMem q = (prepend s 6001064 722072 i z j).getMem q from congrFun hm q]
+    apply MachineState.getMem_setMem_ne
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Pairs.roomHead hz.le]
+    omega
+  exact (h.separate hv (by decide) (by decide) (by decide)).separate hu (by decide) (by decide) (by decide)
+
+
+/-- A successful subtree call only allocates records owned by that subtree. -/
+structure SeenDelta (owner : ℕ → ℕ) (t : ℕ) (before after : ℕ → Prop) : Prop where
+  keeps : ∀ i, before i → after i
+  outside : ∀ i, ¬ Init.Below t (owner i) → (after i ↔ before i)
+
+theorem SeenDelta.refl (owner : ℕ → ℕ) (t : ℕ) (used : ℕ → Prop) :
+    SeenDelta owner t used used :=
+  ⟨fun _ h => h,fun _ _ => Iff.rfl⟩
+
+theorem SeenDelta.trans {owner : ℕ → ℕ} {t : ℕ} {s u v : ℕ → Prop}
+    (h : SeenDelta owner t s u) (g : SeenDelta owner t u v) : SeenDelta owner t s v :=
+  ⟨fun i hi => g.keeps i (h.keeps i hi),fun i hi => (g.outside i hi).trans (h.outside i hi)⟩
+
+theorem SeenDelta.parent {owner : ℕ → ℕ} {t c : ℕ} {s u : ℕ → Prop}
+    (h : SeenDelta owner c s u) (hc : c = 2*t ∨ c = 2*t+1) :
+    SeenDelta owner t s u :=
+  ⟨h.keeps,fun i hi => h.outside i (fun he => hi (he.parent hc))⟩
+
+theorem SeenDelta.allocate {owner : ℕ → ℕ} {t id : ℕ} {used : ℕ → Prop}
+    (h : owner id = t) : SeenDelta owner t used (fun i => used i ∨ i = id) := by
+  refine ⟨fun _ h => Or.inl h,fun i hi => ?_⟩
+  have hn : i ≠ id := by
+    rintro rfl
+    exact hi (h.symm ▸ Init.Below.self t)
+  simp [hn]
+
+theorem SeenDelta.tip {owner : ℕ → ℕ} {t id n : ℕ} {used : ℕ → Prop}
+    (h : owner id = t) : SeenDelta owner t used (fun i => used i ∨ n < 12 ∧ i = id) := by
+  by_cases he : n < 12
+  · simpa only [he,true_and] using SeenDelta.allocate (used:=used) h
+  · simpa only [he,false_and,or_false] using SeenDelta.refl owner t used
+
+theorem SeenDelta.selected {owner : ℕ → ℕ} {t : ℕ} {h : Half} {s u : ℕ → Prop}
+    (hd : SeenDelta owner (selected t h) s u) : SeenDelta owner t s u := by
+  apply hd.parent
+  unfold Queue.selected
+  split <;> omega
+
+
+/-- A fill call can allocate in either child, but does not yet allocate a
+record belonging to the current node. -/
+structure FillSeenDelta (owner : ℕ → ℕ) (t : ℕ) (before after : ℕ → Prop) : Prop where
+  keeps : ∀ i, before i → after i
+  outside : ∀ i, ¬ Init.Below (2*t) (owner i) → ¬ Init.Below (2*t+1) (owner i) →
+    (after i ↔ before i)
+
+theorem FillSeenDelta.refl (owner : ℕ → ℕ) (t : ℕ) (used : ℕ → Prop) :
+    FillSeenDelta owner t used used :=
+  ⟨fun _ h => h,fun _ _ _ => Iff.rfl⟩
+
+theorem FillSeenDelta.trans {owner : ℕ → ℕ} {t : ℕ} {s u v : ℕ → Prop}
+    (h : FillSeenDelta owner t s u) (g : FillSeenDelta owner t u v) : FillSeenDelta owner t s v :=
+  ⟨fun i hi => g.keeps i (h.keeps i hi),
+    fun i hleft hright => (g.outside i hleft hright).trans (h.outside i hleft hright)⟩
+
+theorem FillSeenDelta.node {owner : ℕ → ℕ} {t : ℕ} {s u : ℕ → Prop}
+    (h : FillSeenDelta owner t s u) : SeenDelta owner t s u :=
+  ⟨h.keeps,fun i hi => h.outside i
+    (fun he => hi (he.parent (Or.inl rfl))) (fun he => hi (he.parent (Or.inr rfl)))⟩
+
+theorem FillSeenDelta.fresh {owner : ℕ → ℕ} {t id : ℕ} {s u : ℕ → Prop}
+    (h : FillSeenDelta owner t s u) (ht : 0 < t) (ho : owner id = t) (hi : ¬ s id) :
+    ¬ u id := by
+  have hl : ¬ Init.Below (2*t) (owner id) := by
+    rw [ho]
+    intro he
+    have := he.le
+    omega
+  have hr : ¬ Init.Below (2*t+1) (owner id) := by
+    rw [ho]
+    intro he
+    have := he.le
+    omega
+  exact fun he => hi ((h.outside id hl hr).mp he)
+
+theorem FillSeenDelta.selected {owner : ℕ → ℕ} {t : ℕ} {h : Half} {s u : ℕ → Prop}
+    (hd : SeenDelta owner (selected t h) s u) : FillSeenDelta owner t s u := by
+  refine ⟨hd.keeps,fun i hl hr => hd.outside i ?_⟩
+  unfold Queue.selected
+  split
+  · exact hl
+  · exact hr
+
+/-- Regardless of duplicate suppression, an available tip publishes
+exactly one new record into the shared seen index. -/
+theorem SeenPartition.tip_return {s u : MachineState} {p : Word} {a : Init.Args} {vs : List Node}
+    {owner : ℕ → ℕ} {used : ℕ → Prop} {lo fee d r : ℕ} {z : Option VT × St}
+    (h : SeenPartition s owner used) (hp : ChildStack p)
+    (ht : a.t < 1024) (hi : 0 < lo+vs.length ∧ lo+vs.length < 160000)
+    (ho : owner (lo+vs.length) = a.t) (hn : ¬used (lo+vs.length))
+    (he : Insert.TipEffect s (insertStack p) a vs lo fee d u z r) :
+    SeenPartition u owner (fun i => used i ∨ vs.length < 12 ∧ i = lo+vs.length) := by
+  have hlo := hp.low
+  by_cases hb : vs.length < 12
+  · obtain ⟨w,x,⟨v,hsv,hpost,_⟩,huw,_⟩ := if_pos hb ▸ he.2
+    obtain ⟨m,hvm,_,_,hc⟩ := hpost
+    have hpub := ((h.stack hsv (by omega)).stack hvm (by omega)).completed hn ho hi ht hlo hc
+    simpa only [hb,true_and] using hpub.memEq huw
+  · have hm : u.mem = s.mem := (if_neg hb ▸ he.2).1
+    simpa only [hb,false_and,or_false] using h.memEq hm
+
+/-- A join may extend the seen index in its recursive fill. If it also
+inserts a parent, publication adds exactly the reserved local record. -/
+theorem SeenPartition.join_return {s u : MachineState} {p : Word} {a : Init.Args} {j : Insert.Join}
+    {owner : ℕ → ℕ} {used : ℕ → Prop} {lo d r : ℕ}
+    {pick : Pick} {F : Insert.FillEffect} {z : Option VT × St}
+    (h : SeenPartition s owner used) (hp : ChildStack p)
+    (ht : a.t < 1024) (hi : 0 < lo+j.es.length ∧ lo+j.es.length < 160000)
+    (ho : owner (lo+j.es.length) = a.t)
+    (he : Insert.JoinEffect s (insertStack p) a j lo d pick F u z r)
+    (hf : ∀ v b r, F v b r → ∃ now : ℕ → Prop,
+      SeenPartition v owner now ∧ SeenDelta owner a.t used now ∧ ¬now (lo+j.es.length)) :
+    ∃ after : ℕ → Prop, SeenPartition u owner after ∧ SeenDelta owner a.t used after := by
+  have hlo := hp.low
+  by_cases hb : j.es.length < j.n
+  · rcases if_pos hb ▸ he.2 with ⟨v,b,hF,_,hmem,_⟩ | ⟨w,b,x,hc,huw,_⟩
+    · obtain ⟨now,hnow,hext,_⟩ := hf v b _ hF
+      exact ⟨now,hnow.memEq hmem,hext⟩
+    · obtain ⟨v,v',h,d,head,tail,fee,q,is,_,_,hF,ready,_,hvv',hw,_,_⟩ := hc
+      obtain ⟨m,n,hpre,hbind,_,_,hcompleted⟩ := hw
+      obtain ⟨now,hnow,hext,hfresh⟩ := hf v (true,h) d hF
+      have hq : q.hi < 160000 := ready.upper.symm ▸ hi.2
+      have hs := ((hnow.memEq hvv').stack hpre (by omega)).bind hq (Pairs.hash_lt q a.t) hbind
+      rw [ready.upper] at hcompleted
+      exact ⟨(fun i => now i ∨ i = lo+j.es.length),
+        (hs.completed hfresh ho hi ht hlo hcompleted).memEq huw,hext.trans (SeenDelta.allocate ho)⟩
+  · have hm : u.mem = s.mem := (if_neg hb ▸ he.2).1
+    exact ⟨used,h.memEq hm,SeenDelta.refl owner a.t used⟩
+
+
+theorem SeenPartition.cursor {s u : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop} {t : ℕ}
+    (h : SeenPartition s owner used) (ht : t < 1024) (hm : Fill.CursorStable s u t) :
+    SeenPartition u owner used := by
+  have hn := row_nat ht (by decide : 8 < 14)
+  exact h.separate hm (Or.inl (by omega)) (Or.inr (by omega)) (Or.inr (by omega))
+
+private theorem enqueue_table_read {s : MachineState} {t id b opp tab len j : ℕ}
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hTail : Fill.TailBound s b)
+    (hr : room32 tab len) (hj : j < len)
+    (hkeys : Fill.keysBase+4*8110 ≤ tab ∨ tab+4*len ≤ Fill.keysBase)
+    (hnext : Fill.nextBase+4*160000 ≤ tab ∨ tab+4*len ≤ Fill.nextBase)
+    (hhits : Fill.hitsBase+4*8110 ≤ tab ∨ tab+4*len ≤ Fill.hitsBase)
+    (hrow : tab+4*len ≤ 1246360 ∨ 1361064 ≤ tab) :
+    (Fill.enqueue s t id b opp).getWord32 (ptr32 tab j) = s.getWord32 (ptr32 tab j) := by
+  have keyroom : room32 Fill.keysBase 8110 := room_keys
+  have haddr {b m i : ℕ} (hm : room32 b m) (hi : i < m)
+      (hd : b+4*m ≤ tab ∨ tab+4*len ≤ b) : ptr32 tab j ≠ ptr32 b i := by
+    rw [ne_eq,BitVec.toNat_eq,ptr32_nat hr hj.le,ptr32_nat hm hi.le]
+    omega
+  have hrow' (k : ℕ) (hk : k < 14) : alignToDword (ptr32 tab j) ≠ rowAddr t k := by
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat hr hj.le,row_nat ht hk]
+    have := hr.1
+    omega
+  have hset {s : MachineState} (k : ℕ) (hk : k < 14) (v : Word) :
+      (s.setMem (rowAddr t k) v).getWord32 (ptr32 tab j) = s.getWord32 (ptr32 tab j) := by
+    rw [MachineState.getWord32,MachineState.getMem_setMem_ne (hrow' k hk)]
+    rfl
+  unfold Fill.enqueue Fill.bucketFinished Fill.setHits Fill.linked Fill.appendDest
+  have hal := seen_ptr_align hr hj.le
+  rw [hset 8 (by decide),store32_other _ _ _ _ (seen_ptr_align Fill.roomNext hi.le) hal
+    (haddr Fill.roomNext hi hnext),store32_other _ _ _ _ (seen_ptr_align Fill.roomHits hb.le) hal
+    (haddr Fill.roomHits hb hhits)]
+  split
+  · rw [store32_other _ _ _ _ (seen_ptr_align keyroom hb.le) hal (haddr keyroom hb hkeys)]
+    unfold Fill.bookkeep
+    rw [hset 9 (by decide),hset 6 (by decide)]
+  · rename_i he
+    have hp := hTail he
+    rw [store32_other _ _ _ _ (seen_ptr_align Fill.roomNext hp.le) hal (haddr Fill.roomNext hp hnext)]
+    unfold Fill.bookkeep
+    rw [hset 9 (by decide),hset 6 (by decide)]
+
+theorem SeenPartition.enqueue {s : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    {t id b opp : ℕ} (h : SeenPartition s owner used)
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hTail : Fill.TailBound s b) :
+    SeenPartition (Fill.enqueue s t id b opp) owner used := by
+  apply h.move
+  · intro z hz
+    exact enqueue_table_read ht hi hb hTail Seen.roomHead hz (by decide) (by decide) (by decide) (by decide)
+  · intro j hj
+    exact enqueue_table_read ht hi hb hTail Seen.roomNext hj (by decide) (by decide) (by decide) (by decide)
+  · intro j hj
+    exact congrArg Triple.low (enqueue_stored ht hi hb (h.bounded j hj).2 hTail)
+
+
+/-- The recursive child calls are the only parts of the lazy loop that may
+publish entries into the shared seen table. -/
+def SeenChild {W : Type} {entry : MachineState} {p : Word} {t b : ℕ} {pick : Pick}
+    {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative W entry p t b pick nl nr) (owner : ℕ → ℕ) : Prop :=
+  ∀ (w : W) (used : ℕ → Prop) n h s u d, D.state w (n+1) h s → h.q = [] →
+    Called entry u p t h → Fill.CursorStable s u t →
+    SeenPartition u owner used → D.bound w (n+1) h ≤ d+23*D.scanBound (n+1) h+7 →
+    Reserves keygenImage u (request nl nr h) d (fun v z r =>
+      ∃ w' now, D.reply w' n h z v r ∧ SeenPartition v owner now ∧
+        SeenDelta owner (selected t h) used now ∧ ∃ id, Delivery entry v p t id h z)
+
+/-- Lift a native queue world by a shared seen index. Cursor movement,
+exhaustion, and append preserve it through the proved memory projections. -/
+def NativeRelative.with_seen {W : Type} {entry : MachineState} {p : Word} {t b : ℕ} {pick : Pick}
+    {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative W entry p t b pick nl nr) (owner : ℕ → ℕ) (child : SeenChild D owner)
+    (initial : ℕ → Prop) :
+    NativeRelative (W × (ℕ → Prop)) entry p t b pick nl nr where
+  tree := D.tree
+  state w n h s := D.state w.1 n h s ∧ SeenPartition s owner w.2 ∧ FillSeenDelta owner t initial w.2
+  reply w n h a s r := D.reply w.1 n h a s r ∧ SeenPartition s owner w.2 ∧ FillSeenDelta owner t initial w.2
+  final w a s r := D.final w.1 a s r ∧ SeenPartition s owner w.2 ∧ FillSeenDelta owner t initial w.2
+  bound w := D.bound w.1
+  scanBound := D.scanBound
+  view := fun w n h s hs => D.view w.1 n h s hs.1
+  dispatchEnough := fun w n h s hs he => D.dispatchEnough w.1 n h s hs.1 he
+  child := by
+    intro w n h s u d hs he hc hm hd
+    have ht : t < 1024 := by have := D.tree; omega
+    refine (child w.1 w.2 n h s u d hs.1 he hc hm (hs.2.1.cursor ht hm) hd).spend le_rfl ?_
+    rintro v z r ⟨w',now,hreply,hnow,hdelta,id,hdel⟩
+    exact ⟨r,⟨(w',now),⟨hreply,hnow,hs.2.2.trans (FillSeenDelta.selected hdelta)⟩,id,hdel⟩,le_rfl⟩
+  noChild := fun w h s u hs he hc hm => D.noChild w.1 h s u hs.1 he hc hm
+  onFound := by
+    intro w n h s u x ids y ys hs he hb hm hr hc hcur
+    obtain ⟨r,hf,hd⟩ := D.onFound w.1 n h s u x ids y ys hs.1 he hb hm hr hc hcur
+    exact ⟨r,⟨hf,hs.2.1.cursor (by have := D.tree;omega) hc,hs.2.2⟩,hd⟩
+  onZero := by
+    intro w h s u hs he hr hm
+    obtain ⟨w',r,hf,hd⟩ := D.onZero w.1 h s u hs.1 he hr hm
+    exact ⟨(w',w.2),r,⟨hf,hs.2.1.cursor (by have := D.tree;omega) hm,hs.2.2⟩,hd⟩
+  onReject := by
+    intro w n h a s u d hs hdel hret hm
+    obtain ⟨r,hf,hd⟩ := D.onReject w.1 n h a s u d hs.1 hdel hret hm
+    exact ⟨r,⟨hf,hs.2.1.memEq hm,hs.2.2⟩,hd⟩
+  onAppend := by
+    intro w n h x a s u id d hs hdel hpc hpos hctl hp hm
+    obtain ⟨hf,hd⟩ := D.onAppend w.1 n h x a s u id d hs.1 hdel hpc hpos hctl hp hm
+    have hn : id ≠ 0 := by intro he; have := hdel.zero.mp he; cases this
+    have hs' := hs.2.1.enqueue (opp:=bucketThere s t id h) (by have := D.tree;omega : t < 1024) hdel.limit (hdel.own hn) (hdel.tail hn)
+    exact ⟨⟨hf,hs'.memEq hm,hs.2.2⟩,hd⟩
+
+theorem native_with_seen {W : Type} {entry s : MachineState} {p : Word}
+    {t b n : ℕ} {h : Half} {pick : Pick} {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative W entry p t b pick nl nr) (owner : ℕ → ℕ) (child : SeenChild D owner)
+    {w : W} {used : ℕ → Prop} (hs : D.state w n h s) (hm : SeenPartition s owner used) :
+    Reserves keygenImage s (fillM b nl nr n h) (D.bound w n h) (fun u z r =>
+      ∃ w' now, D.final w' z u r ∧ SeenPartition u owner now ∧ FillSeenDelta owner t used now ∧
+        Returned entry u (packFill pick z) ∧ PairBound (packFill pick z)) := by
+  have hr := native_relative (NativeRelative.with_seen D owner child used) (w:=(w,used))
+    ⟨hs,hm,FillSeenDelta.refl owner t used⟩
+  refine hr.spend le_rfl ?_
+  rintro u z r ⟨⟨w',now⟩,⟨hf,hseen,hdelta⟩,hret,hb⟩
+  exact ⟨r,⟨w',now,hf,hseen,hdelta,hret,hb⟩,le_rfl⟩
+
+
+theorem tip_child_seen {entry s : MachineState} {p : Word} {t lo fee d : ℕ}
+    {h : Half} {a : Init.Args} {xs : List Leaf} {vs : List Node} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    {P : MachineState → Option VT × St → ℕ → Prop}
+    (hm : TipMemory s a xs vs lo fee) (hc : Queue.Called entry s p t h)
+    (ht : a.t = selected t h) (hp : ChildStack p) (htree : t < 512) (hlo : 0 < lo)
+    (hd : 11 ≤ d) (he : vs.length < 12 → fee+323 ≤ d)
+    (hseen : SeenPartition s owner used) (ho : owner (lo+vs.length) = a.t)
+    (hnew : ¬ used (lo+vs.length))
+    (hout : ∀ u z r, Insert.TipEffect s (insertStack p) a vs lo fee d u z r →
+      P u z r ∧ (z.1.isSome → BucketAccess u t (lo+vs.length) h)) :
+    Reserves keygenImage s (nextM (ctx xs) (.tip 12) a.k a.i (.tip vs)) d
+      (fun u z r => P u z r ∧ ∃ now,
+        SeenPartition u owner now ∧ SeenDelta owner (selected t h) used now ∧
+          ∃ id, Delivery entry u p t id h z) := by
+  let now (i : ℕ) := used i ∨ vs.length < 12 ∧ i = lo+vs.length
+  have hrun := tip_child (P:=fun u z r => P u z r ∧ SeenPartition u owner now)
+    hm hc ht hp htree hlo hd he (fun u z r h => by
+      obtain ⟨hP,hb⟩ := hout u z r h
+      have hv := hseen.tip_return hp (Init.Args.tree hm.ok) ⟨by omega,hm.limit⟩ ho hnew h
+      exact ⟨⟨hP,hv⟩,hb⟩)
+  refine hrun.spend le_rfl ?_
+  rintro u z r ⟨⟨hP,hv⟩,id,hdel⟩
+  have hdelta : SeenDelta owner (selected t h) used now := ht ▸ SeenDelta.tip ho
+  exact ⟨r,⟨hP,now,hv,hdelta,id,hdel⟩,le_rfl⟩
+
+theorem join_child_seen {entry s : MachineState} {p : Word} {t lo d : ℕ}
+    {h : Half} {a : Init.Args} {j : Insert.Join} {xs : List Leaf} {pick : Pick} {F : Insert.FillEffect}
+    {owner : ℕ → ℕ} {used : ℕ → Prop} {P : MachineState → Option VT × St → ℕ → Prop}
+    (hm : JoinMemory s a j lo) (hc : Queue.Called entry s p t h)
+    (ht : a.t = selected t h) (hp : ChildStack p) (htree : t < 512) (hlo : 0 < lo)
+    (hd : 11 ≤ d) (he : j.es.length < j.n → 19 ≤ d)
+    (plan : j.es.length < j.n → ∀ u, More.FillEntry s u (cell (insertStack p) 20) a.t →
+      Nonempty (JoinFillPlan u (cell (insertStack p) 20) a j lo (d-19) xs pick F))
+    (hseen : SeenPartition s owner used) (ho : owner (lo+j.es.length) = a.t)
+    (hnew : ¬ used (lo+j.es.length))
+    (hfill : ∀ v z r, F v z r → ∃ now, SeenPartition v owner now ∧ FillSeenDelta owner a.t used now)
+    (hout : ∀ u z r, Insert.JoinEffect s (insertStack p) a j lo d pick F u z r →
+      P u z r ∧ (z.1.isSome → BucketAccess u t (lo+j.es.length) h)) :
+    Reserves keygenImage s (nextM (ctx xs) j.tree a.k a.i (Insert.joined j.es j.h)) d
+      (fun u z r => P u z r ∧ ∃ now,
+        SeenPartition u owner now ∧ SeenDelta owner (selected t h) used now ∧
+          ∃ id, Delivery entry u p t id h z) := by
+  have hfun : ∀ u z r, Insert.JoinEffect s (insertStack p) a j lo d pick F u z r →
+      (P u z r ∧ ∃ now, SeenPartition u owner now ∧ SeenDelta owner a.t used now) ∧
+        (z.1.isSome → BucketAccess u t (lo+j.es.length) h) := by
+    intro u z r h
+    obtain ⟨hP,hb⟩ := hout u z r h
+    have ha := Init.ok_iff.mp hm.ok
+    have hv := hseen.join_return hp (Init.Args.tree hm.ok) ⟨by omega,hm.limit⟩ ho h
+      (fun v z r hz => by
+        obtain ⟨now,hv,hd⟩ := hfill v z r hz
+        exact ⟨now,hv,hd.node,hd.fresh (by omega) ho hnew⟩)
+    exact ⟨⟨hP,hv⟩,hb⟩
+  have hrun := join_child_from_plan hm hc ht hp htree hlo hd he plan hfun
+  refine hrun.spend le_rfl ?_
+  rintro u z r ⟨⟨hP,now,hv,hdelta⟩,id,hdel⟩
+  exact ⟨r,⟨hP,now,hv,ht ▸ hdelta,id,hdel⟩,le_rfl⟩
+
+/-- The tree header is immutable after initialization. The consumed and
+cursor fields belong to the queue, and the count belongs to insertion. -/
+structure NodeRows (s : MachineState) (tr : Tr) (a : Init.Args) (count : ℕ) : Prop where
+  header : ∀ j, j < 14 → (j ≤ 5 ∨ 12 ≤ j) →
+    s.getMem (rowAddr a.t j) = word (Init.header tr a j)
+  countWord : s.getMem (rowAddr a.t 7) = word count
+
+theorem NodeRows.initial {s : MachineState} {tr : Tr} {a : Init.Args} (h : Init.Row s tr a) :
+    NodeRows s tr a 0 :=
+  ⟨fun j hj _ => h j hj,h 7 (by decide)⟩
+
+private theorem word_next (n : ℕ) : word n+1#64 = word (n+1) := by
+  unfold word
+  simp only [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat,Nat.mod_add_mod]
+
+theorem NodeRows.publication {s u : MachineState} {tr : Tr} {a : Init.Args}
+    {t id count : ℕ} {x : Node} (h : NodeRows s tr a count)
+    (hp : Publication s u t id x) (ha : a.t < 1024) (ht : t < 1024) :
+    NodeRows u tr a (if a.t = t then count+1 else count) := by
+  have hkeep (j : ℕ) (hj : j < 14) (hne : rowAddr a.t j ≠ rowAddr t 7) :
+      u.getMem (rowAddr a.t j) = s.getMem (rowAddr a.t j) := by
+    have hr := row_nat ha hj
+    exact hp.rest _ (by omega) (by omega) hne (Or.inl (by omega))
+  refine ⟨fun j hj hjs =>
+    (hkeep j hj (Init.row_distinct ha ht hj (by decide) (Or.inr (by omega)))).trans
+      (h.header j hj hjs),?_⟩
+  by_cases he : a.t = t
+  · rw [if_pos he,he,hp.count,← he,h.countWord,word_next]
+  · rw [if_neg he,hkeep 7 (by decide) (Init.row_distinct ha ht (by decide) (by decide) (Or.inl he)),
+      h.countWord]
+
+theorem NodeRows.enqueue {s : MachineState} {tr : Tr} {a : Init.Args} {count t id b opp : ℕ}
+    (h : NodeRows s tr a count) (ht : t < 1024) (ha : a.t < 1024)
+    (hi : id < 160000) (hb : b < 8110) (hTail : Fill.TailBound s b) :
+    NodeRows (Fill.enqueue s t id b opp) tr a count := by
+  have hkeep (j : ℕ) (hj : j < 14) (h6 : j ≠ 6) (h8 : j ≠ 8) (h9 : j ≠ 9) :
+      (Fill.enqueue s t id b opp).getMem (rowAddr a.t j) = s.getMem (rowAddr a.t j) := by
+    rw [enqueue_row ht hi hb ha hj hTail]
+    simp [h6,h8,h9]
+  exact ⟨fun j hj hjs => (hkeep j hj (by omega) (by omega) (by omega)).trans (h.header j hj hjs),
+    (hkeep 7 (by decide) (by decide) (by decide) (by decide)).trans h.countWord⟩
+
+theorem NodeRows.cursor {s u : MachineState} {tr : Tr} {a : Init.Args} {count t : ℕ}
+    (h : NodeRows s tr a count) (ht : t < 1024) (ha : a.t < 1024)
+    (hm : Fill.CursorStable s u t) : NodeRows u tr a count := by
+  have hkeep (j : ℕ) (hj : j < 14) (hne : j ≠ 8) :
+      u.getMem (rowAddr a.t j) = s.getMem (rowAddr a.t j) := by
+    apply hm
+    have hne' := Init.row_distinct ha ht hj (by decide : 8 < 14) (Or.inr hne)
+    rw [ne_eq,BitVec.toNat_eq,row_nat ha hj,row_nat ht (by decide)] at hne'
+    rw [row_nat ha hj,row_nat ht (by decide)]
+    omega
+  exact ⟨fun j hj hjs => (hkeep j hj (by omega)).trans (h.header j hj hjs),
+    (hkeep 7 (by decide) (by decide)).trans h.countWord⟩
+
+def RuntimeForest (s : MachineState) (count : ℕ → ℕ) : Tr → Init.Args → Prop
+  | .tip n,a => NodeRows s (.tip n) a (count a.t)
+  | .join b n l r,a => NodeRows s (.join b n l r) a (count a.t) ∧
+    RuntimeForest s count l (Init.left a b) ∧ RuntimeForest s count r (Init.right a b l)
+
+theorem RuntimeForest.initial {s : MachineState} {tr : Tr} {a : Init.Args}
+    (h : Init.Forest s tr a) : RuntimeForest s (fun _ => 0) tr a := by
+  induction tr generalizing a with
+  | tip _ => exact NodeRows.initial h
+  | join b n l r ihl ihr => exact ⟨NodeRows.initial h.1,ihl h.2.1,ihr h.2.2⟩
+
+theorem RuntimeForest.publication {s u : MachineState} {count : ℕ → ℕ} {tr : Tr} {a : Init.Args}
+    {t idx : ℕ} {x : Node} (h : RuntimeForest s count tr a) (hl : Init.layout tr a = true)
+    (ht : t < 1024) (hp : Publication s u t idx x) :
+    RuntimeForest u (fun j => if j = t then count j+1 else count j) tr a := by
+  induction tr generalizing a with
+  | tip n => exact NodeRows.publication h hp (Init.Args.tree (Init.layout_tip.mp hl).1) ht
+  | join b n l r ihl ihr =>
+    obtain ⟨ha,_,_,_,hl,hr⟩ := Init.layout_join.mp hl
+    exact ⟨NodeRows.publication h.1 hp (Init.Args.tree ha) ht,ihl h.2.1 hl,ihr h.2.2 hr⟩
+
+/-- The initial leaves and the fixed level constants are available through
+a tip call independently of its dynamic history. -/
+structure KeyEnvironment (s : MachineState) (xs : List Leaf) : Prop where
+  leaves : LeavesAt s xs
+  level : s.getByte 82048 = 1
+  deep : s.getMem 16776888 = 312
+
+theorem KeyEnvironment.initial {s : MachineState} {xs : List Leaf} (h : Init.Ready s xs) :
+    KeyEnvironment s xs :=
+  ⟨h.leaves,h.level,Init.key_deep h.tables⟩
+
+theorem TipMemory.of_rows {s : MachineState} {a : Init.Args} {xs : List Leaf} {vs : List Node}
+    {owner : ℕ → ℕ} {used : ℕ → Prop} {fee : ℕ}
+    (hl : Init.layout (.tip 12) a = true) (hh : Insert.Horizontal a)
+    (hr : NodeRows s (.tip 12) a vs.length) (he : KeyEnvironment s xs)
+    (hs : SeenPartition s owner used) (hv : RecordPrefix s (Init.base (.tip 12) a) vs)
+    (hu : ∀ i, Init.base (.tip 12) a ≤ i → i < Init.base (.tip 12) a+vs.length →
+      used i ∧ owner i = a.t)
+    (hb : Init.base (.tip 12) a+vs.length < 160000)
+    (hfee : Insert.Buckets s a.t (Init.base (.tip 12) a) (Init.base (.tip 12) a+vs.length) fee) :
+    TipMemory s a xs vs (Init.base (.tip 12) a) fee := by
+  obtain ⟨ha,ht,_,_⟩ := Init.layout_tip.mp hl
+  refine ⟨ha,hh,ht,hr.header 0 (by decide) (Or.inl (by decide)),
+    hr.header 2 (by decide) (Or.inl (by decide)),hr.header 3 (by decide) (Or.inl (by decide)),?_,
+    hr.header 5 (by decide) (Or.inl (by decide)),hr.countWord,
+    he.level,he.leaves,he.deep,hb,hs.history hv hu,hfee⟩
+  simpa [Init.header,ht,word] using hr.header 4 (by decide) (Or.inl (by decide))
+
+theorem JoinMemory.of_rows {s : MachineState} {a : Init.Args} {j : Insert.Join}
+    (hl : Init.layout j.tree a = true) (hr : NodeRows s j.tree a j.es.length)
+    (hn : j.n < 160000) (hi : Init.base j.tree a+j.es.length < 160000) :
+    JoinMemory s a j (Init.base j.tree a) := by
+  obtain ⟨ha,ht,_,_,_,_⟩ := Init.layout_join.mp hl
+  refine ⟨ha,hr.header 0 (by decide) (Or.inl (by decide)),hr.countWord,?_,hn,hi⟩
+  simpa [Init.header,ht,word] using hr.header 4 (by decide) (Or.inl (by decide))
+
+
+/-- The pair hash table stores only allocated joins; its chains and the
+child pointers are shared by lazy search and the fallback. -/
+structure PairIndex (s : MachineState) (paired : ℕ → Prop) : Prop where
+  links : ∀ z < 65536, ∃ ids,
+    s.getWord32 (ptr32 722072 z) = BitVec.ofNat 32 (headId ids) ∧
+      Links s 6001064 ids ∧ ids.Nodup ∧ (∀ i ∈ ids, paired i)
+  bounded : ∀ i, paired i → 0 < i ∧ i < 160000
+  valid : ∀ i, paired i → Pairs.valid s i
+
+theorem PairIndex.initial {s : MachineState} (h : EmptyTables s) :
+    PairIndex s (fun _ => False) :=
+  ⟨fun z hz => ⟨[],h.seen z hz,trivial,List.nodup_nil,fun _ h => nomatch h⟩,
+    fun _ h => h.elim,fun _ h => h.elim⟩
+
+theorem PairIndex.move {s u : MachineState} {paired : ℕ → Prop}
+    (h : PairIndex s paired)
+    (hh : ∀ z < 65536, u.getWord32 (ptr32 722072 z) = s.getWord32 (ptr32 722072 z))
+    (hn : ∀ i < 160000, u.getWord32 (ptr32 6001064 i) = s.getWord32 (ptr32 6001064 i))
+    (hc : ∀ i, paired i → ∀ side, Pairs.child u i side = Pairs.child s i side) :
+    PairIndex u paired := by
+  refine ⟨?_,h.bounded,?_⟩
+  · intro z hz
+    obtain ⟨ids,hmem,hlinks,hnd,hp⟩ := h.links z hz
+    exact ⟨ids,(hh z hz).trans hmem,links_readback hlinks (fun i _ hi => hn i hi),hnd,hp⟩
+  · intro i hi side
+    rw [hc i hi side]
+    exact h.valid i hi side
+
+theorem PairIndex.memEq {s u : MachineState} {paired : ℕ → Prop}
+    (h : PairIndex s paired) (hm : u.mem = s.mem) : PairIndex u paired := by
+  apply h.move
+  · intro z _
+    simp only [MachineState.getWord32,MachineState.getMem,hm]
+  · intro i _
+    simp only [MachineState.getWord32,MachineState.getMem,hm]
+  · intro i _ side
+    simp only [Pairs.child,MachineState.getWord32,MachineState.getMem,hm]
+
+theorem PairIndex.stack {s u : MachineState} {paired : ℕ → Prop} {lo hi : ℕ}
+    (h : PairIndex s paired) (hs : Stable s u lo hi) (hl : 6641064 ≤ lo) :
+    PairIndex u paired := by
+  refine h.move (fun z hz => hs.read32 Pairs.roomHead hz (Or.inl (by omega)))
+    (fun i hi => hs.read32 Pairs.roomNext hi (Or.inl (by omega))) ?_
+  intro i hm side
+  have hi := (h.bounded i hm).2
+  unfold Pairs.child
+  rw [MachineState.getWord32,hs _ (Or.inl (by rw [child_align hi]; omega))]
+  rfl
+
+theorem PairIndex.cursor {s u : MachineState} {paired : ℕ → Prop} {t : ℕ}
+    (h : PairIndex s paired) (ht : t < 1024) (hs : Fill.CursorStable s u t) :
+    PairIndex u paired := by
+  have hr := row_nat ht (by decide : 8 < 14)
+  refine h.move (fun z hz => hs.read32 Pairs.roomHead hz (Or.inl (by omega)))
+    (fun i hi => hs.read32 Pairs.roomNext hi (Or.inr (by omega))) ?_
+  intro i hm side
+  have hi := (h.bounded i hm).2
+  unfold Pairs.child
+  rw [MachineState.getWord32,hs _ (Or.inr (by rw [child_align hi]; omega))]
+  rfl
+
+private theorem child_ptr32 {i : ℕ} (hi : i < 160000) (b : Bool) :
+    childPtr i b = ptr32 1361064 (6*i+(if b then 5 else 4)) := by
+  have hr : room32 1361064 960000 := by unfold room32;decide
+  rw [BitVec.toNat_eq,child_nat hi,ptr32_nat hr (by split <;> omega)]
+  split <;> omega
+
+theorem PairIndex.enqueue {s : MachineState} {paired : ℕ → Prop} {t id b opp : ℕ}
+    (h : PairIndex s paired) (ht : t < 1024) (hi : id < 160000) (hb : b < 8110)
+    (hTail : Fill.TailBound s b) : PairIndex (Fill.enqueue s t id b opp) paired := by
+  apply h.move
+  · intro z hz
+    exact enqueue_table_read ht hi hb hTail Pairs.roomHead hz (by decide) (by decide) (by decide) (by decide)
+  · intro j hj
+    exact enqueue_table_read ht hi hb hTail Pairs.roomNext hj (by decide) (by decide) (by decide) (by decide)
+  · intro j hj side
+    have hj' := (h.bounded j hj).2
+    have hr : room32 1361064 960000 := by unfold room32;decide
+    unfold Pairs.child
+    rw [child_ptr32 hj',enqueue_table_read ht hi hb hTail hr
+      (by split <;> omega) (by decide) (by decide) (by decide) (by decide)]
+
+theorem PairMemory.of_indices {s : MachineState} {a : Init.Args} {b n : ℕ} {l r : Tr}
+    {owner : ℕ → ℕ} {used paired : ℕ → Prop} {lo fee : ℕ}
+    {xs : List Leaf} {vs : List Node} (hrow : NodeRows s (.join b n l r) a vs.length)
+    (hbase : Init.base (.join b n l r) a = lo) (ht : Init.tip a = false)
+    (henv : KeyEnvironment s xs) (hseen : SeenPartition s owner used) (hpair : PairIndex s paired)
+    (hv : RecordPrefix s lo vs) (hu : ∀ i, lo ≤ i → i < lo+vs.length → used i ∧ owner i = a.t)
+    (hfee : Insert.Buckets s a.t lo (lo+vs.length) fee) :
+    PairMemory s a lo vs.length fee vs := by
+  have hbase' := hrow.header 5 (by decide) (Or.inl (by decide))
+  change s.getMem (rowAddr a.t 5) = word (Init.base (.join b n l r) a) at hbase'
+  rw [hbase] at hbase'
+  refine ⟨?_,hbase',hrow.countWord,hrow.header 2 (by decide) (Or.inl (by decide)),
+    hrow.header 3 (by decide) (Or.inl (by decide)),
+    henv.level,hseen.history hv hu,hfee,?_⟩
+  · simpa [Init.header,ht,word] using hrow.header 4 (by decide) (Or.inl (by decide))
+  · intro z hz
+    obtain ⟨ids,hh,hl,_,hp⟩ := hpair.links z hz
+    exact ⟨ids,hh,hl,fun i hi _ _ => hpair.valid i (hp i hi)⟩
+
+
+private theorem prepend_pair_head {s : MachineState} {i z j k : ℕ}
+    (hi : i < 160000) (hz : z < 65536) (hk : k < 65536) :
+    (prepend s 6001064 722072 i z j).getWord32 (ptr32 722072 k) =
+      if k = z then BitVec.ofNat 32 i else s.getWord32 (ptr32 722072 k) := by
+  unfold prepend
+  by_cases he : k = z
+  · subst k
+    rw [if_pos rfl,store32_same]
+  · have hh : ptr32 722072 k ≠ ptr32 722072 z := by
+      rw [ne_eq,BitVec.toNat_eq,ptr32_nat Pairs.roomHead hk.le,ptr32_nat Pairs.roomHead hz.le]
+      omega
+    have hn : ptr32 722072 k ≠ ptr32 6001064 i := by
+      rw [ne_eq,BitVec.toNat_eq,ptr32_nat Pairs.roomHead hk.le,ptr32_nat Pairs.roomNext hi.le]
+      omega
+    rw [if_neg he,store32_other _ _ _ _ (seen_ptr_align Pairs.roomHead hz.le)
+      (seen_ptr_align Pairs.roomHead hk.le) hh,store32_other _ _ _ _
+      (seen_ptr_align Pairs.roomNext hi.le) (seen_ptr_align Pairs.roomHead hk.le) hn]
+
+private theorem prepend_pair_next {s : MachineState} {i z j k : ℕ}
+    (hi : i < 160000) (hz : z < 65536) (hk : k < 160000) :
+    (prepend s 6001064 722072 i z j).getWord32 (ptr32 6001064 k) =
+      if k = i then BitVec.ofNat 32 j else s.getWord32 (ptr32 6001064 k) := by
+  unfold prepend
+  have hh : ptr32 6001064 k ≠ ptr32 722072 z := by
+    rw [ne_eq,BitVec.toNat_eq,ptr32_nat Pairs.roomHead hz.le,ptr32_nat Pairs.roomNext hk.le]
+    omega
+  rw [store32_other _ _ _ _ (seen_ptr_align Pairs.roomHead hz.le)
+    (seen_ptr_align Pairs.roomNext hk.le) hh]
+  by_cases he : k = i
+  · subst k
+    rw [if_pos rfl,store32_same]
+  · have hn : ptr32 6001064 k ≠ ptr32 6001064 i := by
+      rw [ne_eq,BitVec.toNat_eq,ptr32_nat Pairs.roomNext hk.le,ptr32_nat Pairs.roomNext hi.le]
+      omega
+    rw [if_neg he,store32_other _ _ _ _ (seen_ptr_align Pairs.roomNext hi.le)
+      (seen_ptr_align Pairs.roomNext hk.le) hn]
+
+private theorem created_pair_reads {s v u : MachineState} {p : Word}
+    {t lo id : ℕ} {x : Node} (hc : Insert.Created s v u p t lo id x)
+    (ht : t < 1024) (hi : id < 160000) {base n k : ℕ} (hr : room32 base n) (hk : k < n)
+    (hpre : base+4*n ≤ 1246360 ∨ 6001064 ≤ base)
+    (hrow : base+4*n ≤ 1246360 ∨ 1361064 ≤ base)
+    (hhead : base+4*n ≤ 984216 ∨ 1246360 ≤ base)
+    (hnext : base+4*n ≤ 6641064 ∨ 7281064 ≤ base) :
+    u.getWord32 (ptr32 base k) = v.getWord32 (ptr32 base k) := by
+  obtain ⟨a,is,_,ha,_,_,_,hm⟩ := hc.effect
+  have hi' : a.hi < 160000 := by rw [ha];exact hi
+  let w := prePublish v a is
+  let z := Seen.hash a.x t
+  have hz : z < 65536 := Seen.hash_lt a.x t
+  have hu : u.mem = (Seen.publish w t a.hi z (headId is)).mem := hm
+  have hs : Stable v w 1246360 6001064 := prePublish_stable hi'
+  have hrow' : alignToDword (ptr32 base k) ≠ rowAddr t 7 := by
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat hr hk.le,row_nat ht (by decide)]
+    have := hr.1
+    omega
+  have hhead' : ptr32 base k ≠ ptr32 984216 z := by
+    rw [ne_eq,BitVec.toNat_eq,ptr32_nat hr hk.le,ptr32_nat Seen.roomHead hz.le]
+    omega
+  have hnext' : ptr32 base k ≠ ptr32 6641064 a.hi := by
+    rw [ne_eq,BitVec.toNat_eq,ptr32_nat hr hk.le,ptr32_nat Seen.roomNext hi'.le]
+    omega
+  have hread : ∀ (s : MachineState) (x : Word),
+      (s.setMem (rowAddr t 7) x).getWord32 (ptr32 base k) = s.getWord32 (ptr32 base k) := by
+    intro s x
+    rw [MachineState.getWord32,MachineState.getMem_setMem_ne hrow']
+    rfl
+  rw [show u.getWord32 (ptr32 base k) = (Seen.publish w t a.hi z (headId is)).getWord32 (ptr32 base k) from
+      by simp only [MachineState.getWord32,MachineState.getMem,hu],
+    Seen.publish,hread,prepend,store32_other _ _ _ _
+    (seen_ptr_align Seen.roomHead hz.le) (seen_ptr_align hr hk.le) hhead',
+    store32_other _ _ _ _ (seen_ptr_align Seen.roomNext hi'.le) (seen_ptr_align hr hk.le) hnext',
+    hs.read32 hr hk hpre]
+
+private theorem created_pair_child {s v u : MachineState} {p : Word}
+    {t lo id : ℕ} {x : Node} (hc : Insert.Created s v u p t lo id x)
+    (ht : t < 1024) (hi : id < 160000) (side : Bool) :
+    u.getWord32 (childPtr id side) = (if side then v.getReg .x14 else v.getReg .x15).truncate 32 := by
+  obtain ⟨a,is,_,ha,_,_,_,hm⟩ := hc.effect
+  have hi' : a.hi < 160000 := by rw [ha]; exact hi
+  let w := Seen.save v a (v.getReg .x15) (v.getReg .x14)
+  have hv0 := child_align hi side
+  have hr := row_nat ht (by decide : 7 < 14)
+  have hne : alignToDword (childPtr id side) ≠ rowAddr t 7 := by
+    rw [ne_eq,BitVec.toNat_eq,hv0,hr]
+    omega
+  rw [MachineState.getWord32,
+    show u.getMem (alignToDword (childPtr id side)) =
+      (Seen.install v a t is).getMem (alignToDword (childPtr id side)) from congrFun hm _,
+    Seen.install,post_row_value hi' (by omega) (by omega),if_neg hne]
+  change w.getWord32 (childPtr id side) = _
+  simpa only [w,Seen.save,ha] using (read_children hi' (Seen.setValue v a) (v.getReg .x15) (v.getReg .x14) side)
+
+private theorem publication_old_child {s u : MachineState} {t id i : ℕ} {x : Node}
+    (hp : Publication s u t id x) (ht : t < 1024) (hh : i < 160000) (hne : i ≠ id) :
+    ∀ side, Pairs.child u i side = Pairs.child s i side := by
+  intro side
+  have hv := child_align hh side
+  have hr := row_nat ht (by decide : 7 < 14)
+  have he : alignToDword (childPtr i side) ≠ rowAddr t 7 := by
+    rw [ne_eq,BitVec.toNat_eq,hv,hr]
+    omega
+  unfold Pairs.child
+  rw [MachineState.getWord32,hp.rest _ (by omega) (by omega) he (by omega)]
+  rfl
+
+private theorem PairIndex.attach {s u : MachineState} {paired : ℕ → Prop} {id z : ℕ} {ids : List ℕ}
+    (h : PairIndex s paired) (hnew : ¬ paired id) (hi : 0 < id ∧ id < 160000)
+    (hhead : s.getWord32 (ptr32 722072 z) = BitVec.ofNat 32 (headId ids))
+    (hlinks : Links s 6001064 ids) (hvalid : Pairs.valid u id)
+    (hold : ∀ i, paired i → Pairs.valid u i)
+    (hh : ∀ k < 65536, u.getWord32 (ptr32 722072 k) =
+      if k = z then BitVec.ofNat 32 id else s.getWord32 (ptr32 722072 k))
+    (hn : ∀ k < 160000, u.getWord32 (ptr32 6001064 k) =
+      if k = id then BitVec.ofNat 32 (headId ids) else s.getWord32 (ptr32 6001064 k)) :
+    PairIndex u (fun i => paired i ∨ i = id) := by
+  refine ⟨?_,?_,?_⟩
+  · intro k hk
+    obtain ⟨ks,hkhead,hkl,hkn,hkused⟩ := h.links k hk
+    have hf : id ∉ ks := fun hm => hnew (hkused id hm)
+    have hl : Links u 6001064 ks := links_readback hkl (fun i hm hi => by
+      rw [hn i hi,if_neg (fun (he : i = id) => hf (he ▸ hm))])
+    by_cases he : k = z
+    · subst k
+      have hk' := Insert.chains_unique hlinks hkl (hhead.symm.trans hkhead)
+      refine ⟨id :: ks,(hh _ hk).trans (if_pos rfl),⟨hi.1,hi.2,?_,hl⟩,
+        List.nodup_cons.mpr ⟨hf,hkn⟩,?_⟩
+      · rw [hn id hi.2,if_pos rfl,hk']
+      · intro i hm
+        rcases List.mem_cons.mp hm with rfl | hm
+        · exact Or.inr rfl
+        · exact Or.inl (hkused i hm)
+    · exact ⟨ks,(hh k hk).trans ((if_neg he).trans hkhead),hl,hkn,fun i hm => Or.inl (hkused i hm)⟩
+  · intro i hi'
+    rcases hi' with hh' | rfl
+    · exact h.bounded i hh'
+    · exact hi
+  · intro i hi'
+    rcases hi' with hh' | rfl
+    · exact hold i hh'
+    · exact hvalid
+
+theorem PairIndex.miss {s u : MachineState} {p : Word} {a : Init.Args}
+    {q : Pairs.Params} {is : List ℕ} {x : Node} {paired : ℕ → Prop}
+    (h : PairIndex s paired) (ht : a.t < 1024) (hp : 7281064 ≤ p.toNat)
+    (hi : 0 < q.hi ∧ q.hi < 160000) (hf : ¬ paired q.hi)
+    (hl : (s.getReg .x11).toNat < 160000) (hr : (s.getReg .x12).toNat < 160000)
+    (hh : s.getWord32 (ptr32 722072 (Pairs.hash q a.t)) = BitVec.ofNat 32 (headId is))
+    (hlinks : Links s 6001064 is) (hm : Insert.MissResult s p a q is u x) :
+    PairIndex u (fun i => paired i ∨ i = q.hi) := by
+  obtain ⟨m,n,hm,hbind,hleft,hright,⟨v,hhash,hcreated⟩⟩ := hm
+  let z := Pairs.hash q a.t
+  have hz : z < 65536 := Pairs.hash_lt _ _
+  have hms := h.stack hm (by omega)
+  have hhead : m.getWord32 (ptr32 722072 z) = BitVec.ofNat 32 (headId is) :=
+    (hm.read32 Pairs.roomHead hz (Or.inl (by omega))).trans hh
+  have hls : Links m 6001064 is := hm.links Pairs.roomNext (Or.inl (by omega)) hlinks
+  have hnew : Pairs.valid u q.hi := by
+    intro side
+    have hva : v.getReg .x14 = s.getReg .x12 := (hhash.regs .x14 (by decide)).trans hright
+    have hvb : v.getReg .x15 = s.getReg .x11 := (hhash.regs .x15 (by decide)).trans hleft
+    unfold Pairs.child
+    rw [created_pair_child hcreated ht hi.2,hva,hvb,BitVec.truncate_eq_setWidth,BitVec.toNat_setWidth]
+    split
+    · exact (Nat.mod_le _ _).trans_lt hr
+    · exact (Nat.mod_le _ _).trans_lt hl
+  refine hms.attach hf hi hhead hls hnew ?_ ?_ ?_
+  · intro i hi'
+    have hb := (hms.bounded i hi').2
+    have hne : i ≠ q.hi := fun he => hf (he ▸ hi')
+    intro side
+    have haddr := child_align hb side
+    have hchild : Pairs.child n i side = Pairs.child m i side := by
+      unfold Pairs.child
+      rw [MachineState.getWord32,bind_region hi.2 hz hbind _ (by omega) (by omega)]
+      rfl
+    have hpost := completed_publication ⟨v,hhash,hcreated⟩ ht hi.2 hp
+    rw [publication_old_child hpost ht hb hne,hchild]
+    exact hms.valid i hi' side
+  · intro k hk
+    rw [created_pair_reads hcreated ht hi.2 Pairs.roomHead hk (by decide) (by decide) (by decide) (by decide),
+      hhash.mem.read32 Pairs.roomHead hk (Or.inl (by omega)),
+      show n.getWord32 (ptr32 722072 k) = (prepend m 6001064 722072 q.hi z (headId is)).getWord32
+        (ptr32 722072 k) from by simp only [MachineState.getWord32,MachineState.getMem,hbind,z],
+      prepend_pair_head hi.2 hz hk]
+  · intro k hk
+    rw [created_pair_reads hcreated ht hi.2 Pairs.roomNext hk (by decide) (by decide) (by decide) (by decide),
+      hhash.mem.read32 Pairs.roomNext hk (Or.inl (by omega)),
+      show n.getWord32 (ptr32 6001064 k) = (prepend m 6001064 722072 q.hi z (headId is)).getWord32
+        (ptr32 6001064 k) from by simp only [MachineState.getWord32,MachineState.getMem,hbind,z],
+      prepend_pair_next hi.2 hz hk]
+
+
 end World
 end Queue
 end Search
