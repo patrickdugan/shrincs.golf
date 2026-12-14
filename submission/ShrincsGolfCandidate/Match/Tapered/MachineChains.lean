@@ -893,3 +893,339 @@ theorem ordinary {k : Caller} {s : MachineState} {p : Pos} {l j i last n : ℕ}
 
 end Chains
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Chains
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+
+/-- 19 instructions, 19 ordinary cycles. -/
+def foldEnterSCode : List (BitVec 32) := [
+  0xffe28513#32, 0x00155e13#32, 0x00fff537#32, 0x15850513#32, 0x01e50533#32,
+  0x00053503#32, 0x00169593#32, 0x00d585b3#32, 0x40e585b3#32, 0x00b50533#32,
+  0x00129593#32, 0x005585b3#32, 0x40b50533#32, 0x00750693#32, 0x03e71f13#32,
+  0x08700f93#32, 0x00100493#32, 0x03e49493#32, 0x1340006f#32]
+
+shrincs_block foldEnterSRun := symRun {noAlias := true} foldEnterSCode 0x1000#64 19
+
+theorem foldEnterS_at : CodeAt (Caller.img .signer) (loc .signer 384) foldEnterSCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def foldEnterVCode : List (BitVec 32) := [
+  0xffe28513#32, 0x00155e13#32, 0x00f91537#32, 0x9e050513#32, 0x01e50533#32,
+  0x00053503#32, 0x00169593#32, 0x00d585b3#32, 0x40e585b3#32, 0x00b50533#32,
+  0x00129593#32, 0x005585b3#32, 0x40b50533#32, 0x00750693#32, 0x03e71f13#32,
+  0x08700f93#32, 0x00100493#32, 0x03e49493#32, 0x1340006f#32]
+
+shrincs_block foldEnterVRun := symRun {noAlias := true} foldEnterVCode 0x1000#64 19
+
+theorem foldEnterV_at : CodeAt (Caller.img .verifier) (loc .verifier 384) foldEnterVCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+/-- 3 instructions, 6 ordinary cycles. -/
+def foldPairCode : List (BitVec 32) := [
+  0x03c6f2b3#32, 0x00129293#32, 0x0272f663#32]
+
+shrincs_block foldPairRun := symRun {noAlias := true} foldPairCode 0x1000#64 3
+
+theorem foldPair_at (k : Caller) : CodeAt k.img (loc k 764) foldPairCode := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def loadXCode : List (BitVec 32) := [
+  0x00329513#32, 0x00529593#32, 0x40a585b3#32, 0x00b80533#32, 0x00053603#32,
+  0x00853583#32, 0x01053503#32, 0x00128293#32, 0xea72e2e3#32]
+
+shrincs_block loadXRun := symRun {noAlias := true} loadXCode 0x1000#64 9
+
+theorem loadX_at (k : Caller) : CodeAt k.img (loc k 776) loadXCode := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def loadYCode : List (BitVec 32) := [
+  0x00329913#32, 0x00529293#32, 0x412282b3#32, 0x005802b3#32, 0x0002b983#32,
+  0x0082b903#32, 0x0102b283#32]
+
+shrincs_block loadYRun := symRun {noAlias := true} loadYCode 0x1000#64 7
+
+theorem loadY_at (k : Caller) : CodeAt k.img (loc k 460) loadYCode := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def zeroYCode : List (BitVec 32) := [
+  0x00000293#32, 0x00000913#32, 0x00000993#32, 0xe99ff06f#32]
+
+shrincs_block zeroYRun := symRun {noAlias := true} zeroYCode 0x1000#64 4
+
+theorem zeroY_at (k : Caller) : CodeAt k.img (loc k 836) zeroYCode := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 41 instructions, 41 ordinary cycles. -/
+def foldSendCode : List (BitVec 32) := [
+  0x006f6a33#32, 0x00275a93#32, 0x0008bb03#32, 0x0088bb83#32, 0x0108bc03#32,
+  0xef443823#32, 0x028b1a13#32, 0x015a6a33#32, 0xef443c23#32, 0x018b5a13#32,
+  0x028b9a93#32, 0x014aea33#32, 0xf1443023#32, 0x018bda13#32, 0x028c1c13#32,
+  0x014c6a33#32, 0x02961a93#32, 0x015a6a33#32, 0xf1443423#32, 0x01765613#32,
+  0x02959a13#32, 0x00ca6633#32, 0xf0c43823#32, 0x0175d593#32, 0x02951513#32,
+  0x00b56533#32, 0x02a99593#32, 0x00a5e533#32, 0xf0a43c23#32, 0x0169d513#32,
+  0x02a91593#32, 0x00a5e533#32, 0xf2a43023#32, 0x01695513#32, 0x02a29293#32,
+  0x00a2e533#32, 0xf2a43423#32, 0xef040513#32, 0x04000593#32, 0xf3040613#32,
+  0x00000293#32]
+
+shrincs_block foldSendRun := symRun {noAlias := true} foldSendCode 0x1000#64 41
+
+theorem foldSend_at (k : Caller) : CodeAt k.img (loc k 488) foldSendCode := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 27 instructions, 33 ordinary cycles. -/
+def foldReadCode : List (BitVec 32) := [
+  0xf4043503#32, 0xf3043583#32, 0xf3843603#32, 0xf4843283#32, 0x03f57533#32,
+  0x00751513#32, 0x03965913#32, 0x01256533#32, 0x0012d913#32, 0x01250533#32,
+  0x03f29293#32, 0x43f2d293#32, 0x0442f293#32, 0x00550533#32, 0x03f57533#32,
+  0x00761613#32, 0x00765613#32, 0x03951293#32, 0x00c2e633#32, 0x00755513#32,
+  0x00b8b023#32, 0x00c8b423#32, 0x00a8b823#32, 0x00170713#32, 0xfff68693#32,
+  0x009f0f33#32, 0x04e78e63#32]
+
+shrincs_block foldReadRun := symRun {noAlias := true} foldReadCode 0x1000#64 27
+
+theorem foldRead_at (k : Caller) : CodeAt k.img (loc k 656) foldReadCode := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def skipYCode : List (BitVec 32) := [
+  0x0180006f#32]
+
+shrincs_block skipYRun := symRun {noAlias := true} skipYCode 0x1000#64 1
+
+theorem skipY_at (k : Caller) : CodeAt k.img (loc k 812) skipYCode := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem fold_call_at (k : Caller) : CodeAt k.img (loc k 652) [0x73#32] := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def countAt (l j i : ℕ) := 3 * (j - (L l - 3)) + (w l - 2 - i)
+def rowAt (l j i : ℕ) := 2 * (countAt l j i % fM l)
+
+theorem counter_ok {j i l : ℕ} {a b : Word} (hl : l < 4) (hj : L l-3 ≤ j) (hj' : j < L l)
+    (hi : i < w l-1) (ha : a.toNat = j) (hb : b.toNat = i) :
+    (BitVec.ofNat 64 (w l) + ((a <<< 1) + a - b) -
+      ((BitVec.ofNat 64 (L l) <<< 1) + BitVec.ofNat 64 (L l)) + 7#64).toNat =
+      countAt l j i := by
+  have := smallL hl
+  have hw : 2 ≤ w l ∧ w l ≤ 128 := by interval_cases l <;> decide
+  simp only [countAt,BitVec.toNat_add,BitVec.toNat_sub,BitVec.toNat_shiftLeft,
+    BitVec.toNat_ofNat,Nat.shiftLeft_eq,ha,hb]
+  omega
+
+def entryRegs : List Reg := [.x9,.x10,.x11,.x13,.x28,.x30,.x31]
+
+structure Entered (k : Caller) (s u : MachineState) (l j i : ℕ) : Prop where
+  pc : u.pc = loc k 764
+  m : u.getReg .x28 = BitVec.ofNat 64 (fM l)
+  count : (u.getReg .x13).toNat = countAt l j i
+  stage : u.getReg .x30 = s.getReg .x14 <<< 62
+  inc : u.getReg .x9 = 1#64 <<< 62
+  modulus : u.getReg .x31 = 135#64
+  regs : RegsPreserved entryRegs s u
+  mem : u.mem = s.mem
+
+theorem enter_steps (k : Caller) {s : MachineState} {j i l : ℕ}
+    (hl : l < 4) (hj : L l-3 ≤ j) (hj' : j < L l) (hi : i < w l-1)
+    (hp : s.pc = loc k 384) (ha : (s.getReg .x13).toNat = j)
+    (hb : (s.getReg .x14).toNat = i) (hn : s.getReg .x5 = BitVec.ofNat 64 (L l))
+    (ho : s.getReg .x30 = BitVec.ofNat 64 (8*l))
+    (hw : s.getMem (BitVec.ofNat 64 (8*l) + widthBase k) = BitVec.ofNat 64 (w l)) :
+    ∃ u, Steps k.img s 19 19 u ∧ Entered k s u l j i := by
+  have hcount := counter_ok hl hj hj' hi ha hb
+  have hd : (BitVec.ofNat 64 (L l) + 18446744073709551614#64) >>> 1 =
+      BitVec.ofNat 64 (fM l) := by interval_cases l <;> decide
+  cases k
+  · have hv : foldEnterSRun.res.obligs s := by
+      simp only [Result.obligs,foldEnterSRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+        ho]
+      interval_cases l <;> decide
+    have hh := symRun_reloc foldEnterSRun rfl foldEnterS_at s hp hv
+    simp only [widthBase] at hw
+    refine ⟨_,hh,rfl,?_,?_,rfl,rfl,rfl,SymState.regsPreserved rfl _ _,rfl⟩
+    all_goals simp only [SymState.toState_getReg,foldEnterSRun.res,RegFile.get,E.eval,
+      BinOp.eval,ho,hn,show (1#64).toNat % 64 = 1 by rfl]
+    · exact hd
+    · rw [hw]
+      exact hcount
+  · have hv : foldEnterVRun.res.obligs s := by
+      simp only [Result.obligs,foldEnterVRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+        ho]
+      interval_cases l <;> decide
+    have hh := symRun_reloc foldEnterVRun rfl foldEnterV_at s hp hv
+    simp only [widthBase] at hw
+    refine ⟨_,hh,rfl,?_,?_,rfl,rfl,rfl,SymState.regsPreserved rfl _ _,rfl⟩
+    all_goals simp only [SymState.toState_getReg,foldEnterVRun.res,RegFile.get,E.eval,
+      BinOp.eval,ho,hn,show (1#64).toNat % 64 = 1 by rfl]
+    · exact hd
+    · rw [hw]
+      exact hcount
+
+theorem pair_steps (k : Caller) {s : MachineState} {l j i : ℕ}
+    (hl : l < 4) (hj : L l-3 ≤ j) (hj' : j < L l) (hi : i < w l-1)
+    (hp : s.pc = loc k 764) (ha : (s.getReg .x13).toNat = countAt l j i)
+    (hb : s.getReg .x28 = BitVec.ofNat 64 (fM l)) (hc : s.getReg .x7 = BitVec.ofNat 64 (L l-3)) :
+    ∃ u, Steps k.img s 3 6 u ∧ u.pc = loc k 776 ∧ (u.getReg .x5).toNat = rowAt l j i ∧
+      RegsPreserved [.x5] s u ∧ u.mem = s.mem := by
+  have hy : rowAt l j i < L l-3 := folded_index hl hj hj' hi
+  have hm : 1 ≤ fM l ∧ fM l ≤ 10 := by interval_cases l <;> decide
+  have := smallL hl
+  have hv : (rv64_remu (s.getReg .x13) (s.getReg .x28) <<< 1).toNat = rowAt l j i := by
+    rw [BitVec.toNat_shiftLeft,rv64_remu_toNat _ _ (by rw [hb];interval_cases l <;> decide),
+      ha,hb,bv_ofNat_toNat_of_lt (by omega : fM l < 2^64),Nat.shiftLeft_eq]
+    unfold rowAt at *
+    omega
+  have hh := symRun_reloc foldPairRun rfl (foldPair_at k) s hp (by trivial)
+  refine ⟨_,hh,?_,hv,SymState.regsPreserved rfl _ _,rfl⟩
+  simp only [SymState.toState_pc,foldPairRun.res,E.eval,BinOp.eval,CmpOp.eval,
+    show (1#64).toNat % 64 = 1 by rfl,Bool.not_eq_true',← Bool.not_eq_true,
+    BitVec.ult_iff_toNat_lt,hv,hc,bv_ofNat_toNat_of_lt (by omega : L l-3 < 2^64),hy]
+  cases k <;> rfl
+
+def endAddr (a : Word) (d : ℕ) := a + BitVec.ofNat 64 (24*d)
+
+theorem end_offset {a : Word} {d : ℕ} (ha : a.toNat = d) (_hd : d ≤ 22) :
+    (a <<< 5) - (a <<< 3) = BitVec.ofNat 64 (24*d) := by
+  rw [BitVec.toNat_eq,BitVec.toNat_sub,BitVec.toNat_shiftLeft,BitVec.toNat_shiftLeft,
+    BitVec.toNat_ofNat,Nat.shiftLeft_eq,Nat.shiftLeft_eq,ha]
+  omega
+
+def firstEnd (u : MachineState) : FtsVerify.Triple :=
+  ⟨u.getReg .x12,u.getReg .x11,u.getReg .x10⟩
+def secondEnd (u : MachineState) : FtsVerify.Triple :=
+  ⟨u.getReg .x19,u.getReg .x18,u.getReg .x5⟩
+
+theorem load_first (k : Caller) {s : MachineState} {a : Word} {d b : ℕ} {x : Node}
+    (hp : s.pc = loc k 776) (ha : s.getReg .x16 = a) (hd : (s.getReg .x5).toNat = d)
+    (hb : s.getReg .x7 = BitVec.ofNat 64 b) (hr : d < b) (hn : b ≤ 22)
+    (hv : accessible (endAddr a d)) (hx : NodeAt s (endAddr a d) x) :
+    ∃ u, Steps k.img s 9 9 u ∧ u.pc = (if d+1 < b then loc k 460 else loc k 812) ∧
+      (u.getReg .x5).toNat = d+1 ∧ (firstEnd u).Holds x ∧
+      RegsPreserved [.x5,.x10,.x11,.x12] s u ∧ u.mem = s.mem := by
+  have he := end_offset hd (by omega)
+  have ho : loadXRun.res.obligs s := by
+    simp only [Result.obligs,loadXRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,ha,show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨hv.2.2,hv.2.1,hv.1⟩
+  have hh := symRun_reloc loadXRun rfl (loadX_at k) s hp ho
+  have hi : (s.getReg .x5 + 1#64).toNat = d+1 := by rw [BitVec.toNat_add,hd,show (1#64).toNat = 1 by rfl];omega
+  refine ⟨_,hh,?_,hi,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [SymState.toState_pc,loadXRun.res,E.eval,BinOp.eval,CmpOp.eval,
+      BitVec.ult_iff_toNat_lt,hi,hb,bv_ofNat_toNat_of_lt (by omega : b < 2^64)]
+    split <;> cases k <;> rfl
+  · simp only [firstEnd,SymState.toState_getReg,loadXRun.res,RegFile.get,E.eval,BinOp.eval,
+      show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,ha]
+    exact hx
+
+def pairRegs : List Reg := [.x5,.x18,.x19]
+
+theorem load_second (k : Caller) {s : MachineState} {a : Word} {d : ℕ} {x : Node}
+    (hp : s.pc = loc k 460) (ha : s.getReg .x16 = a) (hd : (s.getReg .x5).toNat = d)
+    (hn : d ≤ 22) (hv : accessible (endAddr a d)) (hx : NodeAt s (endAddr a d) x) :
+    ∃ u, Steps k.img s 7 7 u ∧ u.pc = loc k 488 ∧ (secondEnd u).Holds x ∧
+      RegsPreserved pairRegs s u ∧ u.mem = s.mem := by
+  have he := end_offset hd hn
+  have ho : loadYRun.res.obligs s := by
+    simp only [Result.obligs,loadYRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,ha,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨hv.2.2,hv.2.1,hv.1⟩
+  have hh := symRun_reloc loadYRun rfl (loadY_at k) s hp ho
+  refine ⟨_,hh,by cases k <;> rfl,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  simp only [secondEnd,SymState.toState_getReg,loadYRun.res,RegFile.get,E.eval,BinOp.eval,
+    show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,ha]
+  exact hx
+
+theorem pad_second (k : Caller) {s : MachineState} (hp : s.pc = loc k 812) :
+    ∃ u, Steps k.img s 5 5 u ∧ u.pc = loc k 488 ∧ (secondEnd u).Holds 0 ∧
+      RegsPreserved pairRegs s u ∧ u.mem = s.mem := by
+  have hh := symRun_reloc skipYRun rfl (skipY_at k) s hp (by trivial)
+  obtain ⟨v,hv,pv,gv,mv⟩ : ∃ v, Steps k.img s 1 1 v ∧ v.pc = loc k 836 ∧
+      (∀ r, v.getReg r = s.getReg r) ∧ v.mem = s.mem :=
+    ⟨_,hh,by cases k <;> rfl,fun r => SymState.regsPreserved (clob:=[]) rfl _ _ r (by simp),rfl⟩
+  have ht := symRun_reloc zeroYRun rfl (zeroY_at k) v pv (by trivial)
+  obtain ⟨u,hu,pu,gu,mu,cu⟩ : ∃ u, Steps k.img v 4 4 u ∧ u.pc = loc k 488 ∧
+      RegsPreserved pairRegs v u ∧ u.mem = v.mem ∧ secondEnd u = ⟨0,0,0⟩ :=
+    ⟨_,ht,by cases k <;> rfl,SymState.regsPreserved rfl _ _,rfl,rfl⟩
+  refine ⟨_,hv.trans hu,pu,?_,fun r hr => (gu r hr).trans (gv r),mu.trans mv⟩
+  rw [cu];exact ⟨by decide +kernel,by decide⟩
+
+/-- Only the ordinary chain outputs form the table. The very last pair can
+therefore have a zero right component, even with a nonzero adjacent word. -/
+structure Endpoints (s : MachineState) (l : ℕ) (ends : List Node) : Prop where
+  len : ends.length = L l - 3
+  read : ∀ d, d < L l-3 →
+    let a := endAddr (s.getReg .x16) d
+    accessible a ∧ Far (s.getReg .x2) a ∧
+    untouched a (s.getReg .x17) ∧ untouched (a+8#64) (s.getReg .x17) ∧
+    untouched (a+16#64) (s.getReg .x17) ∧ NodeAt s a (ends.getD d 0)
+
+def OutsideSrc (s u : MachineState) :=
+  ∀ a, Distant (s.getReg .x2) a → untouched a (s.getReg .x17) → u.getMem a = s.getMem a
+
+theorem Endpoints.lookup {s u : MachineState} {l d : ℕ} {ends : List Node}
+    (h : Endpoints s l ends) (hm : OutsideSrc s u) (hd : d < L l-3) :
+    accessible (endAddr (s.getReg .x16) d) ∧
+    NodeAt u (endAddr (s.getReg .x16) d) (ends.getD d 0) := by
+  obtain ⟨ha,hb,hc,he,hf,hx⟩ := h.read d hd
+  refine ⟨ha,?_⟩
+  rw [NodeAt,hm _ hb.1 hc,hm _ hb.2.1 he,hm _ hb.2.2 hf]
+  exact hx
+
+def loadRegs : List Reg := [.x5,.x10,.x11,.x12,.x18,.x19]
+
+theorem pair_to_regs {k : Caller} {s u : MachineState} {l j i : ℕ} {ends : List Node}
+    (hl : l < 4) (hj : L l-3 ≤ j) (hj' : j < L l) (hi : i < w l-1)
+    (h : Endpoints s l ends) (hm : OutsideSrc s u)
+    (hp : u.pc = loc k 764) (ha : (u.getReg .x13).toNat = countAt l j i)
+    (hb : u.getReg .x28 = BitVec.ofNat 64 (fM l)) (hc : u.getReg .x7 = BitVec.ofNat 64 (L l-3))
+    (he : u.getReg .x16 = s.getReg .x16) :
+    ∃ t n, Steps k.img u n (n+3) t ∧ n ≤ 19 ∧ t.pc = loc k 488 ∧
+      (firstEnd t).Holds (ends.getD (rowAt l j i) 0) ∧
+      (secondEnd t).Holds (ends.getD (rowAt l j i+1) 0) ∧
+      RegsPreserved loadRegs u t ∧ t.mem = u.mem := by
+  have hr : rowAt l j i < L l-3 := folded_index hl hj hj' hi
+  obtain ⟨v,hv,pv,iv,gv,mv⟩ := pair_steps k hl hj hj' hi hp ha hb hc
+  have vm : OutsideSrc s v := fun a hd hu => (congrFun mv a).trans (hm a hd hu)
+  have ve := (gv _ (by decide)).trans he
+  obtain ⟨ax,hx⟩ := h.lookup vm hr
+  have := smallL hl
+  obtain ⟨w,hw,pw,iw,xw,gw,mw⟩ := load_first k pv ve iv ((gv _ (by decide)).trans hc)
+    hr (by omega) ax hx
+  obtain ⟨t,m,ht,bt,pt,yt,gt,mt⟩ : ∃ t m, Steps k.img w m m t ∧ m ≤ 7 ∧
+      t.pc = loc k 488 ∧ (secondEnd t).Holds (ends.getD (rowAt l j i+1) 0) ∧
+      RegsPreserved pairRegs w t ∧ t.mem = w.mem := by
+    split at pw
+    · rename_i hy
+      have wm : OutsideSrc s w := fun a hd hu => (congrFun mw a).trans (vm a hd hu)
+      obtain ⟨ay,hy'⟩ := h.lookup wm hy
+      obtain ⟨t,ht,ct⟩ := load_second k pw ((gw _ (by decide)).trans ve) iw (by omega) ay hy'
+      exact ⟨t,7,ht,le_rfl,ct⟩
+    · rename_i hy
+      rw [List.getD_eq_getElem?_getD,List.getElem?_eq_none (by rw [h.len];omega)]
+      obtain ⟨t,ht,ct⟩ := pad_second k pw
+      exact ⟨t,5,ht,by decide,ct⟩
+  have hrun := (hv.trans hw).trans ht
+  rw [show 6+9+m = 3+9+m+3 by omega] at hrun
+  refine ⟨_,_,hrun,by omega,pt,?_,yt,?_,mt.trans (mw.trans mv)⟩
+  · rw [firstEnd,gt _ (by decide),gt _ (by decide),gt _ (by decide)]
+    exact xw
+  · intro r hreg
+    simp only [loadRegs,List.mem_cons,List.not_mem_nil,or_false] at hreg
+    exact (gt _ (by simp only [pairRegs,List.mem_cons,List.not_mem_nil];tauto)).trans
+      ((gw _ (by simp only [List.mem_cons,List.not_mem_nil];tauto)).trans
+        (gv _ (by simp only [List.mem_cons,List.not_mem_nil];tauto)))
+
+end Chains
+end ShrincsGolfCandidate.Match.Tapered.Native
