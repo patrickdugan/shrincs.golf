@@ -1621,13 +1621,26 @@ def Primed (a : Init.Args) (j : Join) (lo : ℕ) (pick : Pick) (F : FillEffect)
     PairReady v a lo j.es.length fee (j.es.map Prod.snd) (packFill pick z) (nodes head) q is ∧
     fee+332 ≤ r
 
+/-- Use the least valid bucket bound when charging the recursive caller.
+An arbitrary larger witness could consume a sibling's remaining credit. -/
+theorem PairReady.trim {v : MachineState} {a : Init.Args} {lo n fee : ℕ}
+    {vs : List Node} {pair : Word} {key : Node × Node} {q : Pairs.Params} {is : List ℕ}
+    (h : PairReady v a lo n fee vs pair key q is) :
+    ∃ m, PairReady v a lo n m vs pair key q is ∧ m ≤ fee ∧
+      ∀ k, Buckets v a.t lo (lo+n) k → m ≤ k := by
+  classical
+  have ex : ∃ k, Buckets v a.t lo (lo+n) k := ⟨_,h.buckets⟩
+  exact ⟨Nat.find ex,{h with buckets := Nat.find_spec ex},Nat.find_min' ex h.buckets,
+    fun _ hk => Nat.find_min' ex hk⟩
+
 def JoinContinuation (p : Word) (a : Init.Args) (j : Join) (lo : ℕ) (pick : Pick)
     (F : FillEffect) (b : Option (Bool × Half)) (w : MachineState) (x : Node) (r : ℕ) :=
   ∃ v u h d head tail fee q is, b = some (true,h) ∧ h.q = head :: tail ∧
     F v (true,h) d ∧
     PairReady v a lo j.es.length fee (j.es.map Prod.snd) (packFill pick (true,h)) (nodes head) q is ∧
     More.InsertArgs u a.t (firstId (packFill pick (true,h))) (secondId (packFill pick (true,h))) ∧
-    u.mem = v.mem ∧ MissResult u p a q is w x ∧ fee+332 ≤ d ∧ r = d-(fee+332)
+    u.mem = v.mem ∧ MissResult u p a q is w x ∧
+    (fee+332 ≤ d ∧ ∀ k, Buckets v a.t lo (lo+j.es.length) k → fee ≤ k) ∧ r = d-(fee+332)
 
 def JoinPost (s : MachineState) (p : Word) (a : Init.Args) (j : Join)
     (lo d : ℕ) (pick : Pick) (F : FillEffect) :=
@@ -1668,9 +1681,11 @@ theorem run_join {s : MachineState} {p : Word} {a : Init.Args} {j : Join}
     subst b
     change z.q = _ at hq
     rw [joinInsert,hq]
-    refine (pair_callee h hr args fr hm hd xs).spend le_rfl ?_
+    obtain ⟨m,ready,le,minimal⟩ := hr.trim
+    have cost : m+332 ≤ r := by omega
+    refine (pair_callee h ready args fr hm cost xs).spend le_rfl ?_
     rintro w x k ⟨ret,hw,heq⟩
-    exact ⟨k,⟨ret,v,u,z,r,head,tail,fee,q,is,rfl,hq,hv,hr,args,hm,hw,hd,heq⟩,le_rfl⟩
+    exact ⟨k,⟨ret,v,u,z,r,head,tail,m,q,is,rfl,hq,hv,ready,args,hm,hw,⟨cost,minimal⟩,heq⟩,le_rfl⟩
 
 def JoinShape (j : Join) (pick : Pick) : More.Outcome (Bool × Half) Node → Prop
   | .exhausted => ¬ j.es.length < j.n
