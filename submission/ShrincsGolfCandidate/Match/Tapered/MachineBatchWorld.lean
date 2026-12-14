@@ -2311,7 +2311,42 @@ structure Paid (x : Cut) (c : Shape) (owner : ℕ → ℕ) (e s u : MachineState
   residual : keep ≤ r
   credit : keep + 5*Budget.tri (x.schedule.other+2*c.cap) ≤ r + 5*Budget.tri (x.schedule.other+n)
 
-theorem Position.paid {x : Cut} {c : Shape} {owner : ℕ → ℕ} {e s : MachineState}
+theorem Shape.cost_tight (c : Shape) {l r : ℕ} (cl : c.l.length ≤ l) (cr : c.r.length ≤ r)
+    (xl : c.xs.length ≤ l) (yr : c.ys.length ≤ r) (hl : 3 ≤ l) (hr : 3 ≤ r) :
+    c.initialCost ≤ 95*(l*r) + 1692*(2*c.cap) := by
+  have prod := Nat.mul_le_mul xl yr
+  have prod' := Nat.mul_le_mul cl cr
+  have le : 3*l ≤ l*r := by rw [Nat.mul_comm];exact Nat.mul_le_mul_left _ hr
+  have re : 3*r ≤ l*r := Nat.mul_le_mul_right _ hl
+  have positive := c.positive
+  have a : c.first.length ≤ c.cap := by
+    simp only [Shape.first,S2769.dl,List.length_take];exact Nat.min_le_left _ _
+  have b : c.pairs.length ≤ c.cap := by
+    simp only [Shape.pairs,CleanScan.candidates,List.length_take];exact Nat.min_le_left _ _
+  rw [Shape.initialCost,Discover.fuel_start,Discover.Config.count,Shape.cleanCost,
+    CleanScan.rectangle,Shape.exitCost]
+  change 24 + (45*(c.xs.length+c.ys.length)+26*(c.xs.length*c.ys.length)) +
+    21*c.first.length + (8+(18*c.r.length+26)*c.l.length+20*c.pairs.length+
+    (30+13*c.cap)) ≤ _
+  rw [Nat.add_mul, Nat.mul_assoc 18,Nat.mul_comm c.r.length]
+  omega
+
+theorem cost_tight {c : Shape} {a : Init.Args} {l r : Tr} {sched : Batch.Cache.Schedule}
+    (hl : Init.layout (.join c.bits c.cap l r) a = true)
+    (left : c.l.length ≤ l.cap) (right : c.r.length ≤ r.cap)
+    (xl : c.xs.length ≤ l.cap) (yr : c.ys.length ≤ r.cap)
+    (prior : sched.prior ≤ sched.limit) (lim : sched.limit = c.cap) :
+    sched.full + c.initialCost ≤
+      Budget.share sched.pre (Budget.record sched.side sched.bits sched.limit (l.cap*r.cap)) sched.post - 6000*(2*sched.limit) +
+        5*Budget.tri (sched.other+2*sched.limit) := by
+  obtain ⟨_,_,_,_,ll,rr⟩ := Init.layout_join.mp hl
+  have low := min_cap ll (by simp [Init.left])
+  have high := min_cap rr (by simp [Init.right])
+  have bound := c.cost_tight left right xl yr low high
+  have fit := sched.fits (l.cap*r.cap) prior
+  omega
+
+theorem Position.discounted {x : Cut} {c : Shape} {owner : ℕ → ℕ} {e s : MachineState}
     {a : Init.Args} {d keep : ℕ} {m : List Entry} {l r : Tr} {u v : St} {live : Bool}
     {X Y : List VT} {q : List (VT × VT)}
     (atRow : Position x c owner) (site : Site c e a c.lo) (xs : List Leaf)
@@ -2326,7 +2361,7 @@ theorem Position.paid {x : Cut} {c : Shape} {owner : ℕ → ℕ} {e s : Machine
     (family : Family (spillLeft s c) x.rows x.count owner c.lo)
     (prior : x.count x.here = m.length)
     (funds : Budget.share x.schedule.pre
-      (Budget.record x.schedule.side x.schedule.bits x.schedule.limit (l.cap*r.cap)) x.schedule.post +
+      (Budget.record x.schedule.side x.schedule.bits x.schedule.limit (l.cap*r.cap)) x.schedule.post - 6000*(2*x.schedule.limit) +
       5*Budget.tri (x.schedule.other+2*x.schedule.limit) + keep ≤ x.schedule.work 0 m.length + d) :
     Reserves keygenImage s (Cache.merge xs a c.bits c.cap c.L c.R m) d
       (fun w out k => ∃ n, Paid x c owner e s w out keep k n) := by
@@ -2334,7 +2369,7 @@ theorem Position.paid {x : Cut} {c : Shape} {owner : ℕ → ℕ} {e s : Machine
     (Replay.replay_order well left right).1,Replay.probes_prefix well left right⟩
   have limit : x.schedule.limit = c.cap := atRow.cap
   have size : x.schedule.prior ≤ x.schedule.limit := x.active
-  have ok := cost_fits layout cl cr left.cap right.cap size limit
+  have ok := cost_tight layout cl cr left.cap right.cap size limit
   have paid : x.schedule.funded 0 m.length d (c.initialCost+keep) := by
     unfold Schedule.funded;omega
   have sup := atRow.with_extra site (trace_extra site.toContext (spillLeft s c))
@@ -2352,7 +2387,6 @@ theorem Position.paid {x : Cut} {c : Shape} {owner : ℕ → ℕ} {e s : Machine
   rw [limit] at credit hz
   exact ⟨k,⟨z.length,h.returned,h.status,h.rows,h.local_rows,finish.frame,finish.header,
     fam.static frame,hz,Schedule.remaining hf hj (by rw [limit];exact hz),credit⟩,le_rfl⟩
-
 
 end BatchPlan
 end Search
