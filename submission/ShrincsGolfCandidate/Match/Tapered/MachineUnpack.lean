@@ -711,3 +711,302 @@ theorem long_run {s : MachineState} {j : ℕ} {sig : Sig} (hj : j < 8) (hp : s.p
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+theorem wide_location {j : ℕ} (hj : j < 8) :
+    65552#64 + scaled (BitVec.ofNat 64 (wideId j)) = wideAddr j := by
+  interval_cases j <;> decide
+
+
+def isSmall (j : ℕ) : Word := if (wideWord j).ult 1#64 then 1 else 0
+def enabled (j : ℕ) := isSmall j + 18446744073709551615#64
+def negShift (j : ℕ) := (BitVec.signExtend 64
+    (wordResult WordOp.sub (BitVec.truncate 32 0#64) (BitVec.truncate 32 (wideWord j)))).toNat % 64
+
+def fieldLow (j n : ℕ) (r : Word) :=
+  ((0#64 - isSmall j) &&& r) ||| lo64 (n % 2^wideBits j)
+def fieldMid (j n : ℕ) (r : Word) :=
+  (enabled j &&& (r <<< ((wideWord j).toNat % 64))) ||| hi64 (n % 2^wideBits j)
+def fieldTop (j : ℕ) (r : Word) := enabled j &&& (r >>> negShift j)
+def wideWrite (s : MachineState) (j n : ℕ) (r a : Word) :=
+  if a = wideAddr j + 16#64 then fieldTop j r
+  else if a = wideAddr j + 8#64 then fieldMid j n r
+  else if a = wideAddr j then fieldLow j n r else s.getMem a
+
+theorem wide_store_mem {s : MachineState} {j n : ℕ} (hj : j < 8) (h : LongEnd s j n)
+    (pc a : Word) : (wideStoreRun.res.st.toState s pc).getMem a =
+      wideWrite s j n (s.getReg .x21) a := by
+  have hd := wide_location hj
+  unfold scaled at hd
+  simp only [SymState.toState_getMem,wideStoreRun.res,memEval,Addr.eval,E.eval,
+    BinOp.eval,h.first,h.slot,h.bits,h.low,h.high,show (5#64).toNat % 64 = 5 by rfl,
+    show (3#64).toNat % 64 = 3 by rfl,hd,show 0#64 = (0 : Word) from rfl,add_zero]
+  rfl
+
+def widePC (j : ℕ) : Word := if j = 8 then 0x1c64 else 0x1b24
+
+theorem wide_store {s : MachineState} {j n : ℕ} (hj : j < 8) (h : LongEnd s j n) :
+    ∃ u, Steps verifyImage s 20 20 u ∧ u.pc = widePC (j+1) ∧ WSource u (j+1) ∧
+      ∀ a, u.getMem a = wideWrite s j n (s.getReg .x21) a := by
+  have hd := wide_location hj
+  unfold scaled at hd
+  have ho : wideStoreRun.res.obligs s := by
+    simp only [Result.obligs,wideStoreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BinOp.eval,h.first,h.slot,show (5#64).toNat % 64 = 5 by rfl,
+      show (3#64).toNat % 64 = 3 by rfl,hd]
+    interval_cases j <;> decide
+  have hu := symRun_reloc wideStoreRun rfl wideStore_at s h.pc ho
+  refine ⟨_,hu,?_,⟨⟨h.sp,h.fp,h.first,h.mask,h.bottom,h.limit,h.ones,h.top,h.tab,h.sign,h.stop⟩,
+    ?_⟩,wide_store_mem hj h _⟩
+  · simp only [SymState.toState_pc,wideStoreRun.res,E.eval,BinOp.eval,CmpOp.eval,h.idx,h.stop]
+    interval_cases j <;> decide
+  · change s.getReg .x13 + 1#64 = _
+    rw [h.idx];exact bv_ofNat_add ..
+
+theorem wide_disabled {j : ℕ} (hz : wideBits j = 0) (n : ℕ) (r : Word) :
+    fieldLow j n r = r ∧ fieldMid j n r = 0 ∧ fieldTop j r = 0 := by
+  have hs : isSmall j = 1 := by rw [isSmall,wideWord,hz];rfl
+  have he : enabled j = 0#64 := by rw [enabled,hs];rfl
+  simp only [fieldLow,fieldMid,fieldTop,he,hs,BitVec.zero_and,
+    show 0#64 - (1 : Word) = BitVec.allOnes 64 from rfl,BitVec.allOnes_and,hz,pow_zero,
+    Nat.mod_one,show lo64 0 = 0#64 by rfl,show hi64 0 = 0#64 by rfl,
+    BitVec.or_zero]
+  repeat' constructor
+
+theorem wide_enabled {j : ℕ} (hj : j < 8) (hz : 64 < wideBits j) (n : ℕ) (r : Word) :
+    fieldLow j n r = lo64 (n % 2^wideBits j) ∧
+    fieldMid j n r = (r <<< (wideBits j-64)) ||| hi64 (n % 2^wideBits j) ∧
+    fieldTop j r = r >>> (128-wideBits j) := by
+  have ht : isSmall j = 0#64 ∧ enabled j = BitVec.allOnes 64 ∧
+      (wideWord j).toNat % 64 = wideBits j - 64 ∧ negShift j = 128-wideBits j := by
+    interval_cases j <;> first | decide | exact absurd hz (by decide)
+  simp only [fieldLow,fieldMid,fieldTop,ht.1,ht.2.1,ht.2.2.1,ht.2.2.2,
+    show 0#64 - 0#64 = 0#64 by rfl,BitVec.zero_and,BitVec.zero_or,BitVec.allOnes_and]
+  exact ⟨trivial,trivial,trivial⟩
+
+
+def fieldNum (j n : ℕ) (r : Word) :=
+  (fieldLow j n r).toNat + ((fieldMid j n r).toNat + (fieldTop j r).toNat * 2^64) * 2^64
+
+theorem join_wide {j : ℕ} (hj : j < 8) (n : ℕ) {r : Word} (hr : r.toNat = splitUpper j n) :
+    fieldNum j n r = n % wideBase j := by
+  have hm : n % wideBase j = n % 2^wideBits j + 2^wideBits j * r.toNat := by
+    rw [hr,splitUpper,wideBase,Nat.mod_mul]
+  rw [hm,fieldNum]
+  rcases (wide_small hj).1 with hz|⟨ha,hb⟩
+  · obtain ⟨hl,hc,ht⟩ := wide_disabled hz n r
+    rw [hl,hc,ht,hz,pow_zero,Nat.mod_one,show (0 : Word).toNat = 0 by rfl];omega
+  obtain ⟨hl,hc,ht⟩ := wide_enabled hj ha n r
+  have hm : (hi64 (n % 2^wideBits j)).toNat < 2^(wideBits j-64) := by
+    rw [hi_nat]
+    apply lt_of_le_of_lt (Nat.mod_le _ _)
+    rw [Nat.div_lt_iff_lt_mul (by decide),← pow_add,Nat.sub_add_cancel ha.le]
+    apply Nat.mod_lt;exact Nat.two_pow_pos _
+  rw [hl,hc,ht,BitVec.or_comm,concatenate _ _ (wideBits j-64) (128-wideBits j)
+      (by omega) hm,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,lo_nat,hi_nat]
+  have hh := Nat.mod_lt n (Nat.two_pow_pos (wideBits j))
+  have hx : (2:ℕ)^wideBits j ≤ 2^128 := Nat.pow_le_pow_right (by decide) hb.le
+  rw [Nat.mod_eq_of_lt (show n % 2^wideBits j / 2^64 < 2^64 by omega)]
+  have he := Nat.mod_add_div r.toNat (2^(128-wideBits j))
+  have hpow : (2:ℕ)^64 = 2^(128-wideBits j)*2^(wideBits j-64) := by
+    rw [← pow_add,show 128-wideBits j+(wideBits j-64)=64 by omega]
+  have add : r.toNat % 2^(128-wideBits j) * 2^(wideBits j-64) +
+      r.toNat / 2^(128-wideBits j) * 2^64 = r.toNat * 2^(wideBits j-64) := by
+    rw [hpow,← Nat.mul_assoc,Nat.mul_comm (r.toNat / _),← Nat.add_mul,he]
+  rw [Nat.add_assoc (_ / _),add,Nat.add_mul,Nat.mul_assoc _ (2^(wideBits j-64)),
+    ← pow_add,Nat.sub_add_cancel ha.le,Nat.mul_comm r.toNat]
+  omega
+
+structure ValueAt (s : MachineState) (a : Word) (x : ℕ) : Prop where
+  low : s.getMem a = lo64 x
+  mid : s.getMem (a+8#64) = hi64 x
+  high : (s.getMem (a+16#64)).toNat = x / 2^128
+
+theorem sum_value {s : MachineState} {a : Word} {x : ℕ}
+    (h : (s.getMem a).toNat + ((s.getMem (a+8#64)).toNat +
+      (s.getMem (a+16#64)).toNat * 2^64) * 2^64 = x) : ValueAt s a x := by
+  have hl := (s.getMem a).isLt
+  have hm := (s.getMem (a+8#64)).isLt
+  constructor
+  · rw [BitVec.toNat_eq,lo_nat];omega
+  · rw [BitVec.toNat_eq,hi_nat];omega
+  · omega
+
+theorem store_value {s u : MachineState} {j n : ℕ} (hj : j < 8) (h : LongEnd s j n)
+    (hm : ∀ a, u.getMem a = wideWrite s j n (s.getReg .x21) a) :
+    ValueAt u (wideAddr j) (n % wideBase j) := by
+  apply sum_value
+  have he : wideAddr j ≠ wideAddr j + 16#64 ∧ wideAddr j ≠ wideAddr j + 8#64 ∧
+      wideAddr j + 8#64 ≠ wideAddr j + 16#64 := by interval_cases j <;> decide
+  simp only [hm,wideWrite,if_neg he.1,if_neg he.2.1,if_neg he.2.2,↓reduceIte]
+  exact join_wide hj _ h.rem
+
+theorem ValueAt.node {s : MachineState} {a : Word} {x : ℕ} (h : ValueAt s a x) (hx : x < 2^129) :
+    NodeAt s a (BitVec.ofNat 129 x) := by
+  constructor
+  · rw [h.low,h.mid,registers,h.high,lo_nat,hi_nat];congr 1;omega
+  · rw [h.high];omega
+
+theorem ValueAt.keep {s u : MachineState} {a : Word} {x : ℕ} (h : ValueAt s a x)
+    (hm : ∀ b : Word, b.toNat < 24 → u.getMem (a+b) = s.getMem (a+b)) : ValueAt u a x := by
+  refine ⟨?_,(hm _ (by decide)).trans h.mid,?_⟩
+  · simpa using (hm 0 (by decide)).trans (by simpa using h.low : s.getMem (a+0) = lo64 x)
+  · rw [hm _ (by decide),h.high]
+
+def outsideWide (a : Word) := a.toNat < 65552 ∨ 65600 ≤ a.toNat ∧ a.toNat < 66776 ∨
+  66920 ≤ a.toNat
+def keepWide (s u : MachineState) :=
+  ∀ a, outsideWide a → outBuffer 31 a → u.getMem a = s.getMem a
+
+theorem keepWide.trans {s v u : MachineState} (h : keepWide s v) (g : keepWide v u) :
+    keepWide s u := fun a e f => (g a e f).trans (h a e f)
+
+theorem wide_addr_nat {j : ℕ} (hj : j < 8) (a : Word) (ha : a.toNat < 24) :
+    (wideAddr j+a).toNat = 65552+24*wideId j+a.toNat := by
+  rw [BitVec.toNat_add,wideAddr,FtsVerify.digit,BitVec.toNat_ofNat]
+  unfold wideId;split <;> omega
+
+theorem wide_separate {j i : ℕ} (hj : j < 8) (hi : i < j)
+    (a b : Word) (ha : a.toNat < 24) (hb : b.toNat < 24) :
+    wideAddr i+a ≠ wideAddr j+b := by
+  rw [ne_eq,BitVec.toNat_eq,wide_addr_nat (by omega) a ha,wide_addr_nat hj b hb]
+  unfold wideId;split_ifs <;> omega
+
+theorem wide_kept {s u : MachineState} {j n : ℕ} {r : Word} (hj : j < 8)
+    (hm : ∀ a, u.getMem a = wideWrite s j n r a) :
+    ∀ a, outsideWide a → u.getMem a = s.getMem a := by
+  intro a ha
+  have he (b : Word) (hb : b.toNat < 24) : a ≠ wideAddr j+b := by
+    intro e
+    unfold outsideWide at ha
+    rw [e,wide_addr_nat hj b hb] at ha
+    unfold wideId at ha;split at ha <;> omega
+  have hz : a ≠ wideAddr j := by simpa using he 0 (by decide)
+  rw [hm,wideWrite,if_neg (he _ (by decide)),if_neg (he _ (by decide)),if_neg hz]
+
+def wideDigit (n j : ℕ) := wideInput n j % wideBase j
+def WideData (s : MachineState) (n j : ℕ) :=
+  ∀ i, i < j → ValueAt s (wideAddr i) (wideDigit n i)
+
+structure WideState (s : MachineState) (sig : Sig) (j : ℕ) : Prop extends WSource s j where
+  pc : s.pc = widePC j
+  tables : UnpackTables s
+  words : vectorAt s (wideInput sig.toNat j) 33
+  data : WideData s sig.toNat j
+
+theorem wide_step {s : MachineState} {sig : Sig} {j : ℕ} (hj : j < 8)
+    (h : WideState s sig j) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 918 ∧ c ≤ 1290 ∧
+      WideState u sig (j+1) ∧ keepWide s u := by
+  obtain ⟨v,k,c,hv,hk,hc,cv,xv,mv⟩ := long_run hj (h.pc.trans (if_neg hj.ne))
+    h.toWSource h.tables h.words
+  obtain ⟨u,hu,pu,cu,mu⟩ := wide_store hj cv
+  have he := wide_kept hj mu
+  have mg : keepWide s u := fun a e f => (he a e).trans (mv a f)
+  refine ⟨_,_,_,hv.trans hu,by omega,by omega,⟨cu,pu,?_,?_,?_⟩,mg⟩
+  · intro a ha
+    rw [mg a (by unfold outsideWide;omega) (by unfold outBuffer;omega),h.tables _ ha]
+  · intro i hi
+    rw [he _ (Or.inr (Or.inr (by rw [limb_nat (by omega)];omega))),xv _ hi]
+  · intro i hi
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with lt|rfl
+    · apply (h.data _ lt).keep
+      intro a ha
+      have hn := fun b hb => wide_separate hj lt a b ha hb
+      have hz : wideAddr i+a ≠ wideAddr j := by simpa using hn 0 (by decide)
+      rw [mu,wideWrite,if_neg (hn _ (by decide)),if_neg (hn _ (by decide)),if_neg hz]
+      apply mv;left
+      rw [wide_addr_nat (by omega) _ ha];unfold wideId;split <;> omega
+    · exact store_value hj cv mu
+
+theorem wide_loop {s : MachineState} {sig : Sig} (h : WideState s sig 0)
+    (j : ℕ) (hj : j ≤ 8) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 918*j ∧ c ≤ 1290*j ∧
+      WideState u sig j ∧ keepWide s u := by
+  induction j with
+  | zero => exact ⟨s,0,0,.refl _,le_rfl,le_rfl,h,fun _ _ _ => rfl⟩
+  | succ j ih =>
+    obtain ⟨v,a,b,hv,ha,hb,cv,mv⟩ := ih (by omega)
+    obtain ⟨u,k,c,hu,hk,hc,cu,mu⟩ := wide_step hj cv
+    exact ⟨_,_,_,hv.trans hu,by omega,by omega,cu,mv.trans mu⟩
+
+
+structure BeforeWide (s : MachineState) (sig : Sig) : Prop where
+  pc : s.pc = 0x1b00
+  frame : UnpackFrame s
+  first : s.getReg .x9 = 65552#64
+  limit : s.getReg .x12 = limbCell 31
+  words : vectorAt s (sig.toNat/2^20002) 33
+  tables : UnpackTables s
+  low : ∀ i, i < 134 → lowPair s sig.toNat i
+
+theorem wide_begin {s : MachineState} {sig : Sig} (h : BeforeWide s sig) :
+    ∃ u, Steps verifyImage s 9 9 u ∧ WideState u sig 0 ∧ u.mem = s.mem := by
+  have hu := symRun_reloc wideInitRun rfl wideInit_at s h.pc (by trivial)
+  refine ⟨_,hu,⟨⟨⟨h.frame.sp,h.frame.fp,h.first,rfl,?_,h.limit,rfl,?_,rfl,rfl,rfl⟩,rfl⟩,
+    rfl,fun a ha => h.tables a ha,?_,fun i hi => False.elim (by omega)⟩,rfl⟩
+  · change s.getReg .x8 + 18446744073709551248#64 = _
+    rw [h.frame.fp];rfl
+  · change s.getReg .x8 + 18446744073709551496#64 = _
+    rw [h.frame.fp];rfl
+  · rw [wideInput,wideProd,Nat.div_one]
+    intro i hi;exact h.words i hi
+
+theorem wide_complete {s : MachineState} {sig : Sig} (h : BeforeWide s sig) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 7353 ∧ c ≤ 10329 ∧
+      BeforeHeads u sig ∧ WideData u sig.toNat 8 ∧ keepWide s u := by
+  obtain ⟨v,hv,cv,mv⟩ := wide_begin h
+  obtain ⟨u,k,c,hu,hk,hc,cu,mu⟩ := wide_loop cv 8 le_rfl
+  have hg : keepWide s u := fun a ha hb => (mu a ha hb).trans (congrFun mv _)
+  have hf : UnpackFrame u := by
+    refine ⟨cu.sp,cu.fp,?_,?_,?_⟩
+    · rw [hg _ (by unfold outsideWide;decide) (by unfold outBuffer;decide),h.frame.link]
+    · rw [hg _ (by unfold outsideWide;decide) (by unfold outBuffer;decide),h.frame.saved]
+    · rw [hg _ (by unfold outsideWide;decide) (by unfold outBuffer;decide),h.frame.outer]
+  refine ⟨_,_,_,hv.trans hu,by omega,by omega,
+    ⟨cu.pc,hf,cu.first,cu.mask,cu.bottom,?_,?_⟩,cu.data,hg⟩
+  · rw [headInput,pow_zero,Nat.div_one]
+    exact vector_short cu.words (by decide)
+  · intro i hi
+    have he (a : Word) (ha : a.toNat < 24) :
+        u.getMem (headAddr i+a) = s.getMem (headAddr i+a) := by
+      apply hg <;> simp only [outsideWide,outBuffer] <;> rw [headAddr_inc (by omega) a ha] <;>
+        unfold headSlot <;> split <;> omega
+    have hz : u.getMem (headAddr i) = s.getMem (headAddr i) := by simpa using he 0 (by decide)
+    rw [lowPair,hz,he _ (by decide)]
+    exact h.low i hi
+
+def initialFields (a : Word) :=
+  a.toNat < 65552 ∨ 69728 ≤ a.toNat ∧ a.toNat < 16319976 ∨ 16320336 ≤ a.toNat
+
+theorem wide_then_heads {s : MachineState} {sig : Sig} (h : BeforeWide s sig) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 25059 ∧ c ≤ 39123 ∧ u.pc = 0x10dc ∧
+      Frame .verify u ∧ u.getReg .x8 = 16320800 ∧ (u.getReg .x10 ≠ 0 ↔ sig.toNat < layout.size) ∧
+      WideData u sig.toNat 8 ∧ HeadData u sig.toNat 166 ∧
+      ∀ a, initialFields a → u.getMem a = s.getMem a := by
+  obtain ⟨v,a,b,hv,ha,hb,cv,dv,mv⟩ := wide_complete h
+  obtain ⟨u,k,c,hu,hk,hc,pu,fu,gu,zu,du,mu⟩ := unpack_heads cv
+  refine ⟨u,_,_,hv.trans hu,by omega,by omega,pu,fu,gu,zu,?_,du,?_⟩
+  · intro i hi
+    apply (dv _ hi).keep
+    intro x hx
+    apply mu
+    · unfold keepHead;rw [wide_addr_nat hi _ hx];unfold wideId;split <;> omega
+    · left;rw [wide_addr_nat hi _ hx];unfold wideId;split <;> omega
+  · intro x hx
+    unfold initialFields at hx
+    rw [mu _ (by unfold keepHead;omega) (by unfold outBuffer;omega),
+      mv _ (by unfold outsideWide;omega) (by unfold outBuffer;omega)]
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
