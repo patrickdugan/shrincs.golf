@@ -1652,3 +1652,906 @@ end BatchJoin
 end Search
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace CleanScan
+open Init (word rowAddr row_valid row_offset row_nat)
+open S2769 (VT pairs agree)
+open BatchRoot
+set_option maxHeartbeats 1200000
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def putCallCode : List (BitVec 32) := [
+  0x0006061b#32, 0x00100693#32, 0x00048513#32, 0x000b8593#32, 0x00000097#32,
+  0x41c080e7#32]
+
+shrincs_block putCallRun := symRun {noAlias := true} putCallCode 0x2530#64 6
+
+theorem putCall_at : CodeAt keygenImage 0x2530#64 putCallCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def putIncCode : List (BitVec 32) := [
+  0x00100793#32, 0x0589b583#32, 0x00158613#32, 0x04c9bc23#32, 0x0009b683#32,
+  0xf9043703#32, 0x00e585b3#32, 0x00259593#32, 0x00bc85b3#32]
+
+shrincs_block putIncRun := symRun {noAlias := true} putIncCode 0x2548#64 9
+
+theorem putInc_at : CodeAt keygenImage 0x2548#64 putIncCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def putWriteCode : List (BitVec 32) := [
+  0x00a5a023#32]
+
+shrincs_block putWriteRun := symRun {noAlias := true} putWriteCode 0x256c#64 1
+
+theorem putWrite_at : CodeAt keygenImage 0x256c#64 putWriteCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def putCapCode : List (BitVec 32) := [
+  0x02d60c63#32]
+
+shrincs_block putCapRun := symRun {noAlias := true} putCapCode 0x2570#64 1
+
+theorem putCap_at : CodeAt keygenImage 0x2570#64 putCapCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def putAgainCode : List (BitVec 32) := [
+  0x058b3503#32, 0xf6dff06f#32]
+
+shrincs_block putAgainRun := symRun {noAlias := true} putAgainCode 0x2574#64 2
+
+theorem putAgain_at : CodeAt keygenImage 0x2574#64 putAgainCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+
+structure Config where
+  p : Word
+  t : ℕ
+  bits : ℕ
+  cap : ℕ
+  mid : ℕ
+  xs : List VT
+  ys : List VT
+  stack : room p 16
+  branch : 1 < t
+  right : 2*t+1 < 1024
+  mask : bits ≤ 64
+  positive : 0 < cap
+  fits : mid+cap ≤ 86000
+
+structure Memory (c : Config) (s : MachineState) : Prop where
+  left : Side s (2*c.t) c.xs
+  right : Side s (2*c.t+1) c.ys
+  mask : s.getMem (rowAddr c.t 1) = word (2^c.bits-1)
+  cap : s.getMem (rowAddr c.t 0) = word c.cap
+  ptr : s.getMem (cell c.p 1) = rowAddr (2*c.t) 0
+  mid : s.getMem (cell c.p 2) = word c.mid
+
+theorem Memory.move {c : Config} {s u : MachineState} (h : Memory c s)
+    (hm : u.mem = s.mem) : Memory c u :=
+  ⟨h.left.move hm,h.right.move hm,(congrFun hm _).trans h.mask,(congrFun hm _).trans h.cap,
+    (congrFun hm _).trans h.ptr,(congrFun hm _).trans h.mid⟩
+
+structure Saved (c : Config) (s : MachineState) (i : ℕ) : Prop where
+  sp : s.getReg .x2 = c.p
+  fp : s.getReg .x8 = cell c.p 16
+  tree : s.getReg .x9 = word c.t
+  row : s.getReg .x19 = rowAddr c.t 0
+  right : s.getReg .x22 = rowAddr (2*c.t+1) 0
+  index : s.getReg .x24 = word i
+  cells : s.getReg .x25 = word Batch.cleanBase
+  values : s.getReg .x26 = valBase
+
+structure Walking (c : Config) (s : MachineState) (i : ℕ) : Prop extends Saved c s i where
+  tables : Memory c s
+  one : s.getReg .x15 = 1
+
+structure OnPair (c : Config) (s : MachineState) (i j x : ℕ) : Prop extends Walking c s i where
+  leftId : s.getReg .x18 = word x
+  val : s.getReg .x20 = valPtr x
+  indexR : s.getReg .x21 = word j
+  signed : s.getReg .x23 = word x
+  bound : s.getReg .x10 = word c.ys.length
+
+private theorem frameOff (p : Word) (j : ℕ) (off : Word)
+    (he : off = word (2^64-128+8*j)) :
+    cell p 16 + off = cell p j := by
+  rw [he]
+  simp only [cell,word,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat]
+  omega
+theorem stack_addr (c : Config) :
+    cell c.p 16 + 0xffffffffffffff88#64 = cell c.p 1 := by
+  exact frameOff _ 1 _ rfl
+
+theorem Config.leftBound (c : Config) : 2*c.t < 1024 := by have := c.right;omega
+theorem Config.range (c : Config) : c.t < 1024 := by have := c.right;omega
+
+theorem right_load {c : Config} {s : MachineState} {i j x : ℕ} {y : VT}
+    (hp : s.pc = 0x24ec) (h : OnPair c s i j x)
+    (hy : c.ys[j]? = some y) :
+    ∃ u b, Steps keygenImage s 6 6 u ∧ u.pc = 0x2504 ∧ OnPair c u i j x ∧
+      u.mem = s.mem ∧ b < 160000 ∧ u.getReg .x12 = word b ∧
+      (KeyRoot.stored s b).Holds y.val := by
+  obtain ⟨b,_,hb,stored,ok,val⟩ := h.tables.right.data _ _ hy
+  let u := brRAddrRun.res.toState s
+  have row : s.getReg .x22 + 40#64 = rowAddr (2*c.t+1) 5 := by rw [h.right];exact row_offset _ 5
+  have ob : brRAddrRun.res.obligs s := by
+    simp only [Result.obligs,brRAddrRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      row];exact row_valid c.right (by decide)
+  have ptr : u.getReg .x11 = word Batch.cleanBase +
+      (((s.getMem (rowAddr (2*c.t+1) 5) >>> 1) + word j) <<< 2) := by
+    change s.getReg .x25 + ((s.getReg .x21 + (s.getMem (s.getReg .x22 + 40#64) >>> 1)) <<< 2) = _
+    rw [h.cells,row,h.indexR,add_comm (word j)]
+  have hs := symRun_sound brRAddrRun brRAddr_at s hp ob
+  have hf : fetch keygenImage u = some (.base (.LWU .x12 .x11 0)) :=
+    CodeAt.fetch_at brRight_at 5 0x0005e603#32 rfl u rfl
+  have hw := lwu_step hf ptr ok
+  refine ⟨_,b,hs.trans hw,rfl,
+    ⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,h.tables.move rfl,h.one⟩,h.leftId,h.val,h.indexR,h.signed,h.bound⟩,rfl,hb,val,stored⟩
+
+theorem compare_load {c : Config} {s : MachineState} {i j a b : ℕ} {x y : VT}
+    (hp : s.pc = 0x2504) (h : OnPair c s i j a)
+    (ha : a < 160000) (hb : b < 160000) (hr : s.getReg .x12 = word b)
+    (hx : (KeyRoot.stored s a).Holds x.val) (hy : (KeyRoot.stored s b).Holds y.val) :
+    ∃ u, Steps keygenImage s 10 10 u ∧ OnPair c u i j a ∧
+      u.getReg .x12 = word b ∧ u.mem = s.mem ∧
+      u.pc = (if agree c.bits x.val y.val then 0x252c else 0x24e4) := by
+  let u := brCompareRun.res.toState s
+  have row : s.getReg .x19 + 8#64 = rowAddr c.t 1 := by rw [h.row];exact row_offset _ 1
+  have addr := compareAddr h.values hr
+  have ob : brCompareRun.res.obligs s := by
+    simp only [Result.obligs,brCompareRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BinOp.eval,row,show 0#64 = (0:Word) by rfl,add_zero,h.val,
+      show (5#64).toNat % 64 = 5 by rfl,show (3#64).toNat % 64 = 3 by rfl,addr]
+    exact ⟨row_valid c.range (by decide),val_valid hb,val_valid ha⟩
+  refine ⟨u,symRun_sound brCompareRun brCompare_at s hp ob,
+    ⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,h.tables.move rfl,h.one⟩,h.leftId,h.val,h.indexR,h.signed,h.bound⟩,hr,rfl,?_⟩
+  have eq := Queue.match_agree c.mask h.tables.mask hx hy
+  change (if (((s.getMem (s.getReg .x26 + ((s.getReg .x12 <<< 5) -
+    (s.getReg .x12 <<< 3))) ^^^ s.getMem (s.getReg .x20)) &&&
+    s.getMem (s.getReg .x19 + 8#64)) != 0#64) then 0x24e4#64 else 0x252c#64) = _
+  rw [addr,h.val,row,BitVec.xor_comm]
+  change (if Fill.matchBits s c.t a b != 0#64 then 0x24e4#64 else 0x252c#64) = _
+  by_cases he : agree c.bits x.val y.val = true
+  · rw [if_pos he,eq.mpr he];rfl
+  · rw [if_neg he,if_pos (bne_iff_ne.mpr (mt eq.mp he))];rfl
+
+theorem advance_right {c : Config} {s : MachineState} {i j a : ℕ}
+    (hp : s.pc = 0x24e4) (h : OnPair c s i j a) (hj : j < c.ys.length) :
+    ∃ u, Steps keygenImage s 2 2 u ∧ OnPair c u i (j+1) a ∧ u.mem = s.mem ∧
+      u.pc = (if j+1 < c.ys.length then 0x24ec else 0x25a8) := by
+  let u := brNextRun.res.toState s
+  have hi : u.getReg .x21 = word (j+1) := by
+    change s.getReg .x21 + 1#64 = _
+    rw [h.indexR];exact bv_ofNat_add _ _
+  refine ⟨u,symRun_sound brNextRun brNext_at s hp (by trivial),
+    ⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,h.tables.move rfl,h.one⟩,h.leftId,h.val,hi,h.signed,h.bound⟩,rfl,?_⟩
+  have lim := h.tables.right.bound
+  have ht := index_lt (i:=j+1) (j:=c.ys.length) (by omega) (by omega)
+  change (if !(u.getReg .x21).ult (s.getReg .x10) then 0x25a8#64 else 0x24ec#64) = _
+  rw [hi,h.bound]
+  simp only [Bool.not_eq_eq_eq_not, Bool.not_true]
+  split <;> split <;> first | rfl | simp_all
+
+theorem left_load {c : Config} {s : MachineState} {i : ℕ} {x : VT}
+    (hp : s.pc = 0x24a0) (h : Walking c s i)
+    (len : s.getReg .x10 = word c.ys.length)
+    (hx : c.xs[i]? = some x) :
+    ∃ u a, Steps keygenImage s 17 17 u ∧ u.pc = 0x24ec ∧ OnPair c u i 0 a ∧
+      0 < a ∧ a < 160000 ∧ (KeyRoot.stored u a).Holds x.val ∧ u.mem = s.mem := by
+  obtain ⟨a,ha,hb,stored,ok,val⟩ := h.tables.left.data _ _ hx
+  let v := brLAddrRun.res.toState s
+  have slot : s.getReg .x8 + 0xffffffffffffff88#64 = cell c.p 1 := by rw [h.fp,stack_addr]
+  have row : s.getMem (s.getReg .x8 + 0xffffffffffffff88#64) + 40#64 = rowAddr (2*c.t) 5 := by
+    rw [slot,h.tables.ptr];exact row_offset _ 5
+  have ob : brLAddrRun.res.obligs s := by
+    simp only [Result.obligs,brLAddrRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BinOp.eval,slot,h.tables.ptr,show rowAddr (2*c.t) 0 + 40#64 = rowAddr (2*c.t) 5 from row_offset _ 5]
+    exact ⟨row_valid c.leftBound (by decide),cell_valid c.stack (by decide)⟩
+  have ptr : v.getReg .x11 = word Batch.cleanBase +
+      (((s.getMem (rowAddr (2*c.t) 5) >>> 1) + word i) <<< 2) := by
+    change s.getReg .x25 + (((s.getMem (s.getMem (s.getReg .x8 + 0xffffffffffffff88#64)
+      + 40#64) >>> 1) + s.getReg .x24) <<< 2) = _
+    rw [h.cells,row,h.index]
+  have st := symRun_sound brLAddrRun brLAddr_at s hp ob
+  have hf : fetch keygenImage v = some (.base (.LWU .x18 .x11 0)) :=
+    CodeAt.fetch_at brLeft_at 6 0x0005e903#32 rfl v rfl
+  have sw := lwu_step hf ptr ok
+  let w := (v.setReg .x18 (word a)).setPC 0x24bc
+  have sw' : Steps keygenImage v 1 1 w := by
+    rw [show (v.getWord32 (word Batch.cleanBase +
+      (((s.getMem (rowAddr (2*c.t) 5) >>> 1) + word i) <<< 2))).zeroExtend 64 = word a from val] at sw
+    exact sw
+  let u := brHoldRun.res.toState w
+  have su := symRun_sound brHoldRun brHold_at w rfl (by trivial)
+  refine ⟨u,a,(st.trans sw').trans su,rfl,
+    ⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,h.tables.move rfl,h.one⟩,rfl,?_,rfl,Insert.sext_id hb,len⟩,ha,hb,stored,rfl⟩
+  change s.getReg .x26 + ((word a <<< 5) - (word a <<< 3)) = _
+  rw [h.values,val_index]
+
+
+
+
+
+structure Hold (c : Config) (s : MachineState) (i j a : ℕ) : Prop extends Saved c s i where
+  leftId : s.getReg .x18 = word a
+  val : s.getReg .x20 = valPtr a
+  indexR : s.getReg .x21 = word j
+  signed : s.getReg .x23 = word a
+
+structure Push (c : Config) (s : MachineState) (i j a b : ℕ) : Prop extends Hold c s i j a where
+  pc : s.pc = 0x295c
+  link : s.getReg .x1 = 0x2548
+  treeArg : s.getReg .x10 = word c.t
+  leftArg : s.getReg .x11 = word a
+  rightArg : s.getReg .x12 = word b
+  batch : s.getReg .x13 = 1
+
+theorem nonroot (c : Config) : (word c.t == 1#64) = false := by
+  have ht := c.range
+  have hb := c.branch
+  apply Bool.eq_false_iff.mpr
+  rw [ne_eq,beq_iff_eq,BitVec.toNat_eq,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+
+theorem push {c : Config} {s : MachineState} {i j a b : ℕ}
+    (hp : s.pc = 0x252c) (h : OnPair c s i j a) (hb : b < 160000)
+    (hr : s.getReg .x12 = word b) :
+    ∃ u, Steps keygenImage s 7 7 u ∧ Push c u i j a b ∧ u.mem = s.mem := by
+  let v := brFoundRun.res.toState s
+  have sv := symRun_sound brFoundRun brFound_at s hp (by trivial)
+  have pv : v.pc = 0x2530 := by
+    change (if s.getReg .x9 == s.getReg .x15 then 0x257c#64 else 0x2530#64) = _
+    rw [h.tree,h.one,show (1:Word) = 1#64 by rfl,nonroot];rfl
+  have vu := symRun_sound putCallRun putCall_at v pv (by trivial)
+  refine ⟨_,sv.trans vu,⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,
+    h.leftId,h.val,h.indexR,h.signed⟩,rfl,rfl,h.tree,h.signed,?_,rfl⟩,rfl⟩
+  change (BinOp.w WordOp.add).eval (s.getReg .x12) 0#64 = _
+  rw [hr,Insert.sext_id hb]
+
+theorem Push.back {c : Config} {s w : MachineState} {i j a b x : ℕ} {p : Word}
+    (h : Push c s i j a b) (sp : cell p 20 = c.p) (r : Insert.Returned s w p x) :
+    w.pc = 0x2548 ∧ Hold c w i j a ∧ w.getReg .x10 = word x := by
+  have g := r.keep
+  refine ⟨r.pc.trans h.link,⟨⟨r.sp.trans sp,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_,?_,?_⟩,r.out⟩
+  all_goals rw [g _ (by decide)]
+  all_goals first | exact h.fp | exact h.tree | exact h.row | exact h.right |
+      exact h.index | exact h.cells | exact h.values | exact h.leftId | exact h.val |
+      exact h.indexR | exact h.signed
+
+
+
+private theorem off (p : Word) (j : ℕ) (delta : Word)
+    (he : delta = word (2^64-128+8*j)) :
+    cell p 16 + delta = cell p j := by
+  rw [he]
+  simp only [cell,word,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat]
+  omega
+
+def written (s : MachineState) (c : Config) (k x : ℕ) :=
+  (s.setMem (rowAddr c.t 11) (word (k+1))).setWord32
+    (ptr32 Batch.cleanBase (c.mid+k)) (BitVec.ofNat 32 x)
+
+theorem publish {c : Config} {s : MachineState} {i j a k x : ℕ}
+    (hp : s.pc = 0x2548) (h : Hold c s i j a) (hm : Memory c s)
+    (hx : s.getReg .x10 = word x) (hk : s.getMem (rowAddr c.t 11) = word k)
+    (fit : k < c.cap) (above : 8609064 ≤ c.p.toNat) :
+    ∃ u, Steps keygenImage s 10 10 u ∧ u.pc = 0x2570 ∧ Hold c u i j a ∧
+      u.getReg .x12 = word (k+1) ∧ u.getReg .x13 = word c.cap ∧ u.getReg .x15 = 1 ∧
+      u.mem = (written s c k x).mem := by
+  let v := putIncRun.res.toState s
+  have flags : s.getReg .x19 + 88#64 = rowAddr c.t 11 := by
+    rw [h.row];exact row_offset _ 11
+  have frame : s.getReg .x8 + 0xffffffffffffff90#64 = cell c.p 2 := by
+    rw [h.fp,off _ 2 18446744073709551504#64 rfl]
+  have ob : putIncRun.res.obligs s := by
+    simp only [Result.obligs,putIncRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      frame,show 0#64 = (0:Word) by rfl,add_zero,h.row,
+      show rowAddr c.t 0 + 88#64 = rowAddr c.t 11 from row_offset c.t 11]
+    refine ⟨?_,cell_valid c.stack (by decide),row_valid c.range (by decide),row_valid c.range (by decide)⟩
+    have := c.range
+    rw [ne_eq,BitVec.toNat_eq,cell_nat c.stack (by decide : 2 ≤ 16),
+      row_nat c.range (by decide : 11 < 14)]
+    omega
+  have sv := symRun_sound putIncRun putInc_at s hp ob
+  have ptr : v.getReg .x11 + signExtend12 0 = ptr32 Batch.cleanBase (c.mid+k) := by
+    change s.getReg .x25 + ((s.getMem (s.getReg .x19 + 88#64) +
+      s.getMem (s.getReg .x8 + 0xffffffffffffff90#64)) <<< 2) + (0 : Word) = _
+    rw [add_zero,h.cells,flags,hk,frame,hm.mid,add_comm (word k)]
+    exact (congrArg (fun q : Word => word Batch.cleanBase + (q <<< 2))
+      (bv_ofNat_add c.mid k)).trans (index_shift ..)
+  have hf : fetch keygenImage v = some (.base (.SW .x11 .x10 0)) :=
+    CodeAt.fetch_at putWrite_at 0 0x00a5a023#32 rfl v rfl
+  have size := c.fits
+  have hw := sw_step hf ptr (show v.getReg .x10 = word x from hx)
+    (ptr32_valid Batch.cleanRoom (by omega))
+  rw [trunc_word] at hw
+  refine ⟨_,sv.trans hw,rfl,⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,
+    h.leftId,h.val,h.indexR,h.signed⟩,?_,?_,rfl,?_⟩
+  · change s.getMem (s.getReg .x19 + 88#64) + 1#64 = _
+    rw [flags,hk];exact bv_ofNat_add k 1
+  · change v.getReg .x13 = _
+    simp only [v,Result.toState,SymState.toState_getReg,putIncRun.res,RegFile.get, E.eval,h.row]
+    exact hm.cap
+  · have hv : v.mem = (s.setMem (rowAddr c.t 11) (word (k+1))).mem := by
+      funext q
+      change v.getMem q = (s.setMem (rowAddr c.t 11) (word (k+1))).getMem q
+      simp only [v,Result.toState,SymState.toState_getMem,putIncRun.res,memEval,Addr.eval,
+        E.eval,BinOp.eval,flags,hk]
+      rw [show word k + 1#64 = word (k+1) from bv_ofNat_add k 1]
+      by_cases he : q = rowAddr c.t 11
+      · rw [he,if_pos rfl,MachineState.getMem_setMem_eq]
+      · rw [if_neg he,MachineState.getMem_setMem_ne he]
+    change (v.setWord32 (ptr32 Batch.cleanBase (c.mid+k)) (BitVec.ofNat 32 x)).mem = _
+    simp only [written,MachineState.setWord32,MachineState.setMem,MachineState.getMem,hv]
+
+
+
+
+theorem cap {c : Config} {s : MachineState} {i j a k : ℕ}
+    (hp : s.pc = 0x2570) (h : Hold c s i j a) (h1 : s.getReg .x15 = 1)
+    (hk : s.getReg .x12 = word k) (hn : s.getReg .x13 = word c.cap)
+    (fit : k ≤ c.cap) :
+    ∃ u, Steps keygenImage s 1 1 u ∧ u.pc = (if k = c.cap then 0x25a8 else 0x2574) ∧
+      Hold c u i j a ∧ u.getReg .x15 = 1 ∧ u.mem = s.mem := by
+  refine ⟨_,symRun_sound putCapRun putCap_at s hp (by trivial),?_,⟨⟨h.sp,h.fp,h.tree,h.row,
+    h.right,h.index,h.cells,h.values⟩,h.leftId,h.val,h.indexR,h.signed⟩,h1,rfl⟩
+  change (if s.getReg .x12 == s.getReg .x13 then 0x25a8#64 else 0x2574#64) = _
+  have size := c.fits
+  have eq : word k = word c.cap ↔ k = c.cap := by
+    rw [BitVec.toNat_eq,word,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  simp only [hk,hn,beq_iff_eq,eq]
+  rfl
+
+theorem reload {c : Config} {s : MachineState} {i j a : ℕ}
+    (hp : s.pc = 0x2574) (h : Hold c s i j a) (h1 : s.getReg .x15 = 1)
+    (hm : Memory c s) :
+    ∃ u, Steps keygenImage s 2 2 u ∧ u.pc = 0x24e4 ∧ OnPair c u i j a ∧
+      u.mem = s.mem := by
+  have p : s.getReg .x22 + 88#64 = rowAddr (2*c.t+1) 11 := by
+    rw [h.right];exact row_offset _ 11
+  have ob : putAgainRun.res.obligs s := by
+    simp only [Result.obligs,putAgainRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,p]
+    exact row_valid c.right (by decide)
+  refine ⟨_,symRun_sound putAgainRun putAgain_at s hp ob,rfl,
+    ⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,hm.move rfl,h1⟩,h.leftId,h.val,
+    h.indexR,h.signed,?_⟩,rfl⟩
+  change s.getMem (s.getReg .x22 + 88#64) = _
+  rw [p,hm.right.count]
+
+theorem written_count {c : Config} {s u : MachineState} {k x : ℕ}
+    (hu : u.mem = (written s c k x).mem) (hk : k < c.cap) :
+    u.getMem (rowAddr c.t 11) = word (k+1) := by
+  have size := c.fits
+  have h := Batch.write32_range (s:=s.setMem (rowAddr c.t 11) (word (k+1)))
+    (i:=c.mid+k) Batch.cleanRoom (by omega) (BitVec.ofNat 32 x)
+  have ht := c.range
+  have lt : (rowAddr c.t 11).toNat < Batch.cleanBase := by
+    rw [row_nat ht (show 11 < 14 by decide)]
+    unfold Batch.cleanBase
+    omega
+  exact (congrFun hu _).trans ((h _ (Or.inl lt)).trans MachineState.getMem_setMem_eq)
+
+theorem written_segment {c : Config} {s u : MachineState} {xs : List ℕ} {x : ℕ}
+    (hu : u.mem = (written s c xs.length x).mem) (hk : xs.length < c.cap)
+    (hxs : Batch.Segment s Batch.cleanBase c.mid xs) :
+    Batch.Segment u Batch.cleanBase c.mid (xs++[x]) := by
+  have size := c.fits
+  have h := Batch.row_store (s:=s) (k:=11) c.range (by decide) (word (xs.length+1))
+  have hv := hxs.stable Batch.cleanRoom (by omega) h (by decide)
+  exact BatchJoin.seg_mem (hv.extend Batch.cleanRoom (by omega)) hu
+
+theorem written_frame {c : Config} {s u : MachineState} {k x : ℕ}
+    (hu : u.mem = (written s c k x).mem) (hk : k < c.cap)
+    (q : Word) (hn : q ≠ rowAddr c.t 11)
+    (hr : q.toNat < Batch.cleanBase ∨ Batch.cleanBase+4*86000 ≤ q.toNat) :
+    u.getMem q = s.getMem q := by
+  have size := c.fits
+  have h := Batch.write32_range (s:=s.setMem (rowAddr c.t 11) (word (k+1)))
+    (i:=c.mid+k) Batch.cleanRoom (by omega) (BitVec.ofNat 32 x)
+  exact (congrFun hu _).trans ((h _ hr).trans (MachineState.getMem_setMem_ne hn))
+
+
+/-- The current array is distinct from both child arrays, including when the
+last 32-bit slot of one and the first slot of another share a doubleword. -/
+def Separated (c : Config) (s : MachineState) (t : ℕ) (xs : List VT) :=
+  ∃ m ids, ListView s t m ids xs ∧ (m+ids.length ≤ c.mid ∨ c.mid+c.cap ≤ m)
+
+theorem direct {s : MachineState} {t m : ℕ} {ids : List ℕ} {xs : List VT}
+    (h : ListView s t m ids xs) : Side s t xs := by
+  have hl := h.len
+  have hb := h.bound
+  refine ⟨by rw [h.count,hl],by omega,?_⟩
+  intro k x he
+  have hk : k < ids.length := by
+    rw [hl];exact (List.getElem?_eq_some_iff.mp he).choose
+  obtain ⟨hn,hi,hv⟩ := h.nodes k hk _ he
+  refine ⟨ids[k],hn,hi,hv,?_,?_⟩
+  all_goals rw [h.mid,show word m + word k = word (m+k) from bv_ofNat_add _ _,index_shift]
+  · exact ptr32_valid Batch.cleanRoom (by omega)
+  · rw [h.segment k hk,BitVec.toNat_eq,BitVec.toNat_setWidth,
+      BitVec.toNat_ofNat,word,BitVec.toNat_ofNat]
+    omega
+
+theorem row_small {t j : ℕ} (ht : t < 1024) (hj : j < 14) :
+    (rowAddr t j).toNat < Batch.cleanBase := by
+  rw [row_nat ht hj]
+  unfold Batch.cleanBase
+  omega
+
+theorem Separated.write {c : Config} {s u : MachineState} {t k a : ℕ} {xs : List VT}
+    (h : Separated c s t xs) (ht : t < 1024) (hne : t ≠ c.t)
+    (hu : u.mem = (written s c k a).mem) (hk : k < c.cap) : Separated c u t xs := by
+  obtain ⟨m,ids,v,apart⟩ := h
+  have hw (j : ℕ) (hj : j < 14) : u.getMem (rowAddr t j) = s.getMem (rowAddr t j) :=
+    written_frame hu hk _ (Init.row_distinct ht c.range hj (by decide) (.inl hne))
+      (.inl (row_small ht hj))
+  have ht' := c.range
+  have val (q : Word) (l : 1361064 ≤ q.toNat) (r : q.toNat < Batch.cleanBase) :
+      u.getMem q = s.getMem q := written_frame hu hk q (by
+        rw [ne_eq,BitVec.toNat_eq,row_nat ht' (by decide : 11 < 14)];omega) (.inl r)
+  refine ⟨m,ids,⟨v.len,v.bound,by rw [hw _ (by decide),v.mid],
+    (hw _ (by decide)).trans v.count,?_,?_⟩,apart⟩
+  · intro j hj
+    have size := c.fits
+    have hb := v.bound
+    let z := s.setMem (rowAddr c.t 11) (word (k+1))
+    have hz : Stable s z 1246360 1361064 := Batch.row_store c.range (by decide) _
+    have mem : u.getWord32 (ptr32 Batch.cleanBase (m+j)) =
+        (written s c k a).getWord32 (ptr32 Batch.cleanBase (m+j)) := by
+      simp only [MachineState.getWord32,MachineState.getMem,hu]
+    rw [mem,written,Batch.word_away Batch.cleanRoom (by omega) (by omega) (by omega)]
+    exact (hz.read32 Batch.cleanRoom (by omega) (by decide)).trans (v.segment j hj)
+  · intro j hj x hx
+    obtain ⟨hn,hi,hold⟩ := v.nodes j hj x hx
+    refine ⟨hn,hi,?_⟩
+    rw [KeyRoot.stored,val _ (by rw [value_nat hi];omega)
+        (by rw [value_nat hi];unfold Batch.cleanBase;omega),
+      val _ (by rw [second_nat hi];omega)
+        (by rw [second_nat hi];unfold Batch.cleanBase;omega)]
+    exact hold
+
+theorem preserved {c : Config} {s u : MachineState} {k a : ℕ}
+    (hm : Memory c s) (above : 8609064 ≤ c.p.toNat)
+    (hl : Separated c s (2*c.t) c.xs) (hr : Separated c s (2*c.t+1) c.ys)
+    (hu : u.mem = (written s c k a).mem) (hk : k < c.cap) :
+    Memory c u := by
+  have ht := c.range
+  have hb := c.branch
+  obtain ⟨_,_,l,_⟩ := hl.write c.leftBound (by omega) hu hk
+  obtain ⟨_,_,r,_⟩ := hr.write c.right (by omega) hu hk
+  have row (j : ℕ) (hj : j < 11) : u.getMem (rowAddr c.t j) = s.getMem (rowAddr c.t j) :=
+    written_frame hu hk _ (Init.row_distinct ht ht (by omega) (by decide) (.inr (by omega)))
+      (.inl (row_small ht (by omega)))
+  have slot (j : ℕ) (hj : j ≤ 16) : u.getMem (cell c.p j) = s.getMem (cell c.p j) :=
+    written_frame hu hk _ (by
+      rw [ne_eq,BitVec.toNat_eq,cell_nat c.stack hj,row_nat ht (by decide : 11 < 14)];omega)
+      (.inr (by rw [cell_nat c.stack hj];unfold Batch.cleanBase;omega))
+  exact ⟨direct l,direct r,(row _ (by decide)).trans hm.mask,
+    (row _ (by decide)).trans hm.cap,(slot _ (by decide)).trans hm.ptr,
+    (slot _ (by decide)).trans hm.mid⟩
+
+
+def row (c : Config) (x : VT) (ys : List VT) := Replay.newLeft c.bits x ys
+
+/-- At a match the return address and arguments have been installed. The
+remaining suffix starts strictly after the chosen column. -/
+structure Requested (c : Config) (u : MachineState) (i j a b : ℕ) (p : VT × VT) : Prop where
+  push : Push c u i j a b
+  memory : Memory c u
+  index : j < c.ys.length
+  left : a < 160000
+  right : b < 160000
+  first : (KeyRoot.stored u a).Holds p.1.val
+  second : (KeyRoot.stored u b).Holds p.2.val
+  matchBits : agree c.bits p.1.val p.2.val = true
+
+def Target (c : Config) (i a start : ℕ) (x : VT) (u : MachineState) (k n : ℕ)
+    (z : List (VT × VT)) : Prop :=
+  match z with
+  | [] => Walking c u i ∧ u.pc = 0x25a8 ∧ k ≤ 18*n
+  | p::ps => ∃ j b, Requested c u i j a b p ∧ start ≤ j ∧
+      p.1 = x ∧ c.ys[j]? = some p.2 ∧ ps = row c x (c.ys.drop (j+1)) ∧
+      k + 18*(c.ys.drop (j+1)).length ≤ 18*n + 5
+
+theorem target_mono {c : Config} {i a j k n : ℕ} {u : MachineState}
+    {x : VT} {z : List (VT × VT)}
+    (h : Target c i a (j+1) x u k n z) : Target c i a j x u (18+k) (n+1) z := by
+  cases z with
+  | nil =>
+    obtain ⟨hu,pu,b⟩ := h
+    exact ⟨hu,pu,by omega⟩
+  | cons p ps =>
+    obtain ⟨r,b,req,hr,hx,hy,tail,cost⟩ := h
+    exact ⟨r,b,req,by omega,hx,hy,tail,by omega⟩
+
+theorem seek {c : Config} {s : MachineState} {i j a : ℕ} {x : VT}
+    (ha : a < 160000) (todo : List VT)
+    (hp : s.pc = if todo = [] then 0x25a8 else 0x24ec)
+    (h : OnPair c s i j a) (hx : (KeyRoot.stored s a).Holds x.val)
+    (remaining : c.ys.drop j = todo) :
+    ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
+      Target c i a j x u k todo.length (row c x todo) := by
+  induction todo generalizing j s with
+  | nil =>
+    exact ⟨s,0,Steps.refl _,rfl,h.toWalking,hp.trans (if_pos rfl),Nat.zero_le _⟩
+  | cons y todo ih =>
+    have hy : c.ys[j]? = some y := by rw [← List.head?_drop,remaining];rfl
+    have hj : j < c.ys.length := (List.getElem?_eq_some_iff.mp hy).choose
+    obtain ⟨v,b,hv,pv,gv,mv,hb,rv,hyv⟩ :=
+      right_load (hp.trans (if_neg (List.cons_ne_nil _ _))) h hy
+    have get {u : MachineState} {z : VT} {d : ℕ} (hm : u.mem = s.mem)
+        (hz : (KeyRoot.stored s d).Holds z.val) : (KeyRoot.stored u d).Holds z.val := by
+      simpa only [KeyRoot.stored,MachineState.getMem,hm] using hz
+    obtain ⟨w,hw,gw,rw',mw,pw⟩ := compare_load (x:=x) (y:=y) pv gv ha hb rv
+      (get (z:=x) mv hx) (get (z:=y) mv hyv)
+    have mm := mw.trans mv
+    have rest : c.ys.drop (j+1) = todo := by rw [← List.drop_drop,remaining];rfl
+    rw [row,Replay.newLeft,List.filter_cons]
+    by_cases hit : agree c.bits x.val y.val = true
+    · rw [if_pos hit,List.map_cons]
+      obtain ⟨u,hu,eu,mu⟩ := push (pw.trans (if_pos hit)) gw hb rw'
+      have eq := mu.trans mm
+      refine ⟨_,_,(hv.trans hw).trans hu,eq,j,b,⟨eu,h.tables.move eq,hj,ha,hb,
+        get (z:=x) eq hx,get (z:=y) eq hyv,hit⟩,le_rfl,rfl,hy,?_,?_⟩
+      · rw [rest];rfl
+      · rw [rest,List.length_cons];omega
+    · rw [if_neg hit]
+      obtain ⟨u,hu,gu,mu,pu⟩ := advance_right (pw.trans (if_neg hit)) gw hj
+      have pc : u.pc = (if todo = [] then 0x25a8 else 0x24ec) := by
+        have len := congrArg List.length rest
+        rw [List.length_drop] at len
+        rw [pu]
+        split <;> split <;> first | rfl | (simp_all only [← List.length_eq_zero_iff,List.length_nil];omega)
+      obtain ⟨r,k,hr,mr,er⟩ := ih pc gu (get (z:=x) (mu.trans mm) hx) rest
+      exact ⟨_,_,((hv.trans hw).trans hu).trans hr,mr.trans (mu.trans mm),target_mono er⟩
+
+theorem begin_row {c : Config} {s : MachineState} {i : ℕ} {x : VT}
+    (hp : s.pc = 0x2498) (h : Walking c s i) (hx : c.xs[i]? = some x) :
+    ∃ v u a k, Steps keygenImage s v v u ∧ u.mem = s.mem ∧ v ≤ 19+k ∧
+      Target c i a 0 x u k c.ys.length (CleanScan.row c x c.ys) := by
+  let v := brRepeatRun.res.toState s
+  have adr : s.getReg .x22 + 88#64 = rowAddr (2*c.t+1) 11 := by rw [h.right];exact row_offset _ 11
+  have ob : brRepeatRun.res.obligs s := by
+    simp only [Result.obligs,brRepeatRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,adr]
+    exact row_valid c.right (by decide)
+  have sv := symRun_sound brRepeatRun brRepeat_at s hp ob
+  have hd : Walking c v i :=
+    ⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,h.tables.move rfl,h.one⟩
+  have hc : v.getReg .x10 = word c.ys.length :=
+    (congrArg s.getMem adr).trans h.tables.right.count
+  have pc : v.pc = if c.ys = [] then 0x25a8 else 0x24a0 := by
+    change (if v.getReg .x10 == 0#64 then 0x25a8#64 else 0x24a0#64) = _
+    have hb := h.tables.right.bound
+    have he : (word c.ys.length == 0#64) = true ↔ c.ys = [] := by
+      rw [beq_iff_eq,BitVec.toNat_eq,word,BitVec.toNat_ofNat,BitVec.toNat_zero,
+        ← List.length_eq_zero_iff];omega
+    simp only [hc,he];rfl
+  by_cases empty : c.ys = []
+  · refine ⟨2,v,0,0,sv,rfl,by decide,?_⟩
+    rw [empty]
+    exact ⟨hd,pc.trans (if_pos empty),by decide⟩
+  obtain ⟨w,a,sw,pw,hw,_,hb,st,mw⟩ := left_load (pc.trans (if_neg empty)) hd hc hx
+  obtain ⟨u,k,sk,hk,hu⟩ := seek (x:=x) hb c.ys
+    (pw.trans (if_neg empty).symm) hw st rfl
+  exact ⟨2+17+k,u,a,k,(sv.trans sw).trans sk,hk.trans mw,by omega,hu⟩
+
+theorem next_row {c : Config} {s : MachineState} {i k : ℕ}
+    (hk : s.getMem (rowAddr c.t 11) = word k) (hlim : k < c.cap)
+    (hp : s.pc = 0x25a8) (h : Walking c s i) (hi : i < c.xs.length) :
+    ∃ u, Steps keygenImage s 7 7 u ∧ u.mem = s.mem ∧ Walking c u (i+1) ∧
+      u.pc = (if i+1 < c.xs.length then 0x2498 else 0x25c4) := by
+  let v := brAdvanceRun.res.toState s
+  have slot : s.getReg .x8 + 0xffffffffffffff88#64 = cell c.p 1 := by rw [h.fp,stack_addr]
+  have adr : s.getReg .x19 + 88#64 = rowAddr c.t 11 := by rw [h.row];exact row_offset _ 11
+  have obs : brAdvanceRun.res.obligs s := by
+    simp only [Result.obligs,brAdvanceRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      slot,h.row,show 0#64 = (0:Word) by rfl,add_zero,show rowAddr c.t 0 + 88#64 = rowAddr c.t 11 from row_offset c.t 11]
+    exact ⟨cell_valid c.stack (by decide),row_valid c.range (by decide),row_valid c.range (by decide)⟩
+  have sv := symRun_sound brAdvanceRun brAdvance_at s hp obs
+  have pc : v.pc = 0x25b8 := by
+    change (if s.getMem (s.getReg .x19 + 88#64) == s.getMem (s.getReg .x19)
+      then 0x25c4#64 else 0x25b8#64) = _
+    have size := c.fits
+    have diff : (word k == word c.cap) = false := by
+      apply Bool.eq_false_iff.mpr
+      rw [ne_eq,beq_iff_eq,BitVec.toNat_eq,word,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+      omega
+    rw [adr,h.row,hk,h.tables.cap,diff];rfl
+  have left : v.getReg .x12 = rowAddr (2*c.t) 0 := (congrArg s.getMem slot).trans h.tables.ptr
+  have endaddr : v.getReg .x12 + 88#64 = rowAddr (2*c.t) 11 := by rw [left];exact row_offset _ 11
+  let u := brEndRun.res.toState v
+  have obe : brEndRun.res.obligs v := by
+    simp only [Result.obligs,brEndRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,endaddr]
+    exact row_valid c.leftBound (by decide)
+  have su := symRun_sound brEndRun brEnd_at _ pc obe
+  have hj : u.getReg .x24 = word (i+1) := by
+    change s.getReg .x24 + 1#64 = _
+    rw [h.index];exact bv_ofNat_add _ _
+  refine ⟨u,sv.trans su,rfl,
+    ⟨⟨h.sp,h.fp,h.tree,h.row,h.right,hj,h.cells,h.values⟩,h.tables.move rfl,h.one⟩,?_⟩
+  change (if (u.getReg .x24).ult (s.getMem (v.getReg .x12 + 88#64))
+    then 0x2498#64 else 0x25c4#64) = _
+  have hl := h.tables.left.bound
+  have lt := index_lt (i:=i+1) (j:=c.xs.length) (by omega) (by omega)
+  rw [hj,endaddr,h.tables.left.count]
+  simp only [lt];rfl
+
+
+
+
+
+def rectangle (c : Config) (n : ℕ) := (18*c.ys.length+26)*n
+
+def suffix (c : Config) (i j : ℕ) (x : VT) :=
+  row c x (c.ys.drop (j+1)) ++ pairs c.bits (c.xs.drop (i+1)) c.ys
+
+def restCharge (c : Config) (i j : ℕ) :=
+  18*(c.ys.drop (j+1)).length + 7 + rectangle c (c.xs.drop (i+1)).length
+
+def Exit (c : Config) (s : MachineState) (spent left : ℕ)
+    (z : List (VT × VT)) : Prop :=
+  match z with
+  | [] => (∃ i, Walking c s i) ∧ s.pc = 0x25c4 ∧ spent ≤ left
+  | p::ps => ∃ i j a b, Requested c s i j a b p ∧ c.xs[i]? = some p.1 ∧
+      c.ys[j]? = some p.2 ∧ ps = suffix c i j p.1 ∧
+      spent + restCharge c i j ≤ left + 5
+
+theorem next_pc {c : Config} {s : MachineState} {i : ℕ} {todo : List VT}
+    (rest : c.xs.drop (i+1) = todo)
+    (pu : s.pc = if i+1 < c.xs.length then 0x2498 else 0x25c4) :
+    s.pc = (if todo = [] then 0x25c4 else 0x2498) := by
+  have len := congrArg List.length rest
+  rw [List.length_drop] at len
+  rw [pu]
+  split <;> split <;> first | rfl | (simp_all only [← List.length_eq_zero_iff,List.length_nil];omega)
+
+
+theorem Exit.prepend {c : Config} {u : MachineState} {z : List (VT × VT)}
+    {spent cost left d : ℕ} (h : Exit c u cost left z) (le : spent+left ≤ d) :
+    Exit c u (spent+cost) d z := by
+  cases z with
+  | nil =>
+    obtain ⟨w,pc,k⟩ := h
+    exact ⟨w,pc,by omega⟩
+  | cons p ps =>
+    obtain ⟨i,j,a,b,req,hx,hy,rest,hk⟩ := h
+    exact ⟨i,j,a,b,req,hx,hy,rest,by omega⟩
+
+theorem rows {c : Config} {s : MachineState} {i n : ℕ} (todo : List VT)
+    (hp : s.pc = if todo = [] then 0x25c4 else 0x2498)
+    (h : Walking c s i) (rem : c.xs.drop i = todo)
+    (hn : s.getMem (rowAddr c.t 11) = word n) (lim : n < c.cap) :
+    ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
+      Exit c u k (rectangle c todo.length) (pairs c.bits todo c.ys) := by
+  induction todo generalizing i s with
+  | nil => exact ⟨_,_,Steps.refl s,rfl,⟨i,h⟩,hp.trans (if_pos rfl),Nat.zero_le _⟩
+  | cons x todo ih =>
+    have hx : c.xs[i]? = some x := by rw [← List.head?_drop,rem];rfl
+    have hi : i < c.xs.length := (List.getElem?_eq_some_iff.mp hx).choose
+    obtain ⟨v,u,a,k,st,mem,hv,hit⟩ := begin_row (hp.trans (if_neg (List.cons_ne_nil _ _))) h hx
+    have rest : c.xs.drop (i+1) = todo := by rw [← List.drop_drop,rem];rfl
+    rw [show pairs c.bits (x::todo) c.ys = row c x c.ys ++ pairs c.bits todo c.ys from rfl]
+    cases hz : row c x c.ys with
+    | nil =>
+      rw [hz] at hit
+      obtain ⟨hu,pu,cost⟩ := hit
+      obtain ⟨w,uw,mw,hw,pw⟩ := next_row ((congrFun mem _).trans hn) lim pu hu hi
+      obtain ⟨z,l,wz,mz,hz'⟩ := ih (next_pc rest pw) hw rest
+        ((congrFun (mw.trans mem) _).trans hn)
+      refine ⟨_,_,(st.trans uw).trans wz,mz.trans (mw.trans mem),hz'.prepend ?_⟩
+      rw [List.length_cons,rectangle,rectangle,Nat.mul_succ]
+      omega
+    | cons p ps =>
+      rw [hz] at hit
+      obtain ⟨j,b,request,_,eq,hy,rem',charge⟩ := hit
+      refine ⟨_,_,st,mem,i,j,a,b,request,by rw [eq,hx],hy,?_,?_⟩
+      · rw [suffix,rest,eq,rem'];rfl
+      · rw [restCharge,rest,List.length_cons,rectangle,rectangle,Nat.mul_succ]
+        omega
+
+
+
+theorem resume {c : Config} {s : MachineState} {i j a n : ℕ} {x : VT}
+    (hp : s.pc = 0x24e4) (h : OnPair c s i j a)
+    (hx : c.xs[i]? = some x) (hj : j < c.ys.length)
+    (ha : a < 160000) (hold : (KeyRoot.stored s a).Holds x.val)
+    (hn : s.getMem (rowAddr c.t 11) = word n) (lim : n < c.cap) :
+    ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
+      Exit c u k (2+restCharge c i j) (suffix c i j x) := by
+  obtain ⟨v,sv,gv,mv,pv⟩ := advance_right hp h hj
+  have pc : v.pc = (if c.ys.drop (j+1) = [] then 0x25a8 else 0x24ec) := by
+    rw [pv]
+    simp only [← List.length_eq_zero_iff,List.length_drop]
+    split <;> split <;> first | rfl | omega
+  have hv : (KeyRoot.stored v a).Holds x.val := by
+    simpa only [KeyRoot.stored,MachineState.getMem,mv] using hold
+  obtain ⟨u,k,vu,mu,hit⟩ := seek ha _ pc gv hv rfl
+  unfold suffix
+  cases hz : row c x (c.ys.drop (j+1)) with
+  | nil =>
+    rw [hz] at hit
+    obtain ⟨hu,pu,cost⟩ := hit
+    have hi := (List.getElem?_eq_some_iff.mp hx).choose
+    obtain ⟨w,uw,mw,hw,pw⟩ :=
+      next_row ((congrFun (mu.trans mv) _).trans hn) lim pu hu hi
+    obtain ⟨z,l,wz,mz,ez⟩ := rows _ (next_pc rfl pw) hw rfl
+      ((congrFun (mw.trans (mu.trans mv)) _).trans hn) lim
+    refine ⟨_,_,((sv.trans vu).trans uw).trans wz,mz.trans (mw.trans (mu.trans mv)),ez.prepend ?_⟩
+    rw [restCharge];omega
+  | cons p ps =>
+    rw [hz] at hit
+    obtain ⟨r,b,req,_,eq,hy,tail,charge⟩ := hit
+    refine ⟨_,_,sv.trans vu,mu.trans mv,i,r,a,b,req,by rw [eq,hx],hy,?_,?_⟩
+    · rw [suffix,eq,tail];rfl
+    · rw [restCharge,restCharge];omega
+
+theorem full {c : Config} {s : MachineState} {i : ℕ}
+    (hp : s.pc = 0x25a8) (h : Walking c s i) (hn : s.getMem (rowAddr c.t 11) = word c.cap) :
+    ∃ v, Steps keygenImage s 4 4 v ∧ v.mem = s.mem ∧ Walking c v i ∧ v.pc = 0x25c4 := by
+  have slot : s.getReg .x8 + 0xffffffffffffff88#64 = cell c.p 1 := by rw [h.fp,stack_addr]
+  have adr : s.getReg .x19 + 88#64 = rowAddr c.t 11 := by rw [h.row];exact row_offset _ 11
+  have obs : brAdvanceRun.res.obligs s := by
+    simp only [Result.obligs,brAdvanceRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      slot,h.row,show 0#64 = (0:Word) by rfl,add_zero,
+      show rowAddr c.t 0 + 88#64 = rowAddr c.t 11 from row_offset c.t 11]
+    exact ⟨cell_valid c.stack (by decide),row_valid c.range (by decide),row_valid c.range (by decide)⟩
+  refine ⟨_,symRun_sound brAdvanceRun brAdvance_at s hp obs,rfl,
+    ⟨⟨h.sp,h.fp,h.tree,h.row,h.right,h.index,h.cells,h.values⟩,h.tables.move rfl,h.one⟩,?_⟩
+  change (if s.getMem (s.getReg .x19 + 88#64) == s.getMem (s.getReg .x19)
+      then 0x25c4#64 else 0x25b8#64) = _
+  rw [adr,h.row,hn,h.tables.cap,beq_self_eq_true];rfl
+
+
+structure Base (c : Config) (s : MachineState) : Prop where
+  sp : s.getReg .x2 = c.p
+  fp : s.getReg .x8 = cell c.p 16
+  tree : s.getReg .x9 = word c.t
+  row : s.getReg .x19 = rowAddr c.t 0
+  right : s.getReg .x22 = rowAddr (2*c.t+1) 0
+  tables : Memory c s
+
+theorem Walking.base {c : Config} {s : MachineState} {i : ℕ} (h : Walking c s i) :
+    Base c s := ⟨h.sp,h.fp,h.tree,h.row,h.right,h.tables⟩
+
+/-- A physical stop, or the next call and the remaining capped list of pairs.
+Charge five extra cycles at each call after accounting for the column. -/
+def Capped (c : Config) (s : MachineState) (spent left n : ℕ)
+    (z : List (VT × VT)) : Prop :=
+  match z with
+  | [] => Base c s ∧ s.pc = 0x25c4 ∧ spent ≤ left
+  | p::ps => ∃ i j a b, Requested c s i j a b p ∧ c.xs[i]? = some p.1 ∧
+      c.ys[j]? = some p.2 ∧ ps = (suffix c i j p.1).take (n-1) ∧
+      spent + restCharge c i j ≤ left + 5 ∧ 0 < n
+
+theorem Exit.take {c : Config} {s : MachineState} {k left n : ℕ} {ps : List (VT × VT)}
+    (h : Exit c s k left ps) (hn : 0 < n) : Capped c s k left n (ps.take n) := by
+  cases n with
+  | zero => omega
+  | succ n =>
+    cases ps with
+    | nil =>
+      obtain ⟨⟨i,w⟩,pc,cost⟩ := h
+      exact ⟨w.base,pc,cost⟩
+    | cons p ps =>
+      obtain ⟨i,j,a,b,q,hx,hy,r,t⟩ := h
+      exact ⟨i,j,a,b,q,hx,hy,by rw [r];rfl,t,hn⟩
+
+theorem saved_node {c : Config} {s u : MachineState} {k x a : ℕ} {v : Node}
+    (hu : u.mem = (written s c k x).mem) (hk : k < c.cap)
+    (ha : a < 160000) (h : (KeyRoot.stored s a).Holds v) :
+    (KeyRoot.stored u a).Holds v := by
+  have ht := c.range
+  have hold (q : Word) (lo : 1361064 ≤ q.toNat) (hi : q.toNat < Batch.cleanBase) :
+      u.getMem q = s.getMem q := written_frame hu hk q (by
+        rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide : 11 < 14)];omega) (.inl hi)
+  rw [KeyRoot.stored,hold _ (by rw [value_nat ha];omega)
+      (by rw [value_nat ha];unfold Batch.cleanBase;omega),
+    hold _ (by rw [second_nat ha];omega)
+      (by rw [second_nat ha];unfold Batch.cleanBase;omega)]
+  exact h
+
+theorem after {c : Config} {s w : MachineState} {i j a b k x : ℕ} {p : Word}
+    {z : VT × VT} (r : Requested c s i j a b z)
+    (hi : c.xs[i]? = some z.1) (sp : cell p 20 = c.p)
+    (ret : Insert.Returned s w p x) (hm : Memory c w)
+    (above : 8609064 ≤ c.p.toNat) (hl : Separated c w (2*c.t) c.xs)
+    (hr : Separated c w (2*c.t+1) c.ys)
+    (left : (KeyRoot.stored w a).Holds z.1.val)
+    (hk : w.getMem (rowAddr c.t 11) = word k) (lim : k < c.cap) :
+    let n := c.cap-(k+1)
+    ∃ u v, Steps keygenImage w v v u ∧ u.mem = (written w c k x).mem ∧
+      Capped c u v (15+restCharge c i j) n ((suffix c i j z.1).take n) := by
+  obtain ⟨pw,hw,hx⟩ := r.push.back sp ret
+  obtain ⟨v,wv,pv,hv,kv,nv,one,mv⟩ := publish pw hw hm hx hk lim above
+  obtain ⟨u,vu,pu,hu,ou,mu⟩ := cap pv hv one kv nv lim
+  have eq := mu.trans mv
+  have tables := preserved hm above hl hr eq lim
+  have count := written_count eq lim
+  dsimp only
+  by_cases endRow : k+1 = c.cap
+  · rw [if_pos endRow] at pu
+    have g : Walking c u i := ⟨hu.toSaved,tables,ou⟩
+    obtain ⟨t,ut,mt,gt,pt⟩ := full pu g (count.trans (congrArg word endRow))
+    rw [show c.cap - (k+1) = 0 by omega,List.take_zero]
+    exact ⟨_,_,(wv.trans vu).trans ut,mt.trans eq,gt.base,pt,by omega⟩
+  · rw [if_neg endRow] at pu
+    obtain ⟨t,ut,pt,gt,mt⟩ := reload pu hu ou tables
+    have eq' := mt.trans eq
+    obtain ⟨f,d,tf,mf,exit⟩ := resume pt gt hi r.index r.left
+      (saved_node eq' lim r.left left) (written_count eq' lim) (by omega)
+    refine ⟨_,_,((wv.trans vu).trans ut).trans tf,mf.trans eq',?_⟩
+    exact (exit.prepend (by omega)).take (by omega)
+
+
+
+def candidates (c : Config) := (pairs c.bits c.xs c.ys).take c.cap
+
+theorem start {c : Config} {s : MachineState}
+    (hp : s.pc = 0x2478) (h : Base c s)
+    (left : s.getReg .x16 = rowAddr (2*c.t) 0)
+    (zero : s.getMem (rowAddr c.t 11) = 0) :
+    ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
+      Capped c u k (8+rectangle c c.xs.length) c.cap (candidates c) := by
+  let v := brCountRun.res.toState s
+  have adr : s.getReg .x16 + 88#64 = rowAddr (2*c.t) 11 := by
+    rw [left];exact row_offset _ 11
+  have sv := symRun_sound brCountRun brCount_at s hp (by
+    simp only [Result.obligs,brCountRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,adr]
+    exact row_valid c.leftBound (by decide))
+  have pc : v.pc = if c.xs = [] then 0x25c4 else 0x2480 := by
+    change (if s.getMem (s.getReg .x16 + 88#64) == 0#64 then 0x25c4#64 else 0x2480#64) = _
+    have hb := h.tables.left.bound
+    have he : (word c.xs.length == 0#64) = true ↔ c.xs = [] := by
+      rw [beq_iff_eq,BitVec.toNat_eq,word,BitVec.toNat_ofNat,BitVec.toNat_zero,
+        ← List.length_eq_zero_iff];omega
+    simp only [adr,h.tables.left.count,he];rfl
+  by_cases empty : c.xs = []
+  · have h0 : candidates c = [] := by simp [candidates,pairs,empty]
+    rw [h0]
+    exact ⟨v,2,sv,rfl,⟨h.sp,h.fp,h.tree,h.row,h.right,h.tables.move rfl⟩,
+      pc.trans (if_pos empty),by omega⟩
+  let w := brInitialRun.res.toState v
+  have vw := symRun_sound brInitialRun brInitial_at v (pc.trans (if_neg empty)) (by trivial)
+  have hw : Walking c w 0 :=
+    ⟨⟨h.sp,h.fp,h.tree,h.row,h.right,rfl,rfl,rfl⟩,h.tables.move rfl,rfl⟩
+  have pw : w.pc = (if c.xs = [] then 0x25c4 else 0x2498) := by rw [if_neg empty];rfl
+  obtain ⟨u,k,wu,mu,eu⟩ := rows _ pw hw (List.drop_zero) zero c.positive
+  exact ⟨_,8+k,(sv.trans vw).trans wu,mu,(eu.prepend le_rfl).take c.positive⟩
+
+theorem leave {c : Config} {s : MachineState} {k left n : ℕ} {is : List ℕ}
+    (h : Capped c s k left n [])
+    (len : is.length ≤ c.cap) (cnt : s.getMem (rowAddr c.t 11) = word is.length)
+    (ok : ∀ i ∈ is, i < 160000) (seg : Batch.Segment s Batch.cleanBase c.mid is) :
+    ∃ v, Steps keygenImage s 2 2 v ∧ v.mem = s.mem ∧
+      BatchJoin.Start v c.p c.t c.mid is ∧ k ≤ left := by
+  obtain ⟨h,hp,le⟩ := h
+  have size := c.fits
+  refine ⟨_,symRun_sound brLeaveRun brLeave_at s hp (by trivial),rfl,
+    ⟨c.range,c.stack,?_,h.sp,h.fp,h.row,cnt,h.tables.mid,by omega,ok,
+      BatchJoin.seg_mem seg rfl⟩,le⟩
+  change (if s.getReg .x9 == 1#64 then 0x26e4#64 else 0x25cc#64) = _
+  rw [h.tree,nonroot];rfl
+
+end CleanScan
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
