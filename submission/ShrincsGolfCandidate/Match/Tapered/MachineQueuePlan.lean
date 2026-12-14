@@ -598,6 +598,15 @@ def localSeenFee (whole : Tr) (root : Init.Args) (counts : ℕ → ℕ) (lo n : 
     (pool.filter (fun i => decide (lo ≤ i ∧ i < lo+n))).length
     (pool.filter (fun i => decide (lo+n ≤ i))).length
 
+/-- Keep the native return register in the recursive postcondition, so
+selection can recover the exact chronological record rather than only
+knowing that some nonzero ID was returned. -/
+def withExactReturn (M : RecursiveState) : RecursiveState where
+  W := M.W
+  pre := M.pre
+  post tr a w w' st s z u d := M.post tr a w w' st s z u d ∧
+    u.getReg .x10 = word (returnedId z (Init.base tr a+(Replay.seen st).length))
+
 /-- The tip invocation is reconstructed from the actual row, the indexed
 history, and the exact allocation ranges. Only the caller's storage effect
 and its reserve inequality are left to the recursive world. -/
@@ -620,6 +629,7 @@ def tip_invocation {M : RecursiveState} {xs : List Leaf} {s : MachineState} {p :
     (hbudget : vs.length < 12 → localSeenFee whole root counts (Init.base (.tip 12) a) vs.length+323 ≤ d)
     (hfinish : ∀ u z r, TipTransition s u a vs (Init.base (.tip 12) a)
         (localSeenFee whole root counts (Init.base (.tip 12) a) vs.length) d z r →
+      u.getReg .x10 = word (returnedId z (Init.base (.tip 12) a+vs.length)) →
       (∃ w', M.post (.tip 12) a w w' st s z u r) ∧
         (z.1.isSome → BucketAccess u t (Init.base (.tip 12) a+vs.length) h)) :
     TipInvocation M xs (recordOwner whole root) s p a w st d t h marks := by
@@ -643,7 +653,7 @@ def tip_invocation {M : RecursiveState} {xs : List Leaf} {s : MachineState} {p :
   refine ⟨vs,lo,fee,hstate,TipMemory.of_rows ha hh hr hkeys htables.seen hv hu hi hduplicates,
     hlo,hentry,hbudget,howner,hfresh,(fun h => hfresh (hpair _ h)),?_⟩
   intro u z r he
-  exact hfinish u z r (tip_transition hp (Init.Args.tree hok) hi he)
+  exact hfinish u z r (tip_transition hp (Init.Args.tree hok) hi he) he.1.val
 
 
 theorem pack_zero_of_status {pick : Pick} {z : Bool × Half}
@@ -1763,6 +1773,26 @@ def ChildPost (M : RecursiveState) (l r : Tr) (a : Init.Args) (b : ℕ) (w w' : 
   if h.xs.length = h.ys.length then M.post l (Init.left a b) w w' h.l s z u d
   else M.post r (Init.right a b l) w w' h.r s z u d
 
+/-- At a live cursor, the selected child's old history length equals the
+number already consumed, so its return word identifies the append slot. -/
+theorem child_return_word {M : RecursiveState} {l r : Tr} {a : Init.Args} {b : ℕ}
+    {w w' : M.W} {h : Half} {v u : MachineState} {z : Option VT × St} {d : ℕ}
+    {es : List Replay.Entry} (hc : Replay.Cursor b l r es true h)
+    (hp : ChildPost (withExactReturn M) l r a b w w' h v u z d) :
+    u.getReg .x10 = word (returnedId z (if h.xs.length = h.ys.length then
+      Init.base l (Init.left a b)+h.xs.length else Init.base r (Init.right a b l)+h.ys.length)) := by
+  by_cases he : h.xs.length = h.ys.length
+  · rw [ChildPost,if_pos he] at hp
+    have h := congrArg List.length (hc.x.all rfl)
+    simp only [Replay.values,List.length_map] at h
+    rw [if_pos he,h]
+    exact hp.2
+  · rw [ChildPost,if_neg he] at hp
+    have h := congrArg List.length (hc.y.all rfl)
+    simp only [Replay.values,List.length_map] at h
+    rw [if_neg he,h]
+    exact hp.2
+
 /-- The physical child selected by fill is exactly the left or right
 recursive contract of the checked layout. -/
 theorem recursive_request {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
@@ -1911,7 +1941,7 @@ structure LocalBuckets (s : MachineState) (t : ℕ) (g : BucketGeometry) (h : Ha
   left : BucketTable s (2*t) g.leftStart g.leftBits g.leftRecords h.xs.length
   right : BucketTable s (2*t+1) g.rightStart g.rightBits g.rightRecords h.ys.length
 
-private theorem bucket_table_mem {s u : MachineState} {c bid m lo n : ℕ}
+theorem bucket_table_mem {s u : MachineState} {c bid m lo n : ℕ}
     (h : BucketTable s c bid m lo n) (hm : u.mem = s.mem) : BucketTable u c bid m lo n := by
   refine ⟨(congrFun hm _).trans h.offset,(congrFun hm _).trans h.size,h.bits,h.room,h.first,h.count,?_⟩
   intro b hl hh
@@ -2280,11 +2310,11 @@ structure RecursiveLoop (M : RecursiveState) (xs : List Leaf) (owner : ℕ → �
     Tables v owner now → TableDelta owner (Queue.selected a.t h) marks now → Delivery entry v p a.t id h z →
     arrived w' h z v
   inputs : ∀ w h x st v id, arrived w h (some x,st) v → Delivery entry v p a.t id h (some x,st) →
-    AppendInputs v a.t b (loopGeometry a b l r) h st x id
+    Replay.Cursor b l r es true (accept b h x st) → AppendInputs v a.t b (loopGeometry a b l r) h st x id
   appendStorage : ∀ w h x st v u id, arrived w h (some x,st) v →
     Delivery entry v p a.t id h (some x,st) → u.mem = (enqueueChild v a.t id h).mem →
     LocalBuckets u a.t (loopGeometry a b l r) (accept b h x st) →
-    storage w true (accept b h x st) u
+    Replay.Cursor b l r es true (accept b h x st) → storage w true (accept b h x st) u
   rejectStorage : ∀ w h st v u, arrived w h (none,st) v → u.mem = v.mem →
     storage w false (reject h st) u ∧ ∃ off, CursorMemory u a.t off [] (reject h st)
       (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords)
@@ -2378,7 +2408,7 @@ def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → 
       · dsimp only [wd];omega
       · intro x hx;cases hx
     · have ha := L.lift w' w h s u v (some x,st) q marks now id hs.storage hc hm he hpost htab hdelta hdel
-      have hinputs := L.inputs w' h x st v id ha hdel
+      have hinputs := L.inputs w' h x st v id ha hdel hord
       obtain ⟨_,ids,hcur,hw⟩ := hinputs.memory L.tree hdel.limit hs.physical.balance rfl
       let wd : LoopData M.W := ⟨w',id,ids,rest+q⟩
       refine ⟨d',⟨wd,⟨ha,hord,hs.fuel,hs.physical.balance,?_,by dsimp [wd];omega,?_⟩,id,hdel⟩,hv,hcost⟩
@@ -2404,7 +2434,7 @@ def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → 
     intro w n h x st s u id d hs hdel hpc hpos hctl hkeep hm
     obtain ⟨id',hdel',hoff,hcur,hw⟩ := hs.cursor x rfl
     rw [delivered_id hdel' hdel] at hoff hcur
-    have ha := L.inputs w.world h x st s id hs.storage hdel
+    have ha := L.inputs w.world h x st s id hs.storage hdel hs.order
     obtain ⟨hb,_,_,_⟩ := ha.memory L.tree hdel.limit hs.balanced hm
     have hcur' := hcur.memEq hm
     have hn : (accept b h x st).xs.length+(accept b h x st).ys.length < 2^64 := by
@@ -2413,7 +2443,7 @@ def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → 
       split <;> simp only [List.length_append,List.length_singleton] <;> omega
     have hf := physical_after_append (w:=w) (by have := L.tree.2;omega) L.above hdel hpc hpos hctl
       hkeep hm (hoff.symm ▸ hcur') hs.balanced hn ha.left ha.right hs.appendRoom
-    exact ⟨⟨L.appendStorage _ _ _ _ _ _ _ hs.storage hdel hm hb,hf,hs.order,hs.fuel.accept⟩,hw,
+    exact ⟨⟨L.appendStorage _ _ _ _ _ _ _ hs.storage hdel hm hb hs.order,hf,hs.order,hs.fuel.accept⟩,hw,
       by have := hs.budget;omega⟩
 
 /-- Supply the global storage at the checked root entry and project it at

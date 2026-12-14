@@ -2374,3 +2374,732 @@ end RootCaller
 end Search
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace BatchPlan
+open Init (word rowAddr row_valid row_offset row_nat)
+open S2769 (VT pairs agree)
+open Replay (Entry)
+open BatchRoot
+set_option maxHeartbeats 1200000
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+section Branch
+variable {b n : ℕ} {l r : Tr} {a : Init.Args} {pre post : List SlotRow} {xs : List Leaf}
+  {es : List Entry} {u v : St} {X Y : List VT} {q : List (VT × VT)}
+  {counts after : ℕ → ℕ} {e s z w : MachineState} {p : Word} {d k keep : ℕ} {out : Batch.Cache.Output}
+
+theorem Task.right
+    (base : BaseCall (.join b n l r) a e p)
+    (well : Replay.Well r false v)
+    (leftTask : Task l (Init.left a b) pre (restLeft b n l r a post) xs u counts s d keep)
+    (waiting : Waiting s counts (slotOf (.join b n l r) a) (.join es u v X Y q))
+    (inputs : Inputs s counts r (Init.right a b l) v)
+    (left : Delivered l (Init.left a b) xs u counts after s z out)
+    (credit : Remainder (pre++Budget.slots l (Init.left a b)) (restLeft b n l r a post) after keep ≤ k)
+    (wait : Suspended (.join b n l r) a e w p)
+    (call : Batch.Call w (2*a.t+1) 0x2390) (mem : w.mem = z.mem) :
+    Task r (Init.right a b l) (pre++Budget.slots l (Init.left a b)) (tailRows b n l r a post)
+      xs v after w k keep ∧
+    Waiting w after (slotOf (.join b n l r) a) (.join es u v X Y q) := by
+  have br := base.branch
+  have high : 1 < (Init.right a b l).t := by change 1 < 2*a.t+1;omega
+  have step := (Init.ok_iff.mp (Init.layout_join.mp base.layout).1).2.2.1
+  have part : Slice r (Init.right a b l) (pre++Budget.slots l (Init.left a b))
+      (tailRows b n l r a post) := by
+    refine ⟨high,?_⟩
+    rw [List.append_assoc (pre++_)]
+    exact leftTask.part.listing
+  have sub := slice_in part
+  have parent : slotOf (.join b n l r) a ∈ restLeft b n l r a post :=
+    List.mem_append_right _ List.mem_cons_self
+  have incl : Budget.slots r (Init.right a b l) ⊆ restLeft b n l r a post := List.subset_append_left _ _
+  have suff := left.suffix leftTask.part leftTask.progress
+  have rdata := Inputs.move leftTask.progress.family suff sub high incl inputs
+  have row := waiting.move leftTask.progress.family suff (sub parent) parent
+  have still : StillLazy counts (restLeft b n l r a post) :=
+    fun row hr => leftTask.lazyCap _ (List.mem_append_right _ hr)
+  have progress := left.progress
+  rw [base_left a b l br] at progress
+  have st : Stable z w 8609064 8609064 := fun q _ => congrFun mem q
+  have store := Suffix.stack (cursor:=(Init.right a b l).tid) st le_rfl sub progress.bounds
+  exact ⟨⟨nested base.site (.right (.here _ _)),part,
+    base.child (by change a.k-1+1 = _;omega) wait.sp call (.inr (.inr rfl)),well,
+    progress.stack st le_rfl (by decide),Inputs.move progress.family store sub high incl rdata,
+    still.move suff,credit⟩,row.move progress.family store (sub parent) parent⟩
+
+end Branch
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+theorem Delivered.view {tr : Tr} {a : Init.Args} {xs : List Leaf} {arg : St}
+    {counts after : ℕ → ℕ} {s z w : MachineState} {out : Batch.Cache.Output}
+    {c : Shape} {changed : ℕ → Prop} {hi sp : ℕ}
+    (d : Delivered tr a xs arg counts after s z out)
+    (ha : 1 < a.t) (ht : a.t < 1024) (before : Init.nextId tr a ≤ c.lo)
+    (mid : c.mid = c.lo/2) (endId : c.lo ≤ 160000)
+    (fr : Frame z w changed (Init.nextId tr a) hi (Init.nextId tr a/2) sp)
+    (row : ¬ changed a.t) :
+    ∃ m fs is, Child c w a.t m fs is out.1 out.2 := by
+  have bd := next_id (tr:=tr) ha.ne'
+  have vf := d.replay.cap
+  have vc : out.2.length ≤ tr.cap := d.clean
+  have bound : Init.nextId tr a ≤ 160000 := before.trans endId
+  obtain ⟨fs,cnt,fit,seg,ok,vals⟩ := d.rows.first
+  obtain ⟨is,view⟩ := d.rows.clean
+  have l : fs.length = out.1.length := by rw [← List.length_map (f:=value z),vals]
+  have li : is.length = out.2.length := view.len
+  have all := d.localIds.first.all bound cnt fit seg (fun i hi => (ok i hi).2)
+  have valid (i : ℕ) (hi : i ∈ is) : i < 160000 := by
+    obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp hi
+    exact (view.nodes j hj _ (List.getElem?_eq_getElem (by rw [← view.len];exact hj))).2.1
+  have allClean := d.localIds.clean.all bound view.count view.bound view.segment valid
+  have val (i : ℕ) (hi : i ∈ fs) := fr.values i (ok i hi).2 (.inl (all _ hi).2)
+  refine ⟨_,fs,is,(fr.rows _ _ ht (by decide) row).trans cnt,?_,
+    (List.map_congr_left val).trans vals,fun i hi => ⟨(ok i hi).1,(ok i hi).2,
+    (all _ hi).2.trans_le before⟩,by omega,⟨view.len,view.bound,?_,
+    (fr.rows _ _ ht (by decide) row).trans view.count,?_,?_⟩,
+    fun _ hi => (allClean _ hi).2.trans_le before,by omega⟩
+  · intro i h
+    exact (fr.arrays _ _ (.inl rfl) (by omega)).trans (seg i h)
+  · rw [fr.rows _ _ ht (by decide) row,view.mid]
+  · intro i h
+    exact (fr.arrays _ _ (.inr rfl) (by omega)).trans (view.segment i h)
+  · intro i h x hx
+    obtain ⟨pos,lt,node,v⟩ := view.nodes i h x hx
+    exact ⟨pos,lt,(fr.values _ lt (.inl (allClean _ (List.getElem_mem h)).2)).trans node,v⟩
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+section Branch
+variable {b n : ℕ} {l r : Tr} {a : Init.Args} {pre post : List SlotRow} {xs : List Leaf}
+  {es : List Entry} {u v : St} {X Y : List VT} {q : List (VT × VT)}
+  {counts after : ℕ → ℕ} {e s z w : MachineState} {p : Word} {d k keep : ℕ} {out : Batch.Cache.Output}
+
+theorem BaseCall.pair_bound (h : BaseCall (.join b n l r) a e p) :
+    2*a.t+1 < 1024 ∧ b ≤ 64 ∧ 0 < n ∧ midpoint (.join b n l r) a+n ≤ 86000 := by
+  have hj := Init.layout_join.mp h.layout
+  have ok := Init.ok_iff.mp hj.1
+  have cap := BatchBudget.top_cap_pos (slot_of_subtree h.site h.branch.ne')
+  have lim := h.bound.2
+  change Init.base (.join b n l r) a + 2*n ≤ 103838 at lim
+  refine ⟨?_,?_,cap,by unfold midpoint;omega⟩
+  · have hr := hj.2.2.2.2.2
+    have okr : (Init.right a b l).ok = true := by
+      cases r with
+      | tip => exact (Init.layout_tip.mp hr).1
+      | join => exact (Init.layout_join.mp hr).1
+    exact (Init.ok_iff.mp okr).2.1
+  · rw [hj.2.2.1,Init.bits]
+    split
+    · decide
+    have hd : a.d ≤ 8 := by omega
+    interval_cases a.d <;> decide
+
+def BaseCall.shape (h : BaseCall (.join b n l r) a e p) (L R : Batch.Cache.Output) : Shape :=
+  ⟨⟨p,a.t,b,n,midpoint (.join b n l r) a,L.1,R.1,h.stack,h.branch,h.pair_bound.1,
+    h.pair_bound.2.1,h.pair_bound.2.2.1,h.pair_bound.2.2.2,Init.base (.join b n l r) a⟩,L.2,R.2⟩
+
+theorem BaseCall.location (h : BaseCall (.join b n l r) a e p) (L R : Batch.Cache.Output) :
+    Site (h.shape L R) e a (Init.base (.join b n l r) a) := by
+  have up := h.high
+  have low := h.low
+  have lim := h.bound.2
+  change Init.base (.join b n l r) a + 2*n ≤ 103838 at lim
+  refine ⟨⟨rfl,rfl,?_,(Init.layout_join.mp h.layout).1,by change 8609064 ≤ p.toNat;omega,
+      by change p.toNat ≤ 16776888;omega,h.bound.1⟩,h.sp,h.called.link,?_⟩
+  · change 8609064 ≤ (word (p.toNat-160)).toNat
+    rw [word,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : p.toNat-160 < 2^64)]
+    omega
+  change Init.base (.join b n l r) a + 2*n < 160000
+  omega
+
+theorem spill_stable (c : Shape) (s : MachineState) :
+    Stable s (spillLeft s c) (c.p.toNat+8) (c.p.toNat+16) := by
+  intro q h
+  apply MachineState.getMem_setMem_ne
+  rw [ne_eq,BitVec.toNat_eq,cell_nat c.stack (by decide)]
+  omega
+
+end Branch
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+structure Calls (b n : ℕ) (l r : Tr) (a : Init.Args) (pre post : List SlotRow)
+    (xs : List Leaf) (es : List Entry) (u v : St) (X Y : List VT) (q : List (VT × VT))
+    (counts mid after : ℕ → ℕ) (e s z w y : MachineState) (p : Word)
+    (d k keep : ℕ) (L R : Batch.Cache.Output) : Prop where
+  base : BaseCall (.join b n l r) a e p
+  origin : Progress e counts a.tid xs
+  stable : Stable e s (p.toNat+16) (p.toNat+128)
+  sp : s.getReg .x2 = p
+  left : Delivered l (Init.left a b) xs u counts mid s z L
+  mem : w.mem = z.mem
+  rightTask : Task r (Init.right a b l) (pre++Budget.slots l (Init.left a b))
+      (tailRows b n l r a post) xs v mid w d keep
+  parent : Waiting w mid (slotOf (.join b n l r) a) (.join es u v X Y q)
+  right : Delivered r (Init.right a b l) xs v mid after w y R
+  wait : Suspended (.join b n l r) a e y p
+  pc : y.pc = 0x2390
+  credit : Remainder (pre++Budget.slots l (Init.left a b)++Budget.slots r (Init.right a b l))
+    (tailRows b n l r a post) after keep ≤ k
+
+theorem untouched_left {a : Init.Args} {b : ℕ} {l r : Tr} (br : 1 < a.t) :
+    ¬ touched r (Init.right a b l) (Init.left a b).t := by
+  rintro ⟨row,hq,he⟩
+  have hm : PoolBridge.rangeOf row ∈ Queue.World.recordRanges r (Init.right a b l) := by
+    rw [← PoolBridge.ranges_of_slots r _ (by change 1 < 2*a.t+1;omega)]
+    exact List.mem_map_of_mem hq
+  have le := (Queue.World.record_range_descendant hm).le
+  change 2*a.t+1 ≤ row.tree at le
+  change row.tree = 2*a.t at he
+  omega
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+section Branch
+variable {b n : ℕ} {l r : Tr} {a : Init.Args} {pre post : List SlotRow} {xs : List Leaf}
+  {es : List Entry} {u v : St} {X Y : List VT} {q : List (VT × VT)}
+  {counts after : ℕ → ℕ} {e s z w : MachineState} {p : Word} {d k keep : ℕ} {out : Batch.Cache.Output}
+variable {mid : ℕ → ℕ} {y : MachineState} {L R : Batch.Cache.Output}
+  (h : Calls b n l r a pre post xs es u v X Y q counts mid after e s z w y p d k keep L R)
+
+include h
+
+theorem Calls.atParent :
+    Progress y after (Init.base (.join b n l r) a) xs ∧
+    Waiting y after (slotOf (.join b n l r) a) (.join es u v X Y q) ∧
+    StillLazy after (tailRows b n l r a post) := by
+  have suffix := h.right.suffix h.rightTask.part h.rightTask.progress
+  have lazyBefore : StillLazy mid (tailRows b n l r a post) :=
+    fun row hr => h.rightTask.lazyCap _ (List.mem_append_right _ hr)
+  refine ⟨?_,h.parent.move h.rightTask.progress.family suffix
+    (slot_of_subtree h.base.site h.base.branch.ne') List.mem_cons_self,lazyBefore.move suffix⟩
+  rw [← base_right a b n l r h.base.branch]
+  exact h.right.progress
+
+theorem Calls.tables :
+    let c := h.base.shape L R
+    Tables c (spillLeft y c) := by
+  let c := h.base.shape L R
+  let g := spillLeft y c
+  change Tables c g
+  have br := h.base.branch
+  have bd := h.base.bound.2
+  have low := h.base.low
+  have ht := h.base.pair_bound.1
+  have hlt : (Init.left a b).t < 1024 := by change 2*a.t < 1024;omega
+  have ml := base_left a b l br
+  have mr := base_right a b n l r br
+  have le : (Init.right a b l).tid ≤ c.lo := by
+    change a.tid+Init.values l ≤ Init.base (.join b n l r) a
+    rw [Init.base,if_neg br.ne',Init.before,Init.values,Tr.cap];omega
+  have size : c.lo ≤ 160000 := by change Init.base (.join b n l r) a ≤ 160000;omega
+  have mem : Stable y g (p.toNat+8) (p.toNat+16) := spill_stable c y
+  have space : 8609064 ≤ p.toNat+8 := by omega
+  have fr : Frame z g (touched r (Init.right a b l)) (Init.nextId l (Init.left a b))
+      (Init.nextId r (Init.right a b l)) (Init.nextId l (Init.left a b)/2) (p.toNat+16) := by
+    rw [ml]
+    refine (Frame.ident h.mem).trans ((h.right.frame.expand (fun _ a => a) le_rfl le_rfl le_rfl
+      ?_).trans (Frame.stack_only mem space le_rfl (by omega)))
+    rw [← h.right.returned.sp,h.wait.sp];omega
+
+  have fr' : Frame y g (fun _ => False) (Init.nextId r (Init.right a b l)) 160000
+      (Init.nextId r (Init.right a b l)/2) (p.toNat+16) :=
+    Frame.stack_only mem space le_rfl (by omega)
+  have row := BatchTip.rows_of_subtree h.base.site h.atParent.1.forest
+  have header (j : ℕ) (hj : j ≤ 5) :
+      g.getMem (rowAddr a.t j) = word (Init.header (.join b n l r) a j) :=
+    (mem _ (.inl (by rw [row_nat (by omega) (by omega)];omega))).trans
+      (row.header _ (by omega) (.inl hj))
+  refine ⟨h.left.view (c:=c) (by change 1 < 2*a.t;omega) hlt (ml.le.trans le) rfl size fr
+    (untouched_left br),h.right.view (c:=c) h.rightTask.part.nonroot ht mr.le rfl size fr' id,
+    header 1 (by decide),header 0 (by decide),MachineState.getMem_setMem_eq,?_⟩
+  exact (mem _ (.inr (by rw [cell_nat c.stack (by decide)];exact le_rfl))).trans h.wait.mid
+
+end Branch
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+section Branch
+variable {b n : ℕ} {l r : Tr} {a : Init.Args} {pre post : List SlotRow} {xs : List Leaf}
+  {es : List Entry} {u v : St} {X Y : List VT} {q : List (VT × VT)}
+  {counts after : ℕ → ℕ} {e s z w : MachineState} {p : Word} {d k keep : ℕ} {out : Batch.Cache.Output}
+variable {mid : ℕ → ℕ} {y : MachineState} {L R : Batch.Cache.Output}
+  (h : Calls b n l r a pre post xs es u v X Y q counts mid after e s z w y p d k keep L R)
+
+include h
+
+theorem Calls.spilled :
+    let c := h.base.shape L R
+    Progress (spillLeft y c) after c.lo xs ∧
+    Waiting (spillLeft y c) after (slotOf (.join b n l r) a) (.join es u v X Y q) := by
+  let c := h.base.shape L R
+  have st := h.atParent.1
+  have mem : Stable y (spillLeft y c) (p.toNat+8) (p.toNat+16) := spill_stable c y
+  have low : 8609064 ≤ p.toNat+8 := by have := h.base.low;omega
+  have high : p.toNat+16 ≤ 16776888 := by have := h.base.high;omega
+  have slot := slot_of_subtree h.base.site h.base.branch.ne'
+  have suffix := Suffix.stack (cursor:=c.lo) mem low (show [slotOf (.join b n l r) a] ⊆ topSlots from fun i hi => (List.mem_singleton.mp hi).symm ▸ slot) st.bounds
+  exact ⟨st.stack mem low high,h.atParent.2.1.move st.family suffix slot List.mem_cons_self⟩
+
+theorem Calls.length : after a.t = es.length := by
+  have len : after a.t = (es.map Prod.snd).length := h.spilled.2.length
+  rwa [List.length_map] at len
+
+theorem Calls.row :
+    let c := h.base.shape L R
+    Row c e (spillLeft y c) c.lo es := by
+  let c := h.base.shape L R
+  let g := spillLeft y c
+  have st : Progress g after c.lo xs := h.spilled.1
+  have pending := h.spilled.2
+  have hdr := BatchTip.rows_of_subtree h.base.site st.forest
+  rw [h.length] at hdr
+  have bd := h.base.bound
+  have mem : Stable y g (p.toNat+8) (p.toNat+16) := spill_stable c y
+  refine ⟨h.wait.saved.move h.base.stack (fun q hq => mem q (.inr (by omega))),?_,
+    h.tables,?_,hdr.countWord⟩
+  · change g.getMem (rowAddr a.t 5) >>> 1 = word (Init.base (.join b n l r) a/2)
+    rw [hdr.header _ (by decide) (.inl (by decide)),Init.header,half_word (by omega)]
+  · apply BatchTip.ledger_of_prefix st.family.seen pending.values _ pending.keep
+    have slot := slot_of_subtree h.base.site h.base.branch.ne'
+    intro i lo hi
+    have len : after a.t = (es.map Prod.snd).length := pending.length
+    have range : (slotOf (.join b n l r) a).Contains (after a.t) i := ⟨lo,by rw [len];exact hi⟩
+    have size : after a.t ≤ 2*(slotOf (.join b n l r) a).cap := st.bounds _ slot
+    exact ⟨⟨_,slot,range⟩,root_owner slot
+      ⟨range.1,range.2.trans_le (Nat.add_le_add_left size _)⟩⟩
+
+end Branch
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+section Branch
+variable {b n : ℕ} {l r : Tr} {a : Init.Args} {pre post : List SlotRow} {xs : List Leaf}
+  {es : List Entry} {u v : St} {X Y : List VT} {q : List (VT × VT)}
+  {counts after : ℕ → ℕ} {e s z w : MachineState} {p : Word} {d k keep : ℕ} {out : Batch.Cache.Output}
+variable {mid : ℕ → ℕ} {y : MachineState} {L R : Batch.Cache.Output}
+  (h : Calls b n l r a pre post xs es u v X Y q counts mid after e s z w y p d k keep L R)
+
+include h
+
+theorem Calls.legs :
+    Leg (.join b n l r) a e counts after e (spillLeft y (h.base.shape L R)) := by
+  have br := h.base.branch
+  have low := h.base.low
+  have bound := Init.ok_iff.mp (Init.layout_join.mp h.base.layout).1
+  have sp : (e.getReg .x2).toNat = p.toNat+128 := by rw [h.base.sp,cell_nat h.base.stack le_rfl]
+  have rightSp : w.getReg .x2 = p := h.right.returned.sp.symm.trans h.wait.sp
+  have rl := base_left a b l br
+  have rr := base_right a b n l r br
+  have hh := next_id (tr:=.join b n l r) br.ne'
+  have ml : (Init.right a b l).tid ≤ Init.base (.join b n l r) a := by
+    change a.tid+Init.values l ≤ Init.base (.join b n l r) a
+    rw [Init.base,if_neg br.ne',Init.before,Init.values,Tr.cap];omega
+  have same : Stable z w 8609064 8609064 := fun i _ => congrFun h.mem i
+  have last : Stable y (spillLeft y (h.base.shape L R)) (p.toNat+8) (p.toNat+16) := spill_stable _ _
+  refine (Leg.stack (tr:=.join b n l r) (a:=a) (e:=e) h.stable (by omega) (by omega) (by omega) h.origin.bounds).trans ?_
+  refine (h.left.leg (tr:=.join b n l r) (a:=a) (e:=e) ?_ le_rfl (by omega) (by rw [h.sp];omega)).trans ?_
+  · rw [slots_at_join br];exact fun _ hr => List.mem_append_left _ (List.mem_append_left _ hr)
+  refine (Leg.stack (tr:=.join b n l r) (a:=a) (e:=e) same le_rfl (by omega) (by omega) h.left.progress.bounds).trans ?_
+  refine (h.right.leg (tr:=.join b n l r) (a:=a) (e:=e) ?_ (by change a.tid ≤ a.tid+_;omega) (by omega) (by rw [rightSp];omega)).trans ?_
+  · rw [slots_at_join br];exact fun _ hr => List.mem_append_left _ (List.mem_append_right _ hr)
+  exact Leg.stack (tr:=.join b n l r) (a:=a) (e:=e) last (by omega) (by omega) (by omega) h.right.progress.bounds
+
+end Branch
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+section Branch
+variable {b n : ℕ} {l r : Tr} {a : Init.Args} {pre post : List SlotRow} {xs : List Leaf}
+  {es : List Entry} {u v : St} {X Y : List VT} {q : List (VT × VT)}
+  {counts after : ℕ → ℕ} {e s z w : MachineState} {p : Word} {d k keep : ℕ} {out : Batch.Cache.Output}
+variable {mid : ℕ → ℕ} {y : MachineState} {L R : Batch.Cache.Output}
+  (h : Calls b n l r a pre post xs es u v X Y q counts mid after e s z w y p d k keep L R)
+
+include h
+
+theorem Calls.merge_inv (well : Replay.Well (.join b n l r) false (.join es u v X Y q)) :
+    PathInv (fun out => Replay.Completed (.join b n l r) (.join es u v X Y q) out ∧
+      CleanBound (.join b n l r) out) (Batch.Cache.merge xs a b n L R es) := by
+  obtain ⟨hn,hp⟩ := Replay.replay_order well h.left.replay h.right.replay
+  rw [Batch.Cache.merge,map_eq_bind_pure_comp]
+  refine PathInv.bind (Replay.extend_mem _ _ _ _ _) ?_
+  intro m hm
+  change Replay.Completed _ _ (Batch.Cache.output b n L R m) ∧ CleanBound _ (Batch.Cache.output b n L R m)
+  refine ⟨⟨Replay.replay_values hn hp hm,?_⟩,?_⟩
+  · simp [Batch.Cache.output,S2769.dl,Tr.cap]
+  have hl : ∀ (v : List Node) (ls : List VT), ls.length ≤ n → (S2769.lone v ls).length ≤ n :=
+    fun _ _ hh => le_trans (List.length_filter_le _ _) hh
+  apply hl
+  simp
+
+end Branch
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+section Branch
+variable {b n : ℕ} {l r : Tr} {a : Init.Args} {pre post : List SlotRow} {xs : List Leaf}
+  {es : List Entry} {u v : St} {X Y : List VT} {q : List (VT × VT)}
+  {counts after : ℕ → ℕ} {e s z w : MachineState} {p : Word} {d k keep : ℕ} {out : Batch.Cache.Output}
+variable {mid : ℕ → ℕ} {y : MachineState} {L R : Batch.Cache.Output}
+  (h : Calls b n l r a pre post xs es u v X Y q counts mid after e s z w y p d k keep L R)
+
+def Calls.cut : Cut :=
+  splitAtRow (pre++Budget.slots l (Init.left a b)++Budget.slots r (Init.right a b l))
+    (slotOf (.join b n l r) a) post after h.rightTask.part.listing h.atParent.1.bounds h.atParent.2.2
+
+theorem Calls.order : h.cut.rows = topSlots := h.rightTask.part.listing
+
+theorem Calls.position : Position h.cut (h.base.shape L R) RootOwner :=
+  position_from_slot h.order h.base.site rfl rfl rfl
+
+theorem Calls.family :
+    let c := h.base.shape L R
+    Family (spillLeft y c) h.cut.rows h.cut.count RootOwner c.lo := by
+  rw [h.order]
+  exact h.spilled.1.family
+
+theorem Calls.initial :
+    let c := h.base.shape L R
+    Index c a c.lo h.cut.schedule (spillLeft y c) es := by
+  let c := h.base.shape L R
+  have st := h.spilled.1
+  have f := h.family
+  have loc := h.position
+  have row := h.row
+  have hdr := BatchTip.rows_of_subtree h.base.site st.forest
+  rw [h.length] at hdr
+  have atRow : Cut.At h.cut c es := ⟨loc.lo,loc.cap,loc.bits,loc.tree,h.length⟩
+  have content := (h.spilled.2.keys _ _ _ _ _ _ rfl).2
+  exact Cut.index atRow loc.join (h.base.location L R) h.base.layout rfl hdr st.environment
+    f.seen (fun _ hi => hi) f.pairs content row.ledger
+
+theorem Calls.pay (well : Replay.Well (.join b n l r) false (.join es u v X Y q)) :
+    Reserves keygenImage y (Batch.Cache.merge xs a b n L R es) k
+      (fun t out i => ∃ cnt, Paid h.cut (h.base.shape L R) RootOwner e y t out
+        (BatchBudget.joinReserve h.cut after keep) i cnt) := by
+  let c := h.base.shape L R
+  have st := h.spilled.1
+  have waiting := h.spilled.2
+  have loc := h.position
+  have ready : Ready c y :=
+    ⟨h.pc,h.wait.sp,h.wait.fp,h.wait.tree,h.wait.right,h.wait.row,h.wait.start⟩
+  obtain ⟨_,fee⟩ := BatchBudget.join_funded (counts:=after) (keep:=keep) (d:=k) h.order
+    (fun _ _ => rfl) st.allocated loc.join h.credit
+  have prior : after h.cut.here.tree = es.length := h.length
+  rw [prior] at fee
+  have go := loc.discounted (d:=k-100) (keep:=BatchBudget.joinReserve h.cut after keep)
+    (h.base.location L R) xs h.base.layout well h.left.replay h.right.replay h.left.clean h.right.clean
+    ready h.row waiting.first waiting.clean h.initial h.family h.length fee
+  exact go.spend (Nat.sub_le _ _) (fun _ _ i hi => ⟨i,hi,Nat.add_le_add_right (Nat.sub_le _ _) _⟩)
+
+end Branch
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+section Branch
+variable {b n : ℕ} {l r : Tr} {a : Init.Args} {pre post : List SlotRow} {xs : List Leaf}
+  {es : List Entry} {u v : St} {X Y : List VT} {q : List (VT × VT)}
+  {counts after : ℕ → ℕ} {e s z w : MachineState} {p : Word} {d k keep : ℕ} {out : Batch.Cache.Output}
+variable {mid : ℕ → ℕ} {y : MachineState} {L R : Batch.Cache.Output}
+  (h : Calls b n l r a pre post xs es u v X Y q counts mid after e s z w y p d k keep L R)
+
+include h
+
+theorem Calls.finish (well : Replay.Well (.join b n l r) false (.join es u v X Y q)) :
+    Reserves keygenImage y (Batch.Cache.merge xs a b n L R es) k
+      (Done (.join b n l r) a pre post xs (.join es u v X Y q) counts e keep) := by
+  have st := h.spilled.1
+  have loc := h.position
+  have low := h.base.low
+  have high := h.base.high
+  have br := h.base.branch
+  have hit : (h.base.shape L R).p.toNat ≤ (e.getReg .x2).toNat := by
+    rw [h.base.sp,cell_nat h.base.stack le_rfl]
+    change p.toNat ≤ p.toNat+128
+    omega
+  have up : (h.base.shape L R).p.toNat ≤ 16776888 := by change p.toNat ≤ _;omega
+  refine (carry_inv (h.pay well) (h.merge_inv well)).spend le_rfl ?_
+  rintro t res i ⟨⟨cnt,paid⟩,replay,clean⟩
+  have leg := h.legs.trans (paid.leg (l:=l) (right:=r) (a:=a) loc rfl rfl rfl hit
+    h.order (fun _ _ => rfl) st)
+  have next := progress_join h.order (counts:=after) (fun _ _ => rfl) loc up st paid
+  have funds := BatchBudget.join_close (counts:=after) (keep:=keep) h.order (fun _ _ => rfl)
+    st.allocated loc.join (n:=cnt) (k:=i) paid.cap paid.credit
+  refine ⟨i,⟨replaceCount after a.t cnt,⟨paid.returned,paid.status,paid.rows,?_,leg.frame,leg.kept,
+    ?_,replay,clean,leg.grows,leg.retained⟩,?_⟩,le_rfl⟩
+  · rw [next_id br.ne']
+    exact paid.ids.weaken (Nat.add_le_add_left paid.cap _)
+  · rw [next_id br.ne']
+    exact next
+  · rw [slots_at_join br,← List.append_assoc,← List.append_assoc]
+    exact funds
+
+end Branch
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+theorem prepay_join (b n : ℕ) {l r : Tr} (hl : Prepaid l) (hr : Prepaid r) :
+    Prepaid (.join b n l r) := by
+  intro a pre post xs arg counts e d keep debt h limit
+  cases arg with
+  | tip => have := h.well;simp [Replay.Well] at this
+  | join es u v X Y q =>
+    obtain ⟨p,base⟩ := base_call h.site h.part.nonroot h.start
+    obtain ⟨s,enter,wait,call,stable⟩ := launch base h.progress
+    obtain ⟨start,parent,inputs⟩ := h.left base wait call stable
+    have step := (Init.ok_iff.mp (Init.layout_join.mp base.layout).1).2.2.1
+    obtain ⟨budget,left⟩ := hl _ _ _ _ _ _ _ _ _ (debt+31) start
+      (by change debt+31+31*(a.k-1) ≤ 310;omega)
+    refine ⟨by omega,?_⟩
+    rw [Batch.Cache.batch_eq,show d-debt = 31+(d-(debt+31)) by omega]
+    refine Reserves.prefix_steps (e:=31) enter (left.bind ?_) le_rfl le_rfl
+    rintro z L d' ⟨mid,delivered,credit⟩
+    have saved := wait.back base.stack delivered.returned delivered.frame.stack
+    obtain ⟨w,dispatch,call',mem,wait'⟩ :=
+      saved.right_call (delivered.returned.pc.trans call.link)
+    have well := h.well
+    rw [Replay.Well] at well
+    obtain ⟨next,pending⟩ :=
+      Task.right base well.2.2.2.2.2 start parent inputs delivered credit wait' call' mem
+    obtain ⟨enough,right⟩ := hr _ _ _ _ _ _ _ _ _ 3 next
+      (by change 3+31*(a.k-1) ≤ 310;omega)
+    refine (Reserves.prefix_steps (e:=3) dispatch (right.bind ?_) le_rfl le_rfl).spend
+      (by omega) (fun _ _ i hi => ⟨i,hi,by omega⟩)
+    rintro y R k ⟨after,done,remaining⟩
+    have back := wait'.back base.stack done.returned done.frame.stack
+    have calls : Calls b n l r a pre post xs es u v X Y q counts mid after e s z w y p d' k keep L R :=
+      ⟨base,h.progress,stable,wait.sp,delivered,mem,next,pending,done,back,
+        done.returned.pc.trans call'.link,remaining⟩
+    exact calls.finish h.well
+
+theorem prepaid (tr : Tr) : Prepaid tr := by
+  induction tr with
+  | tip n => exact prepay_tip n
+  | join b n l r hl hr => exact prepay_join b n hl hr
+
+/-- Every non-root batch call returns its first and clean lists and
+preserves the postorder reserve for the remaining rows. -/
+theorem executes (tr : Tr) : Executes tr := (prepaid tr).executes
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+theorem failure_mem (s : MachineState) (d : Word) (h : d.toNat < 1361048 ∨ 1361064 ≤ d.toNat) :
+    (toBatch s).getMem d = s.getMem d := by
+  apply batch_mem <;> intro he <;> subst d <;> revert h <;> decide
+
+theorem failure_untouched (s : MachineState) : Untouched s (toBatch s) :=
+  fun d h _ => failure_mem s d (by omega)
+
+theorem Progress.fallback {s u : MachineState} {counts : ℕ → ℕ} {floor : ℕ} {xs : List Leaf}
+    (h : Progress s counts floor xs) (eq : u = toBatch s) :
+    Progress u counts floor xs := by
+  subst u
+  have mem := failure_mem s
+  have row (q j : ℕ) (hq : q < 1024) (hj : j < 14) :
+      (toBatch s).getMem (rowAddr q j) = s.getMem (rowAddr q j) :=
+    mem _ (.inl (by rw [row_nat hq hj];omega))
+  have rows (tr : Tr) (a : Init.Args) (layout : Init.layout tr a = true)
+      (start : RuntimeForest s counts tr a) : RuntimeForest (toBatch s) counts tr a := by
+    have node (sub : Tr) (t : Init.Args) (ht : t.t < 1024)
+        (r : Queue.World.NodeRows s sub t (counts t.t)) : Queue.World.NodeRows (toBatch s) sub t (counts t.t) :=
+      ⟨fun j hj span => (row _ _ ht hj).trans (r.header _ hj span),
+        (row _ _ ht (by decide)).trans r.countWord⟩
+    induction tr generalizing a with
+    | tip => exact node _ _ (Init.Args.tree (Init.layout_tip.mp layout).1) start
+    | join b n l r il ir =>
+      obtain ⟨ha,_,_,_,ll,rr⟩ := Init.layout_join.mp layout
+      exact ⟨node _ _ (Init.Args.tree ha) start.1,il _ ll start.2.1,ir _ rr start.2.2⟩
+  refine ⟨rows _ _ Init.top_layout h.forest,h.family.static (failure_untouched s),
+    ⟨⟨h.environment.leaves.len,?_⟩,?_,(mem 16776888 (.inr (by decide))).trans h.environment.deep⟩,
+    h.bounds,h.tip_bound⟩
+  · intro i hi
+    rw [leafWords,mem _ (Or.inl (by rw [leaf_addr hi.le];omega)),
+      mem _ (Or.inl (by rw [leaf_mid hi];omega))]
+    exact h.environment.leaves.data i hi
+  · rw [MachineState.getByte,mem _ (Or.inl (by decide))]
+    exact h.environment.level
+
+
+
+open Batch Search.Insert
+theorem Suffix.fallback {s u : MachineState} {counts : ℕ → ℕ} {cursor : ℕ}
+    {todo : List SlotRow} (eq : u = toBatch s)
+    (inc : todo ⊆ topSlots) (size : ∀ r ∈ topSlots, counts r.tree ≤ 2*r.cap) :
+    Suffix s u counts counts cursor todo := by
+  subst u
+  have mem' := failure_untouched s
+  have mem := failure_mem s
+  refine ⟨fun _ _ => rfl,?_,fun i _ hi => mem'.shield.value_eq i hi,?_,
+    fun q hq i span => mem'.shield.byte (slot_id_bound (inc hq) (size _ (inc hq)) span)⟩
+  · intro q hq k hk
+    have := slot_tree_bound (inc hq)
+    exact mem _ (.inl (by rw [row_nat (slot_tree_bound (inc hq)) hk];omega))
+  · intro q hq i span b
+    have ht := slot_id_bound (inc hq) (size _ (inc hq)) span
+    rw [Pairs.child,MachineState.getWord32,mem]
+    · rfl
+    right;rw [child_align ht b];omega
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open RootCaller (leftTree leftArgs leftSlots rightTree rightArgs rightSlots)
+
+/-- At a failed lazy root, the actual forest and the outstanding credit
+suffice for the complete native fallback, including the root scan. -/
+theorem reserve_at_failure {s : MachineState} {xs : List Leaf} {h : S2769.Half}
+    {counts : ℕ → ℕ} {d : ℕ}
+    (st : Progress s counts leftArgs.tid xs)
+    (l : Inputs s counts leftTree leftArgs h.l) (r : Inputs s counts rightTree rightArgs h.r)
+    (cursor : Replay.Cursor 19 leftTree rightTree [] false h)
+    (cap : StillLazy counts topSlots) (clean : s.getMem (rowAddr 1 11) = 0)
+    (funds : BatchBudget.need [] topSlots counts + RootCredit.rootBatchReserve ≤ d) :
+    Queue.Plan.BatchReserve s xs h d := by
+  have left : leftSlots ⊆ topSlots := List.subset_append_left _ _
+  have right : rightSlots ⊆ topSlots := List.subset_append_right _ _
+  have suffix := Suffix.fallback (s:=s) (cursor:=leftArgs.tid) rfl
+    (show topSlots ⊆ topSlots from fun _ hi => hi) st.bounds
+  exact RootCaller.children_of_executes (executes _) (executes _) (st.fallback rfl)
+    (Inputs.move st.family suffix (fun _ x => x) (by decide) left l)
+    (Inputs.move st.family suffix (fun _ x => x) (by decide) right r)
+    cursor cap ((batch_mem s _ (by decide) (by decide)).trans clean) funds
+
+
+end BatchPlan
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
