@@ -15785,7 +15785,6 @@ theorem runBucket (xs : List Node) (space : SignerInsert.Space sp)
     exact ⟨result.stop.pc,result.stop.count,regs.trans result.trace.regs (by simp) pass.sub,
       result.count,result.row,result.data,u,mem,result.trace⟩
 
-#print axioms runBucket
 
 end Batch
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
