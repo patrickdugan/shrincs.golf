@@ -14,6 +14,150 @@ open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
 
 namespace Search
 open Init (word rowAddr row_valid row_nat)
+namespace Fill
+/-- A previous tail is used only when the physical bucket has a head. -/
+def TailBound (s : MachineState) (b : ℕ) : Prop :=
+  s.getWord32 (ptr32 keysBase b) ≠ 0 → tailId s b < 160000
+
+private theorem keep_frame {s u : MachineState} {r : List Reg} (h : RegsPreserved r s u)
+    (hr : ∀ z ∈ r, z ≠ .x2 ∧ ¬ callee z) : paused s u :=
+  ⟨h _ (fun he => (hr _ he).1 rfl),fun z hz => h z (fun he => (hr _ he).2 hz)⟩
+
+private theorem paused_trans {s u v : MachineState} (h : paused s u) (g : paused u v) :
+    paused s v :=
+  ⟨g.1.trans h.1,fun r hr => (g.2 r hr).trans (h.2 r hr)⟩
+
+private theorem append_link_guarded {s : MachineState} {p : Word} {t id b : ℕ}
+    (h : Control s p t) (hp : s.pc = 0x21b0) (ht : t < 1024) (hb : b < 8110) (hi : id < 160000)
+    (hkey : s.getReg .x14 = ptr32 keysBase b) (hid : s.getReg .x10 = word id)
+    (hpacked : s.getReg .x12 = word id <<< 32) (hbuck : s.getReg .x13 = word b <<< 2)
+    (hcount : s.getReg .x16 = s.getMem (rowAddr t 6)) (htail : TailBound s b) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 11 ∧ u.pc = 0x21dc ∧
+      RegsPreserved [.x12,.x14,.x15,.x16] s u ∧ u.getReg .x12 = word id ∧
+      u.mem = (linked s t id b).mem := by
+  by_cases he : s.getWord32 (ptr32 keysBase b) = 0
+  · let v := (s.setReg .x15 ((s.getWord32 (ptr32 keysBase b)).signExtend 64)).setPC 0x21b4
+    have hv := key_read hp hkey hb
+    have hreg : RegsPreserved [.x15] s v := by
+      intro r hr
+      cases r <;> simp at hr <;> rfl
+    have hcv := h.move (keep_frame hreg (by intro z hz; cases z <;> simp [callee] at hz ⊢))
+    let w := afterCount v
+    have hvpacked : v.getReg .x12 = word id <<< 32 := hpacked
+    have hvcnt : v.getReg .x16 = s.getMem (rowAddr t 6) := hcount
+    obtain ⟨hw,hpc,hidw,hwr,hwm⟩ := append_count hcv ht hi rfl hvpacked hvcnt
+    have hwm' : w.mem = (bookkeep s t id (s.getMem (rowAddr t 6))).mem := hwm
+    have hphase : RegsPreserved [.x12,.x14,.x15,.x16] s w :=
+      hreg.trans hwr (by intro r hr; cases r <;> simp_all) (by intro r hr; cases r <;> simp_all)
+    have hz : v.getReg .x15 = 0#64 := by
+      change (s.getWord32 (ptr32 keysBase b)).signExtend 64 = 0#64
+      rw [he]
+      rfl
+    have hwpc : w.pc = 0x21d8 := hpc.trans (if_pos hz)
+    have haddr : w.getReg .x14 = ptr32 keysBase b :=
+      (hwr .x14 (by decide)).trans ((hreg .x14 (by decide)).trans hkey)
+    have hs := enqueue_store hwpc haddr ((hphase _ (by decide)).trans hid) (ptr32_valid room_keys hb)
+    refine ⟨_,7,hv.trans (hw.trans hs),by decide,rfl,hphase,hidw,?_⟩
+    simp only [linked,appendDest,if_pos he,MachineState.setWord32,MachineState.setPC,
+      MachineState.setMem,MachineState.getMem,hwm']
+  · exact append_link h hp ht hb hi hkey hid hpacked hbuck hcount (htail he)
+
+private theorem linked_rows_guarded {s : MachineState} {t id b other j : ℕ}
+    (ht : t < 1024) (hb : b < 8110) (ho : other < 1024) (hj : j = 12 ∨ j = 13)
+    (tail : TailBound s b) :
+    (linked s t id b).getMem (rowAddr other j) = s.getMem (rowAddr other j) := by
+  have hlt : j < 14 := by omega
+  have h6 : rowAddr other j ≠ rowAddr t 6 :=
+    Init.row_distinct ho ht hlt (by decide) (Or.inr (by omega))
+  have h9 : rowAddr other j ≠ rowAddr t 9 :=
+    Init.row_distinct ho ht hlt (by decide) (Or.inr (by omega))
+  have he : rowAddr other j ≠ alignToDword (appendDest s b) := by
+    rw [ne_eq,BitVec.toNat_eq,row_nat ho hlt,appendDest]
+    split
+    · unfold keysBase
+      rw [alignToDword_toNat,ptr32_nat room_keys hb.le]
+      omega
+    · rename_i hne
+      rw [alignToDword_toNat,ptr32_nat roomNext (tail hne).le]
+      unfold nextBase
+      omega
+  rw [linked,MachineState.setWord32,MachineState.getMem_setMem_ne he,bookkeep,
+    MachineState.getMem_setMem_ne h9,MachineState.getMem_setMem_ne h6]
+
+private theorem linked_mem {s u : MachineState} (h : u.mem = s.mem) (t id b : ℕ) :
+    (linked u t id b).mem = (linked s t id b).mem := by
+  simp only [linked,bookkeep,appendDest,tailId,MachineState.getWord32,MachineState.getMem,
+    MachineState.setWord32,MachineState.setMem,h]
+
+private theorem opposite_mem {s u : MachineState} (h : u.mem = s.mem) (id b opp : ℕ) :
+    oppositeId u id b opp = oppositeId s id b opp := by
+  simp only [oppositeId,setHits,MachineState.getWord32,MachineState.getMem,
+    MachineState.setWord32,MachineState.setMem,h]
+
+private theorem bucketFinish_mem {s u : MachineState} (h : u.mem = s.mem) (t id b opp : ℕ) :
+    (bucketFinished u t id b opp).mem = (bucketFinished s t id b opp).mem := by
+  simp only [bucketFinished,opposite_mem h,setHits,MachineState.getMem,
+    MachineState.setWord32,MachineState.setMem,h]
+
+theorem append_guarded {s : MachineState} {p : Word} {t c d id : ℕ} (h : Control s p t)
+    (hp : s.pc = 0x2168) (ht : t < 1024) (hc : c < 1024) (hd : d < 1024)
+    (hchild : s.getReg .x9 = word c) (hop : word c ^^^ 1#64 = word d)
+    (hid : s.getReg .x10 = word id) (hi : id < 160000)
+    (hb : bucket s c (s.getMem (valPtr id)) < 8110)
+    (ho : bucket s d (s.getMem (valPtr id)) < 8110)
+    (hTail : TailBound s (bucket s c (s.getMem (valPtr id))))
+    (hNext : oppositeId (linked s t id (bucket s c (s.getMem (valPtr id))))
+      id (bucket s c (s.getMem (valPtr id))) (bucket s d (s.getMem (valPtr id))) < 160000) :
+    let v := s.getMem (valPtr id)
+    let b := bucket s c v
+    let opp := bucket s d v
+    let z := oppositeId (linked s t id b) id b opp
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 49 ∧ u.pc = loopPC z ∧
+      u.getReg .x13 = word z ∧ Control u p t ∧ u.mem = (enqueue s t id b opp).mem ∧ paused s u := by
+  dsimp only
+  let v := s.getMem (valPtr id)
+  let b := bucket s c v
+  let opp := bucket s d v
+  let z := oppositeId (linked s t id b) id b opp
+  let q := appendReady s
+  obtain ⟨hq,hqp,hval,hshift,hqb,hkey,hcount,hqr,hqm⟩ := append_prepare h hp ht hc hi hchild hid
+  have hqpass := keep_frame hqr (by intro r hr; cases r <;> simp [callee] at hr ⊢)
+  have htailq : tailId q b = tailId s b := by
+    have hqm' : q.mem = s.mem := hqm
+    simp only [tailId,MachineState.getWord32,MachineState.getMem,hqm']
+  have hcounter : q.getReg .x16 = q.getMem (rowAddr t 6) :=
+    hcount.trans (congrFun hqm _).symm
+  obtain ⟨w,k,hk,hkb,hwp,hwr,hwn,hwm⟩ :=
+    append_link_guarded (h.move hqpass) hqp ht hb hi hkey ((hqr _ (by decide)).trans hid)
+      hshift hqb hcounter (by
+        intro hne
+        rw [htailq]
+        exact hTail (by simpa only [MachineState.getWord32,MachineState.getMem,hqm] using hne))
+  have hwpass := keep_frame hwr (by intro r hr; cases r <;> simp [callee] at hr ⊢)
+  have hws := paused_trans hqpass hwpass
+  have hwrow : w.mem = (linked s t id b).mem := hwm.trans (linked_mem hqm t id b)
+  have hbuck : bucket w d v = opp := by
+    have he (j : ℕ) (hj : j = 12 ∨ j = 13) : w.getMem (rowAddr d j) = s.getMem (rowAddr d j) :=
+      (congrFun hwrow _).trans (linked_rows_guarded ht hb hd hj hTail)
+    unfold opp bucket bucketWord
+    rw [he 12 (Or.inl rfl),he 13 (Or.inr rfl)]
+  have hnext : oppositeId w id b (bucket w d v) = z := by
+    rw [hbuck,opposite_mem hwrow]
+  obtain ⟨u,hu,hup,huz,huc,hum,hupass⟩ := append_finish (h.move hws) ht hwp hd
+    ((hws.2 .x9 (by unfold callee; decide)).trans hchild) hop
+    ((hwr _ (by decide)).trans hqb) hb ((hwr _ (by decide)).trans ((hqr _ (by decide)).trans hid))
+    hwn hi ((hwr _ (by decide)).trans hval) (by rw [hbuck];exact ho)
+    (by rw [hnext]; exact hNext)
+  refine ⟨u,18+k+20,(hq.trans hk).trans hu,by omega,?_,?_,huc,?_,paused_trans hws hupass⟩
+  · rw [hnext] at hup
+    exact hup
+  · rw [hnext] at huz
+    exact huz
+  · rw [hbuck] at hum
+    exact hum.trans (bucketFinish_mem hwrow t id b opp)
+
+end Fill
+
 namespace Queue
 open S2769 (VT Half St agree fillM nextM Tr)
 
@@ -425,7 +569,7 @@ theorem accept_return {s : MachineState} {p : Word} {t c d id : ℕ}
     (hid : s.getReg .x10 = word id) (hi : id < 160000) (hn : id ≠ 0)
     (hb : Fill.bucket s c (s.getMem (valPtr id)) < 8110)
     (ho : Fill.bucket s d (s.getMem (valPtr id)) < 8110)
-    (hTail : Fill.tailId s (Fill.bucket s c (s.getMem (valPtr id))) < 160000)
+    (hTail : Fill.TailBound s (Fill.bucket s c (s.getMem (valPtr id))))
     (hNext : Fill.oppositeId (Fill.linked s t id (Fill.bucket s c (s.getMem (valPtr id))))
       id (Fill.bucket s c (s.getMem (valPtr id))) (Fill.bucket s d (s.getMem (valPtr id))) < 160000) :
     let v := s.getMem (valPtr id)
@@ -440,7 +584,7 @@ theorem accept_return {s : MachineState} {p : Word} {t c d id : ℕ}
   have hb' : Fill.bucket (Fill.testedMore s) c ((Fill.testedMore s).getMem (valPtr id)) < 8110 := hb
   have ho' : Fill.bucket (Fill.testedMore s) d ((Fill.testedMore s).getMem (valPtr id)) < 8110 := ho
   obtain ⟨u,k,hk,hkb,hup,huz,hctl,hum,hp⟩ :=
-    Fill.append hf hpc' ht hc hd hc' hop hi' hi hb' ho' hTail hNext
+    Fill.append_guarded hf hpc' ht hc hd hc' hop hi' hi hb' ho' hTail hNext
   exact ⟨u,1+k,hs.trans hk,by omega,hup,huz,hctl,hum,
     ⟨hp.1.trans hr.1,fun r hx => (hp.2 r hx).trans (hr.2 r hx)⟩⟩
 
@@ -472,7 +616,7 @@ structure Delivery (entry s : MachineState) (p : Word) (t id : ℕ) (h : Half)
   zero : id = 0 ↔ result.1 = none
   own : id ≠ 0 → bucketHere s t id h < 8110
   other : id ≠ 0 → bucketThere s t id h < 8110
-  tail : id ≠ 0 → Fill.tailId s (bucketHere s t id h) < 160000
+  tail : id ≠ 0 → Fill.TailBound s (bucketHere s t id h)
   next : id ≠ 0 → nextHead s t id h < 160000
 
 /-- The model-specific obligations couple the table contents to the child
@@ -802,7 +946,7 @@ private theorem ptr_lt_next {i base : ℕ} {q : Word} (hi : i < 160000)
 which all end below the caller's stack. -/
 theorem enqueue_keeps {s : MachineState} {t id b opp base : ℕ}
     (ht : t < 1024) (hi : id < 160000) (hb : b < 8110)
-    (htail : Fill.tailId s b < 160000) (hs : 7313504 ≤ base) :
+    (htail : Fill.TailBound s b) (hs : 7313504 ≤ base) :
     KeepsAbove base s (Fill.enqueue s t id b opp) := by
   intro q hq
   have hrow (j : ℕ) (hj : j < 14) : q ≠ rowAddr t j := by
@@ -812,7 +956,8 @@ theorem enqueue_keeps {s : MachineState} {t id b opp base : ℕ}
     unfold Fill.appendDest
     split
     · exact ptr_lt_keys hb hs hq
-    · exact ptr_lt_next htail hs hq
+    · rename_i hne
+      exact ptr_lt_next (htail hne) hs hq
   rw [Fill.enqueue,Fill.bucketFinished,MachineState.getMem_setMem_ne (hrow 8 (by decide)),
     MachineState.setWord32,MachineState.getMem_setMem_ne (ptr_lt_next hi hs hq),
     Fill.setHits,MachineState.setWord32,MachineState.getMem_setMem_ne (ptr_lt_hits hb hs hq),
@@ -1169,7 +1314,7 @@ def nativeHead (s : MachineState) (b : ℕ) := s.getWord32 (ptr32 Fill.keysBase 
 
 theorem enqueue_keys {s : MachineState} {t id b opp j : ℕ}
     (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hj : j < 8110)
-    (htail : Fill.tailId s b < 160000) :
+    (htail : Fill.TailBound s b) :
     nativeHead (Fill.enqueue s t id b opp) j =
       if nativeHead s b = 0#32 ∧ j = b then BitVec.ofNat 32 id else nativeHead s j := by
   unfold nativeHead
@@ -1185,13 +1330,14 @@ theorem enqueue_keys {s : MachineState} {t id b opp j : ℕ}
   split <;> rename_i hz
   · rw [load32_store32_if key_room hb.le hj.le,load32_bookkeep key_room hj.le ht (by decide)]
     simp [hz]
-  · rw [load32_store32_ne (ptr_align Fill.roomNext htail.le) (ptr_align key_room hj.le)
-      (hn (Fill.tailId s b) htail),load32_bookkeep key_room hj.le ht (by decide)]
+  · have ht' := htail hz
+    rw [load32_store32_ne (ptr_align Fill.roomNext ht'.le) (ptr_align key_room hj.le)
+      (hn (Fill.tailId s b) ht'),load32_bookkeep key_room hj.le ht (by decide)]
     simp [show s.getWord32 (ptr32 Fill.keysBase b) ≠ 0#32 from hz]
 
 theorem enqueue_hits {s : MachineState} {t id b opp j : ℕ}
     (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hj : j < 8110)
-    (htail : Fill.tailId s b < 160000) :
+    (htail : Fill.TailBound s b) :
     (Fill.enqueue s t id b opp).getWord32 (ptr32 Fill.hitsBase j) =
       if j = b then BitVec.ofNat 32 id else s.getWord32 (ptr32 Fill.hitsBase j) := by
   have hm (k : ℕ) (hk : k < 14) :=
@@ -1205,15 +1351,16 @@ theorem enqueue_hits {s : MachineState} {t id b opp j : ℕ}
   by_cases he : j = b
   · simp [he]
   · rw [if_neg he,if_neg he]
-    split
+    split <;> rename_i hz
     · rw [load32_store32_ne (ptr_align key_room hb.le) (ptr_align Fill.roomHits hj.le) hh,
         load32_bookkeep Fill.roomHits hj.le ht (by decide)]
-    · rw [load32_store32_ne (ptr_align Fill.roomNext htail.le) (ptr_align Fill.roomHits hj.le)
-        (hn (Fill.tailId s b) htail),load32_bookkeep Fill.roomHits hj.le ht (by decide)]
+    · have ht' := htail hz
+      rw [load32_store32_ne (ptr_align Fill.roomNext ht'.le) (ptr_align Fill.roomHits hj.le)
+        (hn (Fill.tailId s b) ht'),load32_bookkeep Fill.roomHits hj.le ht (by decide)]
 
 theorem enqueue_next {s : MachineState} {t id b opp j : ℕ}
     (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hj : j < 160000)
-    (htail : Fill.tailId s b < 160000) :
+    (htail : Fill.TailBound s b) :
     (Fill.enqueue s t id b opp).getWord32 (ptr32 Fill.nextBase j) =
       if j = id then 0 else
       if nativeHead s b ≠ 0#32 ∧ j = Fill.tailId s b then BitVec.ofNat 32 id
@@ -1234,7 +1381,7 @@ theorem enqueue_next {s : MachineState} {t id b opp j : ℕ}
     · rw [load32_store32_ne (ptr_align key_room hb.le) (ptr_align Fill.roomNext hj.le) hkr,
         load32_bookkeep Fill.roomNext hj.le ht (by decide)]
       simp [hz]
-    · rw [load32_store32_if Fill.roomNext htail.le hj.le,
+    · rw [load32_store32_if Fill.roomNext (htail hz).le hj.le,
         load32_bookkeep Fill.roomNext hj.le ht (by decide)]
       simp [show s.getWord32 (ptr32 Fill.keysBase b) ≠ 0#32 from hz]
 
@@ -1242,7 +1389,7 @@ theorem enqueue_next {s : MachineState} {t id b opp j : ℕ}
 structure BucketList (s : MachineState) (b : ℕ) (ids : List ℕ) : Prop where
   links : Links s Fill.nextBase ids
   head : nativeHead s b = BitVec.ofNat 32 (headId ids)
-  tail : Fill.tailId s b = ids.getLastD 0
+  tail : ids ≠ [] → Fill.tailId s b = ids.getLastD 0
 
 private theorem member_bound32 {s : MachineState} {base : ℕ} {ids : List ℕ} {i : ℕ}
     (hs : Links s base ids) (hi : i ∈ ids) : i < 160000 := by
@@ -1304,18 +1451,24 @@ private theorem bucket_nonzero {s : MachineState} {b : ℕ} {ids : List ℕ}
   rw [h.head,ne_eq,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt
     (by have hh := head_bounded h.links; omega),show (0#32).toNat = 0 by rfl,zero_head h.links]
 
+theorem BucketList.tail_bound {s : MachineState} {b : ℕ} {ids : List ℕ}
+    (hs : BucketList s b ids) : Fill.TailBound s b := by
+  intro hne
+  rw [hs.tail ((bucket_nonzero hs).mp hne)]
+  exact last_bound hs.links
 theorem append_bucket {s : MachineState} {t id b opp : ℕ} {ids : List ℕ}
     (ht : t < 1024) (hi : id < 160000) (hn : 0 < id) (hb : b < 8110)
     (hs : BucketList s b ids) (hd : ids.Nodup) (hf : id ∉ ids) :
     BucketList (Fill.enqueue s t id b opp) b (ids ++ [id]) := by
-  have ht' : Fill.tailId s b < 160000 := hs.tail ▸ last_bound hs.links
+  have ht' := hs.tail_bound
   have hnext (j : ℕ) (hj : j < 160000) :=
     enqueue_next (s:=s) (opp:=opp) ht hi hb hj ht'
   refine ⟨links_append hs.links hd hf hi hn (by simpa using hnext id hi) ?_,
     ?_,?_⟩
   · intro j hm
-    rw [hnext j (member_bound32 hs.links hm),if_neg (fun (he : j = id) => hf (he ▸ hm)),hs.tail]
-    have hne := (bucket_nonzero hs).2 (List.ne_nil_of_mem hm)
+    have hnon := List.ne_nil_of_mem hm
+    rw [hnext j (member_bound32 hs.links hm),if_neg (fun (he : j = id) => hf (he ▸ hm)),hs.tail hnon]
+    have hne := (bucket_nonzero hs).2 hnon
     simp [hne]
   · rw [enqueue_keys ht hi hb hb ht']
     cases ids with
@@ -1324,7 +1477,8 @@ theorem append_bucket {s : MachineState} {t id b opp : ℕ} {ids : List ℕ}
       have hne := (bucket_nonzero hs).2 (List.cons_ne_nil i ids)
       rw [if_neg (fun hh => hne hh.1)]
       exact hs.head
-  · unfold Fill.tailId
+  · intro _
+    unfold Fill.tailId
     rw [enqueue_hits ht hi hb hb ht',if_pos rfl,BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : id < 2^32)]
     exact (last_append_singleton ids id 0).symm
@@ -1334,7 +1488,7 @@ theorem other_bucket {s : MachineState} {t id b opp j : ℕ} {ids others : List 
     (hne : j ≠ b) (hs : BucketList s b ids) (ho : BucketList s j others)
     (hf : id ∉ others) (hdis : ∀ i ∈ others, i ∉ ids) :
     BucketList (Fill.enqueue s t id b opp) j others := by
-  have ht' : Fill.tailId s b < 160000 := hs.tail ▸ last_bound hs.links
+  have ht' := hs.tail_bound
   have hp : ∀ i ∈ others,
       (Fill.enqueue s t id b opp).getWord32 (ptr32 Fill.nextBase i) =
         s.getWord32 (ptr32 Fill.nextBase i) := by
@@ -1349,7 +1503,7 @@ theorem other_bucket {s : MachineState} {t id b opp j : ℕ} {ids others : List 
         | nil => contradiction
         | cons k ids => rw [List.getLastD_cons]; exact List.getLastD_mem_cons
       have hneq : i ≠ Fill.tailId s b := by
-        rw [hs.tail]
+        rw [hs.tail he]
         intro he
         exact hdis i hm (he ▸ hlast)
       simp [hneq]
@@ -1366,9 +1520,10 @@ theorem other_bucket {s : MachineState} {t id b opp j : ℕ} {ids others : List 
           (fun h hm => hp h (List.mem_cons_of_mem _ hm)) hl.2.2.2⟩
   · rw [enqueue_keys ht hi hb hj ht']
     simpa [hne] using ho.head
-  · unfold Fill.tailId at *
+  · intro he
+    unfold Fill.tailId at *
     rw [enqueue_hits ht hi hb hj ht',if_neg hne]
-    exact ho.tail
+    exact ho.tail he
 
 theorem fill_status (b n : ℕ) (nl nr : St → OracleComp HashSpec (Option VT × St))
     (h : Half) : PathInv (fun a => a.1 = !a.2.q.isEmpty) (fillM b nl nr n h) := by
@@ -1558,6 +1713,344 @@ theorem shared_lazy {R : Search.Reserve} {budget : ℕ}
   intro s xs hs hi
   obtain ⟨r⟩ := solve s xs hs hi
   exact root_lazy r.driver hs hi r.boot r.fits r.tail
+
+/-- A budget for a native loop state can depend on the child world. The only
+oracle simulation required is the call of the selected child. The remaining
+hypotheses describe storage and the reserve available after ordinary steps. -/
+structure NativeRelative (World : Type) (entry : MachineState) (p : Word) (t b : ℕ)
+    (pick : Pick) (nl nr : St → OracleComp HashSpec (Option VT × St)) where
+  tree : t < 512
+  state : World → ℕ → Half → MachineState → Prop
+  reply : World → ℕ → Half → (Option VT × St) → MachineState → ℕ → Prop
+  final : World → (Bool × Half) → MachineState → ℕ → Prop
+  bound : World → ℕ → Half → ℕ
+  scanBound : ℕ → Half → ℕ
+  view : ∀ w n h s, state w n h s → View entry s p t (scanBound n h) h pick
+  dispatchEnough : ∀ w n h s, state w (n+1) h s → h.q = [] →
+    23*scanBound (n+1) h+7 ≤ bound w (n+1) h
+  child : ∀ w n h s u d, state w (n+1) h s → h.q = [] →
+    Called entry u p t h → Fill.CursorStable s u t →
+    bound w (n+1) h ≤ d+23*scanBound (n+1) h+7 →
+    Reserves keygenImage u (request nl nr h) d
+      (fun v a r => ∃ w', reply w' n h a v r ∧ ∃ id, Delivery entry v p t id h a)
+  noChild : ∀ w h s u, state w 0 h s → h.q = [] →
+    Called entry u p t h → Fill.CursorStable s u t →
+    ¬ More.available u (selected t h)
+  onFound : ∀ w n h s u x ids y ys, state w n h s → h.q ≠ [] →
+    Bucket s t x ids h pick → Fill.firstMatch s t x ids = some (y,ys) →
+    Returned entry u (packFill pick (true,h)) → Fill.CursorStable s u t →
+    u.getMem (rowAddr t 8) = word (headId ys) →
+    ∃ r, final w (true,h) u r ∧ 23*ids.length+21+r ≤ bound w n h
+  onZero : ∀ w h s u, state w 0 h s → h.q = [] →
+    Returned entry u 0 → Fill.CursorStable s u t →
+    ∃ w' r, final w' (false,h) u r ∧ 23*scanBound 0 h+32+r ≤ bound w 0 h
+  onReject : ∀ w n h a s u d, reply w n h (none,a) s d →
+    Delivery entry s p t 0 h (none,a) → Returned entry u 0 → u.mem = s.mem →
+    ∃ r, final w (false,reject h a) u r ∧ 14+r ≤ d
+  onAppend : ∀ w n h x a s u id d, reply w n h (some x,a) s d →
+    Delivery entry s p t id h (some x,a) →
+    u.pc = Fill.loopPC (nextHead s t id h) →
+    u.getReg .x13 = word (nextHead s t id h) → Fill.Control u p t →
+    Fill.paused s u → u.mem = (enqueueChild s t id h).mem →
+    state w n (accept b h x a) u ∧ 50+bound w n (accept b h x a) ≤ d
+
+def NativeRelative.driver {World : Type} {entry : MachineState} {p : Word}
+    {t b : ℕ} {pick : Pick} {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative World entry p t b pick nl nr) : RelativeDriver World b nl nr where
+  loop := D.state
+  call w n h u d := ∃ s, D.state w (n+1) h s ∧ h.q = [] ∧ Called entry u p t h ∧
+    Fill.CursorStable s u t ∧ D.bound w (n+1) h ≤ d+23*D.scanBound (n+1) h+7
+  reply w n h a u r := D.reply w n h a u r ∧ ∃ id, Delivery entry u p t id h a
+  finish w a u r := D.final w a u r ∧ Returned entry u (packFill pick a) ∧ PairBound (packFill pick a)
+  bound := D.bound
+  found := by
+    intro w n h s hs he
+    have hv := D.view w n h s hs
+    obtain ⟨x,ids,hb,hlen⟩ := hv.bucket
+    obtain ⟨u,k,hk,hkb,hret,hm,y,ys,hfirst,hcur⟩ := Queue.found hv.frame (by have := D.tree; omega) hb he
+    obtain ⟨r,hf,hd⟩ := D.onFound w n h s u x ids y ys hs he hb hfirst hret hm hcur
+    exact ⟨u,k,r,hk,by omega,hf,hret,pack_bound hb true⟩
+  exhausted := by
+    intro w h s hs he
+    have hv := D.view w 0 h s hs
+    obtain ⟨x,ids,hb,hlen⟩ := hv.bucket
+    obtain ⟨u,k,hk,hkb,hret,hm⟩ := fuel_zero hv.frame D.tree hb he hv.balance hv.countBound hv.count
+      (fun v hc hm => D.noChild w h s v hs he hc hm)
+    obtain ⟨w',r,hf,hd⟩ := D.onZero w h s u hs he hret hm
+    exact ⟨u,w',k,r,hk,by omega,hf,hret,pair_zero⟩
+  dispatch := by
+    intro w n h s hs he
+    have hv := D.view w (n+1) h s hs
+    obtain ⟨x,ids,hb,hlen⟩ := hv.bucket
+    obtain ⟨u,k,hk,hkb,hcall,hm⟩ := Queue.dispatch hv.frame (by have := D.tree;omega)
+      hb he hv.balance hv.countBound hv.count
+    have hd := D.dispatchEnough w n h s hs he
+    exact ⟨u,k,hk,by omega,s,hs,he,hcall,hm,by omega⟩
+  child := by
+    rintro w n h u d ⟨s,hs,he,hcall,hm,hd⟩
+    exact D.child w n h s u d hs he hcall hm hd
+  rejected := by
+    rintro w n h s a d ⟨hreply,id,hd⟩
+    have hz : id = 0 := hd.zero.mpr rfl
+    subst id
+    obtain ⟨u,hu,hret,hm⟩ := reject_return hd.frame hd.pc hd.reg
+    obtain ⟨r,hf,hc⟩ := D.onReject w n h a s u d hreply hd hret hm
+    exact ⟨u,14,r,hu,hc,hf,hret,pair_zero⟩
+  appended := by
+    rintro w n h s a x d ⟨hreply,id,hd⟩
+    have hn : id ≠ 0 := by intro h; have := hd.zero.mp h; cases this
+    have ht := D.tree
+    have hc : selected t h < 1024 := by unfold selected; split <;> omega
+    have ho : opposite t h < 1024 := by unfold opposite; split <;> omega
+    obtain ⟨u,k,hk,hkb,hpc,hpos,hctl,hm,hpause⟩ :=
+      accept_return hd.frame.control hd.pc (by omega) hc ho hd.side (select_opposite (by omega))
+        hd.reg hd.limit hn (hd.own hn) (hd.other hn) (hd.tail hn) (hd.next hn)
+    obtain ⟨hf,hbudget⟩ := D.onAppend w n h x a s u id d hreply hd hpc hpos hctl hpause hm
+    exact ⟨u,k,hk,by omega,hf⟩
+
+theorem native_relative {World : Type} {entry s : MachineState} {p : Word}
+    {t b n : ℕ} {h : Half} {pick : Pick} {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative World entry p t b pick nl nr) {w : World} (hs : D.state w n h s) :
+    Reserves keygenImage s (fillM b nl nr n h) (D.bound w n h)
+      (fun u a r => ∃ w', D.final w' a u r ∧ Returned entry u (packFill pick a) ∧
+        PairBound (packFill pick a)) := run_relative D.driver hs
+
+/-- Enter the physical `fill` frame from `more` and keep the reserve selected
+by the actual child returns. -/
+theorem fill_relative_for_more {World : Type} {s entry : MachineState} {p : Word}
+    {t b n d cur : ℕ} {h : Half} {pick : Pick}
+    {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative World entry (fillStack p) t b pick nl nr) {w : World}
+    {F : MachineState → Bool × Half → ℕ → Prop}
+    (he : More.FillEntry s entry p t) (hr : room p 4) (ha : 1361160 ≤ p.toNat)
+    (hc : entry.getMem (rowAddr t 8) = word cur) (hb : cur < 160000)
+    (boot : ∀ u, Entered entry u (fillStack p) t cur → D.state w n h u)
+    (tail : ∀ u a w' r, D.final w' a u r →
+      KeepsAbove (p.toNat+8) entry u ∧ F u a r ∧
+      (if firstId (packFill pick a) = 0 then 8 else 24) ≤ r)
+    (fee : 33 + D.bound w n h ≤ d) :
+    Reserves keygenImage entry (fillM b nl nr n h) d
+      (fun v a r => More.FillReturn entry v p (packFill pick a) ∧ F v a r ∧
+        (if firstId (packFill pick a) = 0 then 8 else 24) ≤ r) := by
+  obtain ⟨u,hs,hf,hpc,hhead,hm⟩ := setup_from_more he (by have := D.tree;omega) hr ha hc
+  obtain ⟨v,k,hv,hk,hentry⟩ := enter_dispatch hf hpc hhead hb hm
+  have hc := Reserves.prefix_steps (e:=33) (hs.trans hv)
+    (native_relative D (boot v hentry)) (by omega) (by omega)
+  refine hc.spend fee ?_
+  rintro u a r ⟨w',hworld,hreturn,hbounded⟩
+  obtain ⟨hsaved,hf,hallow⟩ := tail u a w' r hworld
+  exact ⟨r,⟨returned_to_more hr he.link hreturn hbounded hsaved,hf,hallow⟩,by omega⟩
+
+private theorem relative_root_result {World : Type} {s : MachineState} {xs : List Leaf}
+    {R : Search.Reserve} {budget cost : ℕ} {pick : Pick}
+    {Final : World → (Bool × Half) → MachineState → ℕ → Prop}
+    (hs : FillStart s)
+    (h : Reserves keygenImage s (lazyTop xs) cost (fun u a r =>
+      ∃ w', Final w' a u r ∧ Returned s u (packFill pick a) ∧ PairBound (packFill pick a)))
+    (fits : cost ≤ budget)
+    (tail : ∀ u a w' d, Final w' a u d → KeepsAbove 16776704 s u ∧
+      (match a.2.q with
+        | p :: _ => PairValues u (packFill pick a) p
+        | [] => R u xs a.2 d)) :
+    Reserves keygenImage s (lazyTop xs) (21+budget) (Remaining R xs) := by
+  have hv := SimRun.inv (image:=keygenImage) (ideal:=lazyTop xs) (m:=cost) h (root_status xs)
+  refine SimRun.conseq (image:=keygenImage) (ideal:=lazyTop xs) hv (by omega) ?_
+  rintro u a c ⟨⟨d,⟨w',hf,hret,hb⟩,hs',hc⟩,hstat⟩ hsteps
+  obtain ⟨hm,hvalues⟩ := tail u a w' d hf
+  exact ⟨21+d,returned_to_root hs hret hb hm hstat hvalues,by omega,by omega⟩
+
+theorem root_lazy_relative {World : Type} {s : MachineState} {xs : List Leaf}
+    {R : Search.Reserve} {budget : ℕ} {pick : Pick}
+    (D : NativeRelative World s rootFrame 1 19 pick
+      (nextM (ctx xs) (subTree 0) 8 0) (nextM (ctx xs) (subTree 1) 8 1))
+    {w : World} (hs : FillStart s) (hi : Init.Ready s xs)
+    (boot : ∀ u, Entered s u rootFrame 1 0 → D.state w rootFuel rootHalf u)
+    (fits : 33 + D.bound w rootFuel rootHalf ≤ budget)
+    (tail : ∀ u a w' d, D.final w' a u d → KeepsAbove 16776704 s u ∧
+      (match a.2.q with
+        | p :: _ => PairValues u (packFill pick a) p
+        | [] => R u xs a.2 d)) :
+    Reserves keygenImage s (lazyTop xs) (21+budget) (Remaining R xs) := by
+  obtain ⟨u,hu,hf,hpc,hhead,hm⟩ := setup_root hs hi
+  obtain ⟨v,k,hv,hk,he⟩ := enter_dispatch hf hpc hhead (by decide) hm
+  have hcore := native_relative D (boot v he)
+  have hrun := Reserves.prefix_steps (e:=33) (hu.trans hv) hcore (by omega) (by omega)
+  rw [root_program] at hrun
+  exact relative_root_result hs hrun fits tail
+
+structure RelativeRootPlan (R : Search.Reserve) (budget : ℕ) (s : MachineState)
+    (xs : List Leaf) where
+  World : Type
+  pick : Pick
+  w : World
+  driver : NativeRelative World s rootFrame 1 19 pick
+    (nextM (ctx xs) (subTree 0) 8 0) (nextM (ctx xs) (subTree 1) 8 1)
+  boot : ∀ u, Entered s u rootFrame 1 0 → driver.state w rootFuel rootHalf u
+  fits : 33 + driver.bound w rootFuel rootHalf ≤ budget
+  tail : ∀ u a w' d, driver.final w' a u d → KeepsAbove 16776704 s u ∧
+    (match a.2.q with
+      | p :: _ => PairValues u (packFill pick a) p
+      | [] => R u xs a.2 d)
+
+theorem shared_lazy_relative {R : Search.Reserve} {budget : ℕ}
+    (solve : ∀ s xs, FillStart s → Init.Ready s xs → Nonempty (RelativeRootPlan R budget s xs)) :
+    SharedLazy R budget := by
+  intro s xs hs hi
+  obtain ⟨r⟩ := solve s xs hs hi
+  exact root_lazy_relative r.driver hs hi r.boot r.fits r.tail
+
+private theorem bookkeep_row {s : MachineState} {t v j id : ℕ} {c : Word}
+    (hv : v < 1024) (hj : j < 14) (ht : t < 1024) :
+    (Fill.bookkeep s t id c).getMem (rowAddr v j) =
+      if v = t ∧ j = 9 then word id
+      else if v = t ∧ j = 6 then c+1 else s.getMem (rowAddr v j) := by
+  unfold Fill.bookkeep
+  by_cases he : v = t
+  · subst v
+    by_cases hh : j = 9
+    · simp [hh,MachineState.getMem_setMem_eq]
+    · rw [MachineState.getMem_setMem_ne (Init.row_distinct ht ht hj (by decide) (Or.inr hh))]
+      simp only [true_and,if_neg hh]
+      by_cases hs : j = 6
+      · simp [hs,MachineState.getMem_setMem_eq]
+      · rw [if_neg hs,MachineState.getMem_setMem_ne
+          (Init.row_distinct ht ht hj (by decide) (Or.inr hs))]
+  · rw [MachineState.getMem_setMem_ne (Init.row_distinct hv ht hj (by decide) (Or.inl he)),
+      MachineState.getMem_setMem_ne (Init.row_distinct hv ht hj (by decide) (Or.inl he))]
+    simp [he]
+
+/-- A bucket uses the low bits of the delivered value and the initialized row offset. -/
+theorem bucket_index {s : MachineState} {t bid m : ℕ} {v : Word}
+    (h : s.getMem (rowAddr t 12) = word bid) (hn : s.getMem (rowAddr t 13) = word (2^m))
+    (hm : m ≤ 10) (hb : bid+2^m ≤ 8110) :
+    Fill.bucket s t v = bid + v.toNat % 2^m := by
+  have hp := Nat.pow_le_pow_right (n:=2) (by decide) hm
+  have hpos := Nat.two_pow_pos m
+  have hminus : word (2^m) - 1 = word (2^m-1) := by
+    have hb' : (1:Word) ≤ word (2^m) := by
+      rw [BitVec.le_def,show (1:Word).toNat = 1 by rfl,word,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+      omega
+    rw [BitVec.toNat_eq,BitVec.toNat_sub_of_le hb',show (1:Word).toNat = 1 by rfl,
+      word,BitVec.toNat_ofNat,word,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega),Nat.mod_eq_of_lt (by omega)]
+  have hm' : (word (2^m-1)).toNat = 2^m-1 := by
+    rw [word,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  have hbid : (word bid).toNat = bid := by
+    rw [word,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  unfold Fill.bucket Fill.bucketWord
+  rw [h,hn,hminus,BitVec.toNat_add,BitVec.toNat_and,hm',hbid,Nat.and_comm,Nat.and_two_pow_sub_one_eq_mod]
+  have hl := Nat.mod_lt v.toNat hpos
+  rw [Nat.mod_eq_of_lt (by omega),Nat.add_comm]
+
+theorem bucket_bound {s : MachineState} {t bid m : ℕ} {v : Word}
+    (h : s.getMem (rowAddr t 12) = word bid) (hn : s.getMem (rowAddr t 13) = word (2^m))
+    (hm : m ≤ 10) (hb : bid+2^m ≤ 8110) :
+    Fill.bucket s t v < 8110 := by
+  rw [bucket_index h hn hm hb]
+  have := Nat.mod_lt v.toNat (Nat.two_pow_pos m)
+  omega
+
+/-- The opposite lookup reads its previous head even after appending to the
+selected child's disjoint bucket. -/
+theorem opposite_head {s : MachineState} {t id b opp : ℕ}
+    (ht : t < 1024) (hb : b < 8110) (ho : opp < 8110) (hne : opp ≠ b)
+    (htail : Fill.TailBound s b) :
+    Fill.oppositeId (Fill.linked s t id b) id b opp = (nativeHead s opp).toNat := by
+  have hp := ptr_align key_room ho.le
+  unfold Fill.oppositeId Fill.setHits nativeHead Fill.linked Fill.appendDest
+  rw [store32_other _ _ _ _ (ptr_align Fill.roomHits hb.le) hp
+    (ptr_ranges_ne key_room Fill.roomHits ho.le hb.le (by decide))]
+  have hk : ptr32 Fill.keysBase opp ≠ ptr32 Fill.keysBase b := by
+    rw [ne_eq,BitVec.toNat_eq,ptr32_nat key_room ho.le,ptr32_nat key_room hb.le]
+    omega
+  split <;> rename_i hne'
+  · rw [store32_other _ _ _ _ (ptr_align key_room hb.le) hp hk,
+      load32_bookkeep key_room ho.le ht (by decide)]
+  · have htail' := htail hne'
+    have hnext := ptr_ranges_ne key_room Fill.roomNext ho.le htail'.le (by decide)
+    rw [store32_other _ _ _ _ (ptr_align Fill.roomNext htail'.le) hp hnext,
+      load32_bookkeep key_room ho.le ht (by decide)]
+
+theorem append_next_head {s : MachineState} {t id b opp : ℕ} {others : List ℕ}
+    (ht : t < 1024) (hb : b < 8110) (ho : opp < 8110) (hne : opp ≠ b)
+    (hTail : Fill.TailBound s b) (hopp : BucketList s opp others) :
+    Fill.oppositeId (Fill.linked s t id b) id b opp = headId others := by
+  rw [opposite_head ht hb ho hne hTail,hopp.head,BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by have := head_bounded hopp.links;omega)]
+
+/-- The three mutable row fields after an append, with all other rows retained. -/
+theorem enqueue_row {s : MachineState} {t id b opp v j : ℕ}
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110)
+    (hv : v < 1024) (hj : j < 14) (htail : Fill.TailBound s b) :
+    (Fill.enqueue s t id b opp).getMem (rowAddr v j) =
+      if v = t ∧ j = 8 then word (Fill.oppositeId (Fill.linked s t id b) id b opp)
+      else if v = t ∧ j = 9 then word id
+      else if v = t ∧ j = 6 then s.getMem (rowAddr t 6)+1
+      else s.getMem (rowAddr v j) := by
+  unfold Fill.enqueue Fill.bucketFinished
+  by_cases hcursor : v = t ∧ j = 8
+  · obtain ⟨rfl,rfl⟩ := hcursor
+    rw [if_pos ⟨rfl,rfl⟩,MachineState.getMem_setMem_eq]
+  · have hne : v ≠ t ∨ j ≠ 8 := by omega
+    rw [if_neg hcursor,MachineState.getMem_setMem_ne (Init.row_distinct hv ht hj (by decide) hne)]
+    unfold Fill.setHits Fill.linked Fill.appendDest MachineState.setWord32
+    rw [MachineState.getMem_setMem_ne ((ptr_row_ne Fill.roomNext hi.le hv hj (by decide)).symm),
+      MachineState.getMem_setMem_ne ((ptr_row_ne Fill.roomHits hb.le hv hj (by decide)).symm)]
+    split <;> rename_i he
+    · rw [MachineState.getMem_setMem_ne ((ptr_row_ne key_room hb.le hv hj (by decide)).symm)]
+      exact bookkeep_row hv hj ht
+    · rw [MachineState.getMem_setMem_ne ((ptr_row_ne Fill.roomNext (htail he).le hv hj (by decide)).symm)]
+      exact bookkeep_row hv hj ht
+
+/-- The bucket metadata and the two affected FIFO lists needed for a
+nonzero delivery. The append bounds follow from these physical entries. -/
+structure BucketAccess (s : MachineState) (t id : ℕ) (h : Half) : Prop where
+  leftRoom : bucketHere s t id h < 8110
+  rightRoom : bucketThere s t id h < 8110
+  separate : bucketThere s t id h ≠ bucketHere s t id h
+  leftList : ∃ ids, BucketList s (bucketHere s t id h) ids
+  rightList : ∃ ids, BucketList s (bucketThere s t id h) ids
+
+/-- Convert the recursive child ABI to the queue's delivery contract. -/
+theorem delivery_of_more {entry s u : MachineState} {p : Word} {t id : ℕ} {h : Half}
+    {a : Option VT × St} (ht : t < 512) (hc : Called entry s p t h)
+    (hu : More.Returned s u (word id)) (hm : KeepsAbove (p.toNat+8) s u)
+    (hi : id < 160000) (hz : id = 0 ↔ a.1 = none)
+    (hb : id ≠ 0 → BucketAccess u t id h) :
+    Delivery entry u p t id h a := by
+  obtain ⟨hf,hs⟩ := called_frame hc hu hm
+  have htail (hn : id ≠ 0) : Fill.TailBound u (bucketHere u t id h) := by
+    obtain ⟨xs,hx⟩ := (hb hn).leftList
+    exact hx.tail_bound
+  refine ⟨hf,hu.pc,hs,hu.val,hi,hz,(fun hn => (hb hn).leftRoom),
+    (fun hn => (hb hn).rightRoom),htail,?_⟩
+  intro hn
+  let p := hb hn
+  obtain ⟨ys,hy⟩ := p.rightList
+  unfold nextHead
+  rw [append_next_head (by omega : t < 1024) p.leftRoom p.rightRoom p.separate (htail hn) hy]
+  exact head_bounded hy.links
+
+
+
+
+/-- The clear loop initializes every bucket head. Empty buckets impose no
+requirements on the old tail word. -/
+theorem initial_bucket {s : MachineState} {xs : List Leaf} {b : ℕ}
+    (hi : Init.Ready s xs) (hb : b < 8110) : BucketList s b [] :=
+  ⟨trivial,hi.empty.keys b hb,fun h => absurd rfl h⟩
+
+theorem entered_root_bucket {s u : MachineState} {xs : List Leaf} {b : ℕ}
+    (hi : Init.Ready s xs) (he : Entered s u rootFrame 1 0) (hb : b < 8110) :
+    BucketList u b [] := by
+  have hq : (alignToDword (ptr32 Fill.keysBase b)).toNat < rootFrame.toNat+8 := by
+    rw [alignToDword_toNat,ptr32_nat key_room hb.le,show rootFrame.toNat = 16776608 from rfl]
+    change 82072+4*b-(82072+4*b)%8 < 16776608+8
+    omega
+  have hh : nativeHead u b = nativeHead s b := by
+    unfold nativeHead
+    rw [MachineState.getWord32,he.stable _ (Or.inl hq)]
+    rfl
+  exact ⟨trivial,hh.trans (initial_bucket hi hb).head,fun h => absurd rfl h⟩
 
 end Queue
 end Search
