@@ -993,3 +993,298 @@ theorem after_position {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q :
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 40 instructions, 61 ordinary cycles. -/
+def accumHCode : List (BitVec 32) := [
+  0xf3843503#32, 0x02075613#32, 0x000265b7#32, 0x9905859b#32, 0x02b677b3#32,
+  0x02079793#32, 0x02071713#32, 0x02075713#32, 0x00e7e733#32, 0x02b777b3#32,
+  0x02079793#32, 0x02085893#32, 0x0117e7b3#32, 0x02b7f8b3#32, 0x02089893#32,
+  0x02081813#32, 0x02085813#32, 0x0108e833#32, 0x02b878b3#32, 0x02089893#32,
+  0x0206d293#32, 0x0058e8b3#32, 0x02b8f2b3#32, 0x02029293#32, 0x02069693#32,
+  0x0206d693#32, 0x00d2e2b3#32, 0x02b2f6b3#32, 0x02069693#32, 0x02055313#32,
+  0x0066e333#32, 0x02b376b3#32, 0x02069693#32, 0x02051513#32, 0x02055513#32,
+  0x00010a37#32, 0x010a0a13#32, 0x548a3e03#32, 0x540a3e83#32, 0x00a6e3b3#32]
+
+shrincs_block accumHRun := symRun {noAlias := true} accumHCode 0x1000#64 40
+
+theorem accumH_at : CodeAt verifyImage 0x1180#64 accumHCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 14 instructions, 26 ordinary cycles. -/
+def testHighCode : List (BitVec 32) := [
+  0x02b3f533#32, 0x02be06b3#32, 0x02bebe33#32, 0x00de06b3#32, 0x02be8e33#32,
+  0x00ae0533#32, 0xe4a43023#32, 0x01c53533#32, 0x00a68533#32, 0xe2a43c23#32,
+  0x02555693#32, 0x08600e13#32, 0x00100513#32, 0x62de6a63#32]
+
+shrincs_block testHighRun := symRun {noAlias := true} testHighCode 0x1000#64 14
+
+theorem testHigh_at : CodeAt verifyImage 0x1220#64 testHighCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 19 instructions, 43 ordinary cycles. -/
+def divideHCode : List (BitVec 32) := [
+  0x00000513#32, 0xfff00693#32, 0x0206d693#32, 0x02b65e33#32, 0x02b75733#32,
+  0x02b7d7b3#32, 0x02b85833#32, 0x02b8d633#32, 0x02b2d8b3#32, 0x02b352b3#32,
+  0x02b3d5b3#32, 0x02029293#32, 0x00b2e5b3#32, 0x02061613#32, 0x01166633#32,
+  0x02079793#32, 0x0107e7b3#32, 0x020e1e13#32, 0x00ee6333#32]
+
+shrincs_block divideHRun := symRun {noAlias := true} divideHCode 0x1000#64 19
+
+theorem divideH_at : CodeAt verifyImage 0x1258#64 divideHCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def upperPart (r x : Word) := Digits.join r (x >>> 32)
+def lowerPart (r x : Word) := Digits.join (rv64_remu (upperPart r x) 154000) (x &&& 0xffffffff)
+def remainder (r x : Word) := rv64_remu (lowerPart r x) 154000
+
+def r3 (a : Answer) := remainder 0#64 (d a)
+def r2 (a : Answer) := remainder (r3 a) (c a)
+def r1 (a : Answer) := remainder (r2 a) (b a)
+def lastPart (a : Answer) := lowerPart (r1 a) (Scan.a a)
+def carryWord (a : Answer) := rv64_remu (lastPart a) 154000
+
+structure Parts (s : MachineState) (a : Answer) : Prop where
+  divisor : s.getReg .x11 = 154000
+  dh : s.getReg .x12 = d a >>> 32
+  dl : s.getReg .x14 = lowerPart 0#64 (d a)
+  ch : s.getReg .x15 = upperPart (r3 a) (c a)
+  cl : s.getReg .x16 = lowerPart (r3 a) (c a)
+  bh : s.getReg .x17 = upperPart (r2 a) (b a)
+  bl : s.getReg .x5 = lowerPart (r2 a) (b a)
+  ah : s.getReg .x6 = upperPart (r1 a) (Scan.a a)
+  al : s.getReg .x7 = lastPart a
+
+theorem carry_mod (a : Answer) : (carryWord a).toNat = a.toNat % HMSG_T := by
+  have hh := (Digits.divide_spec (Digits.words a) 154000 (by decide) (by decide)).2
+  rw [Digits.words_num] at hh
+  exact hh
+
+theorem carry_digit {a : Answer} {k : Carry} {q : Digest} (hd : decodeHMsg a = some (k,q)) :
+    (carryWord a).toNat = k.val := by
+  rw [carry_mod,← Scan.carry_spec,(Scan.fields hd).2.1]
+
+theorem truncate32 (w : Word) :
+    (w <<< 32) >>> 32 = w &&& 0xffffffff := by
+  rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,BitVec.toNat_shiftLeft,
+    Nat.shiftLeft_eq,BitVec.toNat_and,show (0xffffffff : Word).toNat = 2^32-1 by rfl,
+    Nat.and_two_pow_sub_one_eq_mod]
+  omega
+
+def topFields (s : MachineState) (x : ParsedSig) :=
+  s.getMem (FtsVerify.digit 56) = lo64 x.2.2.2.2.1.val ∧
+  s.getMem (FtsVerify.digit 56 + 8#64) = hi64 x.2.2.2.2.1.val
+
+structure RangePass (s : MachineState) (pk : BitVec 128) (x : ParsedSig) (a : Answer) : Prop where
+  pc : s.pc = 0x1180
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  payload : Payload s pk x
+  digit : topFields s x
+  low : s.getMem 16320600 = Scan.a a
+  mid : s.getReg .x13 = b a
+  high : s.getReg .x16 = c a
+  last : s.getReg .x14 = d a
+
+
+def accumulatedH (s : MachineState) := accumHRun.res.st.toState s 0x1220
+
+theorem accum_h {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : Answer}
+    (h : RangePass s pk x a) :
+    Steps verifyImage s 40 61 (accumulatedH s) ∧ Parts (accumulatedH s) a ∧
+      (accumulatedH s).getReg .x20 = 65552 ∧ (accumulatedH s).getReg .x8 = 16320800 ∧
+      (accumulatedH s).getReg .x29 = lo64 x.2.2.2.2.1.val ∧
+      (accumulatedH s).getReg .x28 = hi64 x.2.2.2.2.1.val := by
+  have ho : accumHRun.res.obligs s := by
+    simp only [Result.obligs,accumHRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp]
+    decide
+  have hh := symRun_reloc accumHRun rfl accumH_at s h.pc ho
+  refine ⟨hh,?_,rfl,h.fp,h.digit.1,h.digit.2⟩
+  constructor
+  all_goals simp only [accumulatedH,SymState.toState_getReg,accumHRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.fp,h.mid,h.high,h.last,
+    show (16320800 : Word) + 18446744073709551416#64 = 16320600 by rfl,h.low,
+    show (32#64).toNat % 64 = 32 by rfl,truncate32,lowerPart,upperPart,lastPart,r1,r2,r3,
+    remainder,Digits.join,BitVec.zero_shiftLeft,BitVec.zero_or]
+  all_goals rfl
+
+def upperSibling (x : ParsedSig) (k : Carry) := x.2.2.2.2.1.val * HMSG_T + k.val
+
+theorem top_size (x : ParsedSig) (k : Carry) :
+    x.2.2.2.2.1.val < 2^128 ∧ upperSibling x k < 2^128 := by
+  have hx := x.2.2.2.2.1.isLt
+  have hk := k.isLt
+  unfold THI TLO at hx
+  unfold upperSibling
+  unfold HMSG_T at hk ⊢
+  omega
+
+theorem high_limit {n : ℕ} (hn : n < 2^128) :
+    (134#64).ult (hi64 n >>> 37) = true ↔ ¬ n*2^19 < merkleRadix := by
+  rw [BitVec.ult_iff_toNat_lt,BitVec.toNat_ushiftRight,hi_nat,Nat.shiftRight_eq_div_pow,
+    Nat.mod_eq_of_lt (show n / 2^64 < 2^64 by omega),Nat.div_div_eq_div_mul,← pow_add]
+  change 134 < n / 2^101 ↔ ¬n*2^19 < 135*2^120
+  omega
+
+theorem top_product (x : ParsedSig) {a : Answer} {q : Digest} {k : Carry}
+    (hd : decodeHMsg a = some (k,q)) :
+    lo64 x.2.2.2.2.1.val * 154000 + carryWord a = lo64 (upperSibling x k) ∧
+      joinHi x.2.2.2.2.1.val 154000 (carryWord a) = hi64 (upperSibling x k) := by
+  have hb := (top_size x k).1
+  have hw : (154000 : Word).toNat = HMSG_T := rfl
+  constructor
+  · rw [mul_comm,(mul128 154000 _ hb).1,BitVec.toNat_eq,BitVec.toNat_add,
+      lo_nat,carry_digit hd,lo_nat,hw,Nat.mod_add_mod,Nat.mul_comm,upperSibling]
+  · rw [join_hi hb,hw,carry_digit hd,upperSibling]
+
+def topPC (t : ℕ) : Word := if t*2^19 < merkleRadix then 0x1258 else 0x1888
+
+def tested (s : MachineState) (t : ℕ) := testHighRun.res.st.toState s (topPC t)
+
+theorem top_step {s : MachineState} {x : ParsedSig} {a : Answer} {q : Digest} {k : Carry}
+    (hp : s.pc = 0x1220) (hf : s.getReg .x8 = 16320800)
+    (h : Parts s a) (hl : s.getReg .x29 = lo64 x.2.2.2.2.1.val)
+    (hh : s.getReg .x28 = hi64 x.2.2.2.2.1.val) (hd : decodeHMsg a = some (k,q)) :
+    Steps verifyImage s 14 26 (tested s (upperSibling x k)) := by
+  have ho : testHighRun.res.obligs s := by
+    simp only [Result.obligs,testHighRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    decide
+  have hrun := symRun_reloc testHighRun rfl testHigh_at s hp ho
+  have he := (top_product x hd).2
+  unfold joinHi borrow carryWord at he
+  have hv : testHighRun.res.pc.eval s + (0x1220#64 - 0x1000#64) = topPC (upperSibling x k) := by
+    simp only [testHighRun.res,E.eval,BinOp.eval,CmpOp.eval,h.divisor,h.al,hl,hh,
+      show (37#64).toNat % 64 = 37 by rfl,he,high_limit (top_size x k).2,topPC]
+    split_ifs <;> rfl
+  rw [hv] at hrun
+  exact hrun
+
+
+theorem top_store {s : MachineState} {x : ParsedSig} {a : Answer} {q : Digest} {k : Carry}
+    (hf : s.getReg .x8 = 16320800) (h : Parts s a)
+    (hl : s.getReg .x29 = lo64 x.2.2.2.2.1.val) (hh : s.getReg .x28 = hi64 x.2.2.2.2.1.val)
+    (hd : decodeHMsg a = some (k,q)) (w : Word) :
+    (tested s (upperSibling x k)).getMem w =
+      if w = 16320344 then hi64 (upperSibling x k) else
+      if w = 16320352 then lo64 (upperSibling x k) else s.getMem w := by
+  obtain ⟨elo,ehi⟩ := top_product x hd
+  unfold joinHi borrow carryWord at ehi
+  unfold carryWord at elo
+  rw [tested,SymState.toState_getMem]
+  simp only [testHighRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf,h.divisor,h.al,hl,hh,ehi]
+  rw [elo]
+  rfl
+
+structure Tested (s : MachineState) (pk : BitVec 128) (x : ParsedSig) (a : Answer) (t : ℕ) :
+    Prop where
+  pc : s.pc = topPC t
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  fields : s.getReg .x20 = 65552
+  payload : Payload s pk x
+  topWord : TopData s t
+  parts : Parts s a
+  bad : s.getReg .x10 = 1
+
+theorem tested_step {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : Answer} {q : Digest}
+    {v : MachineState} {k : Carry} (h : RangePass s pk x a)
+    (hd : decodeHMsg a = some (k,q)) (pv : v.pc = 0x1220) (cv : Parts v a)
+    (fv : v.getReg .x20 = 65552) (gv : v.getReg .x8 = 16320800)
+    (lv : v.getReg .x29 = lo64 x.2.2.2.2.1.val) (rv : v.getReg .x28 = hi64 x.2.2.2.2.1.val)
+    (sv : v.getReg .x2 = 16320336) (mv : v.mem = s.mem) :
+    ∃ u, Steps verifyImage v 14 26 u ∧ Tested u pk x a (upperSibling x k) := by
+  have hu := top_step (x:=x) (s:=v) pv gv cv lv rv hd
+  have hm := top_store (x:=x) gv cv lv rv hd
+  have hs : SavedInput s (tested v (upperSibling x k)) := by
+    intro w hw
+    rw [hm,if_neg (by intro he;subst w;exact absurd hw (by unfold savedCell;decide)),
+      if_neg (by intro he;subst w;exact absurd hw (by unfold savedCell;decide))]
+    exact congrFun mv w
+  refine ⟨_,hu,rfl,⟨sv,?_⟩,gv,fv,h.payload.keep hs,⟨?_,?_⟩,
+    ⟨cv.divisor,cv.dh,cv.dl,cv.ch,cv.cl,cv.bh,cv.bl,cv.ah,cv.al⟩,rfl⟩
+  · rw [hs _ (by unfold savedCell;decide)];exact h.frame.2
+  · rw [hm,if_neg (by decide),if_pos rfl]
+  · rw [hm,if_pos rfl]
+
+theorem join_top {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : Answer} {q : Digest}
+    {k : Carry} (h : RangePass s pk x a) (hd : decodeHMsg a = some (k,q)) :
+    ∃ u, Steps verifyImage s 54 87 u ∧ Tested u pk x a (upperSibling x k) := by
+  obtain ⟨hv,cv,fv,gv,lv,rv⟩ := accum_h h
+  obtain ⟨u,hu,cu⟩ := tested_step h hd rfl cv fv gv lv rv h.frame.1 rfl
+  exact ⟨u,hv.trans hu,cu⟩
+
+def dividedH (s : MachineState) := divideHRun.res.st.toState s 0x12a4
+
+theorem digest_quotient {s : MachineState} {a : Answer} (h : Parts s a) :
+    (rankRegs (dividedH s)).num = a.toNat / HMSG_T := by
+  have he : rankRegs (dividedH s) = (Digits.divide (Digits.words a) 154000).1 := by
+    simp only [rankRegs,dividedH,SymState.toState_getReg,divideHRun.res,RegFile.get,E.eval,
+      BinOp.eval,h.divisor,h.dh,h.dl,h.ch,h.cl,h.bh,h.bl,h.ah,h.al,
+      show (32#64).toNat % 64 = 32 from rfl,Digits.divide,Digits.part,Digits.words,
+      lastPart,r1,r2,r3,remainder,lowerPart,upperPart,Digits.join,
+      BitVec.zero_shiftLeft,BitVec.zero_or]
+  rw [he,(Digits.divide_spec _ 154000 (by decide) (by decide)).1,Digits.words_num]
+  rfl
+
+theorem to_position {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : Answer} {t : ℕ}
+    (h : Tested s pk x a t) (ht : t*2^19 < merkleRadix) :
+    Steps verifyImage s 19 43 (dividedH s) ∧ AtPosition (dividedH s) pk x a t := by
+  have hp := h.pc
+  rw [topPC,if_pos ht] at hp
+  have hh := symRun_reloc divideHRun rfl divideH_at s hp
+    (by simp only [Result.obligs,divideHRun.res,Oblig.all])
+  exact ⟨hh,rfl,⟨h.frame.1,h.frame.2⟩,h.fp,h.fields,h.payload.keep (fun _ _ => rfl),
+    ⟨h.topWord.lo,h.topWord.hi⟩,ht,rfl,rfl,digest_quotient h.parts⟩
+
+
+theorem joined_digest {dec : Option (Carry × Digest)} {k : Carry} {q : Digest}
+    {join : Carry → Option ℕ} {t : ℕ} {P : Prop} [Decidable P]
+    (hd : dec = some (k,q)) (hj : join k = if P then some t else none)
+    (valid : Pos → Bool) (f : Digest → ℕ → OracleComp HashSpec Bool) :
+    HT.withDigest dec join valid f =
+      if P then (if valid q.1 then f q t else pure false) else pure false := by
+  rw [hd,HT.withDigest,hj]
+  by_cases h : P
+  · rw [if_pos h,if_pos h]
+  · rw [if_neg h,if_neg h]
+
+theorem digest_branch (pk : BitVec 128) (x : ParsedSig) {a : Answer} {q : Digest}
+    {k : Carry} (hd : decodeHMsg a = some (k,q)) :
+    HT.verifyDigest ask pk x a =
+      if upperSibling x k * 2^19 < merkleRadix then afterTop pk x q (upperSibling x k)
+      else pure false := by
+  have he : HT.joinTop x.2.2 k =
+      if upperSibling x k * 2^19 < merkleRadix then some (upperSibling x k) else none := rfl
+  exact joined_digest hd he (fun p => HT.padOK p x.2.2)
+    (fun d => HT.verifyPath ask pk x d.1 d.route)
+
+theorem after_range {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : Answer} {q : Digest}
+    {k : Carry} (h : RangePass s pk x a) (hd : decodeHMsg a = some (k,q)) :
+    SimRun verifyImage s (HT.verifyDigest ask pk x a) 213138 (Verdict 2253 462242) := by
+  obtain ⟨u,hu,cu⟩ := join_top h hd
+  rw [digest_branch pk x hd]
+  by_cases ht : upperSibling x k * 2^19 < merkleRadix
+  · rw [if_pos ht]
+    obtain ⟨hv,cv⟩ := to_position cu ht
+    refine (SimRun.steps_then (hu.trans hv) (after_position cv hd)).conseq le_rfl ?_
+    rintro v ok c ⟨b,⟨hw,ha,ba,ta⟩,_,rfl⟩ _
+    refine ⟨hw,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  · rw [if_neg ht]
+    have hp := cu.pc
+    rw [topPC,if_neg ht] at hp
+    refine (SimRun.of_steps_val false hu).conseq (by decide) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨BadPad.done ⟨hp,cu.bad⟩ cu.frame,rfl,Nat.zero_le _,by decide⟩
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
