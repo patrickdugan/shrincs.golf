@@ -789,3 +789,456 @@ theorem first_parent {r s u : MachineState} {p : Pos} {z : HTFields} {l top : �
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathVerify
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
+
+theorem pathLen_bounds (p : Pos) {l : ℕ} (hl : l < 4) :
+    8 ≤ HT.pathLen p l ∧ HT.pathLen p l ≤ 10 := by
+  unfold HT.pathLen HT.shallow
+  split <;> interval_cases l <;> decide
+
+theorem skip_bound (p : Pos) {l j : ℕ} (hl : l < 4) (hj : j < HT.slotCount p l) :
+    HT.skip p l j ≤ 19 := by
+  have hn := pathLen_bounds p hl
+  rw [HT.slotCount] at hj
+  rw [HT.skip]
+  split
+  · decide
+  · have h : HT.pathLen p l - j - 2 < 8 := by omega
+    generalize HT.pathLen p l - j - 2 = i at *
+    interval_cases l <;> interval_cases i <;> decide
+
+theorem slot_offset (p : Pos) {l j : ℕ} (hl : l < 4) (hj : j < HT.slotCount p l) :
+    HT.startSlot p l+j < 32 ∧
+    HT.streamOff p (HT.startSlot p l+j+1) =
+      HT.streamOff p (HT.startSlot p l+j) + (120 - HT.skip p l j) := by
+  obtain ⟨hi,hv⟩ := slot_at p hl hj
+  refine ⟨lt_of_lt_of_le hi (slot_bounds p).1,?_⟩
+  rw [HT.streamOff,List.take_succ_eq_append_getElem hi,List.map_append,List.sum_append,← hv,
+    List.getD_eq_getElem _ _ hi]
+  rfl
+
+theorem stream_small (p : Pos) {k : ℕ} (hk : k < 32) : HT.streamOff p k ≤ 3720 := by
+  have h (xs : List ℕ) : (xs.map (120-·)).sum ≤ 120*xs.length := by
+    induction xs with
+    | nil => simp
+    | cons a xs ih => rw [List.map_cons,List.sum_cons,List.length_cons];omega
+  refine (h ((HT.slotBits p).take k)).trans ?_
+  rw [List.length_take];omega
+
+/-- Align two consecutive words to an arbitrary bit offset. -/
+def slice (x j : ℕ) : Word := lo64 (x / 2^j)
+
+theorem join_slice (x k : ℕ) (hk : k < 64) :
+    (hi64 x <<< (64-k)) ||| (lo64 x >>> k) = slice x k := by
+  have e : (2:ℕ)^64 = 2^k * 2^(64-k) := by rw [← pow_add,show k+(64-k)=64 by omega]
+  have h : (lo64 x >>> k).toNat = x / 2^k % 2^(64-k) := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,lo_nat,e,Nat.mod_mul_right_div_self]
+  have h' : (lo64 x >>> k).toNat < 2^(64-k) := by
+    rw [h];apply Nat.mod_lt;exact Nat.two_pow_pos _
+  rw [BitVec.toNat_eq,BitVec.or_comm,concatenate _ _ _ k (by omega) h',h,hi_nat,
+    Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ hk.le),slice,lo_nat]
+  conv => rhs;rw [e,Nat.mul_comm (2^k),Nat.mod_mul,Nat.div_div_eq_div_mul,← e]
+  rw [Nat.mul_comm (2^(64-k))]
+
+theorem shift_count (a : Word) : (~~~a).toNat % 64 = 63 - a.toNat % 64 := by
+  rw [BitVec.toNat_not];have := a.isLt;omega
+
+theorem join_dynamic {a : Word} {j : ℕ} (h : a.toNat = j) (x : ℕ) :
+    ((hi64 x <<< 1) <<< ((~~~a).toNat % 64)) ||| (lo64 x >>> (a.toNat % 64)) =
+      slice x (j % 64) := by
+  rw [shift_count,h,← BitVec.shiftLeft_add,show 1+(63-j%64)=64-j%64 by omega]
+  exact join_slice _ _ (by omega)
+
+def streamWord (z : HTFields) (n : ℕ) := slice (HT.stream z) (64*n)
+
+theorem stream_next (z : HTFields) (n : ℕ) :
+    streamWord z (n+1) = hi64 (HT.stream z / 2^(64*n)) := by
+  rw [streamWord,slice,hi64,lo64,Nat.div_div_eq_div_mul,← pow_add,Nat.mul_succ]
+
+theorem slice_add (x j k : ℕ) : slice (x/2^j) k = slice x (j+k) := by
+  rw [slice,slice,Nat.div_div_eq_div_mul,← pow_add]
+
+theorem stream_pair (z : HTFields) {a : Word} {j : ℕ} (h : a.toNat = j) (k : ℕ) :
+    ((streamWord z (j/64+k+1) <<< 1) <<< ((~~~a).toNat % 64)) |||
+      (streamWord z (j/64+k) >>> (a.toNat % 64)) = slice (HT.stream z) (j+64*k) := by
+  rw [stream_next,streamWord,slice,join_dynamic h,slice_add]
+  congr 1;omega
+
+/-- 32 instructions, 35 ordinary cycles. -/
+def beforeClimbCode : List (BitVec 32) := [
+  0xd1043503#32, 0x00000313#32, 0xd1843603#32, 0xd0840593#32, 0x00e57533#32,
+  0x08700393#32, 0x02767633#32, 0x03861613#32, 0x00a66533#32, 0xcb043e03#32,
+  0xffee0e13#32, 0xcd043603#32, 0x01361e93#32, 0x02d65613#32, 0xcd843283#32,
+  0x01329293#32, 0x00566f33#32, 0xcc043603#32, 0x00d60633#32, 0xcb843683#32,
+  0x40d60633#32, 0x00f912b7#32, 0xa4028293#32, 0x00560633#32, 0xffe60f93#32,
+  0x00300993#32, 0x00012a37#32, 0x00011ab7#32, 0x080a8a93#32, 0x00012b37#32,
+  0x0005b583#32, 0x03391c63#32]
+
+shrincs_block beforeClimbRun := symRun {noAlias := true} beforeClimbCode 0x1000#64 32
+
+theorem beforeClimb_at : CodeAt verifyImage 0x2b14#64 beforeClimbCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def testTopCode : List (BitVec 32) := [
+  0x026e1a63#32]
+
+shrincs_block testTopRun := symRun {noAlias := true} testTopCode 0x1000#64 1
+
+theorem testTop_at : CodeAt verifyImage 0x2b94#64 testTopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def pickTopCode : List (BitVec 32) := [
+  0x02d59613#32, 0x02d65613#32, 0x01d66bb3#32, 0x000f0493#32, 0x0018f613#32,
+  0x12061263#32]
+
+shrincs_block pickTopRun := symRun {noAlias := true} pickTopCode 0x1000#64 6
+
+theorem pickTop_at : CodeAt verifyImage 0x2b98#64 pickTopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def testSkipCode : List (BitVec 32) := [
+  0x00030663#32]
+
+shrincs_block testSkipRun := symRun {noAlias := true} testSkipCode 0x1000#64 1
+
+theorem testSkip_at : CodeAt verifyImage 0x2bc8#64 testSkipCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def skipJumpCode : List (BitVec 32) := [
+  0x0080006f#32]
+
+shrincs_block skipJumpRun := symRun {noAlias := true} skipJumpCode 0x1000#64 1
+
+theorem skipJump_at : CodeAt verifyImage 0x2bd0#64 skipJumpCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def skipZeroCode : List (BitVec 32) := [
+  0x00000613#32]
+
+shrincs_block skipZeroRun := symRun {noAlias := true} skipZeroCode 0x1000#64 1
+
+theorem skipZero_at : CodeAt verifyImage 0x2bd4#64 skipZeroCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 8 instructions, 8 ordinary cycles. -/
+def windowCode : List (BitVec 32) := [
+  0x4d8a3283#32, 0x0032d493#32, 0xff84f493#32, 0x009a8d33#32, 0x000d3483#32,
+  0x03f2fd93#32, 0x04028b93#32, 0x040d8263#32]
+
+shrincs_block windowRun := symRun {noAlias := true} windowCode 0x1000#64 8
+
+theorem window_at : CodeAt verifyImage 0x2bd8#64 windowCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 16 instructions, 16 ordinary cycles. -/
+def movingCode : List (BitVec 32) := [
+  0x008d3d03#32, 0x0054d4b3#32, 0x001d1d13#32, 0xfff2cd93#32, 0x003bdb93#32,
+  0xff8bfb93#32, 0x017a8bb3#32, 0x000bb083#32, 0x008bbb83#32, 0x01bd1d33#32,
+  0x009d64b3#32, 0x0050dd33#32, 0x001b9b93#32, 0x01bb9bb3#32, 0x01abe0b3#32,
+  0x0100006f#32]
+
+shrincs_block movingRun := symRun {noAlias := true} movingCode 0x1000#64 16
+
+theorem moving_at : CodeAt verifyImage 0x2bf8#64 movingCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def alignedReadCode : List (BitVec 32) := [
+  0x003bdb93#32, 0x017a8bb3#32, 0x000bb083#32]
+
+shrincs_block alignedReadRun := symRun {noAlias := true} alignedReadCode 0x1000#64 3
+
+theorem alignedRead_at : CodeAt verifyImage 0x2c38#64 alignedReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def slotPrepCode : List (BitVec 32) := [
+  0x4e0b3d83#32, 0x001d8b93#32, 0x4f7b3023#32, 0xfc060d13#32, 0x00c49bb3#32,
+  0x000d4663#32]
+
+shrincs_block slotPrepRun := symRun {noAlias := true} slotPrepCode 0x1000#64 6
+
+theorem slotPrep_at : CodeAt verifyImage 0x2c44#64 slotPrepCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def slotMoveCode : List (BitVec 32) := [
+  0x00c090b3#32, 0xfff64693#32, 0x0014d493#32, 0x00d4d6b3#32, 0x00d0e4b3#32]
+
+shrincs_block slotMoveRun := symRun {noAlias := true} slotMoveCode 0x1000#64 5
+
+theorem slotMove_at : CodeAt verifyImage 0x2c64#64 slotMoveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 22 instructions, 22 ordinary cycles. -/
+def slotJoinCode : List (BitVec 32) := [
+  0x08ed8693#32, 0x00369d93#32, 0x00569693#32, 0x41b686b3#32, 0x00dc86b3#32,
+  0x0006b683#32, 0x03869693#32, 0x43fd5d13#32, 0x017d7bb3#32, 0x00849493#32,
+  0x0084d493#32, 0x0096e4b3#32, 0xfff00693#32, 0x00c696b3#32, 0xfff6c693#32,
+  0x00d5f6b3#32, 0x0176ebb3#32, 0x40c28633#32, 0x07860613#32, 0x4cca3c23#32,
+  0x0018f613#32, 0xee0602e3#32]
+
+shrincs_block slotJoinRun := symRun {noAlias := true} slotJoinCode 0x1000#64 22
+
+theorem slotJoin_at : CodeAt verifyImage 0x2c78#64 slotJoinCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def slotEvenCode : List (BitVec 32) := [
+  0x00048613#32, 0x000b8293#32, 0x00050493#32, 0x00058b93#32, 0x106e1e63#32]
+
+shrincs_block slotEvenRun := symRun {noAlias := true} slotEvenCode 0x1000#64 5
+
+theorem slotEven_at : CodeAt verifyImage 0x2bb0#64 slotEvenCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def doneEvenCode : List (BitVec 32) := [
+  0x1d40006f#32]
+
+shrincs_block doneEvenRun := symRun {noAlias := true} doneEvenCode 0x1000#64 1
+
+theorem doneEven_at : CodeAt verifyImage 0x2bc4#64 doneEvenCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def slotOddCode : List (BitVec 32) := [
+  0x00050613#32, 0x00058293#32, 0x0c6e0063#32]
+
+shrincs_block slotOddRun := symRun {noAlias := true} slotOddCode 0x1000#64 3
+
+theorem slotOdd_at : CodeAt verifyImage 0x2cd0#64 slotOddCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def mergeTagCode : List (BitVec 32) := [
+  0x000c3503#32, 0x0007b583#32, 0x0018d893#32, 0x00130313#32, 0x00a30533#32,
+  0x00a59593#32, 0x02f89693#32, 0x03951513#32, 0x00b6e5b3#32, 0x00a5e533#32,
+  0x01056533#32, 0x00750513#32]
+
+shrincs_block mergeTagRun := symRun {noAlias := true} mergeTagCode 0x1000#64 12
+
+theorem mergeTag_at : CodeAt verifyImage 0x2cdc#64 mergeTagCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 23 instructions, 23 ordinary cycles. -/
+def mergeSendCode : List (BitVec 32) := [
+  0xf2a43c23#32, 0x028b9513#32, 0xf4a43023#32, 0x018bd513#32, 0x02849593#32,
+  0x00a5e533#32, 0xf4a43423#32, 0x0184d493#32, 0x02929513#32, 0x00956533#32,
+  0xf4a43823#32, 0x0172d513#32, 0x02961593#32, 0x00a5e533#32, 0xf4a43c23#32,
+  0x01765613#32, 0xf6c43023#32, 0xf6043423#32, 0xf6043823#32, 0xf3840513#32,
+  0x04000593#32, 0xce840613#32, 0x00000293#32]
+
+shrincs_block mergeSendRun := symRun {noAlias := true} mergeSendCode 0x1000#64 23
+
+theorem mergeSend_at : CodeAt verifyImage 0x2d0c#64 mergeSendCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 10 instructions, 13 ordinary cycles. -/
+def mergeReadCode : List (BitVec 32) := [
+  0xcf043503#32, 0xcf843603#32, 0xce840593#32, 0x00e57533#32, 0x02767633#32,
+  0x03861613#32, 0x00a66533#32, 0xffff8f93#32, 0x0005b583#32, 0xe13902e3#32]
+
+shrincs_block mergeReadRun := symRun {noAlias := true} mergeReadCode 0x1000#64 10
+
+theorem mergeRead_at : CodeAt verifyImage 0x2d6c#64 mergeReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def againCode : List (BitVec 32) := [
+  0xe35ff06f#32]
+
+shrincs_block againRun := symRun {noAlias := true} againCode 0x1000#64 1
+
+theorem again_at : CodeAt verifyImage 0x2d94#64 againCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def savePairCode : List (BitVec 32) := [
+  0xce043503#32, 0x00953423#32, 0x00053823#32, 0x00553c23#32, 0x02c53023#32,
+  0x02053423#32, 0x01753023#32]
+
+shrincs_block savePairRun := symRun {noAlias := true} savePairCode 0x1000#64 7
+
+theorem savePair_at : CodeAt verifyImage 0x2d98#64 savePairCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 14 instructions, 14 ordinary cycles. -/
+def restorePathCode : List (BitVec 32) := [
+  0x36813083#32, 0x36013403#32, 0x35813483#32, 0x35013903#32, 0x34813983#32,
+  0x34013a03#32, 0x33813a83#32, 0x33013b03#32, 0x32813b83#32, 0x32013c03#32,
+  0x31813c83#32, 0x31013d03#32, 0x30813d83#32, 0x37010113#32]
+
+shrincs_block restorePathRun := symRun {noAlias := true} restorePathCode 0x1000#64 14
+
+theorem restorePath_at : CodeAt verifyImage 0x2db4#64 restorePathCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def streamBase : Word := 69760
+def offPtr : Word := 74968
+def slotPtr : Word := 74976
+def alignedOffset (a : Word) := (a >>> 3) &&& 18446744073709551608#64
+def winPC (j : ℕ) : Word := if j % 64 = 0 then 0x2c38 else 0x2bf8
+
+theorem window_offset {a : Word} {j : ℕ} (ha : a.toNat = j) :
+    alignedOffset a = BitVec.ofNat 64 (8*(j/64)) := by
+  have hh : 18446744073709551608#64 = ~~~7#64 := by decide
+  rw [alignedOffset,hh]
+  have ht : (a >>> 3) &&& 7#64 = BitVec.ofNat 64 (j/8%8) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_and,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,
+      ha,show (7#64).toNat = 2^3-1 by rfl,Nat.and_two_pow_sub_one_eq_mod,BitVec.toNat_ofNat]
+    omega
+  have he : (a >>> 3) &&& ~~~7#64 = (a >>> 3) - ((a >>> 3) &&& 7#64) := by
+    rw [eq_sub_iff_add_eq,BitVec.add_eq_or_of_and_eq_zero]
+    · rw [← BitVec.and_or_distrib_left,BitVec.not_or_self,BitVec.and_allOnes]
+    · rw [BitVec.and_assoc,← BitVec.and_assoc (~~~7#64),BitVec.and_comm (~~~7#64),
+        BitVec.and_assoc (a >>> 3),show ~~~7#64 &&& 7#64 = 0#64 by decide,BitVec.and_zero,BitVec.and_zero]
+  rw [he,ht,BitVec.toNat_eq,BitVec.toNat_sub,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+    BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,ha]
+  have := a.isLt;omega
+
+def source (s : MachineState) (z : HTFields) : Prop :=
+  ∀ k, k < 62 → s.getMem (cell streamBase k) = streamWord z k
+
+theorem source_valid (k : ℕ) (hk : k < 62) :
+    accessValid (cell streamBase k) 8 = true :=
+  cell_valid (by unfold room;decide : room streamBase 62) hk
+
+theorem mod64 {a : Word} {j : ℕ} (ha : a.toNat = j) :
+    (a &&& 63#64).toNat = j%64 := by
+  rw [BitVec.toNat_and,ha,show (63#64).toNat = 2^6-1 by rfl,Nat.and_two_pow_sub_one_eq_mod]
+
+theorem add64 {a : Word} {j : ℕ} (ha : a.toNat = j) (hj : j ≤ 3720) :
+    (a + 64#64).toNat = j+64 := by
+  rw [BitVec.toNat_add,ha,show (64#64).toNat=64 by rfl];omega
+
+def winRegs : List Reg := [.x5,.x9,.x23,.x26,.x27]
+
+structure Window (s : MachineState) (z : HTFields) (j : ℕ) : Prop where
+  pc : s.pc = winPC j
+  ptr : s.getReg .x21 = streamBase
+  off : (s.getReg .x5).toNat = j
+  addr : s.getReg .x26 = cell streamBase (j/64)
+  low : s.getReg .x9 = streamWord z (j/64)
+  rem : s.getReg .x27 = s.getReg .x5 &&& 63#64
+  plus : (s.getReg .x23).toNat = j+64
+  data : source s z
+
+theorem window_steps {s : MachineState} {z : HTFields} {j : ℕ}
+    (hp : s.pc = 0x2bd8) (hs : source s z) (hj : j ≤ 3720)
+    (ha : s.getReg .x20 = 73728) (hb : s.getReg .x21 = streamBase)
+    (ho : (s.getMem offPtr).toNat = j) :
+    ∃ u, Steps verifyImage s 8 8 u ∧ Window u z j ∧ RegsPreserved winRegs s u ∧ u.mem = s.mem := by
+  have hm := window_offset ho
+  unfold alignedOffset at hm
+  have h1 : (73728 : Word) + 1240#64 = offPtr := rfl
+  have hv : windowRun.res.obligs s := by
+    simp only [Result.obligs,windowRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      ha,hb,h1,show (3#64).toNat % 64 = 3 by rfl,hm,show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨source_valid _ (by omega : j/64 < 62),by decide⟩
+  have hh := symRun_reloc windowRun rfl window_at s hp hv
+  have hz : s.getMem offPtr &&& 63#64 = 0#64 ↔ j%64 = 0 := by
+    rw [BitVec.toNat_eq,mod64 ho];rfl
+  refine ⟨_,hh,⟨?_,hb,?_,?_,?_,?_,?_,hs⟩,SymState.regsPreserved rfl _ _,rfl⟩
+  all_goals simp only [SymState.toState_pc,SymState.toState_getReg,windowRun.res,RegFile.get,
+    E.eval,BinOp.eval,CmpOp.eval,ha,hb,h1,show (3#64).toNat % 64 = 3 by rfl,
+    hm,show 0#64 = (0 : Word) by rfl]
+  · simp only [beq_iff_eq,show (0 : Word) = 0#64 by rfl,hz,winPC]
+    split <;> rfl
+  · exact ho
+  · rfl
+  · exact hs _ (by omega)
+  · exact add64 ho hj
+
+def movingRegs : List Reg := [.x1,.x9,.x23,.x26,.x27]
+
+structure Aligned (s : MachineState) (z : HTFields) (j : ℕ) : Prop where
+  pc : s.pc = 0x2c44
+  low : s.getReg .x9 = slice (HT.stream z) j
+  high : s.getReg .x1 = slice (HT.stream z) (j+64)
+  off : (s.getReg .x5).toNat = j
+
+theorem across_words {s : MachineState} {z : HTFields} {j : ℕ}
+    (h : Window s z j) (hj : j ≤ 3720) (hr : j%64 ≠ 0) :
+    ∃ u, Steps verifyImage s 16 16 u ∧ Aligned u z j ∧ RegsPreserved movingRegs s u ∧
+      u.mem = s.mem := by
+  have hp := h.pc
+  rw [winPC,if_neg hr] at hp
+  have he := window_offset h.plus
+  rw [show (j+64)/64 = j/64+1 by omega] at he
+  unfold alignedOffset at he
+  have hm : streamBase + BitVec.ofNat 64 (8*(j/64+1)) = cell streamBase (j/64+1) := rfl
+  have ho : movingRun.res.obligs s := by
+    simp only [Result.obligs,movingRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.addr,h.ptr,show (3#64).toNat % 64 = 3 by rfl,he,hm,show 0#64 = (0 : Word) by rfl,
+      add_zero,cell_next]
+    exact ⟨source_valid _ (by omega : j/64+1+1 < 62),source_valid _ (by omega : j/64+1 < 62),
+      source_valid _ (by omega : j/64+1 < 62)⟩
+  have hh := symRun_reloc movingRun rfl moving_at s hp ho
+  refine ⟨_,hh,⟨rfl,?_,?_,h.off⟩,SymState.regsPreserved rfl _ _,rfl⟩
+  all_goals simp only [SymState.toState_getReg,movingRun.res,RegFile.get,E.eval,BinOp.eval,
+    h.addr,h.ptr,h.low,show (3#64).toNat % 64 = 3 by rfl,he,hm,show 0#64 = (0 : Word) by rfl,
+    cell_next,h.data _ (by omega : j/64+1 < 62),h.data _ (by omega : j/64+1+1 < 62),
+    show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,BitVec.xor_allOnes]
+  · exact stream_pair z h.off 0
+  · exact stream_pair z h.off 1
+
+theorem whole_words {s : MachineState} {z : HTFields} {j : ℕ}
+    (h : Window s z j) (hj : j ≤ 3720) (hr : j%64 = 0) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ Aligned u z j ∧ RegsPreserved movingRegs s u ∧
+      u.mem = s.mem := by
+  have hp := h.pc
+  rw [winPC,if_pos hr] at hp
+  have he : s.getReg .x23 >>> 3 = BitVec.ofNat 64 (8*(j/64+1)) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,h.plus,BitVec.toNat_ofNat]
+    omega
+  have ho : alignedReadRun.res.obligs s := by
+    simp only [Result.obligs,alignedReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.ptr,show (3#64).toNat % 64 = 3 by rfl,he,show 0#64 = (0 : Word) by rfl,add_zero]
+    exact source_valid _ (by omega : j/64+1 < 62)
+  have hh := symRun_reloc alignedReadRun rfl alignedRead_at s hp ho
+  refine ⟨_,hh,⟨rfl,?_,?_,h.off⟩,SymState.regsPreserved rfl _ _,rfl⟩
+  · change s.getReg .x9 = _
+    rw [h.low,streamWord,show 64*(j/64)=j by omega]
+  · simp only [SymState.toState_getReg,alignedReadRun.res,RegFile.get,E.eval,BinOp.eval,
+      h.ptr,show (3#64).toNat % 64 = 3 by rfl,he]
+    have hv := h.data _ (by omega : j/64+1 < 62)
+    rw [streamWord,show 64*(j/64+1)=j+64 by omega] at hv
+    exact hv
+
+def readWindowRegs : List Reg := .x1 :: winRegs
+
+theorem read_window {s : MachineState} {z : HTFields} {j : ℕ}
+    (hp : s.pc = 0x2bd8) (hs : source s z) (hj : j ≤ 3720)
+    (ha : s.getReg .x20 = 73728) (hb : s.getReg .x21 = streamBase)
+    (ho : (s.getMem offPtr).toNat = j) :
+    ∃ u n, Steps verifyImage s n n u ∧ n ≤ 24 ∧ Aligned u z j ∧
+      RegsPreserved readWindowRegs s u ∧ u.mem = s.mem := by
+  obtain ⟨v,hv,cv,gv,mv⟩ := window_steps hp hs hj ha hb ho
+  obtain ⟨u,n,hu,hn,cu,gu,mu⟩ : ∃ u n, Steps verifyImage v n n u ∧ n ≤ 16 ∧
+      Aligned u z j ∧ RegsPreserved movingRegs v u ∧ u.mem = v.mem := by
+    by_cases he : j%64=0
+    · obtain ⟨u,hu,cu⟩ := whole_words cv hj he
+      exact ⟨u,3,hu,by decide,cu⟩
+    · obtain ⟨u,hu,cu⟩ := across_words cv hj he
+      exact ⟨u,16,hu,le_rfl,cu⟩
+  exact ⟨_,_,hv.trans hu,by omega,cu,gv.trans gu (by simp [readWindowRegs,winRegs])
+    (by simp [readWindowRegs,winRegs,movingRegs]),mu.trans mv⟩
+
+end PathVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
