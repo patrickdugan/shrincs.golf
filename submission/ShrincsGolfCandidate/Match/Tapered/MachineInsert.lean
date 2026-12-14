@@ -1,5 +1,6 @@
 import ShrincsGolfCandidate.Match.Tapered.MachineReplay
 import ShrincsGolfCandidate.Match.Tapered.MachineParent
+import ShrincsGolfCandidate.Match.Tapered.MachineMore
 
 namespace ShrincsGolfCandidate.Match.Tapered.Native
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
@@ -931,6 +932,273 @@ theorem miss_insert {s : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Par
   rw [Pairs.Outcome] at hv
   exact ⟨u,v,hu.mem,hv.2.2.2.2.2.2.2,(hr _ (by decide)).trans hu.left,
     (hr _ (by decide)).trans hu.right,hdone⟩
+
+end Insert
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! Relating the duplicate flag to the search history and the caller. -/
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+theorem byte_unchanged {s u : MachineState} {i : ℕ} (hi : i < 160000)
+    (h : ∀ q : Word, 5841064 ≤ q.toNat → q.toNat < 6001064 → u.getMem q = s.getMem q) :
+    u.getByte (Seen.flag i) = s.getByte (Seen.flag i) := by
+  rw [MachineState.getByte,h _ (by rw [alignToDword_toNat,Seen.flag_nat hi];omega)
+    (by rw [alignToDword_toNat,Seen.flag_nat hi];omega)];rfl
+
+theorem publish_byte {s : MachineState} {t i z j : ℕ}
+    (ht : t < 1024) (hi : i < 160000) (hz : z < 65536) :
+    (Seen.publish s t i z j).getByte (Seen.flag i) = s.getByte (Seen.flag i) := by
+  apply byte_unchanged hi
+  intro q hlo hhi
+  have hn : q ≠ rowAddr t 7 := by
+    rw [ne_eq,BitVec.toNat_eq,Init.row_nat ht (by decide : 7 < 14)];omega
+  have he : q ≠ alignToDword (ptr32 984216 z) := by
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Seen.roomHead hz.le];omega
+  have hw : q ≠ alignToDword (ptr32 6641064 i) := by
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Seen.roomNext hi.le];omega
+  rw [Seen.publish,MachineState.getMem_setMem_ne hn,prepend,MachineState.setWord32,
+    MachineState.getMem_setMem_ne he,MachineState.setWord32,MachineState.getMem_setMem_ne hw]
+
+def checkedState (s : MachineState) (a : Seen.Params) :=
+  Seen.clear (Seen.save s a (s.getReg .x15) (s.getReg .x14)) a.hi
+
+theorem twin_before {s : MachineState} {a : Seen.Params} (hi : a.hi < 160000) :
+    Seen.twin (checkedState s a) a = Seen.twin s a := by
+  let v := Seen.save s a (s.getReg .x15) (s.getReg .x14)
+  have hs := Seen.save_stable (a:=a) (s:=s) (u:=v) (l:=s.getReg .x15) (r:=s.getReg .x14) hi rfl
+  have hv := Seen.clear_stable (s:=v) (u:=checkedState s a) hi rfl
+  funext i
+  by_cases h : Seen.localId a i = true
+  · have hn : i < a.hi := (of_decide_eq_true h).2
+    have hg := hn.trans hi
+    have hm (q : Word) (hq : q.toNat < 1361064+24*a.hi) :
+        (checkedState s a).getMem q = s.getMem q :=
+      (hv q (by omega)).trans (hs q (Or.inl hq))
+    rw [Seen.twin,Seen.twin,Seen.equalAt,Seen.equalAt,
+      hm _ (by rw [value_nat hg];omega),hm _ (by rw [second_nat hg];omega)]
+  · simp [Seen.twin,h]
+
+theorem install_byte {s : MachineState} {a : Seen.Params} {t : ℕ} (ht : t < 1024)
+    (hi : a.hi < 160000) (is : List ℕ) :
+    (Seen.install s a t is).getByte (Seen.flag a.hi) =
+      if (is.find? (Seen.twin s a)).isSome then 1 else 0 := by
+  change (Seen.publish (Seen.marked (checkedState s a) a.hi
+    (is.find? (Seen.twin (checkedState s a) a))) t a.hi (Seen.hash a.x t) (headId is)).getByte _ = _
+  rw [publish_byte ht hi (Seen.hash_lt _ _),twin_before hi]
+  cases is.find? (Seen.twin s a) with
+  | none => exact getByte_setByte_eq _ _ _
+  | some j => exact getByte_setByte_eq _ _ _
+
+
+def value (s : MachineState) (i : ℕ) :=
+  registers (s.getMem (valPtr i)) (s.getMem (valPtr i+8#64)) 0
+
+theorem chains_unique {s : MachineState} {b : ℕ} {xs ys : List ℕ} (hx : Links s b xs)
+    (hy : Links s b ys) (he : BitVec.ofNat 32 (headId xs) = BitVec.ofNat 32 (headId ys)) :
+    xs = ys := by
+  induction xs generalizing ys with
+  | nil =>
+    have ht := head_bounded hy
+    have hz : headId ys = 0 := by
+      change 0#32 = _ at he
+      rw [BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat] at he
+      omega
+    exact ((zero_head hy).mp hz).symm
+  | cons i xs ih =>
+    rw [Links] at hx
+    cases ys with
+    | nil =>
+      change BitVec.ofNat 32 i = 0#32 at he
+      rw [BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat] at he
+      omega
+    | cons j ys =>
+      rw [Links] at hy
+      change BitVec.ofNat 32 i = BitVec.ofNat 32 j at he
+      rw [BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat] at he
+      have : i = j := by omega
+      subst j
+      rw [ih hx.2.2.2 hy.2.2.2 (hx.2.2.1.symm.trans hy.2.2.1)]
+
+/-- Each value in the record appears in the bucket selected by its low word. -/
+structure History (s : MachineState) (t lo idx : ℕ) (vs : List Node) : Prop where
+  values : ∀ x, x ∈ vs ↔ ∃ j, lo ≤ j ∧ j < idx ∧ value s j = x
+  cover : ∀ z, z < 65536 → ∃ is,
+    s.getWord32 (ptr32 984216 z) = BitVec.ofNat 32 (headId is) ∧ Links s 6641064 is ∧
+    ∀ j, lo ≤ j → j < idx → Seen.hash (s.getMem (valPtr j)) t = z → j ∈ is
+
+theorem History.found {s : MachineState} {a : Seen.Params} {t : ℕ} {vs : List Node}
+    {is : List ℕ} (h : History s t a.lo a.hi vs)
+    (hh : s.getWord32 (ptr32 984216 (Seen.hash a.x t)) = BitVec.ofNat 32 (headId is))
+    (hl : Links s 6641064 is) :
+    (is.find? (Seen.twin s a)).isSome = true ↔ registers a.x a.y 0 ∈ vs := by
+  rw [List.find?_isSome,h.values]
+  simp only [Seen.twin,Seen.localId,Bool.and_eq_true,decide_eq_true_eq,Seen.equalAt,
+    value,Pairs.word_pair_eq]
+  constructor
+  · rintro ⟨i,_,⟨h1,h2⟩,e⟩
+    exact ⟨i,h1,h2,e⟩
+  · rintro ⟨i,h1,h2,he⟩
+    obtain ⟨js,hj,hk,hc⟩ := h.cover _ (Seen.hash_lt a.x t)
+    have hm := chains_unique hl hk (hh.symm.trans hj)
+    exact ⟨i,hm.symm ▸ hc i h1 h2 (by rw [he.1]),⟨h1,h2⟩,he⟩
+
+theorem Created.duplicate {s v u : MachineState} {p : Word} {t lo idx : ℕ} {x : Node}
+    {vs : List Node} (h : Created s v u p t lo idx x) (ht : t < 1024)
+    (hi : idx < 160000) (hs : History v t lo idx vs) :
+    u.getByte (Seen.flag idx) = if x ∈ vs then 1 else 0 := by
+  obtain ⟨a,is,rfl,rfl,rfl,hh,hl,hm⟩ := h.effect
+  rw [show u.getByte (Seen.flag a.hi) = (Seen.install v a t is).getByte (Seen.flag a.hi) from
+    by simp only [MachineState.getByte,MachineState.getMem,hm],install_byte ht hi]
+  simp only [hs.found hh hl]
+
+
+theorem History.keep {s u : MachineState} {t lo idx l r : ℕ} {vs : List Node}
+    (h : History s t lo idx vs) (hi : idx < 160000) (hm : Search.Stable s u l r)
+    (h1 : 1246360 ≤ l ∨ r ≤ 984216) (h2 : 7281064 ≤ l ∨ r ≤ 6641064)
+    (h3 : 5201064 ≤ l ∨ r ≤ 1361064) : History u t lo idx vs := by
+  have hx (i : ℕ) (he : i < idx) : u.getMem (valPtr i) = s.getMem (valPtr i) :=
+    hm _ (by rw [value_nat (he.trans hi)];omega)
+  have hy (i : ℕ) (he : i < idx) : value u i = value s i := by
+    rw [value,hx i he,hm _ (by rw [second_nat (he.trans hi)];omega)];rfl
+  constructor
+  · intro x
+    rw [h.values]
+    exact exists_congr fun i => and_congr_right fun _ => and_congr_right fun e => by rw [hy i e]
+  · intro z hz
+    obtain ⟨is,head,links,cover⟩ := h.cover z hz
+    refine ⟨is,(hm.read32 Seen.roomHead hz h1).trans head,hm.links Seen.roomNext h2 links,?_⟩
+    intro j hj he
+    rw [hx j he]
+    exact cover j hj he
+
+theorem History.pair_table {u v : MachineState} {t lo idx z j : ℕ} {vs : List Node}
+    (h : History u t lo idx vs) (hi : idx < 160000) (hz : z < 65536)
+    (hm : v.mem = (prepend u 6001064 722072 idx z j).mem) : History v t lo idx vs := by
+  let w := u.setWord32 (ptr32 6001064 idx) (BitVec.ofNat 32 j)
+  have hs : Search.Stable u w 6001064 6641064 := by
+    intro q hq
+    apply MachineState.getMem_setMem_ne
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Pairs.roomNext hi.le];omega
+  have hv : Search.Stable w v 722072 984216 := by
+    intro q hq
+    rw [show v.getMem q = (prepend u 6001064 722072 idx z j).getMem q from congrFun hm q]
+    apply MachineState.getMem_setMem_ne
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Pairs.roomHead hz.le];omega
+  exact (h.keep hi hs (by decide) (by decide) (by decide)).keep hi hv (by decide) (by decide)
+    (by decide)
+
+theorem Completed.duplicate {s u w : MachineState} {p : Word} {t lo idx : ℕ} {x : Node}
+    {vs : List Node} (h : Completed s u p t lo idx w x)
+    (ha : 7281064 ≤ p.toNat) (ht : t < 1024) (hi : idx < 160000) (hs : History u t lo idx vs) :
+    w.getByte (Seen.flag idx) = if x ∈ vs then 1 else 0 := by
+  obtain ⟨_,hh,hc⟩ := h
+  exact hc.duplicate ht hi (hs.keep hi hh.mem (by omega) (by omega) (by omega))
+
+end Insert
+end Search
+
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+theorem to_more {s w : MachineState} {p : Word} {idx : ℕ}
+    {vs : List Node} {x : Node} (h : Returned s w p idx)
+    (hr : room p 20) (hc : room (cell p 20) 4)
+    (hs : s.getReg .x2 = cell p 20) (hl : s.getReg .x1 = 0x2924) (hi : idx < 160000)
+    (hm : ∀ q : Word, p.toNat+160 ≤ q.toNat → w.getMem q = s.getMem q)
+    (hf : w.getByte (Seen.flag idx) = if x ∈ vs then 1 else 0) :
+    More.InsertReturn s w (cell p 20) idx (vs.contains x) := by
+  refine ⟨More.CalleeReturn.of_frame hc (h.sp.trans hs.symm) h.keep ?_,h.pc.trans hl,h.out,hi,?_⟩
+  · intro q hq
+    rw [cell_nat hr le_rfl] at hq
+    exact hm q (by omega)
+  · rw [hf]
+    by_cases he : x ∈ vs
+    · rw [if_pos he,List.contains_iff_mem.mpr he];decide
+    · have hh : vs.contains x = false := Bool.eq_false_iff.mpr (mt List.contains_iff_mem.mp he)
+      rw [if_neg he,hh];decide
+
+theorem TipResult.to_more {s w : MachineState} {p : Word} {a : Init.Args} {lo n fee : ℕ}
+    {vs : List Node} {x : Node} (hw : TipResult s p a lo n w x)
+    (h : Source s p a lo n fee true) (hc : room (cell p 20) 4)
+    (hl : s.getReg .x1 = 0x2924) (hist : History s a.t lo (lo+n) vs) :
+    More.InsertReturn s w (cell p 20) (lo+n) (vs.contains x) := by
+  obtain ⟨v,hv,_,_,hh⟩ := hw
+  have ha := h.frameLow
+  refine Insert.to_more hh.result h.space hc h.sp hl h.limit ?_ ?_
+  · intro q hq
+    exact (hh.rest ha q (Or.inr (by omega))).trans (hv q (Or.inr hq))
+  · exact hh.duplicate ha h.tok h.limit
+      (hist.keep h.limit hv (by omega) (by omega) (by omega))
+
+
+theorem MissResult.to_more {s w : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {fee : ℕ} {vs : List Node} {x : Node} (hw : MissResult s p a q is w x)
+    (h : Source s p a q.lo (q.hi-q.lo) fee false) (hle : q.lo ≤ q.hi)
+    (hc : room (cell p 20) 4) (hl : s.getReg .x1 = 0x2924)
+    (hist : History s a.t q.lo q.hi vs) :
+    More.InsertReturn s w (cell p 20) q.hi (vs.contains x) := by
+  obtain ⟨u,v,hu,hv,_,_,hh⟩ := hw
+  have hi : q.hi < 160000 := by have := h.limit;omega
+  have ha := h.frameLow
+  have hpre := hist.keep hi hu (by omega) (by omega) (by omega)
+  have hz := Pairs.hash_lt q a.t
+  refine Insert.to_more hh.result h.space hc h.sp hl hi ?_ ?_
+  · have hs : tableWrite u v := stable_move (bindings (s:=u) hi hz _) hv
+    intro z he
+    exact (hh.rest ha z (Or.inr (by omega))).trans
+      ((hs z (Or.inr (by omega))).trans (hu z (Or.inr he)))
+  · exact hh.duplicate ha h.tok hi (hpre.pair_table hi hz hv)
+
+theorem tip_reserves {s : MachineState} {p : Word} {a : Init.Args}
+    {lo n fee d : ℕ} {vs : List Node} {xs : List Leaf}
+    (h : Source s p a lo n fee true) (pos : Horizontal a) (tip : Init.tip a = true)
+    (leaves : LeavesAt s xs) (deep : s.getMem 16776888 = 312)
+    (hc : room (cell p 20) 4) (hl : s.getReg .x1 = 0x2924)
+    (hist : History s a.t lo (lo+n) vs) (hd : fee+285 ≤ d) :
+    Reserves keygenImage s (tipOracle xs a n) d (fun w x r =>
+      More.InsertReturn s w (cell p 20) (lo+n) (vs.contains x) ∧
+      TipResult s p a lo n w x ∧ r = d-(fee+285)) := by
+  have he := tip_insert h pos tip leaves deep
+  have hg := Reserves.of_within (e:=d-(fee+285))
+    (P:=fun w x r => More.InsertReturn s w (cell p 20) (lo+n) (vs.contains x) ∧
+      TipResult s p a lo n w x ∧ r = d-(fee+285))
+    he (fun _ _ hh => ⟨hh.to_more h hc hl hist,hh,rfl⟩)
+  rw [Nat.add_sub_of_le hd] at hg
+  exact hg
+
+theorem pair_reserves {s : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {fee d : ℕ} {vs : List Node}
+    (h : Source s p a q.lo (q.hi-q.lo) fee false) (hle : q.lo ≤ q.hi)
+    (ht : PairTable s a q false is) (hc : room (cell p 20) 4) (hl : s.getReg .x1 = 0x2924)
+    (hist : History s a.t q.lo q.hi vs) (hd : fee+308 ≤ d) (xs : List Leaf) :
+    Reserves keygenImage s (fresh xs a.k a.i 0 (Pairs.key q).1 (Pairs.key q).2)
+      d (fun w x r => More.InsertReturn s w (cell p 20) q.hi (vs.contains x) ∧
+        MissResult s p a q is w x ∧ r = d-(fee+308)) := by
+  have he := miss_insert h hle ht rfl xs
+  rw [show Pairs.cost s q false is = 0 by rfl,zero_add] at he
+  have hg := Reserves.of_within (e:=d-(fee+308))
+    (P:=fun w x r => More.InsertReturn s w (cell p 20) q.hi (vs.contains x) ∧
+      MissResult s p a q is w x ∧ r = d-(fee+308))
+    he (fun _ _ hh => ⟨hh.to_more h hle hc hl hist,hh,rfl⟩)
+  rw [Nat.add_sub_of_le hd] at hg
+  exact hg
 
 end Insert
 end Search
