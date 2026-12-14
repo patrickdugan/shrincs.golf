@@ -597,3 +597,195 @@ theorem parent_header {a b c e f : Word} {l tr i j salt : ℕ}
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathVerify
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
+
+/-- Registers used again by the parent loop and the final return. -/
+structure Across (s : MachineState) (l i : ℕ) : Prop where
+  sp : s.getReg .x2 = PathChains.stack
+  fp : s.getReg .x8 = 16320336
+  side : s.getReg .x24 = shPtr l
+  mask : s.getReg .x14 = 0x00ffffffffffffff
+  parent : ParentRegs s l
+  layer : s.getReg .x18 = BitVec.ofNat 64 l
+  fields : s.getReg .x25 = 65552
+  idx : (s.getReg .x17).toNat = i
+
+theorem PairRegs.across {s : MachineState} {l : ℕ} {p : Pos} {z : HTFields} (h : PairRegs s p z l) :
+    Across s l (HT.index p l/2) := ⟨h.sp,h.fp,h.side,h.mask,h.parent,h.layer,h.fields,h.idx⟩
+
+def tagged (s : MachineState) := parentTagRun.res.st.toState s 0x2aa0
+def firstWords (s : MachineState) :=
+  Levels.words (s.getReg .x29) (s.getReg .x28) (leftChild s) (rightChild s)
+
+theorem tag_parent {u : MachineState} {p : Pos} {z : HTFields} {l : ℕ}
+    (hl : l < 4) (hp : u.pc = 0x2a74) (h : PairRegs u p z l) :
+    Steps verifyImage u 11 11 (tagged u) ∧ Across (tagged u) l (HT.index p l/2) ∧
+    (tagged u).getReg .x13 = BitVec.ofNat 64 (8*l) ∧ (tagged u).mem = u.mem := by
+  have ho : parentTagRun.res.obligs u := by
+    simp only [Result.obligs,parentTagRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.parent.treePtr]
+    interval_cases l <;> decide
+  have hh := symRun_reloc parentTagRun rfl parentTag_at u hp ho
+  exact ⟨hh,⟨h.sp,h.fp,h.side,h.mask,⟨h.parent.treePtr,h.parent.layerTag⟩,
+    h.layer,h.fields,h.idx⟩,h.off,rfl⟩
+
+theorem tag_value {u : MachineState} {p : Pos} {z : HTFields} {l : ℕ} (h : PairRegs u p z l) :
+    (tagged u).getReg .x29 = tag (u.getReg .x17) (u.getReg .x29) (u.getReg .x28)
+      (u.getMem (cell 73136 l)) (BitVec.ofNat 64 l) ∧
+    (tagged u).getReg .x28 = u.getReg .x28 >>> 2 := by
+  simp only [tagged,SymState.toState_getReg,parentTagRun.res,RegFile.get,E.eval,BinOp.eval,
+    h.parent.treePtr,h.parent.layerTag,show 0#64 = (0 : Word) from rfl]
+  exact ⟨rfl,rfl⟩
+
+theorem first_packet {u : MachineState} {p : Pos} {z : HTFields} {l : ℕ} {pair : Node × Node}
+    (hl : l < 4) (h : PairRegs u p z l) (hc : Coordinates u p l)
+    (hx : (leftChild u).Holds pair.1) (hy : (rightChild u).Holds pair.2) :
+    S2795.Wire.packWords 8 (firstWords (tagged u)) =
+      HT.parent l (HT.tree p l) (HT.index p l/2) (HT.shallow p l) (HT.nonce z l) pair := by
+  have hh := index_bound p hl
+  have hn := nonce_size z hl
+  have hi : HT.shallow p l < 32 := by unfold HT.shallow;split <;> decide
+  obtain ⟨ha,hb⟩ := tag_value h
+  unfold firstWords HT.parent
+  rw [ha,hb]
+  apply pair_block (a:=leftChild (tagged u)) (b:=rightChild (tagged u)) hx hy
+  · rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,h.nonce];omega
+  · exact parent_header hl (Address.tree_lt p l) (by omega) hi h.idx h.sh h.nonce hc.tree
+      (bv_ofNat_toNat_of_lt (by omega))
+
+def sentParent (s : MachineState) := parentQueryRun.res.st.toState s 0x2b10
+
+theorem first_store {s : MachineState} (hf : s.getReg .x8 = 16320336) (a : Word) :
+    (sentParent s).getMem a = storeBlock s cutOut (firstWords s) a := by
+  rw [sentParent,SymState.toState_getMem]
+  simp only [parentQueryRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf,
+    show (41#64).toNat % 64 = 41 by rfl,show (40#64).toNat % 64 = 40 by rfl,
+    show (24#64).toNat % 64 = 24 by rfl]
+  unfold storeBlock firstWords
+  simp only [Levels.words]
+  rw [BitVec.or_comm (s.getReg .x12 <<< 40) (s.getReg .x7 <<< 41),BitVec.or_assoc (s.getReg .x7 <<< 41)]
+  rfl
+
+def reply : Word := 16319576
+
+theorem first_send {s : MachineState} {l i : ℕ} (hp : s.pc = 0x2aa0) (h : Across s l i) :
+    Steps verifyImage s 28 28 (sentParent s) ∧ Across (sentParent s) l i ∧
+    (sentParent s).getReg .x5 = 0 ∧ (sentParent s).getReg .x10 = cutOut ∧
+    (sentParent s).getReg .x11 = 64 ∧ (sentParent s).getReg .x12 = reply ∧
+    (sentParent s).getReg .x13 = s.getReg .x13 := by
+  have ho : parentQueryRun.res.obligs s := by
+    simp only [Result.obligs,parentQueryRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc parentQueryRun rfl parentQuery_at s hp ho
+  refine ⟨hh,⟨h.sp,h.fp,h.side,h.mask,⟨h.parent.treePtr,h.parent.layerTag⟩,
+    h.layer,h.fields,h.idx⟩,rfl,?_,rfl,?_,rfl⟩
+  all_goals simp only [sentParent,SymState.toState_getReg,parentQueryRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.fp];rfl
+
+theorem Across.write {s : MachineState} {l i : ℕ} (h : Across s l i) (ans : Answer) :
+    Across (writeHash s ans) l i := by
+  constructor
+  all_goals first | rw [writeHash_getReg] | constructor <;> rw [writeHash_getReg]
+  exact h.sp
+  exact h.fp
+  exact h.side
+  exact h.mask
+  exact h.parent.treePtr
+  exact h.parent.layerTag
+  exact h.layer
+  exact h.fields
+  exact h.idx
+
+def stable (a : Word) := invariantAddr a ∨ (16319456 ≤ a.toNat ∧ a.toNat < 16319576)
+def Stable (s u : MachineState) := ∀ a, stable a → u.getMem a = s.getMem a
+
+theorem Stable.stack {s u v : MachineState} {p : Pos} {l top : ℕ}
+    (hm : Stable u v) (h : StackInfo s u p l top) : StackInfo s v p l top := by
+  have hi : InvariantMem u v := fun a ha => hm _ (Or.inl ha)
+  refine ⟨h.saved.keep hi,?_,fun a ha => (hi.constant a ha).trans (h.mem a ha)⟩
+  refine ⟨?_,?_,?_,?_,?_⟩
+  · constructor <;> rw [hm _ (by unfold stable invariantAddr;decide)]
+    exact h.fields.args.dest
+    exact h.fields.args.lo
+    exact h.fields.args.hi
+    exact h.fields.args.carry
+  all_goals rw [hm _ (by unfold stable invariantAddr;decide)]
+  exact h.fields.idx
+  exact h.fields.len
+  exact h.fields.sh
+  exact h.fields.height
+
+structure Response (s : MachineState) (ans : Answer) : Prop where
+  low : s.getMem 16319576 = ans.extractLsb' 0 64
+  mid : s.getMem 16319584 = b ans
+  high : s.getMem 16319592 = c ans
+
+theorem receive_parent {s u : MachineState} {f : ℕ → Word} (ans : Answer)
+    (hm : ∀ a, u.getMem a = storeBlock s cutOut f a) (hd : u.getReg .x12 = reply) :
+    Stable s (writeHash u ans) ∧ Response (writeHash u ans) ans := by
+  have hw := writeHash_getMem_words u ans
+  rw [hd] at hw
+  refine ⟨?_,hw.1,hw.2.1,hw.2.2.1⟩
+  intro a ha
+  rw [writeHash_getMem_ne,hm,storeBlock]
+  · repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold stable invariantAddr;decide))]
+  all_goals rw [hd];intro he;subst a;exact absurd ha (by unfold stable invariantAddr;decide)
+
+structure ReplyAt (s : MachineState) (l i : ℕ) (ans : Answer) : Prop extends Response s ans where
+  pc : s.pc = 0x2b14
+  regs : Across s l i
+  off : s.getReg .x13 = BitVec.ofNat 64 (8*l)
+
+theorem send_first {s : MachineState} {l i : ℕ} {q : Block} (hp : s.pc = 0x2aa0)
+    (h : Across s l i) (ho : s.getReg .x13 = BitVec.ofNat 64 (8*l))
+    (hq : S2795.Wire.packWords 8 (firstWords s) = q) :
+    SimRun verifyImage s (ask q) 29 (fun u ans c =>
+      ReplyAt u l i ans ∧ Stable s u ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 158) := by
+  obtain ⟨hs,hr,h₅,h₁,h₂,h₃,h₁₃⟩ := first_send hp h
+  have hv : hashArgumentsValid (sentParent s) = true :=
+    hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hx : hashInput (sentParent s) = asQuery q := by
+    rw [read_block (first_store (s:=s) h.fp) (by decide) (by decide) h₁ h₂,hq]
+  have he : fetch verifyImage (sentParent s) = some (.base .ECALL) := by
+    unfold fetch;rw [show (sentParent s).pc = 0x2b10 from rfl];rfl
+  refine (SimRun.steps_then hs (SimRun.of_hash he h₅ hv hx)).conseq le_rfl ?_
+  rintro u ans fee ⟨cost,⟨rfl,rfl⟩,_,rfl⟩ _
+  obtain ⟨hm,hw⟩ := receive_parent ans (first_store h.fp) h₃
+  exact ⟨⟨hw,(writeHash_pc _ _).trans (by rfl),hr.write _,
+    (writeHash_getReg _ _ _).trans (h₁₃.trans ho)⟩,hm,rfl,rfl,rfl⟩
+
+def firstParent (p : Pos) (z : HTFields) (l : ℕ) (x sib : Node) : Block :=
+  HT.parent l (HT.tree p l) (HT.index p l/2) (HT.shallow p l) (HT.nonce z l)
+    (orient ((HT.index p l).testBit 0) x sib)
+
+theorem first_parent {r s u : MachineState} {p : Pos} {z : HTFields} {l top : ℕ}
+    {ds : List ℕ} {sib x : Node} (hl : l < 4) (hg : Geometry s p l) (hc : Coordinates s p l)
+    (h : AtPath r s z l top ds sib) (hu : ToParent s u p z l top x) :
+    SimRun verifyImage u (ask (firstParent p z l x sib)) 63
+      (fun v ans fee => ReplyAt v l (HT.index p l/2) ans ∧ StackInfo s v p l top ∧
+        fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles ≤ 201) := by
+  obtain ⟨v,hv,pv,gv,ax,ay,az,mv⟩ := sibling_step hl hg h hu
+  obtain ⟨t,n,ht,hn,pt,gt,tx,ty,mt⟩ := order_siblings pv gv ax ay az
+  have hm : PathChains.constants s t :=
+    fun a ha => (congrFun (mt.trans mv) a).trans (hu.mem a ha)
+  have hq := first_packet (pair:=orient ((HT.index p l).testBit 0) x sib) hl gt (hm.coord hl hc) tx ty
+  obtain ⟨hz,gz,oz,mz⟩ := tag_parent hl pt gt
+  have hh := send_first (s:=tagged t) rfl gz oz hq
+  refine (SimRun.steps_then ((hv.trans ht).trans hz) hh).conseq (by omega) ?_
+  rintro a ans cost ⟨fee,⟨ha,hma,hc,hb,hy⟩,_,rfl⟩ _
+  have hm' : Stable u a := fun b h =>
+    (hma b h).trans (congrFun (mz.trans (mt.trans mv)) b)
+  refine ⟨ha,hm'.stack hu.toStackInfo,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+end PathVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
