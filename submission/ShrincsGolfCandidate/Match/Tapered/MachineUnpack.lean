@@ -537,3 +537,177 @@ theorem wide_shift {s : MachineState} {j n : ℕ} (hj : j < 8) (hp : s.pc = shif
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+def factorWord (j : ℕ) := BitVec.ofNat 64 (wideFactor j)
+
+theorem factor_word {j : ℕ} (hj : j < 8) :
+    (factorWord j).toNat = wideFactor j ∧ 0 < (factorWord j).toNat ∧
+      (factorWord j).toNat ≤ 2^32 := by
+  interval_cases j <;> decide
+
+theorem read_factor {s : MachineState} {j : ℕ} (hj : j < 8) (hp : s.pc = 0x1bb4)
+    (he : s.getReg .x28 = tableLoc j) (ht : UnpackTables s) :
+    ∃ u, Steps verifyImage s 1 1 u ∧ u.pc = 0x1bb8 ∧ u.getReg .x20 = factorWord j ∧
+      RegsPreserved [.x20] s u ∧ u.mem = s.mem := by
+  have hv : accessValid (s.getReg .x28 + 2#64) 2 = true := by
+    rw [he];interval_cases j <;> decide
+  have hf : fetch verifyImage s = some (.base (.LHU .x20 .x28 2)) := by
+    rw [CodeAt.fetch_at factorHalf_at 0 0x002e5a03#32 rfl s (by rw [hp];rfl)];rfl
+  let v := (s.setReg .x20 ((s.getHalfword (s.getReg .x28 + 2#64)).zeroExtend 64)).setPC (s.pc + 4#64)
+  have hs : ordinaryStep s (.base (.LHU .x20 .x28 2)) = some v := by
+    simp [v,ordinaryStep,memoryArgumentsValid,memAccess,show signExtend12 2#12 = 2#64 from rfl,
+      hv,execInstrBr]
+  refine ⟨v,Steps.step hf hs (.refl _),?_,?_,?_,rfl⟩
+  · change s.pc+4#64 = _;rw [hp];rfl
+  · unfold v
+    rw [MachineState.getReg_setPC,MachineState.getReg_setReg_eq (by decide),he]
+    exact (wide_entries ht j hj).2
+  · intro r hr
+    have hn : r ≠ .x20 := by simpa using hr
+    unfold v
+    rw [MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ hn.symm]
+
+theorem wide_factor {s : MachineState} {j : ℕ} (hj : j < 8) (hp : s.pc = 0x1bb0)
+    (he : s.getReg .x28 = tableLoc j) (ht : UnpackTables s) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ u.pc = 0x1bb8 ∧ u.getReg .x20 = factorWord j ∧
+      u.getReg .x21 = 0 ∧ RegsPreserved [.x20,.x21] s u ∧ u.mem = s.mem := by
+  let v := wideZeroRun.res.st.toState s 0x1bb4
+  have hv : Steps verifyImage s 1 1 v := symRun_reloc wideZeroRun rfl wideZero_at s hp (by trivial)
+  have gv : RegsPreserved [.x20,.x21] s v := SymState.regsPreserved rfl _ _
+  obtain ⟨u,hu,pu,fu,gu,mu⟩ := read_factor (s:=v) hj rfl he (fun a ha => ht _ ha)
+  exact ⟨_,hv.trans hu,pu,fu,(gu _ (by decide)).trans (by rfl),
+    gv.trans gu (fun _ g => g) (by simp),mu⟩
+
+def lowerMask (j : ℕ) :=
+  ~~~((wideDiff j).sshiftRight 63 &&& highMask j)
+
+theorem lower_mask {j : ℕ} (hj : j < 8) :
+    lowerMask j = BitVec.ofNat 64 (2^(min 64 (wideBits j))-1) := by
+  interval_cases j <;> decide
+
+theorem mask_mod (x : Word) (b : ℕ) (hb : b ≤ 64) :
+    (x &&& BitVec.ofNat 64 (2^b-1)).toNat = x.toNat % 2^b := by
+  have hh : 2^b ≤ (2:ℕ)^64 := Nat.pow_le_pow_right (by decide) hb
+  rw [BitVec.toNat_and,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega),
+    Nat.and_two_pow_sub_one_eq_mod]
+
+theorem wide_mask {j : ℕ} (hj : j < 8) (n : ℕ) :
+    lo64 n &&& lowerMask j = lo64 (n % 2^wideBits j) ∧
+    hi64 n &&& ~~~(highMask j) = hi64 (n % 2^wideBits j) := by
+  constructor
+  · rw [lower_mask hj,BitVec.toNat_eq,mask_mod _ _ (min_le_left ..),lo_nat,lo_nat]
+    rcases (wide_small hj).1 with hz|⟨ha,_⟩
+    · rw [hz,Nat.min_eq_right (by decide),pow_zero,Nat.mod_one,Nat.mod_one];rfl
+    · rw [Nat.min_eq_left ha.le,Nat.mod_mod,Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ ha.le)]
+  · have hb : wideBits j - 64 ≤ 64 := by have := (wide_small hj).1;omega
+    rw [highMask,BitVec.not_not,BitVec.toNat_eq,mask_mod _ _ hb,hi_nat,hi_nat,
+      Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ hb)]
+    rcases (wide_small hj).1 with hz|⟨ha,_⟩
+    · simp [hz,Nat.mod_one]
+    · have hh : (2:ℕ)^wideBits j = 2^64 * 2^(wideBits j-64) := by
+        rw [← pow_add,Nat.add_sub_of_le ha.le]
+      rw [hh,Nat.mod_mul_right_div_self]
+      exact (Nat.mod_eq_of_lt ((Nat.mod_lt _ (Nat.two_pow_pos _)).trans_le
+        (Nat.pow_le_pow_right (by decide) hb))).symm
+
+
+structure PartsAt (s : MachineState) (j n : ℕ) : Prop extends WSource s j where
+  bits : s.getReg .x6 = wideWord j
+  slot : s.getReg .x7 = BitVec.ofNat 64 (wideId j)
+  low : s.getReg .x29 = lo64 (n % 2^wideBits j)
+  high : s.getReg .x28 = hi64 (n % 2^wideBits j)
+
+structure LongStart (s : MachineState) (j n : ℕ) : Prop extends PartsAt s j n where
+  pc : s.pc = 0x1bd4
+  scale : s.getReg .x20 = factorWord j
+  zero : s.getReg .x21 = 0
+  ptr : s.getReg .x30 = divPtr 31
+
+theorem wide_split {s v : MachineState} {j n : ℕ} (hj : j < 8) (h : WMasks s j n)
+    (hp : v.pc = 0x1bb8) (hf : v.getReg .x20 = factorWord j) (hz : v.getReg .x21 = 0)
+    (g : RegsPreserved [.x20,.x21] s v) :
+    ∃ u, Steps verifyImage v 7 7 u ∧ LongStart u j n ∧ u.mem = v.mem := by
+  have hu := symRun_reloc wideSplitRun rfl wideSplit_at v hp (by trivial)
+  have gu : RegsPreserved wideTemps v (wideSplitRun.res.st.toState v 0x1bd4) :=
+    SymState.regsPreserved rfl _ _
+  have hv : WSource v j := h.toWSource.keep (g.mono (by simp [wideTemps]))
+  obtain ⟨ha,hb⟩ := wide_mask hj n
+  refine ⟨_,hu,⟨⟨hv.keep gu,(g _ (by decide)).trans h.bits,(g _ (by decide)).trans h.slot,
+    ?_,?_⟩,rfl,hf,hz,hv.top⟩,rfl⟩
+  · simp only [SymState.toState_getReg,wideSplitRun.res,RegFile.get,E.eval,BinOp.eval,
+      g .x18 (by decide),g .x30 (by decide),g .x29 (by decide),h.lo,h.diff,h.left,
+      show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,BitVec.xor_allOnes]
+    exact ha
+  · simp only [SymState.toState_getReg,wideSplitRun.res,RegFile.get,E.eval,BinOp.eval,
+      g .x19 (by decide),g .x31 (by decide),h.hi,h.right,
+      show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,BitVec.xor_allOnes]
+    exact hb
+
+theorem before_long {s : MachineState} {j n : ℕ} (hj : j < 8) (hp : s.pc = 0x1b24)
+    (h : WSource s j) (ht : UnpackTables s) (hx : vectorAt s n 33) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 402 ∧ LongStart u j n ∧
+      vectorAt u (n/2^wideBits j) 31 ∧ beyond s u 31 := by
+  obtain ⟨v,hv,pv,cv,mv⟩ := wide_prefetch hj hp h ht hx
+  have xv : vectorAt v n 33 := fun i hi => (congrFun mv _).trans (hx i hi)
+  obtain ⟨t,k,hk,ek,pt,ct,xt,mt⟩ := wide_shift hj pv cv xv
+  have tt : UnpackTables t := by
+    intro a ha
+    rw [mt _ (Or.inr (by omega)),show v.getMem a = s.getMem a from congrFun mv a,ht _ ha]
+  obtain ⟨w,hw,pw,fw,zw,gw,mw⟩ := wide_factor hj pt ct.entry tt
+  obtain ⟨u,hu,cu,mu⟩ := wide_split hj ct pw fw zw gw
+  have mm := mu.trans mw
+  exact ⟨_,_,((hv.trans hk).trans hw).trans hu,by omega,cu,fun i hi =>
+    (congrFun mm _).trans (xt i hi),fun a ha =>
+      (congrFun mm _).trans ((mt _ ha).trans (congrFun mv _))⟩
+
+
+def splitUpper (j n : ℕ) := n / 2^wideBits j % wideFactor j
+
+structure LongEnd (s : MachineState) (j n : ℕ) : Prop extends PartsAt s j n where
+  pc : s.pc = 0x1c14
+  rem : (s.getReg .x21).toNat = splitUpper j n
+
+theorem wide_bound (sig : Sig) (j : ℕ) : wideInput sig.toNat j < 2^(64*31) := by
+  apply lt_of_le_of_lt (Nat.div_le_self _ (wideProd j))
+  rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)]
+  exact lt_of_lt_of_le sig.isLt (by decide +kernel)
+
+theorem wide_next (n j : ℕ) :
+    wideInput n j / 2^wideBits j / wideFactor j = wideInput n (j+1) := by
+  rw [wideInput,wideInput,wideProd,wideBase,Nat.div_div_eq_div_mul _ (2^wideBits j),
+    Nat.div_div_eq_div_mul _ (wideProd j)]
+
+set_option exponentiation.threshold 24000 in
+theorem long_run {s : MachineState} {j : ℕ} {sig : Sig} (hj : j < 8) (hp : s.pc = 0x1b24)
+    (h : WSource s j) (ht : UnpackTables s) (hx : vectorAt s (wideInput sig.toNat j) 33) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 898 ∧ c ≤ 1270 ∧
+      LongEnd u j (wideInput sig.toNat j) ∧ vectorAt u (wideInput sig.toNat (j+1)) 33 ∧
+      beyond s u 31 := by
+  obtain ⟨v,k,hv,hk,cv,xv,mv⟩ := before_long hj hp h ht hx
+  obtain ⟨hn,ha,hb⟩ := factor_word hj
+  have hlt := lt_of_le_of_lt (Nat.div_le_self (wideInput sig.toNat j) (2^wideBits j))
+    (wide_bound sig j)
+  obtain ⟨u,hu,pu,ru,gu,xu,mu⟩ := run_division (w:=true) (i:=31)
+    (by decide) le_rfl ha hb hlt cv.pc cv.mask cv.bottom cv.scale cv.ptr cv.zero xv
+  have cu := cv.toWSource.keep (gu.mono (by simp [divWrites,wideTemps]))
+  have hm : beyond s u 31 := fun a h1 => (mu _ h1).trans (mv _ h1)
+  rw [hn,wide_next] at xu
+  rw [hn] at ru
+  exact ⟨_,_,_,hv.trans hu,by omega,by omega,⟨⟨cu,(gu _ (by decide)).trans cv.bits,
+    (gu _ (by decide)).trans cv.slot,(gu _ (by decide)).trans cv.low,
+    (gu _ (by decide)).trans cv.high⟩,pu,ru⟩,
+    vector_pad hx xu hm (wide_bound sig j) (wide_bound sig (j+1)),hm⟩
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
