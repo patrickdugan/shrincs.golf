@@ -1657,3 +1657,345 @@ theorem Emitted.get {s u : MachineState} {l : ℕ} {ds : List ℕ}
 
 end CarryWord
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace CarryWord
+open Routing Limbs Contest RingWalk FtsVerify Levels
+
+/-- 13 instructions, 13 ordinary cycles. -/
+def layerIdxCode : List (BitVec 32) := [
+  0x00351793#32, 0x00f916b7#32, 0x96068693#32, 0x00f686b3#32, 0x0006b683#32,
+  0x00f91737#32, 0x9e070713#32, 0x00f70733#32, 0x00f91837#32, 0x94080813#32,
+  0x00200893#32, 0x00f807b3#32, 0x01150863#32]
+
+shrincs_block layerIdxRun := symRun {noAlias := true} layerIdxCode 0x1000#64 13
+
+theorem layerIdx_at : CodeAt verifyImage 0x24c8#64 layerIdxCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def ptrOneCode : List (BitVec 32) := [
+  0x00fbaeb7#32, 0x8a0e8e93#32, 0x00c0006f#32]
+
+shrincs_block ptrOneRun := symRun {noAlias := true} ptrOneCode 0x1000#64 3
+
+theorem ptrOne_at : CodeAt verifyImage 0x24fc#64 ptrOneCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def ptrTwoCode : List (BitVec 32) := [
+  0x00fdceb7#32, 0xbe0e8e93#32]
+
+shrincs_block ptrTwoRun := symRun {noAlias := true} ptrTwoCode 0x1000#64 2
+
+theorem ptrTwo_at : CodeAt verifyImage 0x2508#64 ptrTwoCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def rowSetupCode : List (BitVec 32) := [
+  0x00073e03#32, 0x0007b883#32, 0xffe68793#32, 0xfff68713#32, 0x00051663#32]
+
+shrincs_block rowSetupRun := symRun {noAlias := true} rowSetupCode 0x1000#64 5
+
+theorem rowSetup_at : CodeAt verifyImage 0x2510#64 rowSetupCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def ptrZeroCode : List (BitVec 32) := [
+  0x00f91eb7#32, 0x760e8e93#32]
+
+shrincs_block ptrZeroRun := symRun {noAlias := true} ptrZeroCode 0x1000#64 2
+
+theorem ptrZero_at : CodeAt verifyImage 0x2524#64 ptrZeroCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 24 instructions, 27 ordinary cycles. -/
+def digitFrameCode : List (BitVec 32) := [
+  0xfc010113#32, 0x02113c23#32, 0x02813823#32, 0x02913423#32, 0x03213023#32,
+  0x01313c23#32, 0x01413823#32, 0x01513423#32, 0x04010413#32, 0x00000313#32,
+  0x00000513#32, 0xffd68293#32, 0xfffe0e13#32, 0x0017d813#32, 0x00188393#32,
+  0x027703b3#32, 0x00439393#32, 0x007e8eb3#32, 0xfff8cf13#32, 0x0016bf93#32,
+  0x01f68fb3#32, 0x000123b7#32, 0x42838393#32, 0x0600006f#32]
+
+shrincs_block digitFrameRun := symRun {noAlias := true} digitFrameCode 0x1000#64 24
+
+theorem digitFrame_at : CodeAt verifyImage 0x252c#64 digitFrameCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def lengths (l : ℕ) : Word := BitVec.ofNat 64 (8*l) + 16320864#64
+def widths (l : ℕ) : Word := BitVec.ofNat 64 (8*l) + 16320992#64
+def sums (l : ℕ) : Word := BitVec.ofNat 64 (8*l) + 16320832#64
+
+structure Parameters (s : MachineState) (l : ℕ) : Prop where
+  len : s.getMem (lengths l) = BitVec.ofNat 64 (L l)
+  width : s.getMem (widths l) = BitVec.ofNat 64 (w l)
+  sum : s.getMem (sums l) = BitVec.ofNat 64 (V l)
+
+theorem loaded_params {l : ℕ} (hl : l < 4) : Parameters Caller.verifier.loaded l := by
+  constructor
+  · apply image_word .verifier (6+l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+  · apply image_word .verifier (22+l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+  · apply image_word .verifier (2+l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+
+def idxRegs : List Reg := [.x13,.x14,.x15,.x16,.x17,.x28,.x29]
+
+structure Indexed (s v : MachineState) (l : ℕ) : Prop where
+  pc : v.pc = if l = 2 then 0x2508 else 0x24fc
+  len : v.getReg .x13 = BitVec.ofNat 64 (L l)
+  width : v.getReg .x14 = widths l
+  sum : v.getReg .x15 = sums l
+  regs : RegsPreserved idxRegs s v
+  mem : v.mem = s.mem
+
+theorem index_layer {s : MachineState} {l r : ℕ} (h : AtUnrank s l r) (hl : l < 4)
+    (hp : Parameters s l) : ∃ v, Steps verifyImage s 13 13 v ∧ Indexed s v l := by
+  have he : s.getReg .x10 = BitVec.ofNat 64 l := by rw [← h.layer];simp
+  have hx : (BitVec.ofNat 64 l <<< 3) = BitVec.ofNat 64 (8*l) := by interval_cases l <;> decide
+  have ho : layerIdxRun.res.obligs s := by
+    simp only [Result.obligs,layerIdxRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BinOp.eval,he,show (3#64).toNat % 64 = 3 by rfl,hx]
+    interval_cases l <;> decide
+  have hh := symRun_reloc layerIdxRun rfl layerIdx_at s h.pc ho
+  refine ⟨_,hh,?_,?_,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  all_goals simp only [SymState.toState_pc,SymState.toState_getReg,layerIdxRun.res,
+    RegFile.get,E.eval,BinOp.eval,CmpOp.eval,he,show (3#64).toNat % 64 = 3 by rfl,hx]
+  · interval_cases l <;> rfl
+  · exact hp.len
+  · rfl
+  · rfl
+
+def firstTable (l : ℕ) : Word := if l = 2 then 16628704 else 16488608
+
+theorem choose_table {s : MachineState} {l : ℕ}
+    (hp : s.pc = if l = 2 then 0x2508 else 0x24fc) :
+    ∃ v k, Steps verifyImage s k k v ∧ k ≤ 3 ∧ v.pc = 0x2510 ∧
+      v.getReg .x29 = firstTable l ∧ RegsPreserved [.x29] s v ∧ v.mem = s.mem := by
+  unfold firstTable
+  split at hp
+  · rename_i he
+    have hh := symRun_reloc ptrTwoRun rfl ptrTwo_at s hp (by trivial)
+    rw [if_pos he]
+    exact ⟨_,_,hh,by decide,rfl,rfl,SymState.regsPreserved rfl s _,rfl⟩
+  · rename_i he
+    have hh := symRun_reloc ptrOneRun rfl ptrOne_at s hp (by trivial)
+    rw [if_neg he]
+    exact ⟨_,_,hh,by decide,rfl,rfl,SymState.regsPreserved rfl s _,rfl⟩
+
+structure Prepared (s v : MachineState) (l : ℕ) : Prop where
+  pc : v.pc = 0x252c
+  len : v.getReg .x13 = BitVec.ofNat 64 (L l)
+  last : v.getReg .x14 = BitVec.ofNat 64 (L l-1)
+  prev : v.getReg .x15 = BitVec.ofNat 64 (L l-2)
+  sum : v.getReg .x17 = BitVec.ofNat 64 (V l)
+  width : v.getReg .x28 = BitVec.ofNat 64 (w l)
+  tab : v.getReg .x29 = rowPtr l 0
+  regs : RegsPreserved idxRegs s v
+  mem : v.mem = s.mem
+
+theorem choose_zero {s : MachineState} {l : ℕ} (hl : l < 4)
+    (hp : s.pc = if l = 0 then 0x2524 else 0x252c) (ht : s.getReg .x29 = firstTable l) :
+    ∃ v k, Steps verifyImage s k k v ∧ k ≤ 2 ∧ v.pc = 0x252c ∧
+      v.getReg .x29 = rowPtr l 0 ∧ RegsPreserved [.x29] s v ∧ v.mem = s.mem := by
+  split at hp
+  · rename_i he
+    subst l
+    have hh := symRun_reloc ptrZeroRun rfl ptrZero_at s hp (by trivial)
+    exact ⟨_,_,hh,by decide,rfl,rfl,SymState.regsPreserved rfl s _,rfl⟩
+  · rename_i he
+    refine ⟨s,0,.refl _,by decide,hp,?_,.refl _ _,rfl⟩
+    rw [ht]
+    interval_cases l <;> first | rfl | contradiction
+
+theorem prepare {s : MachineState} {l r : ℕ} (h : AtUnrank s l r) (hl : l < 4)
+    (hp : Parameters s l) : ∃ v k, Steps verifyImage s k k v ∧ k ≤ 23 ∧ Prepared s v l := by
+  obtain ⟨v,hv,cv⟩ := index_layer h hl hp
+  obtain ⟨t,k,ht,hk,pt,tt,gt,mt⟩ := choose_table cv.pc
+  have hlen := (gt _ (by decide : Reg.x13 ∉ [.x29])).trans cv.len
+  have hwidth := (gt _ (by decide : Reg.x14 ∉ [.x29])).trans cv.width
+  have hsum := (gt _ (by decide : Reg.x15 ∉ [.x29])).trans cv.sum
+  have hreg : RegsPreserved idxRegs s t :=
+    cv.regs.trans gt (fun _ => id) (by simp [idxRegs])
+  have he : t.getReg .x10 = BitVec.ofNat 64 l := by
+    rw [hreg _ (by decide),← h.layer];simp
+  have hw : t.getMem (widths l) = BitVec.ofNat 64 (w l) :=
+    (congrFun (mt.trans cv.mem) _).trans hp.width
+  have hs : t.getMem (sums l) = BitVec.ofNat 64 (V l) :=
+    (congrFun (mt.trans cv.mem) _).trans hp.sum
+  have ho : rowSetupRun.res.obligs t := by
+    simp only [Result.obligs,rowSetupRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hwidth,hsum]
+    interval_cases l <;> decide
+  have hh := symRun_reloc rowSetupRun rfl rowSetup_at t pt ho
+  obtain ⟨u,hu,pu,au,bu,su,wu,gu,mu⟩ : ∃ u, Steps verifyImage t 5 5 u ∧
+      u.pc = (if l = 0 then 0x2524 else 0x252c) ∧
+      u.getReg .x14 = BitVec.ofNat 64 (L l-1) ∧ u.getReg .x15 = BitVec.ofNat 64 (L l-2) ∧
+      u.getReg .x17 = BitVec.ofNat 64 (V l) ∧ u.getReg .x28 = BitVec.ofNat 64 (w l) ∧
+      RegsPreserved [.x14,.x15,.x17,.x28] t u ∧ u.mem = t.mem := by
+    refine ⟨_,hh,?_,?_,?_,?_,?_,SymState.regsPreserved rfl t _,rfl⟩
+    all_goals simp only [SymState.toState_pc,SymState.toState_getReg,rowSetupRun.res,
+      RegFile.get,E.eval,BinOp.eval,CmpOp.eval,he,hlen,hwidth,hsum,hw,hs]
+    all_goals interval_cases l <;> rfl
+  obtain ⟨z,m,hz,hm,pz,tz,gz,mz⟩ := choose_zero hl pu ((gu _ (by decide)).trans tt)
+  have hg : RegsPreserved idxRegs s u :=
+    hreg.trans gu (fun _ => id) (by simp [idxRegs])
+  exact ⟨_,_,((hv.trans ht).trans hu).trans hz,by omega,pz,
+    (gz _ (by decide)).trans ((gu _ (by decide)).trans hlen),
+    (gz _ (by decide)).trans au,(gz _ (by decide)).trans bu,(gz _ (by decide)).trans su,
+    (gz _ (by decide)).trans wu,tz,hg.trans gz (fun _ => id) (by simp [idxRegs]),
+    mz.trans (mu.trans (mt.trans cv.mem))⟩
+
+def stacked (s : MachineState) := digitFrameRun.res.st.toState s 0x25e8
+
+theorem stack_steps (s : MachineState) (hp : s.pc = 0x252c) (hs : s.getReg .x2 = 16320336) :
+    Steps verifyImage s 24 27 (stacked s) := by
+  have ho : digitFrameRun.res.obligs s := by
+    simp only [Result.obligs,digitFrameRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    repeat' apply And.intro
+    all_goals decide
+  exact symRun_reloc digitFrameRun rfl digitFrame_at s hp ho
+
+def outsideStack (a : Word) := a.toNat < 16320272 ∨ 16320336 ≤ a.toNat
+
+theorem stack_keeps (s : MachineState) (hs : s.getReg .x2 = 16320336) (a : Word)
+    (ha : outsideStack a) : (stacked s).getMem a = s.getMem a := by
+  rw [stacked,SymState.toState_getMem]
+  apply memEval_eq_of_ne
+  simp only [digitFrameRun.res,List.forall_mem_cons,Addr.eval,E.eval,hs]
+  repeat' apply And.intro
+  all_goals first | (intro he; subst a; exact absurd ha (by unfold outsideStack;decide)) | simp
+
+structure Saved (s u : MachineState) : Prop where
+  r1 : u.getMem 16320328 = s.getReg .x1
+  r8 : u.getMem 16320320 = s.getReg .x8
+  r9 : u.getMem 16320312 = s.getReg .x9
+  r18 : u.getMem 16320304 = s.getReg .x18
+  r19 : u.getMem 16320296 = s.getReg .x19
+  r20 : u.getMem 16320288 = s.getReg .x20
+  r21 : u.getMem 16320280 = s.getReg .x21
+
+theorem Saved.keep {s u v : MachineState} (h : Saved s u)
+    (hm : ∀ a : Word, 16320272 ≤ a.toNat → a.toNat < 16320336 → v.getMem a = u.getMem a) :
+    Saved s v :=
+  ⟨(hm _ (by decide) (by decide)).trans h.r1,
+   (hm _ (by decide) (by decide)).trans h.r8,
+   (hm _ (by decide) (by decide)).trans h.r9,
+   (hm _ (by decide) (by decide)).trans h.r18,
+   (hm _ (by decide) (by decide)).trans h.r19,
+   (hm _ (by decide) (by decide)).trans h.r20,
+   (hm _ (by decide) (by decide)).trans h.r21⟩
+
+theorem stack_saved {s u : MachineState} (hs : u.getReg .x2 = 16320336)
+    (hg : RegsPreserved idxRegs s u) : Saved s (stacked u) := by
+  constructor
+  all_goals
+    rw [stacked,SymState.toState_getMem]
+    simp only [digitFrameRun.res,memEval,Addr.eval,E.eval,hs]
+  · exact hg .x1 (by decide)
+  · exact hg .x8 (by decide)
+  · exact hg .x9 (by decide)
+  · exact hg .x18 (by decide)
+  · exact hg .x19 (by decide)
+  · exact hg .x20 (by decide)
+  · exact hg .x21 (by decide)
+
+structure EndRegs (s : MachineState) (l : ℕ) : Prop where
+  sp : s.getReg .x2 = 16320272
+  addr : s.getReg .x7 = digsBase
+  first : s.getReg .x5 = BitVec.ofNat 64 (L l-3)
+  second : s.getReg .x15 = BitVec.ofNat 64 (L l-2)
+  third : s.getReg .x14 = BitVec.ofNat 64 (L l-1)
+  m : s.getReg .x16 = BitVec.ofNat 64 (fM l)
+
+def stackRegs : List Reg := [.x2,.x5,.x6,.x7,.x8,.x10,.x13,.x14,.x15,.x16,.x17,
+  .x28,.x29,.x30,.x31]
+
+theorem stack_preserved {s v : MachineState} {l : ℕ} (h : Prepared s v l) :
+    RegsPreserved stackRegs s (stacked v) :=
+  h.regs.trans (SymState.regsPreserved (clob := stackRegs) rfl v _) (by simp [idxRegs,stackRegs])
+    (fun _ => id)
+
+theorem init_end {s v : MachineState} {l : ℕ} (h : Prepared s v l)
+    (hl : l < 4) (hs : v.getReg .x2 = 16320336) : EndRegs (stacked v) l := by
+  constructor
+  all_goals simp only [stacked,SymState.toState_getReg,digitFrameRun.res,
+    RegFile.get,E.eval,BinOp.eval,h.len,h.prev,h.last,hs]
+  all_goals interval_cases l <;> rfl
+
+theorem init_counters {s v : MachineState} {l : ℕ} (h : Prepared s v l)
+    (hl : l < 4) : Counters (stacked v) l 0 0 := by
+  constructor
+  all_goals simp only [stacked,SymState.toState_getReg,digitFrameRun.res,
+    RegFile.get,E.eval,BinOp.eval,h.len,h.sum,h.width]
+  all_goals interval_cases l <;> rfl
+
+theorem init_position {s v : MachineState} {l r : ℕ} (h : Prepared s v l)
+    (hl : l < 4) (hs : AtUnrank s l r) : Position (stacked v) l (L l) (V l) r := by
+  have hg := stack_preserved h
+  refine ⟨?_,?_,?_,(hg _ (by decide)).trans hs.lo,(hg _ (by decide)).trans hs.hi,?_⟩
+  · rw [if_neg (by have := smallL hl;omega)]
+    rfl
+  · simp only [stacked,SymState.toState_getReg,digitFrameRun.res,
+      RegFile.get,E.eval,BinOp.eval,h.sum,h.tab,h.last]
+    interval_cases l <;> rfl
+  · simp only [stacked,SymState.toState_getReg,digitFrameRun.res,RegFile.get,E.eval,h.sum]
+  · have := smallL hl;omega
+
+def insideRegs : List Reg := [.x2,.x5,.x6,.x7,.x8,.x9,.x10,.x11,.x12,.x13,.x14,.x15,.x16,
+  .x17,.x18,.x19,.x20,.x21,.x28,.x29,.x30,.x31]
+
+structure Unpacked (s u : MachineState) (l : ℕ) (ds : List ℕ) : Prop where
+  regs : RegsPreserved insideRegs s u
+  saved : Saved s u
+  mem : ∀ a, outsideStack a → (a.toNat < 74792 ∨ 74968 ≤ a.toNat) → u.getMem a = s.getMem a
+  read : ∀ k < L l, (u.getMem (digs k)).toNat = ds.getD k 0 ∧ ds.getD k 0 < w l
+  len : ds.length = L l
+  valid : HT.validDigits l ds = (decide (ds.count (w l - 1) ≤ 2) && foldedOK l ds)
+
+structure AtTests (s u : MachineState) (l : ℕ) (ds : List ℕ) : Prop extends Unpacked s u l ds where
+  pc : u.pc = 0x2668
+  done : u.getReg .x9 = 0
+  full : u.getReg .x6 = BitVec.ofNat 64 (ds.count (w l - 1))
+  endRegs : EndRegs u l
+
+theorem to_tests {s : MachineState} {l r : ℕ} (h : AtUnrank s l r) (hl : l < 4)
+    (hp : Parameters s l) (hsp : s.getReg .x2 = 16320336) (hr : r < NX l)
+    (hs : HasRows s l) :
+    ∃ u m k, Steps verifyImage s m k u ∧ m ≤ 2731 ∧ k ≤ 2734 ∧ AtTests s u l (wordDigits l r) := by
+  obtain ⟨v,n,hv,hn,cv⟩ := prepare h hl hp
+  have sp := (cv.regs _ (by decide : Reg.x2 ∉ idxRegs)).trans hsp
+  have ht := stack_steps v cv.pc sp
+  have ht' : HasRows (stacked v) l :=
+    fun i hi => (hs i hi).keep hl hi (fun a ha =>
+      (stack_keeps v sp a (Or.inr (by omega))).trans (congrFun cv.mem a))
+  obtain ⟨u,k,hu,hk,cu⟩ := word_loop hl hr (init_position cv hl h) (init_counters cv hl) ht'
+  have gu := cu.regs
+  have sv := stack_saved sp cv.regs
+  have hg : RegsPreserved insideRegs s u :=
+    (stack_preserved cv).trans gu (by simp [insideRegs,stackRegs])
+      (by simp [digitRegs,needRegs,insideRegs])
+  have en := init_end cv hl sp
+  have eu : EndRegs u l :=
+    ⟨(gu _ (by decide)).trans en.sp,(gu _ (by decide)).trans en.addr,
+      (gu _ (by decide)).trans en.first,(gu _ (by decide)).trans en.second,
+      (gu _ (by decide)).trans en.third,(gu _ (by decide)).trans en.m⟩
+  refine ⟨_,_,_,(hv.trans ht).trans hu,by omega,by omega,
+    ⟨hg,sv.keep (fun a ha _ => cu.keep hl a (.inr (by omega))),?_,
+      fun i hi => cu.get hl hi,cu.len,cu.valid⟩,cu.pc,cu.zero,?_,eu⟩
+  · intro a ha hb
+    exact (cu.keep hl a hb).trans ((stack_keeps v sp a ha).trans (congrFun cv.mem a))
+  · rw [cu.full,Nat.zero_add]
+
+end CarryWord
+end ShrincsGolfCandidate.Match.Tapered.Native
