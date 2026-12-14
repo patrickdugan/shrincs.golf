@@ -879,3 +879,502 @@ theorem pair_eq {m n i j k z : ℕ} {l r : Tree} {a b c d : Node}
     owner_eq hr hb hd,Prod.mk.injEq]
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Alloc
+
+/-!
+# AVL dictionary addresses in the sign image
+
+Bridge the allocation ranges to the two concrete table layouts. Verify
+the owner's packed key and selected loads and stores of the sign image.
+-/
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Image
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links
+open KeyRoot.Search KeyRoot.Search.Queue.World
+open ShrincsGolfCandidate.S2769 (Tr)
+
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+theorem layout {t b c n : ℕ} (h : Alloc.Room t b c) (he : n ≤ 2*c) :
+    Layout (.seen t b) n ∧ Layout .pairs n ∧ Apart (.seen t b) n .pairs n ∧
+      Apart .pairs n (.seen t b) n := by
+  obtain ⟨_,_,_,_,_,_⟩ := h
+  exact ⟨⟨by omega,by omega,by omega,by omega,by omega⟩,⟨by omega,trivial⟩,trivial,trivial⟩
+
+theorem disjoint {l : ℕ} {p q : Tr} {a b : Init.Args} {i j : ℕ}
+    (ha : SubtreeAt (Contest.treeShape l) (Alloc.start l) p a) (na : a.t ≠ 1)
+    (hb : SubtreeAt (Contest.treeShape l) (Alloc.start l) q b) (nb : b.t ≠ 1)
+    (ne : a.t ≠ b.t) (hi : i ≤ 2*p.cap) (hj : j ≤ 2*q.cap) :
+    Apart (.seen a.t (Init.base p a)) i (.seen b.t (Init.base q b)) j := by
+  have := Alloc.apart ha na hb nb ne
+  exact ⟨ne,by omega⟩
+
+theorem local_seen {t base i : ℕ} (hb : 0 < base) :
+    Table.keyAt (.seen t base) (i+1) = 3288464 + 24*(base+i) ∧
+    link (.seen t base) (i+1) .low = 9929624 + 6*(base+i) ∧
+    ownerAt (base+i) = 0x8f3000 + 1680 + 2*(base+i) := by
+  simp only [Table.keyAt,link,Table.links,Field.offset,ownerAt]
+  exact ⟨by omega,by omega,trivial⟩
+
+theorem owner_index (x : Word) (i : ℕ) (hi : i < 160000)
+    (hx : x.toNat % 2^32 = i) :
+    9385616#64 + ((x <<< 32) >>> 31) = addr (ownerAt i) := by
+  rw [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ushiftRight,BitVec.toNat_shiftLeft,
+    Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq,addr,BitVec.toNat_ofNat,ownerAt]
+  change (9385616 + _) % 2^64 = (9385616 + 2*i) % 2^64
+  omega
+
+theorem link_index (d : Table) (i : ℕ) (f : Field) :
+    addr d.links + ((addr i <<< 3) - (addr i <<< 1)) + addr f.offset =
+      addr (link d i f) := by
+  simp only [addr,link,BitVec.shiftLeft_eq_mul_twoPow]
+  rw [show 6*i = i*8 - i*2 by omega]
+  simp only [Nat.add_assoc]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add,BitVec.toNat_sub,BitVec.toNat_mul,BitVec.toNat_twoPow,
+    BitVec.toNat_ofNat]
+  omega
+
+def ownerACode : List (BitVec 32) := [
+  0x020a1c13#32, 0x01fc5513#32, 0x00ab0533#32]
+shrincs_block ownerARun := symRun {noAlias := true} ownerACode 0x4ba0#64 3
+theorem ownerA_at : CodeAt signImage 0x4ba0#64 ownerACode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def ownerBCode : List (BitVec 32) := [
+  0x02099c93#32, 0x01fcd593#32, 0x00bb05b3#32]
+shrincs_block ownerBRun := symRun {noAlias := true} ownerBCode 0x4bb0#64 3
+theorem ownerB_at : CodeAt signImage 0x4bb0#64 ownerBCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def ownerPackCode : List (BitVec 32) := [
+  0x01051513#32, 0x00b56533#32]
+shrincs_block ownerPackRun := symRun {noAlias := true} ownerPackCode 0x4bc0#64 2
+theorem ownerPack_at : CodeAt signImage 0x4bc0#64 ownerPackCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pairEnterCode : List (BitVec 32) := [
+  0x00942837#32, 0x89085783#32, 0x00050693#32, 0x00961537#32,
+  0xc9850513#32, 0x00942737#32, 0x89870713#32, 0x00000613#32]
+shrincs_block pairEnterRun := symRun {noAlias := true} pairEnterCode 0x4e60#64 8
+theorem pairEnter_at : CodeAt signImage 0x4e60#64 pairEnterCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def seenPreCode : List (BitVec 32) := [
+  0x00451613#32, 0x00751693#32, 0x40c686b3#32, 0x0026a637#32,
+  0x17860613#32, 0x00d60633#32, 0x02862683#32, 0xfff68693#32,
+  0x02069613#32, 0x01f65793#32, 0x00151513#32, 0x00322737#32,
+  0x59070713#32, 0x00a70733#32]
+shrincs_block seenPreRun := symRun {noAlias := true} seenPreCode 0x4f48#64 14
+theorem seenPre_at : CodeAt signImage 0x4f48#64 seenPreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def seenPostCode : List (BitVec 32) := [
+  0x01d65613#32, 0x40f60533#32, 0x00978637#32, 0x39860613#32,
+  0x00a60533#32]
+shrincs_block seenPostRun := symRun {noAlias := true} seenPostCode 0x4f84#64 5
+theorem seenPost_at : CodeAt signImage 0x4f84#64 seenPostCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def seenChildCode : List (BitVec 32) := [
+  0x00149313#32, 0x00349493#32, 0x40648333#32, 0x00650333#32,
+  0x00171713#32, 0x00e30733#32]
+shrincs_block seenChildRun := symRun {noAlias := true} seenChildCode 0x4fd4#64 6
+theorem seenChild_at : CodeAt signImage 0x4fd4#64 seenChildCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pairChildCode : List (BitVec 32) := [
+  0x00179793#32, 0x40f287b3#32, 0x00f507b3#32, 0x00181813#32,
+  0x01078833#32]
+shrincs_block pairChildRun := symRun {noAlias := true} pairChildCode 0x4eac#64 5
+theorem pairChild_at : CodeAt signImage 0x4eac#64 pairChildCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pairInitCode : List (BitVec 32) := [
+  0x00079023#32, 0x00079123#32, 0x00100893#32, 0x01179223#32]
+theorem pairInit_at : CodeAt signImage 0x4eec#64 pairInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def seenInitCode : List (BitVec 32) := [
+  0x00069023#32, 0x00069123#32, 0x00100593#32, 0x00b69223#32]
+theorem seenInit_at : CodeAt signImage 0x5068#64 seenInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def ownerFirstCode : List (BitVec 32) := [
+  0x00055503#32]
+theorem ownerFirst_at : CodeAt signImage 0x4bac#64 ownerFirstCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def ownerSecondCode : List (BitVec 32) := [
+  0x0005d583#32]
+theorem ownerSecond_at : CodeAt signImage 0x4bbc#64 ownerSecondCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def ownerWriteCode : List (BitVec 32) := [
+  0x00a61023#32]
+theorem ownerWrite_at : CodeAt signImage 0x4dc8#64 ownerWriteCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def seenRootCode : List (BitVec 32) := [
+  0x00075483#32]
+theorem seenRoot_at : CodeAt signImage 0x4f80#64 seenRootCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def seenReadCode : List (BitVec 32) := [
+  0x00075483#32]
+theorem seenRead_at : CodeAt signImage 0x4fec#64 seenReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pairReadCode : List (BitVec 32) := [
+  0x00085783#32]
+theorem pairRead_at : CodeAt signImage 0x4ec0#64 pairReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem ownerFirst_fetch (s : MachineState) (h : s.pc = 0x4bac) :
+    fetch signImage s = some (.base (.LHU .x10 .x10 0)) := by
+  rw [CodeAt.fetch_at ownerFirst_at 0 0x00055503#32 rfl s h];rfl
+
+theorem ownerSecond_fetch (s : MachineState) (h : s.pc = 0x4bbc) :
+    fetch signImage s = some (.base (.LHU .x11 .x11 0)) := by
+  rw [CodeAt.fetch_at ownerSecond_at 0 0x0005d583#32 rfl s h];rfl
+
+theorem ownerWrite_fetch (s : MachineState) (h : s.pc = 0x4dc8) :
+    fetch signImage s = some (.base (.SH .x12 .x10 0)) := by
+  rw [CodeAt.fetch_at ownerWrite_at 0 0x00a61023#32 rfl s h];rfl
+
+theorem seenRoot_fetch (s : MachineState) (h : s.pc = 0x4f80) :
+    fetch signImage s = some (.base (.LHU .x9 .x14 0)) := by
+  rw [CodeAt.fetch_at seenRoot_at 0 0x00075483#32 rfl s h];rfl
+
+theorem seenRead_fetch (s : MachineState) (h : s.pc = 0x4fec) :
+    fetch signImage s = some (.base (.LHU .x9 .x14 0)) := by
+  rw [CodeAt.fetch_at seenRead_at 0 0x00075483#32 rfl s h];rfl
+
+theorem pairRead_fetch (s : MachineState) (h : s.pc = 0x4ec0) :
+    fetch signImage s = some (.base (.LHU .x15 .x16 0)) := by
+  rw [CodeAt.fetch_at pairRead_at 0 0x00085783#32 rfl s h];rfl
+
+structure InitCode (pc : Word) (a tmp : Reg) : Prop where
+  first : ∀ s : MachineState, s.pc = pc → fetch signImage s = some (.base (.SH a .x0 0))
+  second : ∀ s : MachineState, s.pc = pc+4 → fetch signImage s = some (.base (.SH a .x0 2))
+  one : ∀ s : MachineState, s.pc = pc+8 → fetch signImage s = some (.base (.ADDI tmp .x0 1))
+  third : ∀ s : MachineState, s.pc = pc+12 → fetch signImage s = some (.base (.SH a tmp 4))
+
+theorem pairInit_code : InitCode 0x4eec .x15 .x17 := by
+  constructor <;> intro s h
+  · rw [CodeAt.fetch_at pairInit_at 0 0x00079023#32 rfl s h];rfl
+  · rw [CodeAt.fetch_at pairInit_at 1 0x00079123#32 rfl s h];rfl
+  · rw [CodeAt.fetch_at pairInit_at 2 0x00100893#32 rfl s h];rfl
+  · rw [CodeAt.fetch_at pairInit_at 3 0x01179223#32 rfl s h];rfl
+
+theorem seenInit_code : InitCode 0x5068 .x13 .x11 := by
+  constructor <;> intro s h
+  · rw [CodeAt.fetch_at seenInit_at 0 0x00069023#32 rfl s h];rfl
+  · rw [CodeAt.fetch_at seenInit_at 1 0x00069123#32 rfl s h];rfl
+  · rw [CodeAt.fetch_at seenInit_at 2 0x00100593#32 rfl s h];rfl
+  · rw [CodeAt.fetch_at seenInit_at 3 0x00b69223#32 rfl s h];rfl
+
+theorem load {s : MachineState} {p : ℕ} {rd rs : Reg}
+    (hf : fetch signImage s = some (.base (.LHU rd rs 0)))
+    (ha : s.getReg rs = addr p) (hp : Aligned p 2) :
+    Steps signImage s 1 1
+      ((s.setReg rd (addr (half s p))).setPC (s.pc + 4#64)) := by
+  have eq : (s.getHalfword (addr p)).zeroExtend 64 = addr (half s p) := by
+    simp only [BitVec.toNat_eq,BitVec.zeroExtend,BitVec.toNat_setWidth,half,addr,BitVec.toNat_ofNat]
+  have hs : ordinaryStep s (.base (.LHU rd rs 0)) =
+      some ((s.setReg rd (addr (half s p))).setPC (s.pc+4#64)) := by
+    simp [ordinaryStep,memoryArgumentsValid,memAccess,show signExtend12 0#12 = (0 : Word) from rfl,
+      ha,hp.valid,execInstrBr,eq]
+  exact Steps.step hf hs (Steps.refl _)
+
+theorem store {s : MachineState} {p v : ℕ} {a b : Reg} {off : BitVec 12}
+    (hf : fetch signImage s = some (.base (.SH a b off)))
+    (ha : s.getReg a + signExtend12 off = addr p) (hp : Aligned p 2)
+    (hb : (s.getReg b).toNat % 2^16 = v) :
+    Steps signImage s 1 1 ((writeH s p v).setPC (s.pc+4#64)) := by
+  have eq : (s.getReg b).truncate 16 = BitVec.ofNat 16 v := by
+    rw [← hb,BitVec.toNat_eq,BitVec.truncate,BitVec.toNat_setWidth,
+      BitVec.toNat_ofNat,Nat.mod_mod]
+  have hs : ordinaryStep s (.base (.SH a b off)) =
+      some ((writeH s p v).setPC (s.pc+4#64)) := by
+    simp [ordinaryStep,memoryArgumentsValid,memAccess,ha,hp.valid,execInstrBr,writeH,eq]
+  exact Steps.step hf hs (Steps.refl _)
+
+theorem owner_store {s : MachineState} {v i : ℕ} (hi : i < 160000)
+    (pc : s.pc = 0x4dc8) (h : s.getReg .x12 = addr (ownerAt i))
+    (x : (s.getReg .x10).toNat = v) (hv : v ≤ 15718) :
+    Steps signImage s 1 1 ((writeH s (ownerAt i) v).setPC 0x4dcc) := by
+  have z := store (ownerWrite_fetch s pc) (p := ownerAt i) (v := v)
+    (by rw [h];exact add_zero _) (owner_valid hi).1 (by omega)
+  rw [pc] at z
+  exact z
+
+theorem pair_start {s : MachineState} (pc : s.pc = 0x4e60) :
+    ∃ u, Steps signImage s 8 8 u ∧ u.pc = 0x4e80 ∧
+      u.getReg .x10 = addr (Table.links .pairs) ∧ u.getReg .x12 = 0 ∧
+      u.getReg .x13 = s.getReg .x10 ∧ u.getReg .x14 = addr (Table.keyAt .pairs 0) ∧
+      (u.getReg .x15).toNat = half s (Table.rootAt .pairs) ∧
+      u.mem = s.mem := by
+  have z := symRun_sound pairEnterRun pairEnter_at s pc (by trivial)
+  refine ⟨_,z,rfl,rfl,rfl,rfl,rfl,?_,rfl⟩
+  change ((s.getHalfword 9705616).zeroExtend 64).toNat = (s.getHalfword 9705616).toNat
+  simp
+  have := (s.getHalfword 9705616).isLt
+  omega
+
+private theorem reg_write (s : MachineState) (p v : ℕ) (r : Reg) :
+    (writeH s p v).getReg r = s.getReg r := by cases r <;> rfl
+
+theorem init_link {s : MachineState} {pc : Word} {a tmp : Reg} {d : Table} {n i : ℕ}
+    (code : InitCode pc a tmp) (na : tmp ≠ a) (nt : tmp ≠ .x0)
+    (layout : Layout d n) (hi : Index n i) (hp : s.pc = pc)
+    (ha : s.getReg a = addr (link d i .low)) :
+    ∃ u, Steps signImage s 4 4 u ∧ u.pc = pc+16 ∧
+      u.getReg tmp = 1 ∧ (∀ x, x ≠ tmp → u.getReg x = s.getReg x) ∧
+      u.mem = (writeLinks s d i ⟨0,0,0,1⟩).mem := by
+  have av := fun f => (layout.link_valid hi f).1
+  let v := (writeH s (link d i .low) 0).setPC (s.pc+4)
+  have pv : v.pc = pc+4 := by change s.pc+4 = _;rw [hp]
+  have hv : Steps signImage s 1 1 v := store (code.first s hp)
+    (by rw [ha];exact add_zero _) (av _) rfl
+  let w := (writeH v (link d i .high) 0).setPC (v.pc+4)
+  have pw : w.pc = pc+8 := by change v.pc+4 = _;rw [pv,add_assoc];rfl
+  have hw : Steps signImage v 1 1 w := by
+    refine store (code.second v pv) ?_ (av _) rfl
+    rw [show v.getReg a = addr (link d i .low) from (by
+      simp only [v,MachineState.getReg_setPC,reg_write,ha])]
+    exact (BitVec.ofNat_add (n := 64) (d.links+6*i) 2).symm
+  let z := (w.setReg tmp 1).setPC (w.pc+4)
+  have pz : z.pc = pc+12 := by change w.pc+4 = _;rw [pw,add_assoc];rfl
+  have hz : Steps signImage w 1 1 z := by
+    have hs : ordinaryStep w (.base (.ADDI tmp .x0 1)) = some z := by
+      simp [ordinaryStep,memoryArgumentsValid,memAccess,execInstrBr,z,MachineState.getReg,
+        show signExtend12 1#12 = 1#64 from rfl]
+    exact Steps.step (code.one w pw) hs (Steps.refl _)
+  have one : z.getReg tmp = 1 := by simp only [z,MachineState.getReg_setPC,
+    MachineState.getReg_setReg_eq nt]
+  have keep (x : Reg) (hx : x ≠ tmp) : z.getReg x = s.getReg x := by
+    simp only [z,w,v,MachineState.getReg_setPC,reg_write,
+      MachineState.getReg_setReg_ne _ _ _ _ (Ne.symm hx)]
+  have hu := store (code.third z pz) (p := link d i .height) (v := 1)
+    (by rw [keep a (Ne.symm na),ha]
+        exact (BitVec.ofNat_add (n := 64) (d.links+6*i) 4).symm)
+    (av _) (by rw [one];rfl)
+  refine ⟨_,((hv.trans hw).trans hz).trans hu,?_,?_,?_,?_⟩
+  · change z.pc+4 = _;rw [pz,add_assoc];rfl
+  · rw [MachineState.getReg_setPC,reg_write,one]
+  · intro x hx;rw [MachineState.getReg_setPC,reg_write,keep x hx]
+  · cases tmp <;> rfl
+
+theorem pair_link {s : MachineState} {n i : ℕ} (h : Layout .pairs n) (hi : Index n i)
+    (hp : s.pc = 0x4eec) (ha : s.getReg .x15 = addr (link .pairs i .low)) :
+    ∃ u, Steps signImage s 4 4 u ∧ u.pc = 0x4efc ∧
+      u.getReg .x17 = 1 ∧ (∀ x, x ≠ .x17 → u.getReg x = s.getReg x) ∧
+      u.mem = (writeLinks s .pairs i ⟨0,0,0,1⟩).mem :=
+  init_link pairInit_code (by decide) (by decide) h hi hp ha
+
+theorem seen_link {s : MachineState} {t base n i : ℕ} (h : Layout (.seen t base) n)
+    (hi : Index n i) (hp : s.pc = 0x5068)
+    (ha : s.getReg .x13 = addr (link (.seen t base) i .low)) :
+    ∃ u, Steps signImage s 4 4 u ∧ u.pc = 0x5078 ∧
+      u.getReg .x11 = 1 ∧ (∀ x, x ≠ .x11 → u.getReg x = s.getReg x) ∧
+      u.mem = (writeLinks s (.seen t base) i ⟨0,0,0,1⟩).mem :=
+  init_link seenInit_code (by decide) (by decide) h hi hp ha
+
+/-! ## Canonical pair key from the two halfword owner loads -/
+
+theorem owner_pair_bits {x y : ℕ} (hx : x < 2^16) (hy : y < 2^16) :
+    (addr x <<< 16) ||| addr y = addr (pairId x y) := by
+  simp only [addr,BitVec.toNat_eq,BitVec.toNat_or,BitVec.toNat_shiftLeft,
+    BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : x < 2^64),
+    Nat.mod_eq_of_lt (by omega : y < 2^64)]
+  have hs : x <<< 16 < 2^64 := by rw [Nat.shiftLeft_eq];omega
+  rw [Nat.mod_eq_of_lt hs,← Nat.shiftLeft_add_eq_or_of_lt hy,Nat.shiftLeft_eq,pairId]
+  omega
+
+theorem owner_pair {s : MachineState} {i j : ℕ} (hi : i < 160000) (hj : j < 160000)
+    (hp : s.pc = 0x4ba0) (ha : s.getReg .x22 = 9385616)
+    (hx : (s.getReg .x20).toNat % 2^32 = i) (hy : (s.getReg .x19).toNat % 2^32 = j) :
+    ∃ u, Steps signImage s 10 10 u ∧ u.pc = 0x4bc8 ∧
+      u.getReg .x10 = addr (pairId (half s (ownerAt i)) (half s (ownerAt j))) ∧
+      u.mem = s.mem ∧ RegsPreserved [.x10,.x11,.x24,.x25] s u := by
+  let a := ownerARun.res.toState s
+  have sa : Steps signImage s 3 3 a := symRun_sound ownerARun ownerA_at s hp (by trivial)
+  have ax : a.getReg .x10 = addr (ownerAt i) := by
+    change s.getReg .x22 + ((s.getReg .x20 <<< 32) >>> 31) = _
+    rw [ha];exact owner_index _ _ hi hx
+  let b := (a.setReg .x10 (addr (half s (ownerAt i)))).setPC 0x4bb0
+  have sb : Steps signImage a 1 1 b := load (ownerFirst_fetch a rfl) ax (owner_valid hi).1
+  let c := ownerBRun.res.toState b
+  have sc : Steps signImage b 3 3 c := symRun_sound ownerBRun ownerB_at b rfl (by trivial)
+  have cy : c.getReg .x11 = addr (ownerAt j) := by
+    change s.getReg .x22 + ((s.getReg .x19 <<< 32) >>> 31) = _
+    rw [ha];exact owner_index _ _ hj hy
+  let d := (c.setReg .x11 (addr (half s (ownerAt j)))).setPC 0x4bc0
+  have sd : Steps signImage c 1 1 d := load (ownerSecond_fetch c rfl) cy (owner_valid hj).1
+  have se := symRun_sound ownerPackRun ownerPack_at d rfl (by trivial)
+  refine ⟨_,(((sa.trans sb).trans sc).trans sd).trans se,rfl,?_,rfl,?_⟩
+  · exact owner_pair_bits (s.getHalfword (addr (ownerAt i))).isLt
+      (s.getHalfword (addr (ownerAt j))).isLt
+  · let rs : List Reg := [.x10,.x11,.x24,.x25]
+    have ra : RegsPreserved rs s a := SymState.regsPreserved rfl s _
+    have rc : RegsPreserved rs b c := SymState.regsPreserved rfl b _
+    have re : RegsPreserved rs d (ownerPackRun.res.toState d) := SymState.regsPreserved rfl d _
+    intro x h
+    have n1 : Reg.x10 ≠ x := fun q => h (q ▸ (by decide : Reg.x10 ∈ rs))
+    have n2 : Reg.x11 ≠ x := fun q => h (q ▸ (by decide : Reg.x11 ∈ rs))
+    exact (re x h).trans ((MachineState.getReg_setReg_ne _ _ _ _ n2).trans
+      ((rc x h).trans ((MachineState.getReg_setReg_ne _ _ _ _ n1).trans (ra x h))))
+
+def side (high : Bool) : Field := if high then .high else .low
+
+theorem child_ptr (d : Table) (i : ℕ) (high : Bool) :
+    addr d.links + ((addr i <<< 3) - (addr i <<< 1)) + (addr high.toNat <<< 1) =
+      addr (link d i (side high)) := by
+  rw [← link_index]
+  cases high <;> rfl
+
+theorem pair_child {s : MachineState} {n i : ℕ} (h : Layout .pairs n) (hi : Index n i)
+    (high : Bool) (hp : s.pc = 0x4eac) (hb : s.getReg .x10 = addr (Table.links .pairs))
+    (hj : s.getReg .x15 = addr i) (hx : s.getReg .x5 = addr i <<< 3)
+    (hs : s.getReg .x16 = addr high.toNat) :
+    let p := link .pairs i (side high)
+    ∃ u, Steps signImage s 6 6 u ∧ u.pc = 0x4ec4 ∧
+      u.getReg .x16 = addr p ∧ u.getReg .x15 = addr (half s p) ∧
+      u.mem = s.mem ∧ RegsPreserved [.x15,.x16] s u := by
+  let v := pairChildRun.res.toState s
+  have st : Steps signImage s 5 5 v := symRun_sound pairChildRun pairChild_at s hp (by trivial)
+  have ptr : v.getReg .x16 = addr (link .pairs i (side high)) := by
+    change s.getReg .x10 + (s.getReg .x5 - (s.getReg .x15 <<< 1)) +
+      (s.getReg .x16 <<< 1) = _
+    rw [hb,hj,hx,hs,child_ptr]
+  have su := load (pairRead_fetch v rfl) ptr (h.link_valid hi _).1
+  refine ⟨_,st.trans su,rfl,ptr,rfl,rfl,?_⟩
+  have keep : RegsPreserved [.x15,.x16] s v := SymState.regsPreserved rfl s _
+  intro x hx
+  have ne : Reg.x15 ≠ x := fun q => hx (q ▸ (by decide : Reg.x15 ∈ [.x15,.x16]))
+  rw [MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ ne,keep x hx]
+
+theorem seen_child {s : MachineState} {t base n i : ℕ} (h : Layout (.seen t base) n)
+    (hi : Index n i) (high : Bool) (hp : s.pc = 0x4fd4)
+    (hb : s.getReg .x10 = addr (Table.links (.seen t base)))
+    (hj : s.getReg .x9 = addr i) (hs : s.getReg .x14 = addr high.toNat) :
+    let p := link (.seen t base) i (side high)
+    ∃ u, Steps signImage s 7 7 u ∧ u.pc = 0x4ff0 ∧
+      u.getReg .x14 = addr p ∧ u.getReg .x9 = addr (half s p) ∧
+      u.mem = s.mem ∧ RegsPreserved [.x6,.x9,.x14] s u := by
+  let v := seenChildRun.res.toState s
+  have st : Steps signImage s 6 6 v := symRun_sound seenChildRun seenChild_at s hp (by trivial)
+  have ptr : v.getReg .x14 = addr (link (.seen t base) i (side high)) := by
+    change s.getReg .x10 + ((s.getReg .x9 <<< 3) - (s.getReg .x9 <<< 1)) +
+      (s.getReg .x14 <<< 1) = _
+    rw [hb,hj,hs,child_ptr]
+  have su := load (seenRead_fetch v rfl) ptr (h.link_valid hi _).1
+  refine ⟨_,st.trans su,rfl,ptr,rfl,rfl,?_⟩
+  have keep : RegsPreserved [.x6,.x9,.x14] s v := SymState.regsPreserved rfl s _
+  intro x hx
+  have ne : Reg.x9 ≠ x := fun q => hx (q ▸ (by decide : Reg.x9 ∈ [.x6,.x9,.x14]))
+  rw [MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ ne,keep x hx]
+
+/-! ## Loading a seen dictionary -/
+
+private theorem row_index (t : ℕ) :
+    ((addr t <<< 7) - (addr t <<< 4)) = addr (112*t) := by
+  simp only [BitVec.toNat_eq,BitVec.toNat_sub,BitVec.toNat_shiftLeft,addr,
+    BitVec.toNat_ofNat,Nat.shiftLeft_eq]
+  omega
+
+private theorem row_ptr (t : ℕ) :
+    addr (112*t) + 2531744#64 = addr (treeAt t 5) := by
+  change addr (112*t) + addr 2531744 = _
+  rw [addr,addr,BitVec.ofNat_add_ofNat,addr,treeAt]
+  congr 1
+  omega
+
+private theorem signed_base {b : ℕ} (hb : b < 160000) :
+    ((addr b).truncate 32).signExtend 64 = addr b := by
+  have hm : ((addr b).truncate 32).msb = false := by
+    rw [BitVec.msb_eq_false_iff_two_mul_lt,BitVec.truncate,BitVec.toNat_setWidth,
+      addr,BitVec.toNat_ofNat];omega
+  rw [BitVec.signExtend_eq_setWidth_of_msb_false hm,BitVec.toNat_eq,
+    BitVec.toNat_setWidth,BitVec.truncate,BitVec.toNat_setWidth,addr,BitVec.toNat_ofNat]
+  omega
+
+private theorem read_base {s : MachineState} {t base : ℕ} (h : s.getReg .x10 = addr t)
+    (m : s.getMem (addr (treeAt t 5)) = addr base) (low : 2 ≤ base) (high : base < 160000) :
+    (extractWord32 (s.getMem (((s.getReg .x10 <<< 7) - (s.getReg .x10 <<< 4)) +
+      2531744#64)) 0).signExtend 64 + 18446744073709551615#64 = addr (base-1) := by
+  rw [h,row_index,row_ptr,m,extractWord32,show (0*32 : ℕ) = 0 from rfl,
+    BitVec.ushiftRight_zero,signed_base high,BitVec.toNat_eq,BitVec.toNat_add]
+  simp only [addr,BitVec.toNat_ofNat]
+  omega
+
+private theorem root_ptr (t b : ℕ) :
+    (addr t <<< 1) + 3286416#64 = addr (Table.rootAt (.seen t b)) := by
+  rw [add_comm,addr,BitVec.shiftLeft_eq_mul_twoPow,
+    show BitVec.twoPow 64 1 = BitVec.ofNat 64 2 from rfl,BitVec.ofNat_mul_ofNat,Nat.mul_comm t 2]
+  exact (BitVec.ofNat_add 3286416 (2*t)).symm
+
+private theorem links_ptr (t b : ℕ) (hi : b ≤ 160000) :
+    ((addr (b-1) <<< 32 >>> 29) - (addr (b-1) <<< 32 >>> 31)) + 9929624#64 =
+      addr (Table.links (.seen t b)) := by
+  have high : (b-1)*2^32 < 2^64 := by omega
+  have sh : (addr (b-1) <<< 32).toNat = (b-1)*2^32 := by
+    rw [BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,addr,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (show b-1 < 2^64 by omega),Nat.mod_eq_of_lt high]
+  have hn : (addr (b-1) <<< 32 >>> 29) = addr (8*(b-1)) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,sh,Nat.shiftRight_eq_div_pow,addr,
+      BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];omega
+  have hs : (addr (b-1) <<< 32 >>> 31) = addr (2*(b-1)) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,sh,Nat.shiftRight_eq_div_pow,addr,
+      BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];omega
+  rw [hn,hs,addr,addr,BitVec.ofNat_sub_ofNat_of_le _ _ (by omega) (by omega),
+    show 8*(b-1) - 2*(b-1) = 6*(b-1) by omega,add_comm]
+  exact (BitVec.ofNat_add 9929624 (6*(b-1))).symm
+
+private theorem postPtr (w : MachineState) :
+    (seenPostRun.res.toState w).getReg .x10 =
+      ((w.getReg .x12 >>> 29) - w.getReg .x15) + 9929624#64 := by
+  simp only [Result.toState,SymState.toState_getReg,seenPostRun.res,RegFile.get,E.eval,
+    BinOp.eval]
+  rfl
+
+theorem seen_start {s : MachineState} {t base n : ℕ} (pc : s.pc = 0x4f48)
+    (h : Layout (.seen t base) n) (hbase : base < 160000)
+    (hx : s.getReg .x10 = addr t) (m : s.getMem (addr (treeAt t 5)) = addr base) :
+    let d := Table.seen t base
+    ∃ u, Steps signImage s 20 20 u ∧ u.pc = 0x4f98 ∧
+      u.getReg .x10 = addr d.links ∧ u.getReg .x13 = addr (base-1) ∧
+      u.getReg .x14 = addr d.rootAt ∧ u.getReg .x9 = addr (half s d.rootAt) ∧
+      u.getReg .x11 = s.getReg .x11 ∧ u.mem = s.mem := by
+  obtain ⟨_,hl,ht,hb,_⟩ := h
+  have ok := (tree_valid ht (f := 5) (by decide)).1
+  have ob : seenPreRun.res.obligs s := by
+    simp only [Result.obligs,seenPreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,hx]
+    change ((addr t <<< 7) - (addr t <<< 4)).toNat % 8 = 0 ∧
+      accessValid (((addr t <<< 7) - (addr t <<< 4)) + 2531744#64) 4 = true
+    rw [row_index,row_ptr]
+    refine ⟨?_,accessValid_of_nat _ _ ?_ ?_⟩
+    · rw [addr,BitVec.toNat_ofNat];omega
+    · rw [ok.nat];unfold MEMORY_BYTES;have := ok.space;omega
+    · rw [ok.nat];have := ok.mod;omega
+  let v := seenPreRun.res.toState s
+  have sv : Steps signImage s 14 14 v := symRun_sound seenPreRun seenPre_at s pc ob
+  have r13 : v.getReg .x13 = addr (base-1) := read_base hx m hb hbase
+  have r14 : v.getReg .x14 = addr (Table.rootAt (.seen t base)) := by
+    change (s.getReg .x10 <<< 1) + 3286416#64 = _
+    rw [hx,root_ptr]
+  have hr : Layout (.seen t base) 0 := ⟨by decide,by omega,ht,hb,by omega⟩
+  let w := (v.setReg .x9 (addr (half s (Table.rootAt (.seen t base))))).setPC 0x4f84
+  have sw : Steps signImage v 1 1 w := load (seenRoot_fetch v rfl) r14 hr.root.1
+  have su := symRun_sound seenPostRun seenPost_at w rfl (by trivial)
+  refine ⟨_,(sv.trans sw).trans su,rfl,?_,r13,r14,rfl,rfl,rfl⟩
+  have r12 : w.getReg .x12 = v.getReg .x13 <<< 32 := rfl
+  have r15 : w.getReg .x15 = v.getReg .x13 <<< 32 >>> 31 := rfl
+  rw [postPtr,r12,r15,r13,links_ptr t base (by omega)]
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Image
