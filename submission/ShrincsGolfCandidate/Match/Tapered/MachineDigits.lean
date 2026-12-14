@@ -1685,3 +1685,697 @@ theorem encode_rows (k : Caller) (s : MachineState) (q : Digest)
 
 end Routing
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Routing
+open Digits Contest
+
+/-- 14 instructions, 14 ordinary cycles. -/
+def shiftCode : List (BitVec 32) := [
+  0x00853683#32, 0xfff00613#32, 0x02065613#32, 0x0325d593#32, 0x00e69713#32,
+  0x01053783#32, 0x00b76833#32, 0x0326d693#32, 0x01853503#32, 0x00e79593#32,
+  0x00d5e8b3#32, 0x0327d793#32, 0x00e51513#32, 0x00f567b3#32]
+
+shrincs_block shiftRun := symRun {noAlias := true} shiftCode 0x1000#64 14
+
+theorem shift_at : CodeAt signImage 0x1cfc#64 shiftCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def signDepthCode : List (BitVec 32) := [
+  0x00c1f737#32, 0x5e070713#32, 0x01070513#32, 0x4a600593#32, 0x00fff6b7#32,
+  0x3ee68693#32, 0x1a070713#32]
+
+shrincs_block signDepthRun := symRun {noAlias := true} signDepthCode 0x1000#64 7
+
+theorem signDepth_at : CodeAt signImage 0x1d34#64 signDepthCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def verifyDepthCode : List (BitVec 32) := [
+  0x00012737#32, 0x29870713#32, 0x01070513#32, 0x4a600593#32, 0x00f916b7#32,
+  0xd6668693#32, 0x1a070713#32]
+
+shrincs_block verifyDepthRun := symRun {noAlias := true} verifyDepthCode 0x1000#64 7
+
+theorem verifyDepth_at : CodeAt verifyImage 0x1f5c#64 verifyDepthCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem verify_shift_at : CodeAt verifyImage 0x1f24#64 shiftCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem Caller.shiftCodeAt (k : Caller) : CodeAt k.img (k.loopPC + 92) shiftCode := by
+  cases k
+  · exact shift_at
+  · exact verify_shift_at
+
+def shifted (lo hi : Word) : Word := (hi <<< 14) ||| (lo >>> 50)
+def high (x : Quad) : Quad := ⟨shifted x.a x.b,shifted x.b x.c,shifted x.c x.d,0⟩
+
+theorem shifted_spec (lo hi : Word) :
+    (shifted lo hi).toNat = lo.toNat / 2^50 + hi.toNat % 2^50 * 2^14 := by
+  have h : (lo >>> 50).toNat < 2^14 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+    have := lo.isLt; omega
+  have e : (hi <<< 14).toNat = (hi.toNat % 2^50) <<< 14 := by
+    rw [BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,Nat.shiftLeft_eq,
+      show 2^64 = 2^50 * (2^14 : ℕ) by decide,Nat.mul_mod_mul_right]
+  rw [shifted,BitVec.or_comm,BitVec.toNat_or,e,nat_lor_eq_add_of_shift h,
+    BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+
+theorem high_spec (x : Quad) (h : x.num < 2^242) : (high x).num = x.num / 2^50 := by
+  simp only [Quad.num,high,shifted_spec,show (0 : Word).toNat = 0 from rfl] at *
+  omega
+
+theorem high_rank {x : Quad} {q : Digest} (h : x.num < 2^242)
+    (hr : x.num % routes = q.2.val) :
+    (high x).num % rankCount^10 = q.2.val / 2^50 := by
+  rw [high_spec x h,← hr,routes,Nat.mod_mul_right_div_self]
+
+theorem signer_fits {s u : MachineState} {x : Answer} {q : Digest}
+    (h : RouteEntry s u x q) : (Caller.signer.input u).num < 2^242 := by
+  change (numAt u).num < 2^242
+  rw [h.number]
+  have := x.isLt
+  rw [show positions = 107139301376 by decide,HMSG_T]
+  omega
+
+def rest (s : MachineState) : Quad :=
+  ⟨s.getReg .x16,s.getReg .x17,s.getReg .x15,0⟩
+
+theorem Caller.args (k : Caller) {s u : MachineState} {q : Digest} (h : AtDepth k s u q) :
+    k.input u = k.input s := by
+  have he : u.getMem k.arg = s.getMem k.arg ∧
+      u.getMem (k.arg+8) = s.getMem (k.arg+8) ∧
+      u.getMem (k.arg+16) = s.getMem (k.arg+16) ∧
+      u.getMem (k.arg+24) = s.getMem (k.arg+24) := by
+    refine ⟨?_,?_,?_,?_⟩
+    all_goals
+      rw [h.mem _ (by cases k <;> unfold outside <;> decide),Caller.saved,
+        if_neg (by cases k <;> decide),if_neg (by cases k <;> decide)]
+  rw [Caller.input,Caller.input,he.1,he.2.1,he.2.2.1,he.2.2.2]
+
+def shiftTemps : List Reg := [.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17]
+
+theorem shift_steps (k : Caller) {s v : MachineState} {q : Digest} (h : AtDepth k s v q) :
+    ∃ u, Steps k.img v 14 14 u ∧ u.pc = k.loopPC + 148 ∧
+      rest u = high (k.input s) ∧ u.getReg .x12 = 0xffffffff ∧
+      RegsPreserved shiftTemps v u ∧ u.mem = v.mem := by
+  have ho : shiftRun.res.obligs v := by
+    simp only [Result.obligs,shiftRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.arg]
+    cases k <;> decide
+  have hh := symRun_reloc shiftRun rfl k.shiftCodeAt v h.pc ho
+  refine ⟨_,hh,?_,?_,rfl,SymState.regsPreserved rfl v _,rfl⟩
+  · simp only [SymState.toState_pc,shiftRun.res,E.eval]
+    exact bv_reloc_off k.loopPC 92 _ 148 rfl
+  · have lo := h.lo
+    rw [← k.args h] at lo ⊢
+    simp only [rest,SymState.toState_getReg,shiftRun.res,RegFile.get,E.eval,BinOp.eval,
+      h.arg,lo,high,shifted,Caller.input,show (14#64).toNat % 64 = 14 from rfl,
+      show (50#64).toNat % 64 = 50 from rfl]
+    rfl
+
+
+def entryRank (x : ℕ) : Fin rankCount := ⟨x % rankCount,Nat.mod_lt _ (by decide)⟩
+
+theorem blocks_mod (n z : ℕ) :
+    Route.blocks n (z % rankCount^n) = Route.blocks n z := by
+  induction n generalizing z with
+  | zero => simp only [Route.blocks]
+  | succ n ih =>
+    have e : entryRank (z % (rankCount * rankCount^n)) = entryRank z :=
+      Fin.ext (Nat.mod_mod_of_dvd _ (dvd_mul_right _ _))
+    rw [Route.blocks,Route.blocks,pow_succ',Nat.mod_mul_right_div_self,ih]
+    exact congrArg (fun i => Route.unrank i ++ Route.blocks n (z/rankCount)) e
+
+theorem block_entry (z n j i : ℕ) (hj : j < n) (hi : i < 5) :
+    (Route.blocks n z).getD (5*j+i) 0 =
+      (Route.unrank (entryRank (z / rankCount^j))).getD i 0 := by
+  induction j generalizing n z with
+  | zero =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      simp only [Route.blocks,List.getD_eq_getElem?_getD,entryRank,pow_zero,Nat.div_one,
+        Nat.mul_zero,Nat.zero_add]
+      rw [List.getElem?_append_left (by rw [(Route.unrank_spec _).1];exact hi)]
+  | succ j ih =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      rw [Route.blocks,List.getD_eq_getElem?_getD,
+        List.getElem?_append_right (by rw [(Route.unrank_spec _).1];omega),
+        (Route.unrank_spec _).1,show 5*(j+1)+i-5 = 5*j+i by omega,
+        ← List.getD_eq_getElem?_getD,ih _ _ (by omega),Nat.div_div_eq_div_mul,pow_succ']
+
+theorem depth_entry (q : Digest) (z : ℕ) (hz : z % rankCount^10 = q.2.val / 2^50)
+    (j i : ℕ) (hj : j < 10) (hi : i < 5) :
+    q.route.depth (5*j+i) = (Route.unrank (entryRank (z / rankCount^j))).getD i 0 := by
+  change (Route.blocks 10 (q.2.val / 2^50)).getD (5*j+i) 0 = _
+  rw [← hz,blocks_mod,block_entry z 10 j i hj hi]
+
+
+def Caller.wordTab (k : Caller) : Word := k.tab + 98
+def Caller.depthPC (k : Caller) : Word := k.loopPC + 176
+def depthPtr (base : Word) (j : ℕ) := cell base (151 + 5*j)
+
+theorem depth_init (k : Caller) (s : MachineState) (hp : s.pc = k.loopPC + 148) :
+    ∃ u, Steps k.img s 7 7 u ∧ u.pc = k.depthPC ∧ u.getReg .x10 = depthPtr k.base 0 ∧
+      u.getReg .x11 = 1190 ∧ u.getReg .x13 = k.wordTab ∧ u.getReg .x14 = depthPtr k.base 10 ∧
+      RegsPreserved [.x10,.x11,.x13,.x14] s u ∧ u.mem = s.mem := by
+  cases k with
+  | signer =>
+    have h := symRun_reloc signDepthRun rfl signDepth_at s hp (by trivial)
+    exact ⟨_,h,rfl,rfl,rfl,rfl,rfl,SymState.regsPreserved rfl s _,rfl⟩
+  | verifier =>
+    have h := symRun_reloc verifyDepthRun rfl verifyDepth_at s hp (by trivial)
+    exact ⟨_,h,rfl,rfl,rfl,rfl,rfl,SymState.regsPreserved rfl s _,rfl⟩
+
+theorem start_depth (k : Caller) {s v : MachineState} {q : Digest} (h : AtDepth k s v q) :
+    ∃ u, Steps k.img v 21 21 u ∧ u.pc = k.depthPC ∧ u.getReg .x10 = depthPtr k.base 0 ∧
+      u.getReg .x11 = 1190 ∧ u.getReg .x12 = 0xffffffff ∧ u.getReg .x13 = k.wordTab ∧
+      u.getReg .x14 = depthPtr k.base 10 ∧ rest u = high (k.input s) ∧
+      RegsPreserved shiftTemps v u ∧ u.mem = v.mem := by
+  obtain ⟨t,ht,pt,tr,t12,rt,mt⟩ := shift_steps k h
+  obtain ⟨u,hu,pu,u10,u11,u13,u14,ru,mu⟩ := depth_init k t pt
+  refine ⟨u,ht.trans hu,pu,u10,u11,(ru _ (by decide)).trans t12,u13,u14,?_,
+    rt.trans ru (fun _ e => e) (by simp [shiftTemps]),mu.trans mt⟩
+  rw [← tr,rest,rest,ru .x16 (by decide),ru .x17 (by decide),ru .x15 (by decide)]
+
+/-- 29 instructions, 56 ordinary cycles. -/
+def depthDivCode : List (BitVec 32) := [
+  0x0207d293#32, 0x02b2f333#32, 0x02031313#32, 0x00c7f7b3#32, 0x00f36333#32,
+  0x02b2d7b3#32, 0x02079793#32, 0x02b352b3#32, 0x0057e7b3#32, 0x02b372b3#32,
+  0x02029293#32, 0x0208d313#32, 0x0062e2b3#32, 0x02b2f333#32, 0x02031313#32,
+  0x00c8f8b3#32, 0x011368b3#32, 0x02b2d2b3#32, 0x02b8f333#32, 0x02031313#32,
+  0x02085393#32, 0x00736333#32, 0x02b373b3#32, 0x02039393#32, 0x00c87833#32,
+  0x0103e833#32, 0x02b873b3#32, 0x00139393#32, 0x007683b3#32]
+
+shrincs_block depthDivRun := symRun {noAlias := true} depthDivCode 0x1000#64 29
+
+theorem depthDiv_at : CodeAt signImage 0x1d50#64 depthDivCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def tableLoadCode : List (BitVec 32) := [
+  0x0003d383#32]
+
+
+theorem tableLoad_at : CodeAt signImage 0x1dc4#64 tableLoadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 23 instructions, 32 ordinary cycles. -/
+def unpackFiveCode : List (BitVec 32) := [
+  0x02029293#32, 0x02b8d8b3#32, 0x0112e8b3#32, 0x0073f293#32, 0xfe553823#32,
+  0x03a39293#32, 0x03d2d293#32, 0xfe553c23#32, 0x03739293#32, 0x03d2d293#32,
+  0x00553023#32, 0x03439293#32, 0x03d2d293#32, 0x00553423#32, 0x02b352b3#32,
+  0x02029293#32, 0x02b85833#32, 0x03139393#32, 0x03d3d313#32, 0x00653823#32,
+  0x02850513#32, 0x0102e833#32, 0xf2e518e3#32]
+
+shrincs_block unpackFiveRun := symRun {noAlias := true} unpackFiveCode 0x1000#64 23
+
+theorem unpackFive_at : CodeAt signImage 0x1dc8#64 unpackFiveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem verify_depthDiv_at : CodeAt verifyImage 0x1f78#64 depthDivCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem verify_tableLoad_at : CodeAt verifyImage 0x1fec#64 tableLoadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem verify_unpackFive_at : CodeAt verifyImage 0x1ff0#64 unpackFiveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem Caller.div_code (k : Caller) : CodeAt k.img k.depthPC depthDivCode := by
+  cases k
+  · exact depthDiv_at
+  · exact verify_depthDiv_at
+
+theorem Caller.load_code (k : Caller) : CodeAt k.img (k.depthPC+116) tableLoadCode := by
+  cases k
+  · exact tableLoad_at
+  · exact verify_tableLoad_at
+
+theorem Caller.store_code (k : Caller) : CodeAt k.img (k.depthPC+120) unpackFiveCode := by
+  cases k
+  · exact unpackFive_at
+  · exact verify_unpackFive_at
+
+/-- The load of the packed 15-bit word is scheduled before the final
+three divisions. The partial quotient does not depend on that load. -/
+def pending (s : MachineState) : Quad :=
+  ⟨join (rv64_divu (s.getReg .x6) 1190) (rv64_divu (s.getReg .x16) 1190),
+    join (s.getReg .x5) (rv64_divu (s.getReg .x17) 1190),s.getReg .x15,0⟩
+
+def divTemps : List Reg := [.x5,.x6,.x7,.x15,.x16,.x17]
+
+theorem doubled (x : Word) : (x <<< 1) = BitVec.ofNat 64 (2*x.toNat) := by
+  rw [BitVec.toNat_eq,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,BitVec.toNat_ofNat,
+    Nat.mul_comm 2]
+
+theorem depth_div (k : Caller) (s : MachineState) (hp : s.pc = k.depthPC)
+    (h11 : s.getReg .x11 = 1190) (h12 : s.getReg .x12 = 0xffffffff)
+    (h13 : s.getReg .x13 = k.wordTab) :
+    ∃ u, Steps k.img s 29 56 u ∧ u.pc = k.depthPC + 116 ∧
+      (pending u).num = (rest s).num / rankCount ∧
+      u.getReg .x7 = halfAddr k.wordTab (entryRank (rest s).num).val ∧
+      RegsPreserved divTemps s u ∧ u.mem = s.mem := by
+  have h := symRun_reloc depthDivRun rfl k.div_code s hp (by trivial)
+  have he := divide_spec (rest s) 1190 (by decide) (by decide)
+  have hz : part 0#64 0 1190 = (0#64,0#64) := by decide
+  refine ⟨_,h,?_,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · simp only [SymState.toState_pc,depthDivRun.res,E.eval]
+    exact bv_reloc_eq k.depthPC _ 116 rfl
+  · refine Eq.trans (b := (divide (rest s) 1190).1.num) ?_ he.1
+    apply congrArg Quad.num
+    simp only [divide,rest,hz,pending,SymState.toState_getReg,depthDivRun.res,RegFile.get,
+      E.eval,BinOp.eval,h11,h12,show (32#64).toNat % 64 = 32 from rfl]
+    simp only [part,join,BitVec.zero_shiftLeft,BitVec.zero_or]
+    rfl
+  · change _ = halfAddr k.wordTab ((rest s).num % (1190 : Word).toNat)
+    rw [← he.2,halfAddr,← doubled]
+    simp only [divide,rest,hz,SymState.toState_getReg,depthDivRun.res,RegFile.get,
+      E.eval,BinOp.eval,h11,h12,h13,show (32#64).toNat % 64 = 32 from rfl,
+      show (1#64).toNat % 64 = 1 from rfl]
+    simp only [part,join,BitVec.zero_shiftLeft,BitVec.zero_or]
+
+
+def field (w : Word) : ℕ → Word
+  | 0 => w &&& 7
+  | 1 => (w <<< 58) >>> 61
+  | 2 => (w <<< 55) >>> 61
+  | 3 => (w <<< 52) >>> 61
+  | _ => (w <<< 49) >>> 61
+
+def DepthTable (s : MachineState) (k : Caller) : Prop :=
+  ∀ j : Fin rankCount, ∀ i : ℕ, i < 5 →
+    (field ((s.getHalfword (halfAddr k.wordTab j.val)).zeroExtend 64) i).toNat =
+      ((Route.unrank j).getD i 0).val
+
+theorem Caller.tableBounds (k : Caller) :
+    k.wordTab.toNat + 2*rankCount ≤ MEMORY_BYTES ∧ k.wordTab.toNat % 2 = 0 ∧
+      k.base.toNat + 8*199 ≤ k.wordTab.toNat ∧ k.high.toNat + 8 ≤ k.wordTab.toNat := by
+  cases k <;> decide
+
+theorem fetch_depth (k : Caller) (s : MachineState) (j : Fin rankCount)
+    (hp : s.pc = k.depthPC + 116) (h7 : s.getReg .x7 = halfAddr k.wordTab j.val)
+    (ht : DepthTable s k) :
+    ∃ u, Steps k.img s 1 1 u ∧ u.pc = k.depthPC + 120 ∧
+      (∀ i, i < 5 → (field (u.getReg .x7) i).toNat = ((Route.unrank j).getD i 0).val) ∧
+      pending u = pending s ∧ RegsPreserved [.x7] s u ∧ u.mem = s.mem := by
+  have hf : fetch k.img s = some (.base (.LHU .x7 .x7 0)) := by
+    rw [CodeAt.fetch_at k.load_code 0 0x0003d383#32 rfl s (by simpa using hp)]
+    rfl
+  have hv : accessValid (s.getReg .x7) 2 = true := by
+    rw [h7]
+    exact half_valid k.tableBounds.1 k.tableBounds.2.1 j.isLt
+  have h := load_half hf hv
+  refine ⟨_,h,?_,?_,rfl,?_,rfl⟩
+  · change s.pc + 4#64 = _
+    rw [hp,add_assoc];rfl
+  · intro i hi
+    rw [MachineState.getReg_setPC,MachineState.getReg_setReg_eq (by decide),h7]
+    exact ht j i hi
+  · intro a ha
+    rw [MachineState.getReg_setPC]
+    exact setReg_regsPreserved (clob := [.x7]) (rd := .x7) (by decide) s _ a ha
+
+theorem next_ptr (base : Word) (j : ℕ) : depthPtr base j + 40#64 = depthPtr base (j+1) := by
+  unfold depthPtr cell
+  rw [add_assoc,show 40#64 = BitVec.ofNat 64 40 from rfl,bv_ofNat_add]
+  congr 2
+
+theorem stop_ptr (k : Caller) (j : ℕ) (hj : j < 10) :
+    depthPtr k.base (j+1) = depthPtr k.base 10 ↔ j+1 = 10 := by
+  cases k <;> interval_cases j <;> decide
+
+def slot (base : Word) (j i : ℕ) := cell base (149 + (5*j+i))
+
+theorem slots (k : Caller) (j : ℕ) (hj : j < 10) :
+    depthPtr k.base j + 18446744073709551600#64 = slot k.base j 0 ∧
+    depthPtr k.base j + 18446744073709551608#64 = slot k.base j 1 ∧
+    depthPtr k.base j + 0#64 = slot k.base j 2 ∧
+    depthPtr k.base j + 8#64 = slot k.base j 3 ∧
+    depthPtr k.base j + 16#64 = slot k.base j 4 := by
+  cases k <;> interval_cases j <;> decide
+
+theorem slot_valid (k : Caller) (j i : ℕ) (hj : j < 10) (hi : i < 5) :
+    accessValid (slot k.base j i) 8 = true := cell_valid k.layout.space (by omega)
+
+def stores (k : Caller) (j : ℕ) (s : MachineState) (p : Word) : Word :=
+  if p = slot k.base j 4 then field (s.getReg .x7) 4 else
+  if p = slot k.base j 3 then field (s.getReg .x7) 3 else
+  if p = slot k.base j 2 then field (s.getReg .x7) 2 else
+  if p = slot k.base j 1 then field (s.getReg .x7) 1 else
+  if p = slot k.base j 0 then field (s.getReg .x7) 0 else s.getMem p
+
+def storeTemps : List Reg := [.x5,.x6,.x7,.x10,.x16,.x17]
+
+theorem store_depth (k : Caller) (s : MachineState) (j : ℕ) (hj : j < 10)
+    (hp : s.pc = k.depthPC + 120) (h10 : s.getReg .x10 = depthPtr k.base j)
+    (h11 : s.getReg .x11 = 1190) (h14 : s.getReg .x14 = depthPtr k.base 10) :
+    ∃ u, Steps k.img s 23 32 u ∧
+      u.pc = (if j+1 = 10 then k.depthPC + 212 else k.depthPC) ∧
+      u.getReg .x10 = depthPtr k.base (j+1) ∧ rest u = pending s ∧
+      RegsPreserved storeTemps s u ∧ ∀ p, u.getMem p = stores k j s p := by
+  obtain ⟨e0,e1,e2,e3,e4⟩ := slots k j hj
+  have ho : unpackFiveRun.res.obligs s := by
+    simp only [Result.obligs,unpackFiveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      h10,e0,e1,e2,e3,e4]
+    repeat' first | constructor | exact slot_valid k j _ hj (by decide)
+  have h := symRun_reloc unpackFiveRun rfl k.store_code s hp ho
+  refine ⟨_,h,?_,?_,?_,SymState.regsPreserved rfl s _,?_⟩
+  · simp only [SymState.toState_pc,unpackFiveRun.res,E.eval,BinOp.eval,CmpOp.eval,
+      bne_iff_ne,ne_eq,h10,h14,next_ptr,stop_ptr k j hj]
+    by_cases hc : j+1 = 10
+    · rw [if_neg (not_not.mpr hc),if_pos hc]
+      exact bv_reloc_off k.depthPC 120 _ 212 rfl
+    · rw [if_pos hc,if_neg hc]
+      exact (bv_reloc_off k.depthPC 120 _ 0 rfl).trans (add_zero _)
+  · simp only [SymState.toState_getReg,unpackFiveRun.res,RegFile.get,E.eval,BinOp.eval,h10,next_ptr]
+  · simp only [rest,pending,SymState.toState_getReg,unpackFiveRun.res,RegFile.get,E.eval,
+      BinOp.eval,h11,join,show (32#64).toNat % 64 = 32 from rfl]
+  · intro p
+    simp only [SymState.toState_getMem,unpackFiveRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      h10,e0,e1,e2,e3,e4]
+    rfl
+
+theorem stores_at (k : Caller) (s : MachineState) (j i : ℕ) (hj : j < 10) (hi : i < 5) :
+    stores k j s (slot k.base j i) = field (s.getReg .x7) i := by
+  have hn (u : ℕ) (hu : u < 5) (hne : i ≠ u) : slot k.base j i ≠ slot k.base j u :=
+    cell_ne k.layout.space (by omega) (by omega) (by omega)
+  unfold stores
+  split_ifs with h4 h3 h2 h1 h0
+  · have : i = 4 := by_contra fun e => hn _ (by decide) e h4
+    rw [this]
+  · have : i = 3 := by_contra fun e => hn _ (by decide) e h3
+    rw [this]
+  · have : i = 2 := by_contra fun e => hn _ (by decide) e h2
+    rw [this]
+  · have : i = 1 := by_contra fun e => hn _ (by decide) e h1
+    rw [this]
+  · have : i = 0 := by_contra fun e => hn _ (by decide) e h0
+    rw [this]
+  · interval_cases i <;> contradiction
+
+theorem stores_keep (k : Caller) (s : MachineState) (j : ℕ) (p : Word)
+    (h : ∀ i, i < 5 → p ≠ slot k.base j i) : stores k j s p = s.getMem p := by
+  rw [stores,if_neg (h 4 (by decide)),if_neg (h 3 (by decide)),
+    if_neg (h 2 (by decide)),if_neg (h 1 (by decide)),if_neg (h 0 (by decide))]
+
+theorem keep_depth_table {k : Caller} {s u : MachineState} (h : DepthTable s k)
+    (hm : ∀ p, k.high.toNat + 8 ≤ p.toNat → u.getMem p = s.getMem p) :
+    DepthTable u k := by
+  intro j i hi
+  unfold MachineState.getHalfword
+  rw [hm]
+  · exact h j i hi
+  · have he := k.tableBounds.1
+    have ha := k.tableBounds.2.2.2
+    have hj := j.isLt
+    have hh : k.high.toNat % 8 = 0 := by cases k <;> decide
+    unfold MEMORY_BYTES at he
+    rw [alignToDword_toNat,halfAddr,BitVec.toNat_add,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega),Nat.mod_eq_of_lt (by omega)]
+    omega
+
+structure DepthState (k : Caller) (q : Digest) (z j : ℕ) (s : MachineState) : Prop where
+  pc : s.pc = if j = 10 then k.depthPC + 212 else k.depthPC
+  ptr : s.getReg .x10 = depthPtr k.base j
+  div : s.getReg .x11 = 1190
+  mask : s.getReg .x12 = 0xffffffff
+  words : s.getReg .x13 = k.wordTab
+  stop : s.getReg .x14 = depthPtr k.base 10
+  value : (rest s).num = z / rankCount^j
+  tab : DepthTable s k
+  written : ∀ l, l < 5*j → (s.getMem (cell k.base (149+l))).toNat = (q.route.depth l).val
+
+def depthTemps : List Reg := [.x5,.x6,.x7,.x10,.x15,.x16,.x17]
+
+theorem depth_round {k : Caller} {q : Digest} {z j : ℕ} {s : MachineState}
+    (h : DepthState k q z j s) (hz : z % rankCount^10 = q.2.val / 2^50) (hj : j < 10) :
+    ∃ u, Steps k.img s 53 89 u ∧ DepthState k q z (j+1) u ∧
+      RegsPreserved depthTemps s u ∧ ∀ p, outside p k.base 149 199 → u.getMem p = s.getMem p := by
+  have hp := h.pc
+  rw [if_neg hj.ne] at hp
+  obtain ⟨v,hv,pv,dv,v7,rv,mv⟩ := depth_div k s hp h.div h.mask h.words
+  have tv : DepthTable v k := keep_depth_table h.tab (by
+    intro a _; unfold MachineState.getMem;rw [mv])
+  obtain ⟨w,hw,pw,fw,dw,rw',mw⟩ := fetch_depth k v _ pv v7 tv
+  have r1 : RegsPreserved divTemps s w :=
+    rv.trans rw' (fun _ e => e) (by simp [divTemps])
+  obtain ⟨u,hu,pu,u10,du,ru,mu⟩ := store_depth k w j hj pw
+    ((r1 _ (by decide)).trans h.ptr) ((r1 _ (by decide)).trans h.div)
+    ((r1 _ (by decide)).trans h.stop)
+  have rr : RegsPreserved depthTemps s u :=
+    r1.trans ru (by simp [depthTemps,divTemps]) (by simp [depthTemps,storeTemps])
+  have keep (p : Word) (ha : ∀ i, i < 5 → p ≠ slot k.base j i) : u.getMem p = s.getMem p := by
+    rw [mu,stores_keep _ _ _ _ ha];unfold MachineState.getMem;rw [mw,mv]
+  have frame (p : Word) (ha : outside p k.base 149 199) : u.getMem p = s.getMem p := by
+    apply keep
+    intro i hi
+    exact outside_ne k.layout.space ha (by omega) (by omega) (by omega)
+  refine ⟨u,(hv.trans hw).trans hu,⟨pu,u10,(rr _ (by decide)).trans h.div,
+    (rr _ (by decide)).trans h.mask,(rr _ (by decide)).trans h.words,
+    (rr _ (by decide)).trans h.stop,?_,?_,?_⟩,rr,frame⟩
+  · rw [du,dw,dv,h.value,Nat.div_div_eq_div_mul,pow_succ]
+  · have hh := k.slot_bounds
+    exact keep_depth_table h.tab (fun p ha => frame p (Or.inr (by omega)))
+  · intro l hl
+    by_cases old : l < 5*j
+    · have ha (i : ℕ) (hi : i < 5) : cell k.base (149+l) ≠ slot k.base j i :=
+        cell_ne k.layout.space (by omega) (by omega) (by omega)
+      rw [keep _ ha,h.written _ old]
+    · obtain ⟨i,hi,rfl⟩ : ∃ i, i < 5 ∧ l = 5*j+i := ⟨l-5*j,by omega,by omega⟩
+      change (u.getMem (slot k.base j i)).toNat = _
+      rw [mu,stores_at _ _ _ _ hj hi,fw _ hi,h.value,depth_entry q z hz _ _ hj hi]
+
+theorem depths {k : Caller} {q : Digest} {z : ℕ} {s : MachineState}
+    (h : DepthState k q z 0 s) (hz : z % rankCount^10 = q.2.val / 2^50)
+    (j : ℕ) (hj : j ≤ 10) :
+    ∃ u, Steps k.img s (53*j) (89*j) u ∧ DepthState k q z j u ∧
+      RegsPreserved depthTemps s u ∧ ∀ p, outside p k.base 149 199 → u.getMem p = s.getMem p := by
+  induction j with
+  | zero => exact ⟨s,.refl _,h,RegsPreserved.refl _ _,fun _ _ => rfl⟩
+  | succ j ih =>
+    obtain ⟨v,hv,cv,rv,mv⟩ := ih (by omega)
+    obtain ⟨u,hu,cu,ru,mu⟩ := depth_round cv hz hj
+    exact ⟨u,(hv.trans hu).of_eq (by omega) (by omega),cu,
+      rv.trans ru (fun _ e => e) (fun _ e => e),fun p ha => (mu p ha).trans (mv p ha)⟩
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def leaveCode : List (BitVec 32) := [
+  0x00813083#32, 0x00013403#32, 0x01010113#32, 0x00008067#32]
+
+def restoreCode := leaveCode.take 3
+
+shrincs_block leaveRun := symRun {noAlias := true} restoreCode 0x1000#64 3
+
+theorem leave_at : CodeAt signImage 0x1e24#64 leaveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem verify_leave_at : CodeAt verifyImage 0x204c#64 leaveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem Caller.leave_code (k : Caller) : CodeAt k.img (k.depthPC + 212) leaveCode := by
+  cases k
+  · exact leave_at
+  · exact verify_leave_at
+
+theorem Caller.restore_code (k : Caller) : CodeAt k.img (k.depthPC + 212) restoreCode := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem leave_steps (k : Caller) (s v : MachineState) (hp : v.pc = k.depthPC + 212)
+    (hsp : v.getReg .x2 = k.low) (h1 : v.getMem k.high = s.getReg .x1)
+    (h8 : v.getMem k.low = s.getReg .x8) :
+    ∃ u, Steps k.img v 4 4 u ∧ u.pc = s.getReg .x1 &&& ~~~1#64 ∧
+      u.getReg .x1 = s.getReg .x1 ∧ u.getReg .x2 = k.sp ∧ u.getReg .x8 = s.getReg .x8 ∧
+      RegsPreserved [.x1,.x2,.x8] v u ∧ u.mem = v.mem := by
+  have ho : leaveRun.res.obligs v := by
+    simp only [Result.obligs,leaveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hsp]
+    cases k <;> decide
+  let t := leaveRun.res.st.toState v (leaveRun.res.pc.eval v + (k.depthPC+212 - 0x1000#64))
+  have hv : Steps k.img v 3 3 t := symRun_reloc leaveRun rfl k.restore_code v hp ho
+  have pt : t.pc = k.depthPC + 212 + BitVec.ofNat 64 (4*3) := by
+    unfold t
+    simp only [SymState.toState_pc,leaveRun.res,E.eval]
+    exact bv_reloc_eq (k.depthPC+212) _ _ rfl
+  have t1 : t.getReg .x1 = s.getReg .x1 := by
+    simp only [t,SymState.toState_getReg,leaveRun.res,RegFile.get,E.eval,hsp]
+    cases k <;> exact h1
+  have ht := Steps.of_ret k.leave_code 3 rfl t pt
+  refine ⟨_,hv.trans ht,?_,t1,?_,?_,?_,rfl⟩
+  · change t.getReg .x1 &&& ~~~1#64 = _
+    rw [t1]
+  · rw [MachineState.getReg_setPC]
+    simp only [t,SymState.toState_getReg,leaveRun.res,RegFile.get,E.eval,hsp,BinOp.eval]
+    cases k <;> rfl
+  · rw [MachineState.getReg_setPC]
+    simp only [t,SymState.toState_getReg,leaveRun.res,RegFile.get,E.eval,hsp]
+    cases k <;> exact h8
+  · intro a ha
+    rw [MachineState.getReg_setPC]
+    exact SymState.regsPreserved (st := leaveRun.res.st) (clob := [.x1,.x2,.x8]) rfl v _ a ha
+
+def routeTemps : List Reg := [.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,
+  .x28,.x29,.x30]
+
+structure Routed (k : Caller) (s u : MachineState) (q : Digest) : Prop where
+  pc : u.pc = s.getReg .x1 &&& ~~~1#64
+  regs : RegsPreserved routeTemps s u
+  bits : Directions u k.base q
+  rows : Rows u k.base q.route 49
+  depths : ∀ l, l < 50 → (u.getMem (cell k.base (149+l))).toNat = (q.route.depth l).val
+  mem : ∀ p, outside p k.base 0 199 → u.getMem p = k.saved s p
+
+theorem through_depth (k : Caller) {s v : MachineState} {q : Digest}
+    (h : AtDepth k s v q) (hs : s.getReg .x2 = k.sp)
+    (hfit : (k.input s).num < 2^242) (hr : (k.input s).num % routes = q.2.val)
+    (ht : DepthTable s k) :
+    ∃ u, Steps k.img v 555 915 u ∧ Routed k s u q := by
+  obtain ⟨w,hw,pw,w10,w11,w12,w13,w14,wd,rw',mw⟩ := start_depth k h
+  let z := (high (k.input s)).num
+  have hh := k.slot_bounds
+  have tw : DepthTable w k := by
+    apply keep_depth_table ht
+    intro p hp
+    have mp : w.getMem p = v.getMem p := by unfold MachineState.getMem;rw [mw]
+    rw [mp,h.mem _ (Or.inr (by omega)),Caller.saved,
+      if_neg (by rw [BitVec.toNat_eq];omega),if_neg (by rw [BitVec.toNat_eq];omega)]
+  have state : DepthState k q z 0 w :=
+    ⟨pw,w10,w11,w12,w13,w14,by rw [wd,pow_zero,Nat.div_one],tw,by omega⟩
+  obtain ⟨t,ht',ct,rt,mt⟩ := depths state (high_rank hfit hr) 10 (by decide)
+  have same (p : Word) (ha : outside p k.base 149 199) : t.getMem p = v.getMem p := by
+    rw [mt p ha];unfold MachineState.getMem;rw [mw]
+  have saved (p : Word) (ha : outside p k.base 0 199) : t.getMem p = k.saved s p := by
+    unfold outside at ha
+    rw [same p (by unfold outside;omega),h.mem p (by unfold outside;omega)]
+  have t1 : t.getMem k.high = s.getReg .x1 := by
+    rw [saved _ (Or.inr (by omega)),Caller.saved,if_neg (by cases k <;> decide),if_pos rfl]
+  have t8 : t.getMem k.low = s.getReg .x8 := by
+    rw [saved _ (Or.inr hh.1),Caller.saved,if_pos rfl]
+  have tsp : t.getReg .x2 = k.low := by rw [rt _ (by decide),rw' _ (by decide),h.sp]
+  obtain ⟨u,hu,pu,u1,u2,u8,ru,mu⟩ := leave_steps k s t ct.pc tsp t1 t8
+  have endMem (p : Word) : u.getMem p = t.getMem p := by unfold MachineState.getMem;rw [mu]
+  have first (j : ℕ) (hj : j < 149) : u.getMem (cell k.base j) = v.getMem (cell k.base j) := by
+    rw [endMem,same _ (Or.inl (by rw [cell_nat k.layout.space (by omega)];omega))]
+  refine ⟨u,(hw.trans ht').trans hu,⟨pu,?_,⟨?_,?_⟩,⟨?_,?_⟩,?_,?_⟩⟩
+  · intro a ha
+    by_cases ha1 : a = .x1
+    · subst a;exact u1
+    by_cases ha2 : a = .x2
+    · subst a;exact u2.trans hs.symm
+    by_cases ha8 : a = .x8
+    · subst a;exact u8
+    simp [routeTemps] at ha
+    rw [ru _ (by simp [ha1,ha2,ha8]),rt _ (by simp [depthTemps];tauto),
+      rw' _ (by simp [shiftTemps];tauto),h.regs _ (by simp [rowTemps];tauto)]
+  · rw [first _ (by decide),h.bits.1]
+  · intro j hj;rw [first _ (by omega),h.bits.2 _ hj]
+  · intro j hj;rw [first _ (by omega),h.rows.indices _ hj]
+  · intro j hj;rw [first _ (by omega),h.rows.siblings _ hj]
+  · intro l hl;rw [endMem,ct.written l hl]
+  · intro p hp;rw [endMem,saved p hp]
+
+/-- A universal linked-code bound for the complete shared route routine.
+The caller supplies the rank, immutable tables and two saved-register slots.
+The proof covers every root and direction string, including all right turns. -/
+theorem run_route (k : Caller) (s : MachineState) (q : Digest)
+    (hp : s.pc = k.entry) (hs : s.getReg .x2 = k.sp) (ha : s.getReg .x10 = k.arg)
+    (hfit : (k.input s).num < 2^242) (hr : (k.input s).num % routes = q.2.val)
+    (hx : Table s k.tab) (ht : DepthTable s k) :
+    ∃ u n c, Steps k.img s n c u ∧ n ≤ 1901 ∧ c ≤ 2378 ∧ Routed k s u q := by
+  obtain ⟨v,n,c,hv,hn,hc,cv⟩ := encode_rows k s q hp hs ha hr hx
+  obtain ⟨u,hu,cu⟩ := through_depth k cv hs hfit hr ht
+  exact ⟨u,_,_,hv.trans hu,by omega,by omega,cu⟩
+
+def Caller.dataStart : Caller → ℕ
+  | .signer => 16773168
+  | .verifier => 16320816
+
+structure Tables (k : Caller) (s : MachineState) : Prop where
+  ring : Table s k.tab
+  depth : DepthTable s k
+
+theorem table_above {addr : Word} {start n i : ℕ}
+    (hs : start % 8 = 0) (ha : start ≤ addr.toNat)
+    (he : addr.toNat + 2*n ≤ MEMORY_BYTES) (hi : i < n) :
+    start ≤ (alignToDword (halfAddr addr i)).toNat := by
+  unfold MEMORY_BYTES at he
+  rw [alignToDword_toNat,halfAddr,BitVec.toNat_add,BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega),Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem Tables.preserve {k : Caller} {s u : MachineState} (ht : Tables k s)
+    (hm : ∀ p : Word, k.dataStart ≤ p.toNat → u.getMem p = s.getMem p) : Tables k u := by
+  have hs : k.dataStart % 8 = 0 := by cases k <;> decide
+  constructor
+  · intro l hl hk
+    unfold MachineState.getHalfword
+    rw [hm _ (table_above (n := 49) hs (by cases k <;> decide) k.layout.bounds hk)]
+    exact ht.ring l hl hk
+  · intro j i hi
+    unfold MachineState.getHalfword
+    rw [hm _ (table_above hs (by cases k <;> decide) k.tableBounds.1 j.isLt)]
+    exact ht.depth j i hi
+
+theorem scan_tables {s v w : MachineState} {x : Answer} {q : Digest}
+    (h : Tables .signer s) (hv : Scan.saved s v) (hw : RouteEntry v w x q) :
+    Tables .signer w := by
+  apply h.preserve
+  intro p hp
+  change 16773168 ≤ p.toNat at hp
+  have ha : unaffected p := by
+    refine ⟨?_,?_,?_,?_⟩
+    · intro e;rw [e] at hp;contradiction
+    · intro e;rw [e] at hp;contradiction
+    · intro e;rw [e] at hp;contradiction
+    · intro j hj e
+      rw [e] at hp;interval_cases j <;> contradiction
+  rw [hw.frame _ ha (by unfold protectedAddr;omega)]
+  apply hv
+  simp;omega
+
+/-- Replay the entire search up to exhaustion or the return to the
+attempt at 0x1718. Exactly one oracle call is used per trial. The bound for
+a hit includes conversion of the entire digest and the route routine. -/
+theorem scan_to_attempt (s : MachineState) (m : Answer) (r : Salt) (t : Top)
+    (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) (f : ℕ) (hf : f ≤ 2^26)
+    (ht : Scan.ReadyTables s t bad3 bad2) (hl : Scan.Loop s r m (2^26-f))
+    (hp : s.pc = if f = 0 then 0x1758 else 0x12dc) (hr : Radices s)
+    (hs : s.getReg .x2 = frameSP .sign) (hx : Tables .signer s) :
+    SimRun signImage s (Scan.first m r t bad3 bad2 f) (129*f+2241)
+      (fun u a c => c.blocks = c.calls ∧ c.calls + Scan.unused a = f ∧
+        c.cycles ≤ 258*c.calls + (if a.isSome then 2979 else 0) ∧
+        match a with
+        | none => Scan.ResultAt s m r t bad3 bad2 f u none c
+        | some hit => u.pc = 0x1718 ∧
+            ∃ v w cost n cycles, Scan.ResultAt s m r t bad3 bad2 f v (some hit) cost ∧
+              RouteEntry v w hit.answer hit.digest ∧ Routed .signer w u hit.digest ∧
+              n ≤ 1901 ∧ cycles ≤ 2378 ∧ c = (cost.add ⟨340,601,0,0⟩).add ⟨n,cycles,0,0⟩) := by
+  have h := scan_route s m r t bad3 bad2 f hf ht hl hp hr
+  refine h.then_steps_var (M := 1901) ?_
+  rintro w a c ⟨hb,hc,he,ha⟩ _
+  cases a with
+  | none => exact ⟨0,0,w,by decide,.refl _,hb,hc,he,ha⟩
+  | some hit =>
+    obtain ⟨v,cost,hv,hw,rfl⟩ := ha
+    have tables := scan_tables hx hv.mem hw
+    have hsp := ((hw.kept .x2 (by decide)).trans (hv.regs .x2 (by decide))).trans hs
+    obtain ⟨u,n,cy,hu,hn,hy,cu⟩ := run_route .signer w hit.digest hw.pc hsp hw.arg
+      (signer_fits hw) hw.rank tables.ring tables.depth
+    refine ⟨n,cy,u,hn,hu,hb,hc,?_,?_,v,w,cost,n,cy,hv,hw,cu,hn,hy,rfl⟩
+    · change cost.cycles + 601 ≤ 258 * cost.calls + 601 at he
+      change cost.cycles + 601 + cy ≤ 258 * cost.calls + 2979
+      omega
+    · rw [cu.pc,hw.link];rfl
+
+end Routing
+end ShrincsGolfCandidate.Match.Tapered.Native
