@@ -1476,3 +1476,392 @@ theorem unpack_tail {s : MachineState} {sig : Sig} (h : BeforeTail s sig) :
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def lowBiasCode : List (BitVec 32) := [
+  0x00200713#32, 0x00c56463#32]
+
+shrincs_block lowBiasRun := symRun {noAlias := true} lowBiasCode 0x1000#64 2
+
+theorem lowBias_at : CodeAt verifyImage 0x1a44#64 lowBiasCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def lowEightCode : List (BitVec 32) := [
+  0x00800713#32]
+
+shrincs_block lowEightRun := symRun {noAlias := true} lowEightCode 0x1000#64 1
+
+theorem lowEight_at : CodeAt verifyImage 0x1a4c#64 lowEightCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def lowReadCode : List (BitVec 32) := [
+  0xfc058813#32, 0x00385793#32, 0xff87f793#32, 0x00f908b3#32, 0x0008b783#32,
+  0x03f87293#32, 0x00028e63#32]
+
+shrincs_block lowReadRun := symRun {noAlias := true} lowReadCode 0x1000#64 7
+
+theorem lowRead_at : CodeAt verifyImage 0x1a50#64 lowReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def lowMixCode : List (BitVec 32) := [
+  0x0088b883#32, 0x0107d7b3#32, 0xfff84813#32, 0x00189893#32, 0x01089833#32,
+  0x00f867b3#32]
+
+shrincs_block lowMixRun := symRun {noAlias := true} lowMixCode 0x1000#64 6
+
+theorem lowMix_at : CodeAt verifyImage 0x1a6c#64 lowMixCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def highReadCode : List (BitVec 32) := [
+  0x0035d813#32, 0xff887893#32, 0x011908b3#32, 0x0008b803#32, 0x03f5f293#32,
+  0xf6028ce3#32]
+
+shrincs_block highReadRun := symRun {noAlias := true} highReadCode 0x1000#64 6
+
+theorem highRead_at : CodeAt verifyImage 0x1a84#64 highReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def highMixCode : List (BitVec 32) := [
+  0x0088b883#32, 0x00b85833#32, 0xfff5c293#32, 0x00189893#32, 0x005898b3#32,
+  0x0108e833#32, 0xf5dff06f#32]
+
+shrincs_block highMixRun := symRun {noAlias := true} highMixCode 0x1000#64 7
+
+theorem highMix_at : CodeAt verifyImage 0x1a9c#64 highMixCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 13 instructions, 13 ordinary cycles. -/
+def lowStoreCode : List (BitVec 32) := [
+  0x00a70733#32, 0x00371893#32, 0x00571713#32, 0x41170733#32, 0x00e48733#32,
+  0x00781813#32, 0x00785813#32, 0x00f73023#32, 0x01073423#32, 0x00073823#32,
+  0x00150513#32, 0x07958593#32, 0x06d50c63#32]
+
+shrincs_block lowStoreRun := symRun {noAlias := true} lowStoreCode 0x1000#64 13
+
+theorem lowStore_at : CodeAt verifyImage 0x1a10#64 lowStoreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem wire_offset {a : Word} {j : ℕ} (ha : a.toNat = j) :
+    wireBase + ((a >>> 3) &&& 18446744073709551608#64) = wireCell (j/64) := by
+  change wireBase + alignedOffset a = _
+  rw [window_offset ha];rfl
+
+theorem wire_join {a : Word} {j : ℕ} (ha : a.toNat = j) (n : ℕ) :
+    ((limbAt n (j/64+1) <<< 1) <<< ((~~~a).toNat % 64)) |||
+      (limbAt n (j/64) >>> (a.toNat % 64)) = slice n j := by
+  have he : limbAt n (j/64+1) = hi64 (chunk n (j/64)) := by
+    rw [limbAt,chunk_next];rfl
+  rw [he,limbAt,join_dynamic ha,chunk,slice_add]
+  congr 1;omega
+
+theorem wire_aligned {j : ℕ} (h : j % 64 = 0) (n : ℕ) :
+    limbAt n (j/64) = slice n j := by
+  change slice n (64*(j/64)) = _
+  congr 1;omega
+
+def lowOff (i : ℕ) := 3788+121*i
+def startLow (i : ℕ) : Word := if i = 134 then 0x1ab8 else 0x1a44
+
+structure LowRegs (s : MachineState) (i : ℕ) : Prop where
+  base : s.getReg .x18 = wireBase
+  first : s.getReg .x9 = 65552#64
+  idx : s.getReg .x10 = BitVec.ofNat 64 i
+  offset : (s.getReg .x11).toNat = lowOff i + 64
+  split : s.getReg .x12 = 49
+  stop : s.getReg .x13 = 134
+
+theorem pick_low {s : MachineState} {i : ℕ} (hi : i < 134) (h : LowRegs s i)
+    (hp : s.pc = startLow i) : ∃ u k, Steps verifyImage s k k u ∧ k ≤ 3 ∧ u.pc = 0x1a50 ∧
+      u.getReg .x14 = headBias i ∧ RegsPreserved [.x14] s u ∧ u.mem = s.mem := by
+  have hv := symRun_reloc lowBiasRun rfl lowBias_at s (hp.trans (if_neg hi.ne)) (by trivial)
+  have he : ((s.getReg .x10).ult (s.getReg .x12) = true) ↔ i < 49 := by
+    rw [h.idx,h.split,BitVec.ult_iff_toNat_lt,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];rfl
+  by_cases hlt : i < 49
+  · refine ⟨_,2,hv,by decide,?_,by rw [headBias,if_pos hlt];rfl,SymState.regsPreserved rfl _ _,rfl⟩
+    simp only [SymState.toState_pc,lowBiasRun.res,E.eval,CmpOp.eval,he,if_pos hlt]
+    rfl
+  · let t := lowBiasRun.res.st.toState s 0x1a4c
+    have ht : Steps verifyImage s 2 2 t := by
+      simp only [lowBiasRun.res,E.eval,CmpOp.eval,he,if_neg hlt] at hv
+      exact hv
+    have hu := symRun_reloc lowEightRun rfl lowEight_at t rfl (by trivial)
+    have hg : RegsPreserved [.x14] s t := SymState.regsPreserved rfl _ _
+    exact ⟨_,3,ht.trans hu,by decide,rfl,by rw [headBias,if_neg hlt];rfl,
+      hg.trans (SymState.regsPreserved (clob:=[.x14]) rfl _ _) (fun _ g => g) (fun _ g => g),rfl⟩
+
+def wireTemps : List Reg := [.x5,.x15,.x16,.x17]
+def firstMixPC (j : ℕ) : Word := if j%64=0 then 0x1a84 else 0x1a6c
+def secondMixPC (j : ℕ) : Word := if j%64=0 then 0x1a10 else 0x1a9c
+
+theorem low_read {s : MachineState} {n j : ℕ} (hj : j < 20002) (hp : s.pc = 0x1a50)
+    (hb : s.getReg .x18 = wireBase) (ho : (s.getReg .x11).toNat = j+64) (hw : WireCopy s n) :
+    ∃ u, Steps verifyImage s 7 7 u ∧ u.pc = firstMixPC j ∧ (u.getReg .x16).toNat = j ∧
+      u.getReg .x17 = wireCell (j/64) ∧ u.getReg .x15 = limbAt n (j/64) ∧
+      RegsPreserved wireTemps s u ∧ u.mem = s.mem := by
+  have he : (s.getReg .x11 + 18446744073709551552#64).toNat = j := by
+    rw [BitVec.toNat_add,ho,show (18446744073709551552#64).toNat = 18446744073709551552 by rfl]
+    omega
+  have ha := wire_offset he
+  have hv := wire_valid (i:=j/64) (by omega)
+  have hx : lowReadRun.res.obligs s := by
+    simp only [Result.obligs,lowReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      hb,show (3#64).toNat%64=3 by rfl,ha,show 0#64 = (0 : Word) from rfl,add_zero,hv]
+  have hu := symRun_reloc lowReadRun rfl lowRead_at s hp hx
+  have hz : (s.getReg .x11 + 18446744073709551552#64) &&& 63#64 = 0#64 ↔ j%64=0 := by
+    rw [BitVec.toNat_eq,mod64 he];rfl
+  refine ⟨_,hu,?_,he,?_,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [SymState.toState_pc,lowReadRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,
+      hz,firstMixPC]
+    split <;> rfl
+  · simp only [SymState.toState_getReg,lowReadRun.res,RegFile.get,E.eval,BinOp.eval,hb,
+      show (3#64).toNat%64=3 by rfl,ha]
+  · simp only [SymState.toState_getReg,lowReadRun.res,RegFile.get,E.eval,BinOp.eval,hb,
+      show (3#64).toNat%64=3 by rfl,ha,show 0#64 = (0 : Word) by rfl]
+    exact hw _ (by omega)
+
+
+theorem low_half {s : MachineState} {n j : ℕ} (hj : j < 20002) (hp : s.pc = 0x1a50)
+    (hb : s.getReg .x18 = wireBase) (ho : (s.getReg .x11).toNat = j+64) (hw : WireCopy s n) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 13 ∧ u.pc = 0x1a84 ∧
+      u.getReg .x15 = slice n j ∧ RegsPreserved wireTemps s u ∧ u.mem = s.mem := by
+  obtain ⟨v,hv,pv,rv,av,lv,gv,mv⟩ := low_read hj hp hb ho hw
+  by_cases hz : j%64 = 0
+  · exact ⟨_,7,hv,by decide,pv.trans (if_pos hz),lv.trans (wire_aligned hz n),gv,mv⟩
+  have he : v.getReg .x17 + 8#64 = wireCell (j/64+1) := by
+    rw [av,wireCell,cell_next];rfl
+  have hh : v.getMem (wireCell (j/64+1)) = limbAt n (j/64+1) :=
+    (congrFun mv _).trans (hw _ (by omega))
+  have hs : lowMixRun.res.obligs v := by
+    simp only [Result.obligs,lowMixRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,he]
+    exact wire_valid (by omega)
+  have hu := symRun_reloc lowMixRun rfl lowMix_at v (pv.trans (if_neg hz)) hs
+  refine ⟨_,13,hv.trans hu,le_rfl,rfl,?_,gv.trans (SymState.regsPreserved
+    (clob:=wireTemps) rfl _ _) (fun _ g => g) (fun _ g => g),mv⟩
+  simp only [SymState.toState_getReg,lowMixRun.res,RegFile.get,E.eval,BinOp.eval,he,hh,lv,
+    show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,BitVec.xor_allOnes]
+  exact wire_join rv n
+
+def upperTemps : List Reg := [.x5,.x16,.x17]
+
+theorem high_read {s : MachineState} {n j : ℕ} (hj : j < 20066) (hp : s.pc = 0x1a84)
+    (hb : s.getReg .x18 = wireBase) (ho : (s.getReg .x11).toNat = j) (hw : WireCopy s n) :
+    ∃ u, Steps verifyImage s 6 6 u ∧ u.pc = secondMixPC j ∧
+      u.getReg .x17 = wireCell (j/64) ∧ u.getReg .x16 = limbAt n (j/64) ∧
+      RegsPreserved upperTemps s u ∧ u.mem = s.mem := by
+  have ha := wire_offset ho
+  have hv := wire_valid (i:=j/64) (by omega)
+  have hx : highReadRun.res.obligs s := by
+    simp only [Result.obligs,highReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      hb,show (3#64).toNat%64=3 by rfl,ha,show 0#64 = (0 : Word) from rfl,add_zero,hv]
+  have hu := symRun_reloc highReadRun rfl highRead_at s hp hx
+  have hz : s.getReg .x11 &&& 63#64 = 0#64 ↔ j%64=0 := by
+    rw [BitVec.toNat_eq,mod64 ho];rfl
+  refine ⟨_,hu,?_,?_,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [SymState.toState_pc,highReadRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,
+      hz,secondMixPC]
+    split <;> rfl
+  · simp only [SymState.toState_getReg,highReadRun.res,RegFile.get,E.eval,BinOp.eval,hb,
+      show (3#64).toNat%64=3 by rfl,ha]
+  · simp only [SymState.toState_getReg,highReadRun.res,RegFile.get,E.eval,BinOp.eval,hb,
+      show (3#64).toNat%64=3 by rfl,ha,show 0#64 = (0 : Word) by rfl]
+    exact hw _ (by omega)
+
+theorem high_half {s : MachineState} {n j : ℕ} (hj : j < 20066) (hp : s.pc = 0x1a84)
+    (hb : s.getReg .x18 = wireBase) (ho : (s.getReg .x11).toNat = j) (hw : WireCopy s n) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 13 ∧ u.pc = 0x1a10 ∧
+      u.getReg .x16 = slice n j ∧ RegsPreserved upperTemps s u ∧ u.mem = s.mem := by
+  obtain ⟨v,hv,pv,av,lv,gv,mv⟩ := high_read hj hp hb ho hw
+  by_cases hz : j%64 = 0
+  · exact ⟨_,6,hv,by decide,pv.trans (if_pos hz),lv.trans (wire_aligned hz n),gv,mv⟩
+  have he : v.getReg .x17 + 8#64 = wireCell (j/64+1) := by
+    rw [av,wireCell,cell_next];rfl
+  have hh : v.getMem (wireCell (j/64+1)) = limbAt n (j/64+1) :=
+    (congrFun mv _).trans (hw _ (by omega))
+  have hs : highMixRun.res.obligs v := by
+    simp only [Result.obligs,highMixRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,he]
+    exact wire_valid (by omega)
+  have hu := symRun_reloc highMixRun rfl highMix_at v (pv.trans (if_neg hz)) hs
+  refine ⟨_,13,hv.trans hu,le_rfl,rfl,?_,gv.trans (SymState.regsPreserved
+    (clob:=upperTemps) rfl _ _) (fun _ g => g) (fun _ g => g),mv⟩
+  simp only [SymState.toState_getReg,highMixRun.res,RegFile.get,E.eval,BinOp.eval,he,hh,lv,
+    show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,BitVec.xor_allOnes]
+  exact wire_join (j:=j) (a:=v.getReg .x11) (by rw [gv _ (by decide),ho]) n
+
+theorem low_part (n i : ℕ) : slice n (lowOff i) = lo64 (headLow n i) := by
+  rw [slice,BitVec.toNat_eq,lo_nat,lo_nat,headLow,
+    Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ (by decide : 64 ≤ 121))];rfl
+
+theorem high_part (n i : ℕ) :
+    (slice n (lowOff i+64) <<< 7) >>> 7 = hi64 (headLow n i) := by
+  rw [← slice_add,slice,BitVec.toNat_eq,hi_nat,headLow,BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,lo_nat,lowOff]
+  omega
+
+def readRegs : List Reg := [.x5,.x14,.x15,.x16,.x17]
+
+structure LowRead (s : MachineState) (n i : ℕ) : Prop extends LowRegs s i where
+  pc : s.pc = 0x1a10
+  bias : s.getReg .x14 = headBias i
+  low : s.getReg .x15 = lo64 (headLow n i)
+  high : (s.getReg .x16 <<< 7) >>> 7 = hi64 (headLow n i)
+
+theorem read_low {s : MachineState} {n i : ℕ} (hi : i < 134) (h : LowRegs s i)
+    (hp : s.pc = startLow i) (hw : WireCopy s n) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 29 ∧ LowRead u n i ∧
+      RegsPreserved readRegs s u ∧ u.mem = s.mem := by
+  have ho : lowOff i < 20002 := by unfold lowOff;omega
+  obtain ⟨v,k,hv,hk,pv,bv,gv,mv⟩ := pick_low hi h hp
+  have cv : WireCopy v n := fun j hj => (congrFun mv _).trans (hw j hj)
+  obtain ⟨t,a,ht,ha,pt,lt,gt,mt⟩ := low_half ho pv ((gv _ (by decide)).trans h.base)
+    (by rw [gv _ (by decide),h.offset]) cv
+  have g : RegsPreserved readRegs s t := gv.trans gt (by simp [readRegs])
+    (by simp [readRegs,wireTemps])
+  have ct : WireCopy t n := fun j hj => (congrFun mt _).trans (cv j hj)
+  obtain ⟨u,b,hu,hb,pu,ru,gu,mu⟩ := high_half (j:=lowOff i+64) (by omega) pt
+    ((g _ (by decide)).trans h.base) (by rw [g _ (by decide),h.offset]) ct
+  have ge : RegsPreserved readRegs s u := g.trans gu (fun _ e => e) (by simp [readRegs,upperTemps])
+  refine ⟨_,_,(hv.trans ht).trans hu,by omega,
+    ⟨⟨(ge _ (by decide)).trans h.base,(ge _ (by decide)).trans h.first,
+      (ge _ (by decide)).trans h.idx,?_,(ge _ (by decide)).trans h.split,
+      (ge _ (by decide)).trans h.stop⟩,pu,?_,?_,?_⟩,ge,(mu.trans mt).trans mv⟩
+  · rw [ge _ (by decide),h.offset]
+  · rw [gu _ (by decide),gt _ (by decide),bv]
+  · rw [gu _ (by decide),lt,low_part]
+  · rw [ru,high_part]
+
+def lowWrite (s : MachineState) (n i : ℕ) (a : Word) :=
+  if a = headAddr i + 16#64 then 0 else
+  if a = headAddr i + 8#64 then hi64 (headLow n i) else
+  if a = headAddr i then lo64 (headLow n i) else s.getMem a
+
+def lowTemps : List Reg := [.x5,.x10,.x11,.x14,.x15,.x16,.x17]
+
+theorem low_store {s : MachineState} {n i : ℕ} (hi : i < 134) (h : LowRead s n i) :
+    ∃ u, Steps verifyImage s 13 13 u ∧ u.pc = startLow (i+1) ∧ LowRegs u (i+1) ∧
+      RegsPreserved lowTemps s u ∧ ∀ a, u.getMem a = lowWrite s n i a := by
+  have ha := head_address (i:=i) (by omega)
+  unfold scaled at ha
+  have hv (x : Word) (hx : x.toNat < 24) (he : x.toNat % 8 = 0) :=
+    head_valid (i:=i) (by omega) x hx he
+  have ho : lowStoreRun.res.obligs s := by
+    simp only [Result.obligs,lowStoreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.idx,h.first,h.bias,show (5#64).toNat%64=5 by rfl,show (3#64).toNat%64=3 by rfl,ha,
+      hv 0#64 (by decide) (by decide),hv 8#64 (by decide) (by decide),
+      hv 16#64 (by decide) (by decide),and_self]
+  have hu := symRun_reloc lowStoreRun rfl lowStore_at s h.pc ho
+  have hn : s.getReg .x10 + 1#64 = BitVec.ofNat 64 (i+1) := by rw [h.idx];exact bv_ofNat_add ..
+  have he : s.getReg .x10+1#64 = s.getReg .x13 ↔ i+1=134 := by
+    rw [hn,h.stop,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];rfl
+  refine ⟨_,hu,?_,⟨h.base,h.first,hn,?_,h.split,h.stop⟩,SymState.regsPreserved rfl _ _,?_⟩
+  · simp only [SymState.toState_pc,lowStoreRun.res,E.eval,BinOp.eval,CmpOp.eval,
+      beq_iff_eq,he,startLow]
+    split <;> rfl
+  · change (s.getReg .x11+121#64).toNat = _
+    rw [BitVec.toNat_add,h.offset,show (121#64).toNat=121 by rfl];unfold lowOff;omega
+  · intro a
+    simp only [SymState.toState_getMem,lowStoreRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      h.idx,h.first,h.bias,show (5#64).toNat%64=5 by rfl,show (3#64).toNat%64=3 by rfl,ha,
+      show (7#64).toNat%64=7 by rfl,h.high,h.low,show 0#64 = (0 : Word) by rfl,add_zero,lowWrite]
+
+
+def LowData (s : MachineState) (n i : ℕ) := ∀ j, j < i → lowPair s n j
+
+theorem low_next {s u : MachineState} {n i : ℕ} (hi : i < 134) (hd : LowData s n i)
+    (hm : ∀ a, u.getMem a = lowWrite s n i a) : LowData u n (i+1) ∧ sameHead s u := by
+  have hk : i < 166 := by omega
+  constructor
+  · intro j hj
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+    · have he (a : Word) (ha : a.toNat < 24) :
+          u.getMem (headAddr j+a) = s.getMem (headAddr j+a) := by
+        have hn (b : Word) (hb : b.toNat < 24) := head_ne (i:=j) (j:=i) (by omega) hk lt.ne ha hb
+        have hz : headAddr j+a ≠ headAddr i := by simpa using hn 0 (by decide)
+        rw [hm,lowWrite,if_neg (hn _ (by decide)),if_neg (hn _ (by decide)),if_neg hz]
+      have hz : u.getMem (headAddr j) = s.getMem (headAddr j) := by simpa using he 0 (by decide)
+      rw [lowPair,hz,he _ (by decide)]
+      exact hd j lt
+    · have he (a : Word) : a ≠ a + 16#64 ∧ a ≠ a + 8#64 ∧ a + 8#64 ≠ a + 16#64 := by
+        simp only [ne_eq,BitVec.toNat_eq,BitVec.toNat_add,show (8#64).toNat = 8 by rfl,
+          show (16#64).toNat = 16 by rfl]
+        have := a.isLt;omega
+      obtain ⟨e,f,g⟩ := he (headAddr j)
+      simp only [lowPair,hm,lowWrite,if_neg e,if_neg f,if_neg g,↓reduceIte,and_self]
+  · intro a ha
+    have hn (b : Word) (hb : b.toNat < 24) : a ≠ headAddr i+b :=
+      fun e => head_keep hk b hb (e ▸ ha)
+    have hz : a ≠ headAddr i := by simpa using hn 0 (by decide)
+    rw [hm,lowWrite,if_neg (hn _ (by decide)),if_neg (hn _ (by decide)),if_neg hz]
+
+structure LowState (s : MachineState) (n i : ℕ) : Prop extends LowRegs s i where
+  pc : s.pc = startLow i
+  wire : WireCopy s n
+  done : LowData s n i
+
+theorem low_step {s : MachineState} {n i : ℕ} (hi : i < 134) (h : LowState s n i) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 42 ∧ LowState u n (i+1) ∧
+      RegsPreserved lowTemps s u ∧ sameHead s u := by
+  obtain ⟨v,k,hv,hk,cv,gv,mv⟩ := read_low hi h.toLowRegs h.pc h.wire
+  obtain ⟨u,hu,pu,cu,gu,mu⟩ := low_store hi cv
+  have hm (a : Word) : u.getMem a = lowWrite s n i a := by
+    rw [mu];simp only [lowWrite,MachineState.getMem,mv]
+  obtain ⟨hd,he⟩ := low_next hi h.done hm
+  refine ⟨_,_,hv.trans hu,by omega,⟨cu,pu,?_,hd⟩,gv.trans gu
+    (by simp [readRegs,lowTemps]) (fun _ e => e),he⟩
+  intro j hj
+  rw [he _ (Or.inr (Or.inr (by rw [wire_cell hj.le];omega))),h.wire _ hj]
+
+theorem low_loop {s : MachineState} {n : ℕ} (h : LowState s n 0) (i : ℕ) (hi : i ≤ 134) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 42*i ∧ LowState u n i ∧
+      RegsPreserved lowTemps s u ∧ sameHead s u := by
+  induction i with
+  | zero => exact ⟨s,0,.refl _,le_rfl,h,fun _ _ => rfl,fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,k,hv,hk,cv,gv,mv⟩ := ih (by omega)
+    obtain ⟨u,a,hu,ha,cu,gu,mu⟩ := low_step hi cv
+    exact ⟨_,_,hv.trans hu,by omega,cu,gv.trans gu (fun _ e => e) (fun _ e => e),
+      fun x hx => (mu x hx).trans (mv x hx)⟩
+
+structure BeforeLow (s : MachineState) (sig : Sig) : Prop extends LowState s sig.toNat 0 where
+  frame : UnpackFrame s
+  tables : UnpackTables s
+
+theorem all_lower {s : MachineState} {sig : Sig} (h : BeforeLow s sig) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 5628 ∧ BeforeTail u sig ∧ sameHead s u := by
+  obtain ⟨u,k,hu,hk,cu,gu,mu⟩ := low_loop h.toLowState 134 le_rfl
+  refine ⟨_,_,hu,hk,⟨cu.pc,⟨(gu _ (by decide)).trans h.frame.sp,(gu _ (by decide)).trans h.frame.fp,
+    ?_,?_,?_⟩,⟨cu.first,cu.base⟩,cu.wire,?_,cu.done⟩,mu⟩
+  · rw [mu _ (by unfold keepHead;decide),h.frame.link]
+  · rw [mu _ (by unfold keepHead;decide),h.frame.saved]
+  · rw [mu _ (by unfold keepHead;decide),h.frame.outer]
+  · intro a ha
+    rw [mu _ (by unfold keepHead;omega),h.tables _ ha]
+
+theorem unpack_low {s : MachineState} {sig : Sig} (h : BeforeLow s sig) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 31802 ∧ c ≤ 45866 ∧ u.pc = 0x10dc ∧
+      Frame .verify u ∧ u.getReg .x8 = 16320800 ∧ (u.getReg .x10 ≠ 0 ↔ sig.toNat < layout.size) ∧
+      WideData u sig.toNat 8 ∧ HeadData u sig.toNat 166 ∧
+      ∀ a, initialFields a → offWork a → u.getMem a = s.getMem a := by
+  obtain ⟨v,a,hv,ha,cv,mv⟩ := all_lower h
+  obtain ⟨u,k,c,hu,hk,hc,pu,fu,gu,zu,dw,dh,mu⟩ := unpack_tail cv
+  refine ⟨_,_,_,hv.trans hu,by omega,by omega,pu,fu,gu,zu,dw,dh,?_⟩
+  intro x hx hy
+  rw [mu x hx hy,mv x (by unfold initialFields at hx;unfold keepHead;omega)]
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
