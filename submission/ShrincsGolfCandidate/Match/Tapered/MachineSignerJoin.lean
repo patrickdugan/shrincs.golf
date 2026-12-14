@@ -9470,3 +9470,1185 @@ theorem childPlan_prepare
 
 end Batch
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 3600
+set_option maxHeartbeats 1000000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open S2769 (VT St Half Tr batchM pairs merkleNodeOf)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot
+open KeyRoot.Search.Replay (seen)
+open SignerFill (field)
+open SignerFill.Model (Archive Data Site Permit Same Installed Writes Buffer Ranges TipRange First
+  Book Record Examined Physical)
+open Memory (Rep)
+set_option autoImplicit false
+
+open SignerFill.Model (Static Area)
+variable {o s u v f : MachineState} {sp ix m l b cap i j : ℕ} {a : Search.Init.Args}
+  {lt rt : Tr} {link : Word} {pos : Pos} {xs : List Node}
+
+variable {dl dr cost : ℕ} {left right : St} {c : S2769.Ctx} {z : Lists}
+open KeyRoot.Search (subTree)
+open KeyRoot.Search.Replay (Well Completed Cursor Ordered)
+open S2769 (dl addM agree)
+open SignerFill.Model (FilledAt)
+variable {tree : Tr} {st : St} {es : Entries} {ws zs : List VT}
+  {ps : List (VT × VT)} {L R : Lists} {live : Bool}
+
+variable {vs rs : List Node}
+open SignerFill.Model (valuesCap)
+
+/-- Worst cost of rebuilding the old ledger and producing both lists,
+from 0x4204 through the return. Each old key consumes a position of
+the same bounded first-list traversal. -/
+def joinLimit (b cap : ℕ) (lt rt : Tr) :=
+  ((10+1146*cap) + ((6+4*2^b)+(8+4*2^b)) +
+   ((12+89*(lt.cap+rt.cap)+2835*cap) +
+    ((26+4*2^b+29*rt.cap)+(21+32*lt.cap+2847*cap)))) + 15
+
+def batchBound : Tr → ℕ
+  | .tip n => tipCost n 0
+  | .join b n x y => 31+batchBound x+(3+batchBound y+(14+joinLimit b n x y))
+
+theorem batchBound_tip (n used : ℕ) : tipCost n used ≤ batchBound (.tip n) := by
+  rw [batchBound,tipCost,tipCost];omega
+
+theorem DiscPlan.work_le {d : DiscPlan} {lc rc : ℕ}
+    (prep : JoinPrepared d o s es lc rc ws zs) :
+    d.work ws zs es + 15 ≤
+      ((10+1146*d.cap) + ((6+4*2^d.b)+(8+4*2^d.b)) +
+       ((12+89*(lc+rc)+2835*d.cap) +
+        ((26+4*2^d.b+29*rc)+(21+32*lc+2847*d.cap)))) + 15 := by
+  have early := prep.initial.length_le
+  rw [List.length_map] at early
+  have full := d.full_bound
+  have left : d.nl ≤ lc := prep.kids.left.fs
+  have right : d.nr ≤ rc := prep.kids.right.fs
+  have leftClean : ws.length ≤ lc := prep.kids.left.cs
+  have rightClean : zs.length ≤ rc := prep.kids.right.cs
+  simp only [DiscPlan.work,DiscPlan.clearCost,DiscPlan.scanCost,CleanPlan.cost,DiscPlan.clean]
+  omega
+
+theorem childPlan_cost
+    (prep : JoinPrepared (childPlan sp pos l a b cap lt rt vs rs L R) o s es lt.cap rt.cap L.2 R.2) :
+    (childPlan sp pos l a b cap lt rt vs rs L R).work L.2 R.2 es + 15 ≤ joinLimit b cap lt rt :=
+  DiscPlan.work_le prep
+
+theorem batchBound_top :
+    batchBound (subTree 0) = 193196952 ∧
+    batchBound (subTree 1) = 153184802 ∧
+    batchBound (subTree 0) + batchBound (subTree 1) = 346381754 := by decide +kernel
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+open SignerFill (bucket bucketBounds)
+open Memory (Aligned writeH half_write)
+open PathRead (Linked)
+open Unwind (valueAt childrenAt)
+open S2769 (agree)
+open KeyRoot.Search (subTree ctx batchTop)
+open KeyRoot (origin)
+open TopBatch (Fallback Filled batching batch_mem batchPost)
+open SignerFill.Model (Data Buffer Book Examined Record Flags)
+open S2769 (lone)
+open SignerFill.Model (TipRange)
+open SignerFill.Model (Same Area)
+open KeyRoot.Search (sw_zero store32_same store32_other ptr32_next)
+open SignerFill (entry key keysBase)
+
+open SignerFill (tail lastId linkAt enqueue dest shift4addr)
+open SignerFill.Model (Buckets BoundedTail)
+variable {s u v : MachineState} {p : Word} {t b n start i g k lo count : ℕ} {x : Node}
+variable {stop : ℕ}
+open SignerFill.Model (Chain group group_range bucket_nonzero dirtyEnqueue enqueue_keys enqueue_hits enqueue_next)
+variable {base endId : ℕ} {xs : List VT}
+open KeyRoot.Search (headId)
+variable {a j : ℕ} {ys : List VT}
+variable {m c : ℕ} {ids before after : List ℕ}
+open KeyRoot.Search.Batch (Segment)
+open KeyRoot.Search.Batch (write32_range word_away)
+variable {L R : List Node} {es : Entries} {F : List Key} {C : List VTKey} {z : VTKey} {pkey : Key}
+
+open SignerFill.Model (Site Static)
+variable {w f : MachineState} {sp ix l cap rbase : ℕ} {pos : Pos}
+  {arg : KeyRoot.Search.Init.Args} {lt rt : Tr} {cur : VT} {peers : List VT}
+  {pass : Pass} {visits : List Visit} {final : Entries}
+variable {vst : Visit} {node y : Node} {vs : List Node} {id : ℕ} {zv : VT}
+open SignerFill.Model (Current Archive)
+open KeyRoot.Search.Init (Args)
+variable {tree : Tr} {limit : ℕ}
+variable {D : List VTKey} {ps qs : List Key}
+variable {q : CleanPlan} {input : List Node}
+
+variable {dp : DiscPlan} {lc rc : ℕ}
+
+variable {o w₀ : MachineState} {st₁ st₂ : St} {ws zs : List VT} {ps' : List VTKey}
+
+open SignerFill.Model (MarkedAt Stored)
+open Memory (Rep)
+variable {sz hi' t₀ beginId mid' : ℕ} {out : Lists} {st : St}
+
+open KeyRoot.Search.Replay (seen Well Completed)
+open SignerFill.Model (Physical)
+variable {o' : MachineState} {link : Word}
+
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open SignerFill.Model (seenBound)
+local notation "kLeft" => KeyRoot.Search.Init.left
+local notation "kRight" => KeyRoot.Search.Init.right
+local notation "kBase" => KeyRoot.Search.Init.base
+variable {zL zR : Lists}
+
+theorem BatchFrame.static {a : KeyRoot.Search.Init.Args} (same : BatchFrame s u ix lo stop) (hi : a.t < 1024)
+    (row : Static s pos l tree a) : Static u pos l tree a := by
+  have each (j : ℕ) (hj : j < 14) (plain : ConstantField j) :=
+    same.field (j:=j) hi hj (Or.inr plain)
+  have c := row.coord
+  have := c.layer
+  refine ⟨(each 0 (by decide) (by unfold ConstantField;decide)).trans row.cap,
+    (each 1 (by decide) (by unfold ConstantField;decide)).trans row.mask,
+    ⟨c.layer,c.tree,c.positive,c.size,c.width,
+      ⟨(same.globals _ (by decide)).trans c.globals.1,
+       (same.globals _ (by rw [addr,BitVec.toNat_ofNat];omega)).trans c.globals.2⟩,
+      (each 2 (by decide) (by unfold ConstantField;decide)).trans c.height,
+      (each 3 (by decide) (by unfold ConstantField;decide)).trans c.index⟩,
+    (each 4 (by decide) (by unfold ConstantField;decide)).trans row.flag,
+    (each 5 (by decide) (by unfold ConstantField;decide)).trans row.base,
+    (each 12 (by decide) (by unfold ConstantField;decide)).trans row.bid,
+    (each 13 (by decide) (by unfold ConstantField;decide)).trans row.slots⟩
+
+theorem BatchFrame.examined (h : BatchFrame s u ix lo stop)
+    (sep : SeparateRow ix t) (old : Examined s t base st) : Examined u t base st := by
+  cases st with
+  | tip => exact fun i hi => h.record sep (old i hi)
+  | join =>
+    intro j hj
+    obtain ⟨x,y,r,a,b⟩ := old j hj
+    exact ⟨x,y,h.record sep r,a,b⟩
+
+theorem BatchFrame.data (h : BatchFrame s u ix lo stop) (site : SignerFill.Model.Site l tree arg)
+    (ne : arg.t ≠ 1) (sep : SeparateRow ix arg.t) (bound : stop ≤ arg.tid)
+    (old : Data s pos l tree arg st) : Data u pos l tree arg st := by
+  have diff := sep _ (Below.self _)
+  have count := h.field (j:=7) site.high (by decide) (.inl diff)
+  have cap := h.field (j:=0) site.high (by decide) (.inl diff)
+  have up : stop ≤ kBase tree arg := by
+    rw [KeyRoot.Search.Init.base,if_neg ne,KeyRoot.Search.Init.before];omega
+  have bank : RowLedger s arg.t (kBase tree arg) (seen st) := ⟨old.stored ne,old.book ne⟩
+  have now := bank.move h diff (.inr up)
+  refine ⟨h.static site.high old.toStatic,⟨by rw [count,old.header.count],by rw [cap,old.header.cap]⟩,
+    ?_,fun _ => now.stored,fun _ => h.examined sep (old.examined ne),fun _ => now.book⟩
+  intro _
+  obtain ⟨old,t,c,r⟩ := old.history ne
+  exact ⟨count.trans old,t,c,h.rep diff (.inr up) r⟩
+
+theorem BatchFrame.buffer (h : BatchFrame s u ix lo stop) (hl : l < 4)
+    (old : Buffer s l input) (outside : ∀ p : Word, 16773336 ≤ p.toNat → u.getMem p = s.getMem p) :
+    Buffer u l input := by
+  refine ⟨old.length,?_,(outside _ (by rw [(SignerInsert.depthPtr hl).2.nat];unfold SignerInsert.depthSlot;omega)).trans old.depth⟩
+  intro j hj
+  have lt := (SignerInsert.depthFacts hl).2.2
+  have := old.length
+  rw [SignerInsert.nodeAt,h.globals _ (by rw [addr,BitVec.toNat_ofNat];unfold SignerInsert.leafSlot;omega),
+    h.globals _ (by rw [addr,BitVec.toNat_ofNat];unfold SignerInsert.leafSlot;omega)]
+  exact old.leaves j hj
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+open SignerFill (bucket bucketBounds)
+open Memory (Aligned writeH half_write)
+open PathRead (Linked)
+open Unwind (valueAt childrenAt)
+open S2769 (agree)
+open KeyRoot.Search (subTree ctx batchTop)
+open KeyRoot (origin)
+open TopBatch (Fallback Filled batching batch_mem batchPost)
+open SignerFill.Model (Data Buffer Book Examined Record Flags)
+open S2769 (lone)
+open SignerFill.Model (TipRange)
+open SignerFill.Model (Same Area)
+open KeyRoot.Search (sw_zero store32_same store32_other ptr32_next)
+open SignerFill (entry key keysBase)
+
+open SignerFill (tail lastId linkAt enqueue dest shift4addr)
+open SignerFill.Model (Buckets BoundedTail)
+variable {s u v : MachineState} {p : Word} {t b n start i g k lo count : ℕ} {x : Node}
+variable {stop : ℕ}
+open SignerFill.Model (Chain group group_range bucket_nonzero dirtyEnqueue enqueue_keys enqueue_hits enqueue_next)
+variable {base endId : ℕ} {xs : List VT}
+open KeyRoot.Search (headId)
+variable {a j : ℕ} {ys : List VT}
+variable {m c : ℕ} {ids before after : List ℕ}
+open KeyRoot.Search.Batch (Segment)
+open KeyRoot.Search.Batch (write32_range word_away)
+variable {L R : List Node} {es : Entries} {F : List Key} {C : List VTKey} {z : VTKey} {pkey : Key}
+
+open SignerFill.Model (Site Static)
+variable {w f : MachineState} {sp ix l cap rbase : ℕ} {pos : Pos}
+  {arg : KeyRoot.Search.Init.Args} {lt rt : Tr} {cur : VT} {peers : List VT}
+  {pass : Pass} {visits : List Visit} {final : Entries}
+variable {vst : Visit} {node y : Node} {vs : List Node} {id : ℕ} {zv : VT}
+open SignerFill.Model (Current Archive)
+open KeyRoot.Search.Init (Args)
+variable {tree : Tr} {limit : ℕ}
+variable {D : List VTKey} {ps qs : List Key}
+variable {q : CleanPlan} {input : List Node}
+
+variable {dp : DiscPlan} {lc rc : ℕ}
+
+variable {o w₀ : MachineState} {st₁ st₂ : St} {ws zs : List VT} {ps' : List VTKey}
+
+open SignerFill.Model (MarkedAt Stored)
+open Memory (Rep)
+variable {sz hi' t₀ beginId mid' : ℕ} {out : Lists} {st : St}
+
+open KeyRoot.Search.Replay (seen Well Completed)
+open SignerFill.Model (Physical)
+variable {o' : MachineState} {link : Word}
+
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open SignerFill.Model (seenBound)
+local notation "kLeft" => KeyRoot.Search.Init.left
+local notation "kRight" => KeyRoot.Search.Init.right
+local notation "kBase" => KeyRoot.Search.Init.base
+variable {zL zR : Lists}
+
+structure BeforeRow (s : MachineState) (pos : Pos) (l : ℕ) (tree : Tr)
+    (a : KeyRoot.Search.Init.Args) (st : St) : Prop where
+  data : Data s pos l tree a st
+  first : s.getMem (rowAddr a.t 10) = 0
+  clean : s.getMem (rowAddr a.t 11) = 0
+
+def BeforeTree (s : MachineState) (pos : Pos) (l : ℕ) : Tr → KeyRoot.Search.Init.Args → St → Prop
+  | .tip n, a, .tip vs => BeforeRow s pos l (.tip n) a (.tip vs)
+  | .join b n lt rt, a, .join es x y xs ys zs =>
+    BeforeRow s pos l (.join b n lt rt) a (.join es x y xs ys zs) ∧
+    BeforeTree s pos l lt (kLeft a b) x ∧ BeforeTree s pos l rt (kRight a b lt) y
+  | _, _, _ => False
+
+theorem BeforeTree.here (h : BeforeTree s pos l tree arg st) : BeforeRow s pos l tree arg st := by
+  cases tree <;> cases st
+  · exact h
+  · cases h
+  · cases h
+  · exact h.1
+
+theorem BeforeTree.initial (h : Physical s pos l tree arg st)
+    (site : SignerFill.Model.Site l tree arg)
+    (zero : ∀ {tr a}, SignerFill.Model.Site l tr a →
+      s.getMem (rowAddr a.t 10) = 0 ∧ s.getMem (rowAddr a.t 11) = 0) :
+    BeforeTree s pos l tree arg st := by
+  have row : BeforeRow s pos l tree arg st := ⟨h.data,(zero site).1,(zero site).2⟩
+  induction tree generalizing arg st with
+  | tip n => cases st with
+    | tip => exact row
+    | join => cases h
+  | join b n lt rt il ir =>
+    cases st with
+    | tip => cases h
+    | join =>
+      rw [Physical] at h
+      exact ⟨row,il h.2.2.1 site.first ⟨h.2.2.1.data,(zero site.first).1,(zero site.first).2⟩,
+        ir h.2.2.2 site.second ⟨h.2.2.2.data,(zero site.second).1,(zero site.second).2⟩⟩
+
+theorem BeforeRow.keep (row : BeforeRow s pos l tree arg st)
+    (frame : BatchFrame s u ix lo stop) (site : SignerFill.Model.Site l tree arg)
+    (ne : arg.t ≠ 1) (sep : SeparateRow ix arg.t) (bound : stop ≤ arg.tid) :
+    BeforeRow u pos l tree arg st :=
+  ⟨frame.data site ne sep bound row.data,
+    (frame.row site.high (by decide) (.inl (sep _ (Below.self _)))).trans row.first,
+    (frame.row site.high (by decide) (.inl (sep _ (Below.self _)))).trans row.clean⟩
+
+theorem BeforeTree.keep (h : BeforeTree s pos l tree arg st) (frame : BatchFrame s u ix lo stop)
+    (site : SignerFill.Model.Site l tree arg) (ne : arg.t ≠ 1)
+    (sep : SeparateRow ix arg.t) (bound : stop ≤ arg.tid) :
+    BeforeTree u pos l tree arg st := by
+  induction tree generalizing arg st with
+  | tip n => cases st with
+    | tip => exact h.here.keep frame site ne sep bound
+    | join => cases h
+  | join b n lt rt il ir =>
+    cases st with
+    | tip => cases h
+    | join =>
+      rw [BeforeTree] at h ⊢
+      exact ⟨h.1.keep frame site ne sep bound,
+        il h.2.1 site.first site.childIndices.1 (fun _ x => sep _ (x.parent (.inl rfl))) bound,
+        ir h.2.2 site.second site.childIndices.2 (fun _ x => sep _ (x.parent (.inr rfl)))
+          (bound.trans (Nat.le_add_right _ _))⟩
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+open SignerFill (bucket bucketBounds)
+open Memory (Aligned writeH half_write)
+open PathRead (Linked)
+open Unwind (valueAt childrenAt)
+open S2769 (agree)
+open KeyRoot.Search (subTree ctx batchTop)
+open KeyRoot (origin)
+open TopBatch (Fallback Filled batching batch_mem batchPost)
+open SignerFill.Model (Data Buffer Book Examined Record Flags)
+open S2769 (lone)
+open SignerFill.Model (TipRange)
+open SignerFill.Model (Same Area)
+open KeyRoot.Search (sw_zero store32_same store32_other ptr32_next)
+open SignerFill (entry key keysBase)
+
+open SignerFill (tail lastId linkAt enqueue dest shift4addr)
+open SignerFill.Model (Buckets BoundedTail)
+variable {s u v : MachineState} {p : Word} {t b n start i g k lo count : ℕ} {x : Node}
+variable {stop : ℕ}
+open SignerFill.Model (Chain group group_range bucket_nonzero dirtyEnqueue enqueue_keys enqueue_hits enqueue_next)
+variable {base endId : ℕ} {xs : List VT}
+open KeyRoot.Search (headId)
+variable {a j : ℕ} {ys : List VT}
+variable {m c : ℕ} {ids before after : List ℕ}
+open KeyRoot.Search.Batch (Segment)
+open KeyRoot.Search.Batch (write32_range word_away)
+variable {L R : List Node} {es : Entries} {F : List Key} {C : List VTKey} {z : VTKey} {pkey : Key}
+
+open SignerFill.Model (Site Static)
+variable {w f : MachineState} {sp ix l cap rbase : ℕ} {pos : Pos}
+  {arg : KeyRoot.Search.Init.Args} {lt rt : Tr} {cur : VT} {peers : List VT}
+  {pass : Pass} {visits : List Visit} {final : Entries}
+variable {vst : Visit} {node y : Node} {vs : List Node} {id : ℕ} {zv : VT}
+open SignerFill.Model (Current Archive)
+open KeyRoot.Search.Init (Args)
+variable {tree : Tr} {limit : ℕ}
+variable {D : List VTKey} {ps qs : List Key}
+variable {q : CleanPlan} {input : List Node}
+
+variable {dp : DiscPlan} {lc rc : ℕ}
+
+variable {o w₀ : MachineState} {st₁ st₂ : St} {ws zs : List VT} {ps' : List VTKey}
+
+open SignerFill.Model (MarkedAt Stored)
+open Memory (Rep)
+variable {sz hi' t₀ beginId mid' : ℕ} {out : Lists} {st : St}
+
+open KeyRoot.Search.Replay (seen Well Completed)
+open SignerFill.Model (Physical)
+variable {o' : MachineState} {link : Word}
+
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open SignerFill.Model (seenBound)
+local notation "kLeft" => KeyRoot.Search.Init.left
+local notation "kRight" => KeyRoot.Search.Init.right
+local notation "kBase" => KeyRoot.Search.Init.base
+variable {zL zR : Lists}
+
+theorem BatchFrame.child (h : BatchFrame s u ix lo stop)
+    (x : Child s vs i node) (off : i < lo ∨ stop ≤ i) : Child u vs i node :=
+  ⟨x.bound,h.value x.bound off x.value,x.mem,(h.mark x.bound off).owner.trans x.owner⟩
+
+theorem BatchFrame.rows (h : BatchFrame s u ix lo stop) (old : RowResult s t base n vs out)
+    (sep : SeparateRow ix t) (lim : base+2*n ≤ lo) (size : vs.length ≤ 2*n) :
+    RowResult u t base n vs out := by
+  have same (j : ℕ) (hj : j < 14) := h.row old.high hj (.inl (sep _ (Below.self _)))
+  have range := old.range
+  have small := old.limit
+  refine ⟨old.high,old.limit,old.range,(same 5 (by decide)).trans old.base,
+    (same 10 (by decide)).trans old.fc,(same 11 (by decide)).trans old.cc,old.fs,old.cs,?_,?_⟩
+  · intro j hj
+    have := old.fs
+    obtain ⟨g,r,low,up,x⟩ := old.first j hj
+    exact ⟨g,(h.arrays (.first false) (by omega) (by omega)).trans r,low,up,h.child x (by omega)⟩
+  · intro j hj
+    have := old.cs
+    obtain ⟨g,r,low,up,x,y⟩ := old.clean j hj
+    exact ⟨g,(h.arrays .clean (by omega) (by omega)).trans r,low,up,h.child x (by omega),
+      h.record sep y⟩
+
+theorem BatchRow.keep (old : BatchRow s tree arg st out) (h : BatchFrame s u ix lo stop)
+    (sep : SeparateRow ix arg.t) (lim : kBase tree arg+2*tree.cap ≤ lo) :
+    BatchRow u tree arg st out := by
+  obtain ⟨vs,pre,size,bank,rows⟩ := old.values
+  exact ⟨old.distinct,vs,pre,size,bank.move h (sep _ (Below.self _)) (.inl (by omega)),
+    h.rows rows sep lim size⟩
+
+theorem BatchRow.move (old : BatchRow s tree arg st out) (h : PairMemory s u) :
+    BatchRow u tree arg st out := by
+  obtain ⟨vs,pre,size,bank,rows⟩ := old.values
+  obtain ⟨_,_,rep⟩ := bank.book.tree
+  have bound := rep.layout.2.2.2.2
+  exact ⟨old.distinct,vs,pre,size,
+    ⟨fun _ hi => h.value (by omega) (bank.stored _ hi),h.book bank.book⟩,h.rowResult rows⟩
+
+theorem LazyLedger.keep (old : LazyLedger o s t base es) (h : BatchFrame s u ix lo stop)
+    (diff : t < ix) (bound : stop ≤ base) : LazyLedger o u t base es := by
+  have bank : RowLedger s t base (es.map Prod.snd) := ⟨old.stored,old.book⟩
+  obtain ⟨_,_,rep⟩ := bank.book.tree
+  have high := rep.layout.2.2.1
+  have len := rep.layout.2.2.2.2
+  rw [List.length_map] at len
+  have sep : ¬ Below ix t := fun z => diff.not_ge z.le
+  have now := bank.move h sep (.inr bound)
+  exact ⟨(h.field high (by decide) (.inl sep)).trans old.count,now.stored,now.book,
+    fun i hi => (h.links (by omega) (.inr (by omega))).trans (old.links i hi)⟩
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+open SignerFill (bucket bucketBounds)
+open Memory (Aligned writeH half_write)
+open PathRead (Linked)
+open Unwind (valueAt childrenAt)
+open S2769 (agree)
+open KeyRoot.Search (subTree ctx batchTop)
+open KeyRoot (origin)
+open TopBatch (Fallback Filled batching batch_mem batchPost)
+open SignerFill.Model (Data Buffer Book Examined Record Flags)
+open S2769 (lone)
+open SignerFill.Model (TipRange)
+open SignerFill.Model (Same Area)
+open KeyRoot.Search (sw_zero store32_same store32_other ptr32_next)
+open SignerFill (entry key keysBase)
+
+open SignerFill (tail lastId linkAt enqueue dest shift4addr)
+open SignerFill.Model (Buckets BoundedTail)
+variable {s u v : MachineState} {p : Word} {t b n start i g k lo count : ℕ} {x : Node}
+variable {stop : ℕ}
+open SignerFill.Model (Chain group group_range bucket_nonzero dirtyEnqueue enqueue_keys enqueue_hits enqueue_next)
+variable {base endId : ℕ} {xs : List VT}
+open KeyRoot.Search (headId)
+variable {a j : ℕ} {ys : List VT}
+variable {m c : ℕ} {ids before after : List ℕ}
+open KeyRoot.Search.Batch (Segment)
+open KeyRoot.Search.Batch (write32_range word_away)
+variable {L R : List Node} {es : Entries} {F : List Key} {C : List VTKey} {z : VTKey} {pkey : Key}
+
+open SignerFill.Model (Site Static)
+variable {w f : MachineState} {sp ix l cap rbase : ℕ} {pos : Pos}
+  {arg : KeyRoot.Search.Init.Args} {lt rt : Tr} {cur : VT} {peers : List VT}
+  {pass : Pass} {visits : List Visit} {final : Entries}
+variable {vst : Visit} {node y : Node} {vs : List Node} {id : ℕ} {zv : VT}
+open SignerFill.Model (Current Archive)
+open KeyRoot.Search.Init (Args)
+variable {tree : Tr} {limit : ℕ}
+variable {D : List VTKey} {ps qs : List Key}
+variable {q : CleanPlan} {input : List Node}
+
+variable {dp : DiscPlan} {lc rc : ℕ}
+
+variable {o w₀ : MachineState} {st₁ st₂ : St} {ws zs : List VT} {ps' : List VTKey}
+
+open SignerFill.Model (MarkedAt Stored)
+open Memory (Rep)
+variable {sz hi' t₀ beginId mid' : ℕ} {out : Lists} {st : St}
+
+open KeyRoot.Search.Replay (seen Well Completed)
+open SignerFill.Model (Physical)
+variable {o' : MachineState} {link : Word}
+
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open SignerFill.Model (seenBound)
+local notation "kLeft" => KeyRoot.Search.Init.left
+local notation "kRight" => KeyRoot.Search.Init.right
+local notation "kBase" => KeyRoot.Search.Init.base
+variable {zL zR : Lists}
+
+def BatchAlgorithm (tree : Tr) := ∀ {s : MachineState} {sp l : ℕ} {link : Word} {pos : Pos}
+    {input : List Node} {arg : KeyRoot.Search.Init.Args} {st : St},
+    Call s arg.t link → Link link → BatchRoom sp → 12859520+304+224*arg.k ≤ sp →
+    s.getReg .x2 = cell (batchBase sp) 28 → SignerFill.Model.Site l tree arg → arg.t ≠ 1 →
+    SignerFill.Model.Ranges l → Buffer s l input → BeforeTree s pos l tree arg st →
+    Well tree false st → Within signImage s (batchM (context pos l input) tree arg.k arg.i st)
+      (batchBound tree) (BatchDone s sp tree arg st)
+
+structure LeftDone (s u : MachineState) (a : KeyRoot.Search.Init.Args) (b : ℕ) (lt : Tr)
+    (x : St) (out : Lists) : Prop where
+  frame : BatchScope s u lt (kLeft a b)
+  row : BatchRow u lt (kLeft a b) x out
+  complete : Completed lt x out
+  high : ∀ p : Word, 16773336 ≤ p.toNat → u.getMem p = s.getMem p
+
+structure BothDone (s u : MachineState) (a : KeyRoot.Search.Init.Args) (b : ℕ) (lt rt : Tr)
+    (x y : St) (L R : Lists) : Prop where
+  effects : ∃ v, BatchScope s v lt (kLeft a b) ∧ BatchScope v u rt (kRight a b lt)
+  leftRow : BatchRow u lt (kLeft a b) x L
+  rightRow : BatchRow u rt (kRight a b lt) y R
+  first : Completed lt x L
+  second : Completed rt y R
+
+def batchCalls (il : BatchAlgorithm lt) (ir : BatchAlgorithm rt)
+    (space : BatchRoom sp) (deep : 12859520+304+224*arg.k ≤ sp)
+    (site : SignerFill.Model.Site l (.join b cap lt rt) arg) (ne : arg.t ≠ 1)
+    (ranges : SignerFill.Model.Ranges l) (buf : Buffer s l input)
+    (src : BeforeTree s pos l (.join b cap lt rt) arg (.join es st₁ st₂ ws zs ps'))
+    (well : Well (.join b cap lt rt) false (.join es st₁ st₂ ws zs ps')) :
+    JoinChildren s sp (context pos l input) arg b cap lt rt st₁ st₂ (batchBound lt) (batchBound rt) where
+  carry v L := LeftDone s v arg b lt st₁ L
+  ready w L R := BothDone s w arg b lt rt st₁ st₂ L R
+  leftRun u call ctrl push := by
+    have hk := src.here.data.coord.positive
+    have low := space.insert.below.extra
+    have high := space.high
+    have sub := space.child (by omega)
+    have step : 12859520+304+224*(arg.k-1) ≤ sp-224 := by omega
+    have early : BatchScope s u lt (kLeft arg b) := .low (fun _ h => push _ (.inl (by omega)))
+    have other : BatchFrame s u (2*arg.t+1) 0 0 := .low (fun _ h => push _ (.inl (by omega)))
+    have buffer := buf.stable site.layer push (by omega) high
+    rw [BeforeTree] at src
+    rw [Well] at well
+    have start := src.2.1.keep other site.first site.childIndices.1
+      (fun _ h => Below.disjoint site.positive h) (Nat.zero_le _)
+    have run := il call (.inr (.inl rfl)) sub step (ctrl.spAt.trans space.childStack)
+      site.first site.childIndices.1 ranges buffer start well.2.2.2.2.1
+    apply (within_completed run well.2.2.2.2.1).weaken le_rfl
+    rintro v L ⟨done,complete⟩
+    exact ⟨done.child space,early.trans done.frame,done.rows,complete,fun p hp =>
+      (done.outer p (by omega)).trans (push p (.inr (by omega)))⟩
+  rightRun v L u carry call ctrl mem := by
+    have hk := src.here.data.coord.positive
+    have sub := space.child (by omega)
+    have step : 12859520+304+224*(arg.k-1) ≤ sp-224 := by omega
+    have f := carry.frame.trans (BatchFrame.low (u:=u) (fun _ _ => mem_same mem _))
+    have buffer := f.buffer site.layer buf (fun p h => (mem_same mem _).trans (carry.high p h))
+    rw [BeforeTree] at src
+    rw [Well] at well
+    have start := src.2.2.keep f site.second site.childIndices.2
+      (fun _ h r => Below.disjoint site.positive r h) le_rfl
+    have run := ir call (.inr (.inr rfl)) sub step (ctrl.spAt.trans space.childStack)
+      site.second site.childIndices.2 ranges buffer start well.2.2.2.2.2
+    apply (within_completed run well.2.2.2.2.2).weaken le_rfl
+    rintro w R ⟨done,complete⟩
+    have frame : BatchScope v w rt (kRight arg b lt) :=
+      (BatchFrame.low (fun _ _ => mem_same mem _)).trans done.frame
+    have rows := carry.row.keep frame (fun _ h => Below.disjoint site.positive h)
+      (child_order site ne).1.le
+    exact ⟨done.child space,⟨v,carry.frame,frame⟩,rows,done.rows,carry.complete,complete⟩
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+open SignerFill (bucket bucketBounds)
+open Memory (Aligned writeH half_write)
+open PathRead (Linked)
+open Unwind (valueAt childrenAt)
+open S2769 (agree)
+open KeyRoot.Search (subTree ctx batchTop)
+open KeyRoot (origin)
+open TopBatch (Fallback Filled batching batch_mem batchPost)
+open SignerFill.Model (Data Buffer Book Examined Record Flags)
+open S2769 (lone)
+open SignerFill.Model (TipRange)
+open SignerFill.Model (Same Area)
+open KeyRoot.Search (sw_zero store32_same store32_other ptr32_next)
+open SignerFill (entry key keysBase)
+
+open SignerFill (tail lastId linkAt enqueue dest shift4addr)
+open SignerFill.Model (Buckets BoundedTail)
+variable {s u v : MachineState} {p : Word} {t b n start i g k lo count : ℕ} {x : Node}
+variable {stop : ℕ}
+open SignerFill.Model (Chain group group_range bucket_nonzero dirtyEnqueue enqueue_keys enqueue_hits enqueue_next)
+variable {base endId : ℕ} {xs : List VT}
+open KeyRoot.Search (headId)
+variable {a j : ℕ} {ys : List VT}
+variable {m c : ℕ} {ids before after : List ℕ}
+open KeyRoot.Search.Batch (Segment)
+open KeyRoot.Search.Batch (write32_range word_away)
+variable {L R : List Node} {es : Entries} {F : List Key} {C : List VTKey} {z : VTKey} {pkey : Key}
+
+open SignerFill.Model (Site Static)
+variable {w f : MachineState} {sp ix l cap rbase : ℕ} {pos : Pos}
+  {arg : KeyRoot.Search.Init.Args} {lt rt : Tr} {cur : VT} {peers : List VT}
+  {pass : Pass} {visits : List Visit} {final : Entries}
+variable {vst : Visit} {node y : Node} {vs : List Node} {id : ℕ} {zv : VT}
+open SignerFill.Model (Current Archive)
+open KeyRoot.Search.Init (Args)
+variable {tree : Tr} {limit : ℕ}
+variable {D : List VTKey} {ps qs : List Key}
+variable {q : CleanPlan} {input : List Node}
+
+variable {dp : DiscPlan} {lc rc : ℕ}
+
+variable {o w₀ : MachineState} {st₁ st₂ : St} {ws zs : List VT} {ps' : List VTKey}
+
+open SignerFill.Model (MarkedAt Stored)
+open Memory (Rep)
+variable {sz hi' t₀ beginId mid' : ℕ} {out : Lists} {st : St}
+
+open KeyRoot.Search.Replay (seen Well Completed)
+open SignerFill.Model (Physical)
+variable {o' : MachineState} {link : Word}
+
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open SignerFill.Model (seenBound)
+local notation "kLeft" => KeyRoot.Search.Init.left
+local notation "kRight" => KeyRoot.Search.Init.right
+local notation "kBase" => KeyRoot.Search.Init.base
+variable {zL zR : Lists}
+
+theorem BothDone.dispatched (h : BothDone s w arg b lt rt st₁ st₂ zL zR)
+    (space : BatchRoom sp) (m : Stable w u (sp+208) (sp+216)) :
+    BothDone s u arg b lt rt st₁ st₂ zL zR := by
+  have low := space.insert.below.extra
+  have fr : PairMemory w u := .low (fun _ hi => m _ (.inl (by omega)))
+  obtain ⟨v,l,r⟩ := h.effects
+  exact ⟨⟨v,l,r.trans fr.frame⟩,h.leftRow.move fr,h.rightRow.move fr,h.first,h.second⟩
+
+theorem BothDone.prepare (h : BothDone s u arg b lt rt st₁ st₂ zL zR)
+    (space : BatchRoom sp) (site : SignerFill.Model.Site l (.join b cap lt rt) arg) (ne : arg.t ≠ 1)
+    (src : BeforeTree s pos l (.join b cap lt rt) arg (.join es st₁ st₂ ws zs ps'))
+    (well : Well (.join b cap lt rt) false (.join es st₁ st₂ ws zs ps')) :
+    BatchScope s u (.join b cap lt rt) arg ∧ ∃ vs rs,
+      (childPlan sp pos l arg b cap lt rt vs rs zL zR).Safe ∧
+      JoinPrepared (childPlan sp pos l arg b cap lt rt vs rs zL zR) s u es lt.cap rt.cap zL.2 zR.2 := by
+  obtain ⟨v,lft,rgt⟩ := h.effects
+  have fr : BatchScope s u (.join b cap lt rt) arg := lft.leftScope.trans rgt.rightScope
+  obtain ⟨vs,lpre,lenL,bankL,rowsL⟩ := h.leftRow.values
+  obtain ⟨rs,rpre,lenR,bankR,rowsR⟩ := h.rightRow.values
+  have positive := site.positive
+  have leftLt : arg.t < (kLeft arg b).t := by change arg.t < 2*arg.t;omega
+  have rightLt : arg.t < (kRight arg b lt).t := by change arg.t < 2*arg.t+1;omega
+  have leftEnd : (kLeft arg b).tid + values lt ≤ joinBase arg b cap lt rt := by
+    simp only [joinBase,KeyRoot.Search.Init.left,KeyRoot.Search.Init.base,if_neg ne,
+      KeyRoot.Search.Init.before,values,Tr.cap];omega
+  have rightEnd : (kRight arg b lt).tid + values rt ≤ joinBase arg b cap lt rt := by
+    simp only [joinBase,KeyRoot.Search.Init.right,KeyRoot.Search.Init.base,if_neg ne,
+      KeyRoot.Search.Init.before,values,Tr.cap];omega
+  have outer (j : ℕ) (hj : j < 14) : u.getMem (rowAddr arg.t j) = s.getMem (rowAddr arg.t j) :=
+    (rgt.row site.high hj (.inl fun e => rightLt.not_ge e.le)).trans
+      (lft.row site.high hj (.inl fun e => leftLt.not_ge e.le))
+  have row := src.here
+  have bank := ((LazyLedger.initial row.data ne).keep lft leftLt leftEnd).keep rgt rightLt rightEnd
+  have keys := KeyRoot.Search.Replay.replay_order well h.first h.second
+  rw [BeforeTree] at src
+  have lhs := childPrefix_of_book src.2.1.here.data site.childIndices.1 lpre bankL.stored bankL.book
+  have rhs := childPrefix_of_book src.2.2.here.data site.childIndices.2 rpre bankR.stored bankR.book
+  exact ⟨fr,vs,rs,childPlan_safe space site ne rowsL rowsR lenR,
+    childPlan_prepare site ne (fr.static site.first.high src.2.1.here.data.toStatic)
+      (fr.static site.second.high src.2.2.here.data.toStatic) rowsL rowsR lenL lenR
+      h.leftRow.distinct h.rightRow.distinct (fr.static site.high row.data.toStatic)
+      ((outer 10 (by decide)).trans row.first) ((outer 11 (by decide)).trans row.clean)
+      bank lhs rhs bankR.book keys.1 keys.2⟩
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+open SignerFill (bucket bucketBounds)
+open Memory (Aligned writeH half_write)
+open PathRead (Linked)
+open Unwind (valueAt childrenAt)
+open S2769 (agree)
+open KeyRoot.Search (subTree ctx batchTop)
+open KeyRoot (origin)
+open TopBatch (Fallback Filled batching batch_mem batchPost)
+open SignerFill.Model (Data Buffer Book Examined Record Flags)
+open S2769 (lone)
+open SignerFill.Model (TipRange)
+open SignerFill.Model (Same Area)
+open KeyRoot.Search (sw_zero store32_same store32_other ptr32_next)
+open SignerFill (entry key keysBase)
+
+open SignerFill (tail lastId linkAt enqueue dest shift4addr)
+open SignerFill.Model (Buckets BoundedTail)
+variable {s u v : MachineState} {p : Word} {t b n start i g k lo count : ℕ} {x : Node}
+variable {stop : ℕ}
+open SignerFill.Model (Chain group group_range bucket_nonzero dirtyEnqueue enqueue_keys enqueue_hits enqueue_next)
+variable {base endId : ℕ} {xs : List VT}
+open KeyRoot.Search (headId)
+variable {a j : ℕ} {ys : List VT}
+variable {m c : ℕ} {ids before after : List ℕ}
+open KeyRoot.Search.Batch (Segment)
+open KeyRoot.Search.Batch (write32_range word_away)
+variable {L R : List Node} {es : Entries} {F : List Key} {C : List VTKey} {z : VTKey} {pkey : Key}
+
+open SignerFill.Model (Site Static)
+variable {w f : MachineState} {sp ix l cap rbase : ℕ} {pos : Pos}
+  {arg : KeyRoot.Search.Init.Args} {lt rt : Tr} {cur : VT} {peers : List VT}
+  {pass : Pass} {visits : List Visit} {final : Entries}
+variable {vst : Visit} {node y : Node} {vs : List Node} {id : ℕ} {zv : VT}
+open SignerFill.Model (Current Archive)
+open KeyRoot.Search.Init (Args)
+variable {tree : Tr} {limit : ℕ}
+variable {D : List VTKey} {ps qs : List Key}
+variable {q : CleanPlan} {input : List Node}
+
+variable {dp : DiscPlan} {lc rc : ℕ}
+
+variable {o w₀ : MachineState} {st₁ st₂ : St} {ws zs : List VT} {ps' : List VTKey}
+
+open SignerFill.Model (MarkedAt Stored)
+open Memory (Rep)
+variable {sz hi' t₀ beginId mid' : ℕ} {out : Lists} {st : St}
+
+open KeyRoot.Search.Replay (seen Well Completed)
+open SignerFill.Model (Physical)
+variable {o' : MachineState} {link : Word}
+
+open KeyRoot.Search.Queue.World (SubtreeAt)
+open SignerFill.Model (seenBound)
+local notation "kLeft" => KeyRoot.Search.Init.left
+local notation "kRight" => KeyRoot.Search.Init.right
+local notation "kBase" => KeyRoot.Search.Init.base
+variable {zL zR : Lists}
+
+theorem BothDone.finish (h : BothDone s u arg b lt rt st₁ st₂ zL zR)
+    (space : BatchRoom sp) (site : SignerFill.Model.Site l (.join b cap lt rt) arg) (ne : arg.t ≠ 1)
+    (src : BeforeTree s pos l (.join b cap lt rt) arg (.join es st₁ st₂ ws zs ps'))
+    (well : Well (.join b cap lt rt) false (.join es st₁ st₂ ws zs ps'))
+    (atH : AtHistory s u sp arg.t (joinBase arg b cap lt rt/2))
+    (stk : s.getReg .x2 = cell (batchBase sp) 28) (ret : Link (s.getReg .x1)) (input : List Node) :
+    Within signImage u (afterChildren (context pos l input) arg.k arg.i b cap es zL zR)
+      (joinLimit b cap lt rt) (BatchDone s sp (.join b cap lt rt) arg (.join es st₁ st₂ ws zs ps')) := by
+  obtain ⟨frame,vs,rs,ok,prep⟩ := h.prepare space site ne src well
+  have safe := prep.kids.safe ok rfl (distinct_take prep.distinctL prep.distinctR)
+  have run := AtHistory.runBoth (dp:=childPlan sp pos l arg b cap lt rt vs rs zL zR)
+    atH ok space rfl src.here.data prep input stk ret
+  exact run.weaken (childPlan_cost prep) (fun _ _ post => post.done ok safe rfl frame)
+
+theorem recursiveBatch (tree : Tr) : BatchAlgorithm tree := by
+  induction tree with
+  | tip n =>
+    intro s sp l link pos input a st call ret space _ stk site ne ranges buf src well
+    cases st with
+    | join => cases well
+    | tip vs =>
+      have row := src.here
+      have run := runTipRow call ret space stk site ne (ranges _ _ site.atTree)
+        buf row.data well row.first row.clean
+      exact run.weaken (batchBound_tip _ _) (fun _ _ h => h)
+  | join b cap lt rt il ir =>
+    intro s sp l link pos input a st call ret space deep stk site ne ranges buf src well
+    cases st with
+    | tip => cases well
+    | join es x y xs ys zs =>
+      let calls := batchCalls il ir space deep site ne ranges buf src well
+      rw [batchBound]
+      apply batch_join_children call space stk site ne src.here.data.toStatic site.second.high calls
+      intro w L R u prior atH saved
+      have both : BothDone s w a b lt rt x y L R := prior
+      exact (both.dispatched space saved).finish space site ne src well atH stk
+        (by rw [call.link];exact ret) input
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 3600
+set_option maxHeartbeats 1000000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open S2769 (VT St Half Tr batchM pairs merkleNodeOf)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot
+open KeyRoot.Search.Replay (seen)
+open SignerFill (field)
+open SignerFill.Model (Archive Data Site Permit Same Installed Writes Buffer Ranges TipRange First
+  Book Record Examined Physical)
+open Memory (Rep)
+set_option autoImplicit false
+
+open SignerFill.Model (Static Area)
+variable {o s u v f : MachineState} {sp ix m l b cap i j : ℕ} {a : Search.Init.Args}
+  {lt rt : Tr} {link : Word} {pos : Pos} {xs : List Node}
+
+variable {dl dr cost : ℕ} {left right : St} {c : S2769.Ctx} {z : Lists}
+open KeyRoot.Search (subTree)
+open KeyRoot.Search.Replay (Well Completed Cursor Ordered)
+open S2769 (dl addM agree)
+open SignerFill.Model (FilledAt)
+variable {tree : Tr} {st : St} {es : Entries} {ws zs : List VT}
+  {ps : List (VT × VT)} {L R : Lists} {live : Bool}
+
+variable {vs rs : List Node}
+open SignerFill.Model (valuesCap)
+
+/-- Only allocated rows have initialized counters. A fill may update
+the dynamic fields 6 through 9, leaving both list counts untouched. -/
+def EmptyCounts (s : MachineState) (t : ℕ) : Prop :=
+  s.getMem (rowAddr t 10) = 0 ∧ s.getMem (rowAddr t 11) = 0
+
+theorem EmptyCounts.move {area : Area} (h : EmptyCounts s ix) (hi : ix < 1024)
+    (keep : Same s u area) : EmptyCounts u ix := by
+  have first := keep.row ix 10 hi (by decide) (.inr (by unfold SignerFill.Model.Plain;decide))
+  have clean := keep.row ix 11 hi (by decide) (.inr (by unfold SignerFill.Model.Plain;decide))
+  rw [EmptyCounts,row_at,row_at] at h ⊢
+  exact ⟨first.trans h.1,clean.trans h.2⟩
+
+theorem allocated_zeros (initial : AtFill s u l) (site : SignerFill.Model.Site l tree a) :
+    EmptyCounts u a.t := by
+  have row := fresh_row site.layer initial.forest site.atTree
+  exact ⟨row.row.1 10 (by decide),row.row.1 11 (by decide)⟩
+
+theorem filled_zeros {arg : Search.Init.Args} {root : Tr}
+    (initial : AtFill s u l) (writes : Writes u f root arg)
+    (site : SignerFill.Model.Site l tree a) : EmptyCounts f a.t :=
+  (allocated_zeros initial site).move site.high writes
+
+theorem batched_zeros {z : Bool × Half} (fill : TopBatch.Filled s f z)
+    (site : SignerFill.Model.Site 3 tree a) :
+    (TopBatch.batching f).getMem (rowAddr a.t 10) = 0 ∧
+    (TopBatch.batching f).getMem (rowAddr a.t 11) = 0 := by
+  obtain ⟨_,initial,post⟩ := fill.data
+  have h := filled_zeros initial post.writes site
+  have keep (j : ℕ) (hj : j < 14) :
+      (TopBatch.batching f).getMem (rowAddr a.t j) = f.getMem (rowAddr a.t j) := by
+    have hi := site.high
+    have low : (rowAddr a.t j).toNat < 3286400 := by rw [row_nat hi hj]; omega
+    apply TopBatch.batch_mem fill.control
+    · intro eq;rw [eq] at low;exact (by decide : ¬ (3286400:Word).toNat < 3286400) low
+    · intro eq;rw [eq] at low;exact (by decide : ¬ (3286408:Word).toNat < 3286400) low
+  exact ⟨(keep 10 (by decide)).trans h.1,(keep 11 (by decide)).trans h.2⟩
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 3600
+set_option maxHeartbeats 1000000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open S2769 (VT St Half Tr batchM pairs merkleNodeOf)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot
+open KeyRoot.Search.Replay (seen)
+open SignerFill (field)
+open SignerFill.Model (Archive Data Site Permit Same Installed Writes Buffer Ranges TipRange First
+  Book Record Examined Physical)
+open Memory (Rep)
+set_option autoImplicit false
+
+open SignerFill.Model (Static Area)
+variable {o s u v f : MachineState} {sp ix m l b cap i j : ℕ} {a : Search.Init.Args}
+  {lt rt : Tr} {link : Word} {pos : Pos} {xs : List Node}
+
+variable {dl dr cost : ℕ} {left right : St} {c : S2769.Ctx} {z : Lists}
+open KeyRoot.Search (subTree)
+open KeyRoot.Search.Replay (Well Completed Cursor Ordered)
+open S2769 (dl addM agree)
+open SignerFill.Model (FilledAt)
+variable {tree : Tr} {st : St} {es : Entries} {ws zs : List VT}
+  {ps : List (VT × VT)} {L R : Lists} {live : Bool}
+
+variable {vs rs : List Node}
+open SignerFill.Model (valuesCap)
+
+/-- The input leaves and depth table are outside the search workspace.
+This remains true on every layer, independently of the contents of the
+old queue or any intervening offers. -/
+theorem batch_buffer {l : ℕ} (hl : l < 4) (entry : Entry s l)
+    (leaves : SignerInsert.Leaves s xs) (length : xs.length = N l)
+    (outer : Outer s u l) : Buffer u l xs := by
+  have n : N l ≤ 992 := by interval_cases l <;> decide
+  refine ⟨length,leaves_keep leaves (by omega) (fun p _ hi => outer p (.inl (by omega))),
+    (outer _ (.inr ?_)).trans (entry.tables.readDepth hl)⟩
+  rw [(SignerInsert.depthPtr hl).2.nat]
+  unfold SignerInsert.depthSlot stackAt
+  split <;> omega
+
+theorem batched_buffer {sk : SecretKey} {msg : Message} {leaves : List Leaf}
+    (h : TopBatch.SearchState sk msg leaves s) (fallback : TopBatch.Fallback s u) :
+    Buffer u 3 (leaves.map Leaf.node) :=
+  batch_buffer (by decide) h.entry h.leaves (by rw [List.length_map,h.length];rfl) fallback.outer
+
+theorem allocated_ranges (hl : l < 4) (initial : AtFill s u l) : Ranges l :=
+  fun _ _ sub => (fresh_row hl initial.forest sub).leaves
+
+theorem batched_ranges {z : Bool × Half} (fill : TopBatch.Filled s f z) : Ranges 3 := by
+  obtain ⟨_,initial,_⟩ := fill.data
+  exact allocated_ranges (by decide) initial
+
+/-- At the first recursive call the machine has reserved a parent batch
+frame of 224 bytes. The child's insert and batch frames total 416 bytes. -/
+theorem batched_stack :
+    BatchRoom 16768608 ∧ rootStack = cell (batchBase 16768608) 28 ∧
+    BatchRoom 16768224 ∧ (addr 16768640) = cell (batchBase 16768224) 28 := by
+  exact ⟨⟨⟨⟨⟨by decide,by decide,by decide⟩,by decide⟩,by unfold room;decide⟩,by decide⟩,by decide,
+    ⟨⟨⟨⟨by decide,by decide,by decide⟩,by decide⟩,by unfold room;decide⟩,by decide⟩,by decide⟩
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 3600
+set_option maxHeartbeats 1000000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open S2769 (VT St Half Tr batchM pairs merkleNodeOf)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot
+open KeyRoot.Search.Replay (seen)
+open SignerFill (field)
+open SignerFill.Model (Archive Data Site Permit Same Installed Writes Buffer Ranges TipRange First
+  Book Record Examined Physical)
+open Memory (Rep)
+set_option autoImplicit false
+
+open SignerFill.Model (Static Area)
+variable {o s u v f : MachineState} {sp ix m l b cap i j : ℕ} {a : Search.Init.Args}
+  {lt rt : Tr} {link : Word} {pos : Pos} {xs : List Node}
+
+variable {dl dr cost : ℕ} {left right : St} {c : S2769.Ctx} {z : Lists}
+open KeyRoot.Search (subTree)
+open KeyRoot.Search.Replay (Well Completed Cursor Ordered)
+open S2769 (dl addM agree)
+open SignerFill.Model (FilledAt)
+variable {tree : Tr} {st : St} {es : Entries} {ws zs : List VT}
+  {ps : List (VT × VT)} {L R : Lists} {live : Bool}
+
+variable {vs rs : List Node}
+open SignerFill.Model (valuesCap)
+
+
+open TopBatch (Fallback Filled batching)
+variable {entry : MachineState} {leaves : List Leaf} {sk : SecretKey} {msg : Message}
+  {result : Bool × Half}
+
+abbrev firstArg := Search.Init.left (Alloc.start 3) 19
+abbrev secondArg := Search.Init.right (Alloc.start 3) 19 (subTree 0)
+
+theorem BatchDone.back (done : BatchDone s 16768608 tree a st f z) :
+    Back s f := by
+  refine ⟨done.returned,?_,done.frame.globals _ (by decide),
+    done.frame.row (by decide) (by decide) (.inr (.inl (by decide)))⟩
+  intro p hp
+  rcases hp with h|h
+  · exact done.frame.globals p (by omega)
+  · exact done.outer p h
+
+theorem first_end :
+    Search.Init.base (subTree 0) firstArg + 2*(subTree 0).cap ≤ secondArg.tid := by
+  have ne : firstArg.t ≠ 1 := by decide
+  have before (tr : Tr) (arg : Search.Init.Args) (h : arg.t ≠ 1) :
+      Search.Init.base tr arg + 2*tr.cap = arg.tid + values tr := by
+    have := valuesCap tr
+    rw [Search.Init.base,if_neg h,Search.Init.before];omega
+  rw [before _ firstArg ne]
+  exact le_rfl
+
+theorem first_away : SeparateRow 2 3 := fun _ b a => Below.disjoint (t:=1) le_rfl a b
+theorem second_away : SeparateRow 3 2 := fun _ b => Below.disjoint (t:=1) le_rfl b
+
+theorem enter_top_row (fill : Filled s f result)
+    (mem : Stable (batching f) u 16769144 16769248)
+    (site : SignerFill.Model.Site 3 tree a)
+    (prior : BatchSource (batching f) origin 3 tree a st) :
+    BeforeTree u origin 3 tree a st := by
+  apply BeforeTree.initial (prior.copy site (.stable mem (by decide))).physical site
+  intro tr arg atRow
+  exact EmptyCounts.move (batched_zeros fill atRow) atRow.high
+    (Same.stable (z:=allArea) mem (by decide))
+
+theorem BatchRow.readSide (rows : BatchRow u tree a st z)
+    (lvl : u.getMem 1891664 = 3) :
+    Side u a.t (Search.Init.base tree a/2) z.2 := by
+  obtain ⟨_,_,_,_,r⟩ := rows.values
+  exact r.side lvl
+
+/-- Invoke the two subtree algorithms. The second child starts in the
+state left by the first child, with its own unmodified input rows.
+At the second return both clean arrays are read in the same memory. -/
+theorem top_children (algo : ∀ tr, BatchAlgorithm tr)
+    (start : TopBatch.SearchState sk msg leaves s) (fill : Filled s f result)
+    (miss : result.2.q = []) (fallback : Fallback s (batching f)) :
+    Nonempty (Children (batching f) leaves result.2
+      (batchBound (subTree 0)) (batchBound (subTree 1))) := by
+  obtain ⟨lhs,rhs⟩ := batched_sources fill miss
+  have leftSite : SignerFill.Model.Site 3 (subTree 0) firstArg := batch_top_site.first
+  have rightSite : SignerFill.Model.Site 3 (subTree 1) secondArg := batch_top_site.second
+  have ranges := batched_ranges fill
+  have initial := batched_buffer start fallback
+  have space := batched_stack.1
+  have stack := batched_stack.2.1
+  refine ⟨⟨fun v L => ∃ e, Stable (batching f) e 16769144 16769248 ∧
+    BatchDone e 16768608 (subTree 0) firstArg result.2.l v L,?_,?_⟩⟩
+  · intro u call wait mem
+    have src := enter_top_row fill mem leftSite lhs
+    have buf := initial.stable (by decide) mem (by decide) (by decide)
+    have run := algo (subTree 0) (arg:=firstArg) call (.inr (.inl rfl)) space (by decide)
+      (wait.sp.trans stack) leftSite (by decide) ranges buf src lhs.well
+    exact run.weaken le_rfl (fun _ _ post => ⟨post.back,u,mem,post⟩)
+  · rintro v L u ⟨e,mem,done⟩ call wait swapped
+    have edge : PairMemory v u := PairMemory.low (fun _ _ => mem_same swapped _)
+    have both : BatchScope e u (subTree 0) firstArg := done.frame.trans edge.frame
+    have src := (enter_top_row fill mem rightSite rhs).keep both rightSite (by decide)
+      first_away le_rfl
+    have buf := both.buffer (by decide)
+      (initial.stable (by decide) mem (by decide) (by decide))
+      (fun p hp => (mem_same swapped p).trans (done.outer p (by omega)))
+    have run := algo (subTree 1) (arg:=secondArg) call (.inr (.inr rfl)) space (by decide)
+      (wait.sp.trans stack) rightSite (by decide) ranges buf src rhs.well
+    apply run.weaken le_rfl
+    intro w R final
+    have left := (done.rows.move edge).keep final.frame second_away first_end
+    have lvl := final.back.level.trans wait.level
+    exact ⟨final.back,_,_,left.readSide lvl,final.rows.readSide lvl⟩
+
+theorem top_from_algorithm (algo : ∀ tr, BatchAlgorithm tr) (sk : SecretKey) (msg : Message) :
+    Signer.TopSpec (Signer.Init.TopData sk msg) sk msg 577196786 := by
+  have total : TopBatch.topCost
+      (31+batchBound (subTree 0)+(3+batchBound (subTree 1)+3538987)) = 577196786 := by
+    rw [TopBatch.topCost,TopBatch.firstCost.1,TopBatch.firstCost.2.1,
+      batchBound_top.1,batchBound_top.2.1]
+  rw [← total]
+  exact top_from_children (fun start fill miss fallback => top_children algo start fill miss fallback)
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+
+theorem native_batch_top (sk : SecretKey) (msg : Message) :
+    Signer.TopSpec (Signer.Init.TopData sk msg) sk msg 577196786 :=
+  top_from_algorithm recursiveBatch sk msg
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
