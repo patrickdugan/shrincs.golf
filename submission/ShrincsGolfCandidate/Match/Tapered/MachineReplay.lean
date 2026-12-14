@@ -2109,3 +2109,575 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! Batch lookup of previously examined child pairs. -/
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def pStepCode : List (BitVec 32) := [
+  0x00269693#32, 0x00d906b3#32]
+
+shrincs_block pStepRun := symRun {noAlias := true} pStepCode 0x2a68#64 2
+
+theorem pStep_at : CodeAt keygenImage 0x2a68#64 pStepCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def pLoadCode : List (BitVec 32) := [
+  0x0006e683#32]
+
+shrincs_block pLoadRun := symRun {noAlias := true} pLoadCode 0x2a70#64 1
+
+theorem pLoad_at : CodeAt keygenImage 0x2a70#64 pLoadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def pDoneCode : List (BitVec 32) := [
+  0x08068263#32]
+
+shrincs_block pDoneRun := symRun {noAlias := true} pDoneCode 0x2a74#64 1
+
+theorem pDone_at : CodeAt keygenImage 0x2a74#64 pDoneCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def pLoCode : List (BitVec 32) := [
+  0xfff6e8e3#32]
+
+shrincs_block pLoRun := symRun {noAlias := true} pLoCode 0x2a78#64 1
+
+theorem pLo_at : CodeAt keygenImage 0x2a78#64 pLoCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def pHiCode : List (BitVec 32) := [
+  0xfe66f6e3#32]
+
+shrincs_block pHiRun := symRun {noAlias := true} pHiCode 0x2a7c#64 1
+
+theorem pHi_at : CodeAt keygenImage 0x2a7c#64 pHiCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def pAddrCode : List (BitVec 32) := [
+  0x00369f13#32, 0x00569a13#32, 0x41ea0f33#32, 0x01e38f33#32]
+
+shrincs_block pAddrRun := symRun {noAlias := true} pAddrCode 0x2a80#64 4
+
+theorem pAddr_at : CodeAt keygenImage 0x2a80#64 pAddrCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def pReadLCode : List (BitVec 32) := [
+  0x010f6a03#32]
+
+shrincs_block pReadLRun := symRun {noAlias := true} pReadLCode 0x2a90#64 1
+
+theorem pReadL_at : CodeAt keygenImage 0x2a90#64 pReadLCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 10 instructions, 10 ordinary cycles. -/
+def pCmpLCode : List (BitVec 32) := [
+  0x003a1a93#32, 0x005a1a13#32, 0x415a0a33#32, 0x01438a33#32, 0x008a3a83#32,
+  0x000a3a03#32, 0x01dacab3#32, 0x00ba4a33#32, 0x015a6a33#32, 0xfa0a18e3#32]
+
+shrincs_block pCmpLRun := symRun {noAlias := true} pCmpLCode 0x2a94#64 10
+
+theorem pCmpL_at : CodeAt keygenImage 0x2a94#64 pCmpLCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def pReadRCode : List (BitVec 32) := [
+  0x014f6a03#32]
+
+shrincs_block pReadRRun := symRun {noAlias := true} pReadRCode 0x2abc#64 1
+
+theorem pReadR_at : CodeAt keygenImage 0x2abc#64 pReadRCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 10 instructions, 10 ordinary cycles. -/
+def pCmpRCode : List (BitVec 32) := [
+  0x003a1a93#32, 0x005a1a13#32, 0x415a0a33#32, 0x01438a33#32, 0x008a3a83#32,
+  0x000a3a03#32, 0x00aacab3#32, 0x00ca4a33#32, 0x015a6a33#32, 0xf80a12e3#32]
+
+shrincs_block pCmpRRun := symRun {noAlias := true} pCmpRCode 0x2ac0#64 10
+
+theorem pCmpR_at : CodeAt keygenImage 0x2ac0#64 pCmpRCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def pNewLCode : List (BitVec 32) := [
+  0x00ff2823#32]
+
+shrincs_block pNewLRun := symRun {noAlias := true} pNewLCode 0x2ae8#64 1
+
+theorem pNewL_at : CodeAt keygenImage 0x2ae8#64 pNewLCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def pNewRCode : List (BitVec 32) := [
+  0x00ef2a23#32]
+
+shrincs_block pNewRRun := symRun {noAlias := true} pNewRCode 0x2aec#64 1
+
+theorem pNewR_at : CodeAt keygenImage 0x2aec#64 pNewRCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def pHitCode : List (BitVec 32) := [
+  0x00068313#32, 0x2180006f#32]
+
+shrincs_block pHitRun := symRun {noAlias := true} pHitCode 0x2af0#64 2
+
+theorem pHit_at : CodeAt keygenImage 0x2af0#64 pHitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace Search
+open Init (word)
+namespace Pairs
+
+theorem roomNext : room32 6001064 160000 := by unfold room32;decide
+
+structure Params where
+  lo : ℕ
+  hi : ℕ
+  x : Word
+  y : Word
+  z : Word
+  w : Word
+
+structure Env (s : MachineState) (a : Params) : Prop where
+  lo : s.getReg .x31 = word a.lo
+  hi : s.getReg .x6 = word a.hi
+  base : s.getReg .x7 = valBase
+  next : s.getReg .x18 = word 6001064
+  x : s.getReg .x11 = a.x
+  y : s.getReg .x29 = a.y
+  z : s.getReg .x12 = a.z
+  w : s.getReg .x10 = a.w
+  bounds : a.lo ≤ a.hi ∧ a.hi ≤ 160000
+
+def temp : List Reg := [.x13,.x30,.x20,.x21]
+structure Same (s u : MachineState) : Prop where
+  regs : RegsPreserved temp s u
+  mem : ∀ p, u.getMem p = s.getMem p
+
+theorem Same.refl (s : MachineState) : Same s s :=
+  ⟨RegsPreserved.refl _ _,fun _ => rfl⟩
+
+theorem Same.trans {s u v : MachineState} (h : Same s u) (g : Same u v) : Same s v :=
+  ⟨h.regs.trans g.regs (fun _ e => e) (fun _ e => e),fun p => (g.mem p).trans (h.mem p)⟩
+
+theorem Env.move {s u : MachineState} {a : Params} (h : Env s a) (g : Same s u) : Env u a :=
+  ⟨(g.regs _ (by decide)).trans h.lo,(g.regs _ (by decide)).trans h.hi,
+    (g.regs _ (by decide)).trans h.base,(g.regs _ (by decide)).trans h.next,
+    (g.regs _ (by decide)).trans h.x,(g.regs _ (by decide)).trans h.y,
+    (g.regs _ (by decide)).trans h.z,(g.regs _ (by decide)).trans h.w,h.bounds⟩
+
+theorem Same.links {s u : MachineState} {b : ℕ} {is : List ℕ}
+    (h : Same s u) (g : Links s b is) : Links u b is := by
+  induction is with
+  | nil => trivial
+  | cons i is ih =>
+    rw [Links] at g ⊢
+    exact ⟨g.1,g.2.1,by rw [MachineState.getWord32,h.mem];exact g.2.2.1,ih g.2.2.2⟩
+
+
+def loopPC (is : List ℕ) : Word := if is = [] then 0x2af8 else 0x2a78
+
+theorem follow {s : MachineState} {a : Params} {i : ℕ} {is : List ℕ} (h : Env s a)
+    (hp : s.pc = 0x2a68) (hj : s.getReg .x13 = word i) (hl : Links s 6001064 (i::is)) :
+    ∃ u, Steps keygenImage s 4 4 u ∧ Same s u ∧ u.pc = loopPC is ∧
+      u.getReg .x13 = word (headId is) := by
+  let v := pStepRun.res.toState s
+  have st : Steps keygenImage s 2 2 v := symRun_sound pStepRun pStep_at s hp (by trivial)
+  have hs : Same s v := ⟨SymState.regsPreserved (st:=pStepRun.res.st) rfl _ _,fun _ => rfl⟩
+  have hx : v.getReg .x13 = ptr32 6001064 i := by
+    simp only [v,Result.toState,SymState.toState_getReg,pStepRun.res,RegFile.get,
+      E.eval,BinOp.eval,hj,h.next]
+    exact index_shift _ _
+  have hf : fetch keygenImage v = some (.base (.LWU .x13 .x13 0)) :=
+    CodeAt.fetch_at pLoad_at 0 0x0006e683#32 rfl v rfl
+  have hw := link_word (hs.links hl)
+  rw [Links] at hl
+  let w := (v.setReg .x13 (word (headId is))).setPC 0x2a74
+  have sv : Steps keygenImage v 1 1 w := by
+    have ht := lwu_step hf hx (ptr32_valid roomNext hl.2.1)
+    rw [hw] at ht
+    exact ht
+  have hv : Same v w := by
+    refine ⟨?_,fun _ => rfl⟩
+    intro r hr
+    cases r <;> simp [temp] at hr <;> rfl
+  have sw := symRun_sound pDoneRun pDone_at w rfl (by trivial)
+  have hw' : Same w (pDoneRun.res.toState w) :=
+    ⟨SymState.regsPreserved (st:=pDoneRun.res.st) rfl _ _,fun _ => rfl⟩
+  refine ⟨_,st.trans (sv.trans sw),hs.trans (hv.trans hw'),?_,rfl⟩
+  have he : w.getReg .x13 = 0#64 ↔ is = [] := by
+    have hn := head_bounded hl.2.2.2
+    rw [show w.getReg .x13 = word (headId is) from rfl,← zero_head hl.2.2.2,word,
+      BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  simp only [Result.toState,SymState.toState_pc,pDoneRun.res,E.eval,CmpOp.eval,
+    beq_iff_eq,he,loopPC]
+  rfl
+
+
+def child (s : MachineState) (i : ℕ) (b : Bool) :=
+  (s.getWord32 (childPtr i b)).toNat
+
+def valid (s : MachineState) (i : ℕ) := ∀ b, child s i b < 160000
+
+def equalAt (s : MachineState) (i : ℕ) (x y : Word) :=
+  decide (s.getMem (valPtr i) = x ∧ s.getMem (valPtr i+8#64) = y)
+
+def matchesPair (s : MachineState) (a : Params) (i : ℕ) :=
+  equalAt s (child s i false) a.x a.y && equalAt s (child s i true) a.z a.w
+
+theorem Same.child_eq {s u : MachineState} (h : Same s u) : child u = child s := by
+  funext i b
+  rw [child,MachineState.getWord32,h.mem];rfl
+
+theorem Same.valid_eq {s u : MachineState} (h : Same s u) : valid u = valid s := by
+  funext i
+  simp only [valid,h.child_eq]
+
+theorem Same.match_eq {s u : MachineState} (h : Same s u) : matchesPair u = matchesPair s := by
+  funext a i
+  simp only [matchesPair,h.child_eq,equalAt,h.mem]
+
+theorem lwu_offset {img : Image} {s : MachineState} {r d : Reg} {a : Word} {off : BitVec 12}
+    (hf : fetch img s = some (.base (.LWU d r off))) (ha : s.getReg r + signExtend12 off = a)
+    (hv : accessValid a 4 = true) :
+    Steps img s 1 1 ((s.setReg d ((s.getWord32 a).zeroExtend 64)).setPC (s.pc+4#64)) := by
+  have he : ordinaryStep s (.base (.LWU d r off)) =
+      some ((s.setReg d ((s.getWord32 a).zeroExtend 64)).setPC (s.pc+4#64)) := by
+    simp only [ordinaryStep,memoryArgumentsValid,memAccess,execInstrBr,ha,hv]
+    rfl
+  exact Steps.step hf he (Steps.refl _)
+
+theorem child_word (s : MachineState) (i : ℕ) (b : Bool) :
+    (s.getWord32 (childPtr i b)).zeroExtend 64 = word (child s i b) := by
+  rw [BitVec.toNat_eq,BitVec.toNat_setWidth,word,BitVec.toNat_ofNat];rfl
+
+end Pairs
+end Search
+
+namespace Search
+open Init (word)
+namespace Pairs
+
+
+theorem at_value {s : MachineState} {a : Params} {i : ℕ} (h : Env s a)
+    (hp : s.pc = 0x2a80) (hj : s.getReg .x13 = word i) :
+    ∃ u, Steps keygenImage s 4 4 u ∧ Same s u ∧ u.pc = 0x2a90 ∧
+      u.getReg .x30 = valPtr i ∧ u.getReg .x13 = word i := by
+  refine ⟨_,symRun_sound pAddrRun pAddr_at s hp (by trivial),
+    ⟨SymState.regsPreserved (st:=pAddrRun.res.st) rfl _ _,fun _ => rfl⟩,rfl,?_,hj⟩
+  simp only [Result.toState,SymState.toState_getReg,pAddrRun.res,RegFile.get,E.eval,
+    BinOp.eval,hj,h.base]
+  exact val_index i
+
+theorem checkL {s : MachineState} {a : Params} {i : ℕ}
+    (h : Env s a) (hp : s.pc = 0x2a90) (hj : s.getReg .x13 = word i)
+    (ha : s.getReg .x30 = valPtr i) (hi : i < 160000) (hl : valid s i) :
+    ∃ u, Steps keygenImage s 11 11 u ∧ Same s u ∧
+      u.pc = (if equalAt s (child s i false) a.x a.y then 0x2abc else 0x2a68) ∧
+      u.getReg .x30 = valPtr i ∧ u.getReg .x13 = word i := by
+  have hf : fetch keygenImage s = some (.base (.LWU .x20 .x30 16)) :=
+    CodeAt.fetch_at pReadL_at 0 0x010f6a03#32 rfl s hp
+  let v := (s.setReg .x20 (word (child s i false))).setPC 0x2a94
+  have st : Steps keygenImage s 1 1 v := by
+    have ht := lwu_offset hf (by rw [ha];rfl) (valid_child hi false)
+    rw [child_word,hp] at ht
+    exact ht
+  have hv : Same s v := by
+    refine ⟨?_,fun _ => rfl⟩
+    intro r hr
+    cases r <;> simp [temp] at hr <;> rfl
+  have he : v.getReg .x7 + ((v.getReg .x20 <<< ((5#64).toNat % 64)) -
+      (v.getReg .x20 <<< ((3#64).toNat % 64))) = valPtr (child s i false) := by
+    rw [(h.move hv).base];exact val_index _
+  have ho : pCmpLRun.res.obligs v := by
+    simp only [Result.obligs,pCmpLRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BinOp.eval,he,show 0#64 = (0:Word) by rfl,add_zero]
+    exact valid_pair (hl false)
+  have hu : Same v (pCmpLRun.res.toState v) :=
+    ⟨SymState.regsPreserved (st:=pCmpLRun.res.st) rfl _ _,fun _ => rfl⟩
+  refine ⟨_,st.trans (symRun_sound pCmpLRun pCmpL_at v rfl ho),hv.trans hu,?_,ha,hj⟩
+  simp only [Result.toState,SymState.toState_pc,pCmpLRun.res,E.eval,BinOp.eval,CmpOp.eval,
+    he,(h.move hv).x,(h.move hv).y,bne_iff_ne,ne_eq,BitVec.or_eq_zero_iff,BitVec.xor_eq_zero_iff,
+    equalAt,decide_eq_true_eq,hv.mem]
+  split <;> rename_i hh
+  · rfl
+  · rw [if_pos (not_not.mp hh)];rfl
+
+theorem checkR {s : MachineState} {a : Params} {i : ℕ}
+    (h : Env s a) (hp : s.pc = 0x2abc) (hj : s.getReg .x13 = word i)
+    (ha : s.getReg .x30 = valPtr i) (hi : i < 160000) (hl : valid s i) :
+    ∃ u, Steps keygenImage s 11 11 u ∧ Same s u ∧
+      u.pc = (if equalAt s (child s i true) a.z a.w then 0x2ae8 else 0x2a68) ∧
+      u.getReg .x30 = valPtr i ∧ u.getReg .x13 = word i := by
+  have hf : fetch keygenImage s = some (.base (.LWU .x20 .x30 20)) :=
+    CodeAt.fetch_at pReadR_at 0 0x014f6a03#32 rfl s hp
+  let v := (s.setReg .x20 (word (child s i true))).setPC 0x2ac0
+  have st : Steps keygenImage s 1 1 v := by
+    have ht := lwu_offset hf (by rw [ha];rfl) (valid_child hi true)
+    rw [child_word,hp] at ht
+    exact ht
+  have hv : Same s v := by
+    refine ⟨?_,fun _ => rfl⟩
+    intro r hr
+    cases r <;> simp [temp] at hr <;> rfl
+  have he : v.getReg .x7 + ((v.getReg .x20 <<< ((5#64).toNat % 64)) -
+      (v.getReg .x20 <<< ((3#64).toNat % 64))) = valPtr (child s i true) := by
+    rw [(h.move hv).base];exact val_index _
+  have ho : pCmpRRun.res.obligs v := by
+    simp only [Result.obligs,pCmpRRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BinOp.eval,he,show 0#64 = (0:Word) by rfl,add_zero]
+    exact valid_pair (hl true)
+  have hu : Same v (pCmpRRun.res.toState v) :=
+    ⟨SymState.regsPreserved (st:=pCmpRRun.res.st) rfl _ _,fun _ => rfl⟩
+  refine ⟨_,st.trans (symRun_sound pCmpRRun pCmpR_at v rfl ho),hv.trans hu,?_,ha,hj⟩
+  simp only [Result.toState,SymState.toState_pc,pCmpRRun.res,E.eval,BinOp.eval,CmpOp.eval,
+    he,(h.move hv).z,(h.move hv).w,bne_iff_ne,ne_eq,BitVec.or_eq_zero_iff,BitVec.xor_eq_zero_iff,
+    equalAt,decide_eq_true_eq,hv.mem]
+  split <;> rename_i hh
+  · rfl
+  · rw [if_pos (not_not.mp hh)];rfl
+
+
+
+theorem check_both {s : MachineState} {a : Params} {i : ℕ}
+    (h : Env s a) (hp : s.pc = 0x2a80) (hj : s.getReg .x13 = word i)
+    (hi : i < 160000) (hl : valid s i) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 26 ∧ Same s u ∧
+      u.pc = (if matchesPair s a i then 0x2ae8 else 0x2a68) ∧
+      u.getReg .x30 = valPtr i ∧ u.getReg .x13 = word i := by
+  obtain ⟨v,sv,hv,pv,av,jv⟩ := at_value h hp hj
+  obtain ⟨w,sw,hw,pw,aw,jw⟩ := checkL (h.move hv) pv jv av hi (by rw [hv.valid_eq];exact hl)
+  rw [hv.child_eq,equalAt,hv.mem,hv.mem] at pw
+  have hs := hv.trans hw
+  rw [matchesPair,equalAt]
+  by_cases he : s.getMem (valPtr (child s i false)) = a.x ∧
+      s.getMem (valPtr (child s i false)+8#64) = a.y
+  · rw [decide_eq_true he,if_pos rfl] at pw
+    obtain ⟨u,su,hu,pu,au,ju⟩ := checkR (h.move hs) pw jw aw hi (by rw [hs.valid_eq];exact hl)
+    rw [hs.child_eq,equalAt,hs.mem,hs.mem] at pu
+    rw [decide_eq_true he,Bool.true_and]
+    exact ⟨_,_,sv.trans (sw.trans su),by decide,hs.trans hu,pu,au,ju⟩
+  · rw [decide_eq_false he,if_neg (by decide : false ≠ true)] at pw
+    rw [decide_eq_false he,Bool.false_and]
+    exact ⟨_,_,sv.trans sw,by decide,hs,pw,aw,jw⟩
+
+end Pairs
+end Search
+
+namespace Search
+open Init (word)
+namespace Pairs
+
+def localId (a : Params) (i : ℕ) : Bool := decide (a.lo ≤ i ∧ i < a.hi)
+def twin (s : MachineState) (a : Params) (i : ℕ) := localId a i && matchesPair s a i
+
+def fee (a : Params) (i : ℕ) :=
+  if i < a.lo then 5 else if i < a.hi then 32 else 6
+
+def resultPC (s : MachineState) (a : Params) (i : ℕ) : Word :=
+  if twin s a i then 0x2ae8 else 0x2a68
+
+theorem Same.twin_eq {s u : MachineState} {a : Params} (h : Same s u) : twin u a = twin s a := by
+  funext i
+  rw [twin,twin,h.match_eq]
+
+def lowTest (s : MachineState) := pLoRun.res.toState s
+def highTest (s : MachineState) := pHiRun.res.toState (lowTest s)
+
+theorem visit {s : MachineState} {a : Params} {i : ℕ} (h : Env s a)
+    (hp : s.pc = 0x2a78) (hj : s.getReg .x13 = word i) (hi : i < 160000)
+    (hv : localId a i = true → valid s i) :
+    ∃ u k, Steps keygenImage s k k u ∧ k+4 ≤ fee a i ∧ Same s u ∧
+      u.pc = resultPC s a i ∧ u.getReg .x13 = word i ∧
+      (twin s a i = true → u.getReg .x30 = valPtr i) := by
+  have hl := index_lt hi.le (h.bounds.1.trans h.bounds.2)
+  have hh := index_lt hi.le h.bounds.2
+  have st := symRun_sound pLoRun pLo_at s hp (by trivial)
+  have ls : Same s (lowTest s) :=
+    ⟨SymState.regsPreserved (st:=pLoRun.res.st) rfl _ _,fun _ => rfl⟩
+  have pc : (lowTest s).pc = if i < a.lo then 0x2a68 else 0x2a7c := by
+    simp only [lowTest,Result.toState,SymState.toState_pc,pLoRun.res,E.eval,
+      CmpOp.eval,h.lo,hj,hl]
+    rfl
+  by_cases lt : i < a.lo
+  · refine ⟨_,_,st,by rw [fee,if_pos lt];decide,ls,?_,hj,by simp [twin,localId,lt]⟩
+    rw [if_pos lt] at pc
+    rw [resultPC,if_neg (by simp [twin,localId,lt])]
+    exact pc
+  rw [if_neg lt] at pc
+  have su := symRun_sound pHiRun pHi_at _ pc (by trivial)
+  have hs : Same s (highTest s) := ls.trans
+    ⟨SymState.regsPreserved (st:=pHiRun.res.st) rfl _ _,fun _ => rfl⟩
+  have ph : (highTest s).pc = if i < a.hi then 0x2a80 else 0x2a68 := by
+    have hj' : (lowTest s).getReg .x13 = word i := hj
+    have he : (lowTest s).getReg .x6 = word a.hi := h.hi
+    simp only [highTest,Result.toState,SymState.toState_pc,pHiRun.res,E.eval,
+      CmpOp.eval,he,hj',Bool.not_eq_true',Bool.eq_false_iff,ne_eq,hh]
+    by_cases e : i < a.hi
+    · rw [if_neg (not_not.mpr e),if_pos e];rfl
+    · rw [if_pos e,if_neg e];rfl
+  by_cases he : i < a.hi
+  · rw [if_pos he] at ph
+    have hloc : localId a i = true := decide_eq_true ⟨not_lt.mp lt,he⟩
+    obtain ⟨v,n,sv,hk,hv',hvpc,hva,hvj⟩ := check_both (i:=i) (h.move hs) ph hj hi
+      (by rw [hs.valid_eq];exact hv hloc)
+    refine ⟨_,_,st.trans (su.trans sv),by rw [fee,if_neg lt,if_pos he];change 1+(1+n)+4 ≤ 32;omega,
+      hs.trans hv',?_,hvj,fun _ => hva⟩
+    rw [resultPC,← hs.twin_eq,twin,hloc,Bool.true_and]
+    exact hvpc
+  · rw [if_neg he] at ph
+    refine ⟨_,_,st.trans su,by rw [fee,if_neg lt,if_neg he];decide,hs,?_,hj,by simp [twin,localId,he]⟩
+    rw [resultPC,if_neg (by simp [twin,localId,he])]
+    exact ph
+
+
+def endPC (q : Option ℕ) : Word := if q.isSome then 0x2ae8 else 0x2af8
+
+
+def charge (s : MachineState) (a : Params) : List ℕ → ℕ
+  | [] => 0
+  | i::is => fee a i + if twin s a i then 0 else charge s a is
+
+theorem Same.charge_eq {s u : MachineState} {a : Params} {is : List ℕ}
+    (h : Same s u) : charge u a is = charge s a is := by
+  induction is with
+  | nil => rfl
+  | cons i is ih => rw [charge,charge,ih,h.twin_eq]
+
+def FoundAt (u : MachineState) (q : Option ℕ) :=
+  u.pc = endPC q ∧ ∀ i, q = some i → u.getReg .x13 = word i ∧ u.getReg .x30 = valPtr i
+
+def children (s : MachineState) (a : Params) (is : List ℕ) :=
+  ∀ i ∈ is, localId a i = true → valid s i
+
+theorem scan {s : MachineState} {a : Params} {is : List ℕ} (h : Env s a)
+    (hp : s.pc = loopPC is) (hj : s.getReg .x13 = word (headId is))
+    (hl : Links s 6001064 is) (hc : children s a is) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ charge s a is ∧ Same s u ∧
+      FoundAt u (is.find? (twin s a)) := by
+  induction is generalizing s with
+  | nil => exact ⟨_,_,Steps.refl _,le_rfl,Same.refl _,hp,fun i hi => nomatch hi⟩
+  | cons i is ih =>
+    have hv := hl
+    rw [Links] at hv
+    obtain ⟨u,k,st,hk,hu,pu,ju,au⟩ := visit (i:=i) h hp hj hv.2.1 (hc i (by simp))
+    rw [resultPC] at pu
+    rw [List.find?_cons,charge]
+    by_cases ht : twin s a i = true
+    · rw [if_pos ht] at pu
+      rw [if_pos ht,ht]
+      refine ⟨u,k,st,by omega,hu,pu,?_⟩
+      intro j he
+      change some i = some j at he
+      cases he
+      exact ⟨ju,au ht⟩
+    · rw [if_neg ht] at pu
+      rw [if_neg ht,Bool.eq_false_iff.mpr ht]
+      obtain ⟨v,sv,hv',pv,jv⟩ := follow (h.move hu) pu ju (hu.links hl)
+      have hh := hu.trans hv'
+      have hh' : children v a is := by
+        intro z hz
+        rw [hh.valid_eq]
+        exact hc z (List.mem_cons_of_mem _ hz)
+      obtain ⟨w,m,sw,hm,hw,pw⟩ := ih (h.move hh) pv jv (hh.links hv.2.2.2) hh'
+      rw [hh.twin_eq] at pw
+      rw [hh.charge_eq] at hm
+      exact ⟨w,_,st.trans (sv.trans sw),by omega,hh.trans hw,pw⟩
+
+def tested (pred : ℕ → Bool) : List ℕ → ℕ
+  | [] => 0
+  | i::is => if pred i then 1 else 1 + tested pred is
+
+def past (a : Params) (i : ℕ) := decide (i < a.lo)
+def future (a : Params) (i : ℕ) := decide (a.hi ≤ i)
+
+theorem charge_le (s : MachineState) (a : Params) (ha : a.lo ≤ a.hi) (is : List ℕ) :
+    charge s a is ≤ 5*(is.filter (past a)).length +
+      32*tested (matchesPair s a) (is.filter (localId a)) + 6*(is.filter (future a)).length := by
+  induction is with
+  | nil => exact le_rfl
+  | cons i is ih =>
+    rw [charge,fee,twin,List.filter_cons,List.filter_cons,List.filter_cons]
+    by_cases he : i < a.lo
+    · simp only [if_pos he,show localId a i = false by simp [localId,he],
+        show past a i = true by simp [past,he],show future a i = false by simp [future];omega,
+        Bool.false_and,Bool.false_eq_true,if_false,if_true,List.length_cons]
+      omega
+    rw [if_neg he]
+    have hp : past a i = false := decide_eq_false he
+    by_cases ht : i < a.hi
+    · have hl : localId a i = true := decide_eq_true ⟨not_lt.mp he,ht⟩
+      have hf : future a i = false := decide_eq_false (not_le.mpr ht)
+      simp only [if_pos ht,hp,hl,hf,Bool.true_and,Bool.false_eq_true,if_false,if_true,tested]
+      split <;> omega
+    · have hl : localId a i = false := by simp [localId,ht]
+      have hf : future a i = true := decide_eq_true (not_lt.mp ht)
+      simp only [if_neg ht,hp,hl,hf,Bool.false_and,Bool.false_eq_true,if_false,if_true,List.length_cons]
+      omega
+
+
+def key (a : Params) : Node × Node := (registers a.x a.y 0,registers a.z a.w 0)
+
+def pairAt (s : MachineState) (i : ℕ) : Node × Node :=
+  let value := fun j => registers (s.getMem (valPtr j)) (s.getMem (valPtr j+8#64)) 0
+  (value (child s i false), value (child s i true))
+
+theorem word_pair_eq (x y z w : Word) :
+    registers x y 0 = registers z w 0 ↔ x = z ∧ y = w := by
+  have hv (u v : Word) : (registers u v 0).toNat = u.toNat + v.toNat*2^64 := by
+    have hh : (FtsVerify.Triple.mk u v 0).Holds (registers u v 0) := ⟨rfl,by change (0:Word).toNat < 2;decide⟩
+    simpa using FtsVerify.Triple.value hh
+  rw [BitVec.toNat_eq,hv,hv,BitVec.toNat_eq (x:=x),BitVec.toNat_eq (x:=y)]
+  have := x.isLt
+  have := z.isLt
+  omega
+
+theorem match_spec (s : MachineState) (a : Params) (i : ℕ) :
+    matchesPair s a i = true ↔ pairAt s i = key a := by
+  simp only [matchesPair,equalAt,Bool.and_eq_true,decide_eq_true_eq,
+    pairAt,key,Prod.mk.injEq,word_pair_eq]
+
+theorem tested_eq (s : MachineState) (a : Params) (is : List ℕ) :
+    tested (matchesPair s a) is = Replay.visits (key a) (is.map (pairAt s)) := by
+  induction is with
+  | nil => rfl
+  | cons i is ih => simp only [tested,List.map_cons,Replay.visits,match_spec,ih]
+
+theorem charge_bound {L j : ℕ} {m : List Replay.Entry} {ps : List (Node × Node)}
+    {pre post : Budget.Profile} {side : Bool} {b : ℕ} {is : List ℕ}
+    {s : MachineState} {a : Params} (ha : a.lo ≤ a.hi)
+    (probe : Replay.Probe L j m (key a::ps))
+    (g : Node × Node → Bool) (hg : g (key a) = true)
+    (view : (is.filter (localId a)).map (pairAt s) = (m.map Prod.fst).reverse.filter g)
+    (earlier : (is.filter (past a)).length ≤ Budget.compatible side b pre.tags)
+    (later : 2*(is.filter (future a)).length ≤ Budget.compatible side b post.tags) :
+    charge s a is ≤ Budget.mapFixed pre post side b + 32*Budget.localLimit L j := by
+  apply (charge_le s a ha is).trans
+  apply Budget.pair_charge earlier _ later
+  rw [tested_eq,view]
+  exact (Replay.visits_filter _ g hg _).trans probe.bound
+
+end Pairs
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
