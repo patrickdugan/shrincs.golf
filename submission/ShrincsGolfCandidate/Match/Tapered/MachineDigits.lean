@@ -2379,3 +2379,260 @@ theorem scan_to_attempt (s : MachineState) (m : Answer) (r : Salt) (t : Top)
 
 end Routing
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Routing
+open Digits Contest
+
+def pack5 (w : List (Fin 7)) : ℕ :=
+  (w.getD 0 0).val + 8*((w.getD 1 0).val + 8*((w.getD 2 0).val +
+    8*((w.getD 3 0).val + 8*(w.getD 4 0).val)))
+
+def packedTable := (Route.words 5 12).map pack5
+def offsetTable := (List.range 39).map fun i => X (10+i)
+def Caller.xOffset : Caller → ℕ
+  | .signer => 880
+  | .verifier => 1000
+
+set_option maxHeartbeats 4000000 in
+theorem embed_offsets (k : Caller) :
+    ((k.img.data.drop k.xOffset).take 78) = offsetTable.flatMap (little 2) := by
+  cases k <;> decide +kernel
+
+set_option maxHeartbeats 4000000 in
+theorem embed_depths (k : Caller) :
+    ((k.img.data.drop (k.xOffset+78)).take 2380) = packedTable.flatMap (little 2) := by
+  cases k <;> decide +kernel
+
+theorem half_bytes (s : MachineState) (a : Word) (h : a.toNat % 2 = 0) :
+    (s.getHalfword a).toNat = (s.getByte a).toNat + 256 * (s.getByte (a+1)).toNat := by
+  have ha : (a+1).toNat = a.toNat + 1 := by
+    have := a.isLt
+    rw [BitVec.toNat_add,show (1 : Word).toNat = 1 from rfl,Nat.mod_eq_of_lt (by omega)]
+  have he : alignToDword (a+1) = alignToDword a := by
+    rw [BitVec.toNat_eq,alignToDword_toNat,alignToDword_toNat,ha]
+    omega
+  have hb : byteOffset (a+1) = byteOffset a + 1 := by
+    rw [byteOffset_eq,byteOffset_eq,ha];omega
+  have hc : byteOffset a = 0 ∨ byteOffset a = 2 ∨ byteOffset a = 4 ∨ byteOffset a = 6 := by
+    rw [byteOffset_eq];omega
+  unfold MachineState.getHalfword MachineState.getByte
+  rw [hb,he]
+  rcases hc with e|e|e|e <;>
+    simp only [e,extractHalfword,extractByte,BitVec.truncate,BitVec.toNat_setWidth,
+      BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow] <;> omega
+
+theorem little_pair (xs : List ℕ) (i : ℕ) (hi : i < xs.length) :
+    (xs.flatMap (little 2))[2*i]? = some (BitVec.ofNat 8 xs[i]) ∧
+      (xs.flatMap (little 2))[2*i+1]? = some (BitVec.ofNat 8 (xs[i] / 256)) := by
+  induction xs generalizing i with
+  | nil => cases hi
+  | cons a xs ih =>
+    have e : little 2 a = [BitVec.ofNat 8 a, BitVec.ofNat 8 (a / 256)] := by
+      change [BitVec.ofNat 8 (a >>> 0),BitVec.ofNat 8 (a >>> 8)] = _
+      rw [Nat.shiftRight_zero,Nat.shiftRight_eq_div_pow]
+    rw [List.flatMap_cons,e]
+    cases i with
+    | zero => exact ⟨rfl,rfl⟩
+    | succ i =>
+      rw [Nat.mul_succ]
+      exact ih i (by simpa using hi)
+
+def dataState (a : Word) (bs : List Byte) := initialMachine.writeBytesAsWords a bs
+
+theorem read_slice (a : Word) (bs : List Byte) (h : a.toNat % 8 = 0)
+    (hb : a.toNat + bs.length + 8 < 2^64) (off count j : ℕ) (xs : List ℕ)
+    (he : (bs.drop off).take count = xs.flatMap (little 2))
+    (hj : j < count) (b : Byte) (hm : (xs.flatMap (little 2))[j]? = some b) :
+    (dataState a bs).getByte (a + BitVec.ofNat 64 (off+j)) = b := by
+  rw [← he,List.getElem?_take_of_lt hj,List.getElem?_drop] at hm
+  obtain ⟨hi,hv⟩ := List.getElem?_eq_some_iff.mp hm
+  exact (getByte_writeBytesAsWords_eq initialMachine a bs h hb _ hi).trans hv
+
+theorem half_slice (a : Word) (bs : List Byte) (h : a.toNat % 8 = 0)
+    (hb : a.toNat + bs.length + 8 < 2^64) (off count : ℕ) (xs : List ℕ)
+    (he : (bs.drop off).take count = xs.flatMap (little 2)) (hoff : off % 2 = 0)
+    (i : ℕ) (hi : i < xs.length) (hn : xs[i] < 65536) :
+    ((dataState a bs).getHalfword (a + BitVec.ofNat 64 (off+2*i))).toNat = xs[i] := by
+  have hh := congrArg List.length he
+  rw [List.length_take,List.length_drop,flatten_length] at hh
+  have ha : (a + BitVec.ofNat 64 (off+2*i)).toNat % 2 = 0 := by
+    rw [BitVec.toNat_add,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (show off+2*i < 2^64 by omega),
+      Nat.mod_eq_of_lt (show a.toNat + (off+2*i) < 2^64 by omega)]
+    omega
+  obtain ⟨p,q⟩ := little_pair xs i hi
+  have h0 := read_slice a bs h hb off count _ xs he (by omega) _ p
+  have h1 := read_slice a bs h hb off count (2*i+1) xs he (by omega) _ q
+  rw [half_bytes _ _ ha,h0,add_assoc,show (1 : Word) = BitVec.ofNat 64 1 from rfl,
+    bv_ofNat_add,Nat.add_assoc off,h1,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+theorem pack_bound (w : List (Fin 7)) : pack5 w < 65536 := by
+  unfold pack5
+  omega
+
+theorem unpack_spec (x : Word) (w : List (Fin 7)) (hx : x.toNat = pack5 w)
+    (i : ℕ) (hi : i < 5) :
+    (field x i).toNat = (w.getD i 0).val := by
+  unfold pack5 at hx
+  have hl : (x &&& 7).toNat = x.toNat % 8 := by
+    rw [BitVec.toNat_and]
+    exact Nat.and_two_pow_sub_one_eq_mod x.toNat 3
+  interval_cases i
+  · rw [field,hl];omega
+  all_goals
+    simp only [field,BitVec.toNat_ushiftRight,BitVec.toNat_shiftLeft,
+      Nat.shiftLeft_eq,Nat.shiftRight_eq_div_pow]
+    omega
+
+def Caller.addr (k : Caller) := BitVec.ofNat 64 k.dataStart
+def Caller.loaded (k : Caller) := dataState k.addr k.img.data
+
+theorem Caller.data_bounds (k : Caller) :
+    k.addr.toNat % 8 = 0 ∧ k.addr.toNat + k.img.data.length + 8 < 2^64 := by
+  cases k
+  · simp only [Caller.img,signImage,signData_length];decide
+  · simp only [Caller.img,verifyImage,verifyData_length];decide
+
+theorem Caller.offset_ptr (k : Caller) (i : ℕ) :
+    halfAddr k.tab (10+i) = k.addr + BitVec.ofNat 64 (k.xOffset + 2*i) := by
+  rw [halfAddr,Nat.mul_add,← bv_ofNat_add,← add_assoc,← bv_ofNat_add,← add_assoc]
+  congr 1
+  cases k <;> rfl
+
+theorem Caller.packed_ptr (k : Caller) (i : ℕ) :
+    halfAddr k.wordTab i = k.addr + BitVec.ofNat 64 (k.xOffset+78 + 2*i) := by
+  rw [halfAddr,← bv_ofNat_add,← add_assoc]
+  congr 1
+  cases k <;> rfl
+
+theorem loaded_ring (k : Caller) : Table k.loaded k.tab := by
+  intro l hl hk
+  obtain ⟨i,hi,rfl⟩ : ∃ i, i < 39 ∧ l = 10+i := ⟨l-10,by omega,by omega⟩
+  have hh : i < offsetTable.length := by simpa [offsetTable]
+  have he : offsetTable[i] = X (10+i) := by simp [offsetTable]
+  have hn : offsetTable[i] < 65536 := by
+    rw [he,X,if_neg (by omega)]
+    exact lt_trans (Nat.mod_lt _ (by decide)) (by decide)
+  rw [k.offset_ptr,← he]
+  exact half_slice k.addr k.img.data k.data_bounds.1 k.data_bounds.2 k.xOffset 78
+    offsetTable (embed_offsets k) (by cases k <;> decide) i hh hn
+
+theorem loaded_depths (k : Caller) : DepthTable k.loaded k := by
+  intro j i hi
+  have hh : j.val < packedTable.length := by
+    rw [packedTable,List.length_map,Route.word_count];exact j.isLt
+  have he : packedTable[j.val] = pack5 (Route.unrank j) := by
+    exact List.getElem_map pack5 (l := Route.words 5 12) (i := j.val) (h := hh)
+  have hn := pack_bound (Route.unrank j)
+  have h := half_slice k.addr k.img.data k.data_bounds.1 k.data_bounds.2 (k.xOffset+78) 2380
+    packedTable (embed_depths k) (by cases k <;> decide) j.val hh (he.symm ▸ hn)
+  rw [he] at h
+  apply unpack_spec _ _ _ _ hi
+  rw [k.packed_ptr,Caller.loaded,BitVec.toNat_setWidth,h,Nat.mod_eq_of_lt (by omega)]
+
+theorem loaded_tables (k : Caller) : Tables k k.loaded := ⟨loaded_ring k,loaded_depths k⟩
+
+def Caller.program : Caller → Program
+  | .signer => .sign
+  | .verifier => .verify
+
+theorem load_preserves (k : Caller) (s : MachineState) (xs : List (ℕ × List Byte))
+    (hx : ∀ x ∈ xs, x.1 + x.2.length ≤ k.dataStart)
+    (a : Word) (ha : k.dataStart ≤ a.toNat) :
+    (xs.foldl (fun t x => t.writeBytesAsWords (BitVec.ofNat 64 x.1) x.2) s).getMem a =
+      s.getMem a := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.foldl_cons,ih _ (fun y hy => hx y (by simp [hy]))]
+    apply getMem_writeBytesAsWords_ne
+    intro i hi
+    have h := hx x (by simp)
+    have h0 : k.dataStart < 2^64 := by cases k <;> decide
+    rw [ne_eq,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (show x.1 < 2^64 by omega),
+      Nat.mod_eq_of_lt (show 8*i < 2^64 by omega),Nat.mod_eq_of_lt (by omega)]
+    omega
+
+theorem buffer_bounds (k : Caller) (i : Input candidate.sizes k.program) :
+    ∀ x ∈ inputBuffers candidate.sizes candidate.layout k.program i,
+      x.1 + x.2.length ≤ k.dataStart := by
+  have hl {n : ℕ} (v : Bytes n) : (bytes v).length = n := by simp [bytes]
+  cases k with
+  | signer =>
+    change Bytes 32 × Bytes 32 at i
+    rcases i with ⟨a,b⟩
+    simp only [Caller.program,inputBuffers,List.forall_mem_cons,hl]
+    decide
+  | verifier =>
+    change Bytes 32 × Bytes 16 × Bytes SZ at i
+    rcases i with ⟨a,b,c⟩
+    simp only [Caller.program,inputBuffers,List.forall_mem_cons,hl]
+    decide
+
+theorem initial_data (k : Caller) (i : Input candidate.sizes k.program) (p : Word)
+    (hp : k.dataStart ≤ p.toNat) : (initialState candidate k.program i).getMem p = k.loaded.getMem p := by
+  unfold initialState
+  rw [MachineState.getMem_setReg,load_preserves k _ _ (buffer_bounds k i) p hp]
+  cases k <;> simp only [candidate,Caller.program,sign_base,verify_base] <;> rfl
+
+theorem body_data (k : Caller) (i : Input candidate.sizes k.program) (p : Word)
+    (hp : k.dataStart ≤ p.toNat) : (bodyStart k.program i).getMem p = k.loaded.getMem p := by
+  rw [← initial_data k i p hp]
+  have hs := (initial_regs k.program i).2
+  have rm (u : MachineState) (a v : Word) (r : Reg) : (u.setMem a v).getReg r = u.getReg r := rfl
+  simp only [bodyStart,ShrincsGolfCandidate.Match.Tapered.Native.enter,execInstrBr,
+    MachineState.getMem_setReg,MachineState.getMem_setPC,MachineState.getReg_setPC,
+    MachineState.getReg_setReg_eq (by decide : Reg.x2 ≠ .x0),rm,hs]
+  rw [MachineState.getMem_setMem_ne,MachineState.getMem_setPC,MachineState.getMem_setMem_ne,
+    MachineState.getMem_setPC,MachineState.getMem_setReg]
+  all_goals
+    intro he
+    rw [he] at hp
+    cases k <;> contradiction
+
+
+theorem loaded_radices : Radices Caller.signer.loaded := by
+  intro i hi
+  interval_cases i <;> decide +kernel
+
+
+theorem stack_data (k : Caller) (s : MachineState) (p : Word) (hp : k.dataStart ≤ p.toNat) :
+    (setup k.program s).getMem p = s.getMem p := by
+  have rm (u : MachineState) (a v : Word) (r : Reg) : (u.setMem a v).getReg r = u.getReg r := rfl
+  cases k <;>
+    simp only [Caller.program,setup,setupOps,List.foldl_cons,List.foldl_nil,station,execInstrBr,
+      MachineState.getMem_setPC,MachineState.getMem_setReg,MachineState.getReg_setPC,rm,
+      MachineState.getReg_setReg_eq (by decide : Reg.x2 ≠ .x0)] <;>
+    repeat' first | rfl | rw [MachineState.getMem_setPC] | rw [MachineState.getMem_setReg] |
+      rw [MachineState.getMem_setMem_ne (by intro he;rw [he] at hp;contradiction)]
+
+theorem setup_data (k : Caller) (i : Input candidate.sizes k.program) (p : Word)
+    (hp : k.dataStart ≤ p.toNat) :
+    (setup k.program (bodyStart k.program i)).getMem p = k.loaded.getMem p :=
+  (stack_data k _ p hp).trans (body_data k i p hp)
+
+theorem at_initial (k : Caller) (i : Input candidate.sizes k.program) :
+    Tables k (initialState candidate k.program i) :=
+  (loaded_tables k).preserve (initial_data k i)
+
+theorem at_setup (k : Caller) (i : Input candidate.sizes k.program) :
+    Tables k (setup k.program (bodyStart k.program i)) :=
+  (loaded_tables k).preserve (setup_data k i)
+
+theorem setup_radices (i : Input candidate.sizes .sign) :
+    Radices (setup .sign (bodyStart .sign i)) := by
+  intro j hj
+  exact (setup_data .signer i (radAddr j) (by interval_cases j <;> decide)).trans
+    (loaded_radices j hj)
+
+end Routing
+end ShrincsGolfCandidate.Match.Tapered.Native
