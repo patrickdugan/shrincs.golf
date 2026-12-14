@@ -2193,3 +2193,345 @@ theorem RememberArgs.dispatch {s : MachineState} {sp ix base n k : ℕ} {t : Tre
   exact r.finish h.room
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links Walk AVL.Tree
+
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def b4d70Code : List (BitVec 32) := [
+  0x02049c13#32, 0x020c5613#32, 0x01dc5693#32, 0x01bc5713#32,
+  0x40d70733#32, 0x00eb8733#32]
+shrincs_block b4d70Run := symRun {noAlias := true} b4d70Code 0x4d70#64 6
+theorem b4d70_at : CodeAt signImage 0x4d70#64 b4d70Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4d88Code : List (BitVec 32) := [
+  0x00b73023#32, 0x00a73423#32, 0x01472823#32, 0x01372a23#32]
+shrincs_block b4d88Run := symRun {noAlias := true} b4d88Code 0x4d88#64 4
+theorem b4d88_at : CodeAt signImage 0x4d88#64 b4d88Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4d98Code : List (BitVec 32) := [
+  0x008cca37#32, 0x590a0a13#32, 0x00ca09b3#32]
+shrincs_block b4d98Run := symRun {noAlias := true} b4d98Code 0x4d98#64 3
+theorem b4d98_at : CodeAt signImage 0x4d98#64 b4d98Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4da4Code : List (BitVec 32) := [
+  0x00098023#32]
+theorem b4da4_at : CodeAt signImage 0x4da4#64 b4da4Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem b4da4_fetch (s : MachineState) (h : s.pc = 0x4da4) :
+    fetch signImage s = some (.base (.SB .x19 .x0 0)) := by
+  rw [CodeAt.fetch_at b4da4_at 0 0x00098023#32 rfl s h];rfl
+
+/-! ## Storing the candidate and clearing dup[id] before remember -/
+
+def valueAt (g : ℕ) := 3288464 + 24*g
+
+def writeValue (s : MachineState) (g x y : ℕ) (l h : Word) :=
+  ((s.setMem (addr (valueAt g)) l).setMem (addr (valueAt g+8)) h).setMem
+    (addr (childrenAt g)) (children x y)
+
+def stage (s : MachineState) (g x y : ℕ) (l h : Word) :=
+  flag (writeValue s g x y l h) (dupAt g) 0
+
+theorem valueValid {g : ℕ} (hg : g < 160000) :
+    Aligned (valueAt g) 8 ∧ Aligned (valueAt g+8) 8 ∧ Aligned (childrenAt g) 8 ∧
+    3288464 ≤ valueAt g ∧ valueAt g+24 ≤ 7128464 ∧ childrenAt g = valueAt g+16 := by
+  unfold childrenAt valueAt
+  exact ⟨⟨by omega,by omega⟩,⟨by omega,by omega⟩,⟨by omega,by omega⟩,by omega,by omega,rfl⟩
+
+theorem writeValue_mem (s : MachineState) (g x y : ℕ) (l h q : Word) :
+    (writeValue s g x y l h).getMem q =
+      if q = addr (childrenAt g) then children x y else
+      if q = addr (valueAt g+8) then h else
+      if q = addr (valueAt g) then l else s.getMem q := by
+  rw [writeValue,mem_store,mem_store,mem_store]
+
+theorem stage_mem (s : MachineState) {g : ℕ} (hg : g < 160000) (x y : ℕ) (l h q : Word)
+    (away : q.toNat < 9225616 ∨ 9385616 ≤ q.toNat) :
+    (stage s g x y l h).getMem q =
+      if q = addr (childrenAt g) then children x y else
+      if q = addr (valueAt g+8) then h else
+      if q = addr (valueAt g) then l else s.getMem q := by
+  have sep : q ≠ alignToDword (addr (dupAt g)) := by
+    rw [ne_eq,BitVec.toNat_eq,(dupValid hg).floor];unfold dupAt;omega
+  rw [stage,flag,getMem_setByte_ne _ _ _ _ sep,writeValue_mem]
+
+theorem stage_data (s : MachineState) {g : ℕ} (hg : g < 160000) (x y : ℕ) (l h : Word) :
+    (stage s g x y l h).getMem (addr (valueAt g)) = l ∧
+    (stage s g x y l h).getMem (addr (valueAt g+8)) = h ∧
+    (stage s g x y l h).getMem (addr (childrenAt g)) = children x y ∧
+    (stage s g x y l h).getByte (addr (dupAt g)) = 0 := by
+  obtain ⟨a,b,c,_,hi,ptr⟩ := valueValid hg
+  have low := a.nat
+  have up := b.nat
+  have child := c.nat
+  refine ⟨?_,?_,?_,?_⟩
+  · rw [stage_mem s hg _ _ _ _ _ (.inl (by omega)),
+      if_neg (by rw [BitVec.toNat_eq];omega),
+      if_neg (by rw [BitVec.toNat_eq];omega),if_pos rfl]
+  · rw [stage_mem s hg _ _ _ _ _ (.inl (by omega)),
+      if_neg (by rw [BitVec.toNat_eq];omega),if_pos rfl]
+  · rw [stage_mem s hg _ _ _ _ _ (.inl (by omega)),if_pos rfl]
+  · rw [stage,flag,getByte_setByte_eq];rfl
+
+theorem stage_keep (s : MachineState) {g : ℕ} (hg : g < 160000) (x y : ℕ) (l h q : Word)
+    (away : q.toNat < 9225616 ∨ 9385616 ≤ q.toNat)
+    (clear : q.toNat < valueAt g ∨ valueAt g+24 ≤ q.toNat) :
+    (stage s g x y l h).getMem q = s.getMem q := by
+  obtain ⟨a,b,c,_,_,ptr⟩ := valueValid hg
+  rw [stage_mem s hg _ _ _ _ _ away,
+    if_neg (by rw [BitVec.toNat_eq,c.nat];omega),
+    if_neg (by rw [BitVec.toNat_eq,b.nat];omega),
+    if_neg (by rw [BitVec.toNat_eq,a.nat];omega)]
+
+theorem stage_key (s : MachineState) {ix base n : ℕ}
+    (layout : Layout (.seen ix base) (n+1)) (x y : ℕ) (l h : Word) :
+    key (stage s (base+n) x y l h) (.seen ix base) (n+1) = joined l h := by
+  obtain ⟨_,_,_,hb,cap⟩ := layout
+  obtain ⟨a,b,_⟩ := stage_data s (g := base+n) (by omega) x y l h
+  rw [key,show Table.keyAt (.seen ix base) (n+1) = valueAt (base+n) by
+    simp only [Table.keyAt,valueAt];omega,word,word,a,b];rfl
+
+def Unused (d : Table) (n g : ℕ) : Prop :=
+  ∀ i, Index n i → d.keyAt i + (if keyWidth d = 128 then 16 else 8) ≤ valueAt g ∨
+    valueAt g + 24 ≤ d.keyAt i
+
+theorem Unused.seen (ix base n : ℕ) (hb : 2 ≤ base) : Unused (.seen ix base) n (base+n) := by
+  intro i hi
+  left
+  have := hi.2
+  simp only [keyWidth,if_true,Table.keyAt,valueAt];omega
+
+theorem Unused.pairs {g : ℕ} (hg : g < 160000) (n : ℕ) : Unused .pairs n g := by
+  intro i _
+  right
+  simp only [Table.keyAt,valueAt];omega
+
+theorem Rep.stage {s : MachineState} {d : Table} {n g : ℕ} {t : Tree}
+    (rep : Rep s d n t) (hg : g < 160000) (free : Unused d n g) (x y : ℕ) (l h : Word) :
+    Rep (Unwind.stage s g x y l h) d n t := by
+  obtain ⟨a,b,c,lo,hi,ptr⟩ := valueValid hg
+  have store {s : MachineState} {p : ℕ} (old : Rep s d n t) (v : Word)
+      (ok : Aligned p 8) (low : valueAt g ≤ p) (up : p+8 ≤ valueAt g+24) :
+      Rep (s.setMem (addr p) v) d n t := by
+    have saved := old.keepWord ok (.inl (by omega)) v.isLt
+      (fun i hi => by have := free i hi;omega)
+    rw [writeW,addr,addr,BitVec.ofNat_toNat] at saved
+    exact saved
+  have r : Rep (writeValue s g x y l h) d n t :=
+    store (store (store rep l a le_rfl (by omega)) h b (by omega) (by omega))
+      (children x y) c (by omega) (by omega)
+  apply Rep.sparse r
+  intro q hq
+  have sep : q ≠ alignToDword (addr (dupAt g)) := by
+    rw [ne_eq,BitVec.toNat_eq,(dupValid hg).floor];unfold dupAt;unfold TableWord at hq;omega
+  exact getMem_setByte_ne _ _ _ _ sep
+
+theorem valueStores {s : MachineState} {g x y : ℕ} (hg : g < 160000)
+    (pc : s.pc = 0x4d88) (ptr : s.getReg .x14 = addr (valueAt g))
+    (left : (s.getReg .x20).toNat % 2^32 = x)
+    (right : (s.getReg .x19).toNat % 2^32 = y) :
+    ∃ u, Steps signImage s 4 4 u ∧ u.pc = 0x4d98 ∧ RegsPreserved [] s u ∧
+      u.mem = (writeValue s g x y (s.getReg .x11) (s.getReg .x10)).mem := by
+  obtain ⟨a,b,c,_,hi,_⟩ := valueValid hg
+  have child : s.getReg .x14 + 16#64 = addr (childrenAt g) := by rw [ptr];exact plus _ 16
+  have upper : s.getReg .x14 + 8#64 = addr (valueAt g+8) := by rw [ptr];exact plus _ 8
+  have ob : b4d88Run.res.obligs s := by
+    change accessValid (s.getReg .x14 + 20#64) 4 = true ∧ (s.getReg .x14).toNat%8 = 0 ∧
+      accessValid (s.getReg .x14 + 16#64) 4 = true ∧
+      accessValid (s.getReg .x14 + 8#64) 8 = true ∧ accessValid (s.getReg .x14 + 0#64) 8 = true
+    rw [child,upper,ptr,BitVec.add_zero,show 20#64 = addr 20 from rfl,plus]
+    exact ⟨Aligned.valid ⟨by unfold valueAt;omega,by omega⟩,by rw [a.nat];exact a.mod,
+      Aligned.valid ⟨by unfold childrenAt;omega,by unfold childrenAt;omega⟩,b.valid,a.valid⟩
+  let u := b4d88Run.res.toState s
+  have st : Steps signImage s 4 4 u := symRun_sound b4d88Run b4d88_at s pc ob
+  refine ⟨u,st,rfl,SymState.regsPreserved rfl s _,?_⟩
+  funext z
+  change (if z = s.getReg .x14+16#64 then replaceWord32
+    (replaceWord32 (s.getMem (s.getReg .x14+16#64)) 0 ((s.getReg .x20).truncate 32))
+      1 ((s.getReg .x19).truncate 32) else
+      if z = s.getReg .x14 + 8#64 then s.getReg .x10 else
+      if z = s.getReg .x14 + 0#64 then s.getReg .x11 else s.getMem z) = _
+  rw [child,upper,BitVec.add_zero,ptr,truncate_eq left,truncate_eq right,pack_children]
+  exact (writeValue_mem s _ _ _ _ _ z).symm
+
+def stageTemps : List Reg := [.x12,.x13,.x14,.x19,.x20,.x24]
+
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links Walk AVL.Tree
+
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+theorem stageExec {s : MachineState} {g x y : ℕ}
+    (hg : g < 160000) (lo : 2 ≤ g) (pc : s.pc = 0x4d70) (slot : s.getReg .x9 = addr g)
+    (values : s.getReg .x23 = 3288464)
+    (left : (s.getReg .x20).toNat % 2^32 = x)
+    (right : (s.getReg .x19).toNat % 2^32 = y) :
+    ∃ u, Steps signImage s 14 14 u ∧ u.pc = 0x4da8 ∧
+      RegsPreserved stageTemps s u ∧ u.getReg .x20 = 9225616 ∧
+      u.getReg .x19 = addr (dupAt g) ∧ u.getReg .x24 = addr g <<< 32 ∧
+      u.mem = (stage s g x y (s.getReg .x11) (s.getReg .x10)).mem := by
+  let a := b4d70Run.res.toState s
+  have sa : Steps signImage s 6 6 a := symRun_sound b4d70Run b4d70_at s pc (by trivial)
+  have ra : RegsPreserved stageTemps s a := SymState.regsPreserved rfl s _
+  have ptr : a.getReg .x14 = addr (valueAt g) := by
+    change s.getReg .x23 + payloadOffset (s.getReg .x9) = _
+    rw [values,slot];exact payload_ptr hg lo
+  have aid : a.getReg .x12 = addr g := by
+    change s.getReg .x9 <<< 32 >>> 32 = _
+    rw [slot];exact low32 hg (by rw [addr,BitVec.toNat_ofNat];omega)
+  obtain ⟨b,sb,pb,rb,mb⟩ := valueStores hg (s := a) rfl ptr left right
+  let c := b4d98Run.res.toState b
+  have sc : Steps signImage b 3 3 c := symRun_sound b4d98Run b4d98_at b pb (by trivial)
+  have rc : RegsPreserved stageTemps b c := SymState.regsPreserved rfl b _
+  have atId : c.getReg .x19 = addr (dupAt g) := by
+    change b.getReg .x12 + 9225616#64 = _
+    rw [rb _ (by simp),aid,add_comm];exact plus 9225616 g
+  let u := (flag c (dupAt g) 0).setPC 0x4da8
+  have su : Steps signImage c 1 1 u :=
+    storeFlag (p := dupAt g) (v := 0) (b4da4_fetch c rfl) (by change c.getReg .x19 + 0#64 = _;rw [BitVec.add_zero,atId])
+      (by unfold dupAt;omega) rfl
+  refine ⟨u,((sa.trans sb).trans sc).trans su,rfl,?_,rfl,atId,?_,?_⟩
+  · intro r hr
+    have eq : u.getReg r = c.getReg r := by cases r <;> rfl
+    rw [eq,rc _ hr,rb _ (by simp),ra _ hr]
+  · change b.getReg .x24 = _
+    rw [rb _ (by simp)]
+    change s.getReg .x9 <<< 32 = _
+    rw [slot]
+  · have mem : b.mem = (writeValue s g x y (s.getReg .x11) (s.getReg .x10)).mem := mb
+    change (flag b (dupAt g) 0).mem = _
+    simp only [flag,stage,MachineState.setByte,MachineState.setMem,MachineState.getMem,mem]
+
+structure StageArgs (s : MachineState) (sp ix base n x y : ℕ) (t : Tree) : Prop where
+  room : Room sp
+  layout : Layout (.seen ix base) (n+1)
+  seen : Rep s (.seen ix base) n t
+  pc : s.pc = 0x4d70
+  rsp : s.getReg .x2 = addr sp
+  slot : s.getReg .x9 = addr (base+n)
+  tree : s.getReg .x18 = addr ix
+  row : s.getReg .x21 = addr (treeAt ix 0)
+  owners : s.getReg .x22 = 9385616
+  values : s.getReg .x23 = 3288464
+  left : (s.getReg .x20).toNat % 2^32 = x
+  right : (s.getReg .x19).toNat % 2^32 = y
+  baseMem : s.getMem (addr (treeAt ix 5)) = addr base
+  count : s.getMem (addr (treeAt ix 7)) = addr n
+
+def stageKey (s : MachineState) := joined (s.getReg .x11) (s.getReg .x10)
+def staged (s : MachineState) (g x y : ℕ) :=
+  stage s g x y (s.getReg .x11) (s.getReg .x10)
+
+theorem StageArgs.setup {s : MachineState} {sp ix base n x y : ℕ} {t : Tree}
+    (h : StageArgs s sp ix base n x y t) :
+    ∃ u, Steps signImage s 14 14 u ∧ u.mem = (staged s (base+n) x y).mem ∧
+      RegsPreserved stageTemps s u ∧ RememberArgs u sp ix base n (stageKey s) t := by
+  have cap := h.layout.2.2.2.2
+  have lo := h.layout.2.2.2.1
+  have hg : base+n < 160000 := by omega
+  obtain ⟨u,st,pc,r,dup,ptr,shift,m⟩ :=
+    stageExec hg (by omega) h.pc h.slot h.values h.left h.right
+  have row (f : ℕ) (hf : f < 14) :
+      u.getMem (addr (treeAt ix f)) = s.getMem (addr (treeAt ix f)) := by
+    have good := tree_valid h.layout.2.2.1 hf
+    have a := good.1.nat
+    change u.mem _ = _
+    rw [m]
+    exact stage_keep s hg _ _ _ _ _ (.inl (by omega)) (.inl (by unfold valueAt;omega))
+  have data := rep_mem (Rep.stage h.seen hg (Unused.seen ix base n lo) x y
+    (s.getReg .x11) (s.getReg .x10)) m
+  exact ⟨u,st,m,r,h.room,h.layout,data,(key_mem m _ _).trans (stage_key s h.layout x y _ _),
+    pc,(r _ (by decide)).trans h.rsp,(r _ (by decide)).trans h.slot,
+    (r _ (by decide)).trans h.tree,(r _ (by decide)).trans h.row,
+    (r _ (by decide)).trans h.owners,shift,dup,ptr,
+    (row _ (by decide)).trans h.baseMem,(row _ (by decide)).trans h.count⟩
+
+theorem SeenResult.value {s f : MachineState} {sp ix base n k c p : ℕ} {t : Tree}
+    {u : Links.Run} (r : SeenResult s f sp ix base n k c t u) (room : Room sp)
+    (valid : Aligned p 8) (low : 3288464 ≤ p) (high : p+8 ≤ 7128464) :
+    f.getMem (addr p) = s.getMem (addr p) := by
+  obtain ⟨w,ch,m⟩ := r.writes
+  have layout := r.array.layout
+  have row := tree_valid layout.2.2.1 (f := 7) (by decide)
+  have val := valid.nat
+  have keep := publishSeen_keep w layout r.verified.owner.2.1 (addr p)
+    (by rw [ne_eq,BitVec.toNat_eq,row.1.nat];omega) (by unfold dirtyFlag;omega) (.inl (by omega))
+  have head := layout.root.2.2
+  have link : 9833624 ≤ (Table.seen ix base).links := by simp only [Table.links];omega
+  have beyond := room.extra
+  change f.mem _ = _
+  rw [m]
+  exact keep.trans (ch.frame layout ⟨by omega,by omega,by omega,by intro e;cases e⟩)
+
+def installedTemps : List Reg :=
+  [.x1,.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x19,.x20,.x24,.x28,.x29]
+
+structure StageResult (s f : MachineState) (sp ix base n x y c : ℕ) (t : Tree)
+    (u : Links.Run) : Prop where
+  steps : Steps signImage s c c f
+  cost : c ≤ 1417
+  hit : lookup t (stageKey s) ≠ none → c ≤ 630
+  pc : f.pc = 0x4df8
+  id : f.getReg .x10 = addr (base+n)
+  regs : RegsPreserved installedTemps s f
+  first : f.getMem (addr (valueAt (base+n))) = s.getReg .x11
+  second : f.getMem (addr (valueAt (base+n)+8)) = s.getReg .x10
+  child : f.getMem (addr (childrenAt (base+n))) = children x y
+  dup : f.getByte (addr (dupAt (base+n))) = if lookup t (stageKey s) = none then 0 else 1
+  body : ∃ v a, v.mem = (staged s (base+n) x y).mem ∧
+    SeenResult v f sp ix base n (stageKey s) a t u
+
+theorem StageArgs.finish {s v f : MachineState} {sp ix base n x y c : ℕ} {t : Tree}
+    {u : Links.Run} (h : StageArgs s sp ix base n x y t)
+    (st : Steps signImage s 14 14 v) (m : v.mem = (staged s (base+n) x y).mem)
+    (reg : RegsPreserved stageTemps s v) (r : SeenResult v f sp ix base n (stageKey s) c t u) :
+    StageResult s f sp ix base n x y (14+c) t u := by
+  have cap := h.layout.2.2.2.2
+  have hg : base+n < 160000 := by omega
+  obtain ⟨a,b,d,lo,hi,ptr⟩ := valueValid hg
+  obtain ⟨first,second,child,dup⟩ := stage_data s hg x y (s.getReg .x11) (s.getReg .x10)
+  have read (q : Word) : v.getMem q = (staged s (base+n) x y).getMem q := by
+    unfold MachineState.getMem;rw [m]
+  have byte : v.getByte (addr (dupAt (base+n))) = 0 := by
+    unfold MachineState.getByte MachineState.getMem;rw [m];exact dup
+  refine ⟨st.trans r.steps,by have := r.cost;omega,fun hit => by have := r.hit hit;omega,
+    r.pc,r.id,reg.trans r.regs (by simp [stageTemps,installedTemps])
+      (by simp [rememberTemps,installedTemps]),?_,?_,?_,?_,v,c,m,r⟩
+  · rw [r.value h.room a lo (by omega),read];exact first
+  · rw [r.value h.room b (by omega) (by omega),read];exact second
+  · rw [r.value h.room d (by omega) (by omega),read];exact child
+  · rw [r.flags _ hg,byte];simp only [or_true,and_true,ne_eq,ite_not]
+
+theorem StageArgs.dispatch {s : MachineState} {sp ix base n x y : ℕ} {t : Tree}
+    (h : StageArgs s sp ix base n x y t) :
+    let d := Table.seen ix base
+    let v := staged s (base+n) x y
+    let u := Links.run 32 (Memory.read v d) (root t) ⟨stageKey s,n+1⟩
+    ∃ f c, StageResult s f sp ix base n x y c t u := by
+  obtain ⟨v,st,m,r,start⟩ := h.setup
+  obtain ⟨f,c,seen⟩ := start.dispatch
+  rw [read_mem m] at seen
+  exact ⟨f,_,h.finish st m r seen⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
