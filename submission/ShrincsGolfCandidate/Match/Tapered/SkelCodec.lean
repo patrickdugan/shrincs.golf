@@ -140,11 +140,73 @@ def htFields : Radix HTFields :=
   vec chainRadix htChains ×ᵣ vec A authSlots ×ᵣ digit (2^streamBits)
 
 abbrev ParsedSig := Header × FtsFields × HTFields
-def layout : Radix ParsedSig := header ×ᵣ ftsFields ×ᵣ htFields
+/-- The same 134 chain digits are stored in two runs. Extracting a 121-bit
+limb then costs two shifted loads, and division by 135 only traverses the
+small high part. The header stays first, followed by the path stream. -/
+abbrev Limb := Fin (2^121)
+
+theorem chain_split : chainRadix = 2^121 * A := Nat.mul_comm _ _
+
+def limbs {n : Nat} (a : Fin n → Fin chainRadix) : Fin n → Limb :=
+  fun i => (split (Fin.cast chain_split (a i)) (a := 2^121) (b := A)).1
+
+def heads {n : Nat} (a : Fin n → Fin chainRadix) : Fin n → Fin A :=
+  fun i => (split (Fin.cast chain_split (a i)) (a := 2^121) (b := A)).2
+
+def combine {n : Nat} (lo : Fin n → Limb) (hi : Fin n → Fin A) : Fin n → Fin chainRadix :=
+  fun i => Fin.cast chain_split.symm (pair (lo i) (hi i))
+
+theorem combine_parts {n : Nat} (a : Fin n → Fin chainRadix) :
+    combine (limbs a) (heads a) = a := by
+  funext i
+  unfold combine limbs heads
+  rw [pair_split]
+  rfl
+
+theorem parts_combine {n : Nat} (lo : Fin n → Limb) (hi : Fin n → Fin A) :
+    limbs (combine lo hi) = lo ∧ heads (combine lo hi) = hi := by
+  constructor <;> funext i
+  · change (split (pair (lo i) (hi i))).1 = _
+    rw [split_pair]
+  · change (split (pair (lo i) (hi i))).2 = _
+    rw [split_pair]
+
+abbrev WireFields := Header × Fin (2^streamBits) × (Fin 49 → Limb) × (Fin htChains → Limb) ×
+  Fin merkleRadix × Fin guardRadix × Four R_nonce × Four authRadix × Fin (THI * 2^TLO) ×
+  (Fin 49 → Fin A) × (Fin htChains → Fin A) × (Fin authSlots → Fin A)
+
+def wireFields : Radix WireFields :=
+  header ×ᵣ digit (2^streamBits) ×ᵣ vec (2^121) 49 ×ᵣ vec (2^121) htChains ×ᵣ
+  digit merkleRadix ×ᵣ digit guardRadix ×ᵣ four R_nonce ×ᵣ four authRadix ×ᵣ
+  digit (THI * 2^TLO) ×ᵣ vec A 49 ×ᵣ vec A htChains ×ᵣ vec A authSlots
+
+def partitionFields (x : ParsedSig) : WireFields :=
+  let (h,(other,guard,edges),(salts,auth,top,cuts,high,stream)) := x
+  (h,stream,limbs edges,limbs cuts,other,guard,salts,auth,top,heads edges,heads cuts,high)
+
+def restoreFields (x : WireFields) : ParsedSig :=
+  let (h,stream,edges,cuts,other,guard,salts,auth,top,ee,cc,high) := x
+  (h,(other,guard,combine edges ee),(salts,auth,top,combine cuts cc,high,stream))
+
+theorem restore_partition (x : ParsedSig) : restoreFields (partitionFields x) = x := by
+  simp only [restoreFields, partitionFields, combine_parts]
+
+theorem partition_restore (x : WireFields) : partitionFields (restoreFields x) = x := by
+  simp only [restoreFields, partitionFields, (parts_combine _ _).1, (parts_combine _ _).2]
+
+def layout : Radix ParsedSig :=
+  wireFields.map restoreFields partitionFields restore_partition partition_restore
+
+theorem layout_same_size : layout.size = (header ×ᵣ ftsFields ×ᵣ htFields).size := by
+  change wireFields.size = _
+  simp only [wireFields, header, ftsFields, htFields, four, prod, digit, vec_size]
+  decide +kernel
+
 abbrev Sig := BitVec (8*SZ)
 
 set_option exponentiation.threshold 30000 in
 theorem wire_size : layout.size ≤ 2^(8*SZ) ∧ 2^(8*(SZ-1)) < layout.size := by
+  rw [layout_same_size]
   change header.size * (ftsFields.size * htFields.size) ≤ _ ∧
     _ < header.size * (ftsFields.size * htFields.size)
   simp only [header, ftsFields, htFields, four, prod, digit, vec_size]
