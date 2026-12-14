@@ -3399,3 +3399,722 @@ theorem root_split {w : Forgery sizes} {x : ParsedSig} {c : Carry} {d : Digest}
     exact Or.inr ⟨hq,hpk⟩
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
+
+/-! Pricing a distinct root at the original adaptive query. -/
+namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open scoped ENNReal BigOperators
+open Contest
+open Contest.Retry (Own)
+open S2769 (Tr Ctx searchM)
+open S2769.Signer (At AskInjAt Fits search2_log okb_sound)
+open S2795.Red (asked asked_bind asked_hQuery asked_pure)
+open S2795.Budgets (OnlyQueries onlyQueries_bind onlyQueries_pure onlyQueries_mono
+  tableDraw evalWithAnswerFn_congr_of_onlyQueries)
+open S2795.Red.Gen (ev_swap)
+open Bgs4.Ext2899.R97 (ev_const ev_const_mul)
+set_option Elab.async false
+set_option maxRecDepth 100000
+set_option maxHeartbeats 170000
+set_option exponentiation.threshold 1000000
+set_option backward.isDefEq.respectTransparency false
+attribute [local irreducible] attemptM makeTopM searchM treeShape leavesM
+  HT.verifyPath HT.verifyIdeal HT.layerM HT.rootM HT.levelsM ftsSignM ftsVerifyM
+  encode decode base tableSign address
+
+abbrev RootPair := Node × Node
+variable (h : Hash) (seed : Seed) (t : Contest.Top) (b : RootPair)
+  (adv : Adversary sizes) (n : ℕ)
+
+
+theorem unused_update {α : Type} (p : OracleComp HashSpec α) (q : Query) (y : Answer)
+    (hn : q ∉ asked h p) : evalWithAnswerFn (Function.update h q y) p = evalWithAnswerFn h p := by
+  induction p using OracleComp.inductionOn with
+  | pure x => rfl
+  | query_bind a k ih =>
+    change q ∉ a :: asked h (k (h a)) at hn
+    have hne : a ≠ q := fun e => hn (List.mem_cons.mpr (Or.inl e.symm))
+    change evalWithAnswerFn (Function.update h q y) (k (Function.update h q y a)) = _
+    rw [Function.update_of_ne hne]
+    exact ih (h a) (fun hm => hn (List.mem_cons_of_mem _ hm))
+
+/-- Both search phases visit only children of the root. The lazy and
+batch phases may use different inputs and the search may fail. -/
+theorem search_below (c : Ctx) (r : Tr) (k : ℕ) (hi : AskInjAt c r k 0)
+    (hf : Fits r k) (a d : Node) : c.ask k 0 0 a d ∉ asked h (searchM c r k) := by
+  cases r with
+  | tip => rw [searchM,asked_pure]; exact List.not_mem_nil
+  | join m l u v =>
+    obtain ⟨la,lb,hperm, hu, hv, -⟩ := search2_log h c m l u v k
+    intro he
+    rcases List.mem_append.mp (hperm.mem_iff.mp he) with hq | hq
+    · obtain ⟨j,i,w,x,y,hj,eq⟩ := hu.at h c _ hq
+      have hj' : At (.join m l u v) k 0 j i w := Or.inr (Or.inl hj)
+      have hh := (hi _ _ _ _ _ _ _ _ _ _ (Or.inl ⟨rfl,rfl,rfl⟩) hj' eq).1
+      have hk := (At.anc hf.2.1 hj).1
+      have := hf.1
+      omega
+    · obtain ⟨j,i,w,x,y,hj,eq⟩ := hv.at h c _ hq
+      have hj' : At (.join m l u v) k 0 j i w := Or.inr (Or.inr hj)
+      have hh := (hi _ _ _ _ _ _ _ _ _ _ (Or.inl ⟨rfl,rfl,rfl⟩) hj' eq).1
+      have hk := (At.anc hf.2.2 hj).1
+      have := hf.1
+      omega
+
+theorem top_fresh (xs : List Node) :
+    rootWire b ∉ asked h (searchM (context ⟨0,by decide⟩ 3 xs) (treeShape 3) (ht 3)) :=
+  by
+    have he := search_below h (context ⟨0,by decide⟩ 3 xs) (treeShape 3) (ht 3)
+      (Budget.context_inj _ _ (by decide) xs)
+      (okb_sound (Budget.wellformed 3 (by decide)).1).1 b.1 b.2
+    have ha : (context ⟨0,by decide⟩ 3 xs).ask (ht 3) 0 0 b.1 b.2 = rootWire b := by
+      simp only [context,HT.tree,Nat.zero_div,rootWire]
+      rfl
+    rw [ha] at he
+    exact he
+
+theorem root_owner : Own origin 4 (rootWire b) :=
+  Own.parent 3 0 8 0 b.1 b.2 (by decide)
+
+theorem root_other {p : Pos} {d : ℕ} (hd : d < 4) {q : Query}
+    (ho : Own p d q) : q ≠ rootWire b :=
+  fun he => hd.ne (ho.unique (he.symm ▸ root_owner b)).1
+
+theorem root_plain {q : Query} (hp : Budget.Plain q) : q ≠ rootWire b :=
+  fun he => (root_owner b).not_plain (he ▸ hp)
+
+variable (y : Answer)
+
+theorem unchanged_plain {α : Type} {r : OracleComp HashSpec α} (hp : OnlyQueries Budget.Plain r) :
+    evalWithAnswerFn (Function.update h (rootWire b) y) r = evalWithAnswerFn h r :=
+  evalWithAnswerFn_congr_of_onlyQueries hp fun _ hq => Function.update_of_ne (root_plain b hq) _ _
+
+theorem unchanged_top :
+    evalWithAnswerFn (Function.update h (rootWire b) y) (makeTopM seed) =
+      evalWithAnswerFn h (makeTopM seed) := by
+  rw [makeTopM,evalWithAnswerFn_bind,evalWithAnswerFn_bind,unchanged_plain h b y
+      (Budget.leaves_plain ..),evalWithAnswerFn_bind,evalWithAnswerFn_bind,
+      unused_update h _ _ y (top_fresh h b _),evalWithAnswerFn_pure,evalWithAnswerFn_pure]
+
+theorem away_from_root {α : Type} {r : OracleComp HashSpec α} {p : Pos} {d : ℕ}
+    (hd : d < 4) (hp : OnlyQueries (fun q => Budget.Plain q ∨ Own p d q) r) :
+    OnlyQueries (fun q => q ≠ rootWire b) r :=
+  onlyQueries_mono (fun _ hq => hq.elim (root_plain b) (root_other b hd)) hp
+
+theorem unchanged_pool :
+    pool (Function.update h (rootWire b) y) seed t = pool h seed t := by
+  ext p
+  rw [mem_pool,mem_pool]
+  refine forall_congr' fun l => ?_
+  unfold failed
+  rw [evalWithAnswerFn_congr_of_onlyQueries
+    (away_from_root b l.isLt (probe_only seed t p l.isLt)) (h2 := h)
+    (fun _ hq => Function.update_of_ne hq y h)]
+
+theorem plain_away {α : Type} {r : OracleComp HashSpec α} (hp : OnlyQueries Budget.Plain r) :
+    OnlyQueries (fun q => q ≠ rootWire b) r :=
+  onlyQueries_mono (fun _ => root_plain b) hp
+
+theorem attempt_away (n : Nonce) (d : Digest) :
+    OnlyQueries (fun q => q ≠ rootWire b) (attemptM seed t n d) := by
+  rw [attemptM]
+  refine onlyQueries_bind (plain_away b (Budget.save_plain ..)) fun _ =>
+    onlyQueries_bind (plain_away b (Retry.fts_plain ..)) fun _ =>
+    onlyQueries_bind (onlyQueries_mono (fun _ => root_other b (by decide)) (Retry.counter_only ..)) ?_
+  rintro (_|⟨ctr,ds⟩)
+  · exact onlyQueries_pure _ _
+  refine onlyQueries_bind (plain_away b (Budget.save_plain ..)) fun _ =>
+    onlyQueries_bind (away_from_root b (by decide : 1 < 4) (Retry.cached_only _ _ (l := 0) (by decide) ..)) ?_
+  rintro (_|⟨a,u⟩)
+  · exact onlyQueries_pure _ _
+  refine onlyQueries_bind (plain_away b (Budget.save_plain ..)) fun _ =>
+    onlyQueries_bind (away_from_root b (by decide : 2 < 4) (Retry.cached_only _ _ (l := 1) (by decide) ..)) ?_
+  rintro (_|⟨o2,v⟩)
+  · exact onlyQueries_pure _ _
+  refine onlyQueries_bind (plain_away b (sibling_plain ..)) fun _ =>
+    onlyQueries_bind (away_from_root b (by decide : 3 < 4) (Retry.cached_only _ _ (l := 2) (by decide) ..)) ?_
+  rintro (_|⟨c,z⟩)
+  · exact onlyQueries_pure _ _
+  exact onlyQueries_bind (plain_away b (Retry.opening_plain ..)) fun _ => onlyQueries_pure _ _
+
+
+theorem unchanged_reply (r : Counter) (d : Digest) :
+    reply (Function.update h (rootWire b) y) seed t r d = reply h seed t r d := by
+  unfold reply
+  rw [evalWithAnswerFn_congr_of_onlyQueries (attempt_away seed t b (counterNonce r) d)
+    (h2 := h) (fun _ hq => Function.update_of_ne hq y h)]
+
+variable (a : Message → Answer) (f : Fibers) (v : Values)
+  (P : Bgs4.Ext2899.R97.Prm Counter Digest)
+
+theorem unchanged_sign :
+    tableSign (Function.update h (rootWire b) y) t a v seed P =
+      tableSign h t a v seed P := by
+  funext m
+  simp only [tableSign,reconstitute,reply_tree,unchanged_reply]
+
+
+theorem root_not_message : address (rootWire b) = none := by
+  cases he : address (rootWire b) with
+  | none => rfl
+  | some p => exact False.elim (message_low p
+      (by rw [(address_iff ..).mp he]; exact rootWire_tag b))
+
+theorem base_away {q : Query} (hq : q ≠ rootWire b) :
+    base (Function.update h (rootWire b) y) f v q = base h f v q := by
+  cases hp : address q with
+  | none => rw [base_none _ _ _ hp,base_none _ _ _ hp,Function.update_of_ne hq]
+  | some p => rw [← (address_iff ..).mp hp,base_at,base_at]
+
+/-- First-visit invariance holds for arbitrary scripts, even ones branching
+on the entire answer. It is not an independence claim for later visits. -/
+theorem same_visit (b0 b1 : Hash) (q0 : Query) (ha : address q0 = none)
+    (hw : ∀ q, q ≠ q0 → b0 q = b1 q) (s : Signer) (p : Script) (rem sr : ℕ) :
+    q0 ∈ others b0 s p rem sr ↔ q0 ∈ others b1 s p rem sr := by
+  induction p generalizing rem sr with
+  | finish z => rw [other_fin,other_fin]
+  | sign m k ih =>
+    cases rem with
+    | zero => rfl
+    | succ rem =>
+      cases sr with
+      | zero => rfl
+      | succ sr => rw [other_sign,other_sign]; exact ih _ _ _
+  | hash q k ih =>
+    cases rem with
+    | zero => rfl
+    | succ rem =>
+      rw [other_hash,other_hash]
+      by_cases he : q = q0
+      · subst q
+        rw [ha,Option.elim_none,Option.elim_none]
+        exact iff_of_true List.mem_cons_self List.mem_cons_self
+      rw [hw q he]
+      cases address q with
+      | some p => exact ih _ _ _
+      | none =>
+        rw [Option.elim_none,Option.elim_none,List.mem_cons,List.mem_cons]
+        exact or_congr_right (ih _ _ _)
+
+def visits (p : Script) : Prop :=
+  rootWire b ∈ externalQueries h t a f v seed P p n LIFETIME
+
+theorem unchanged_visits (p : Script) :
+    visits (Function.update h (rootWire b) y) seed t b n a f v P p ↔
+      visits h seed t b n a f v P p := by
+  unfold visits externalQueries
+  rw [unchanged_sign]
+  exact same_visit _ _ _ (root_not_message b) (fun _ he => base_away h b y f v he) _ _ _ _
+
+noncomputable def rootProbe (r : RootPair) : RateFn := fun h t seed P n f p a v =>
+  unitCost (r ≠ nodes t.pair ∧ visits h seed t r n a f v P p)
+
+noncomputable def rootStrike (r : RootPair) : RateFn := fun h t seed P n f p a v =>
+  unitCost (S2795.pkRootOf (h (rootWire r)) = rootPK h t) * rootProbe r h t seed P n f p a v
+
+theorem pk_away (hne : b ≠ nodes t.pair) :
+    rootPK (Function.update h (rootWire b) y) t = rootPK h t := by
+  rw [rootPK,root_value,Function.update_of_ne (rootWire_inj.ne hne.symm),rootPK,root_value]
+
+
+theorem root_exchange (hp : (pool h seed t).Nonempty) :
+    let d := det hp (topTarget t) (pure false)
+    average (Function.update h (rootWire b) y) t adv seed
+      (rootStrike b (Function.update h (rootWire b) y) t seed d n) =
+    unitCost (S2795.pkRootOf y = rootPK h t) *
+      average h t adv seed (rootProbe b h t seed d n) := by
+  classical
+  dsimp only
+  by_cases he : b = nodes t.pair
+  · simp only [average,rootStrike,rootProbe,he,ne_eq,not_true_eq_false,false_and,
+      unitCost,if_false,mul_zero,ev_const]
+  · unfold average
+    simp only [rootStrike,rootProbe,unchanged_pool,pk_away h t b y he,
+      Function.update_self,unchanged_visits,ev_const_mul]
+
+theorem ev_indicator_mul {I : Type} (p : ProbComp I) (E : I → Prop) (w : ENNReal) :
+    (expectedValue p fun i => unitCost (E i) * w) = Pr[E | p] * w := by
+  classical
+  rw [mul_comm _ w]
+  simp only [mul_comm _ w,ev_const_mul,unitCost,expectedValue_ite_one]
+
+theorem one_root (pk : PublicKey) :
+    Pr[fun z => S2795.pkRootOf z = pk | ($ᵗ Answer : ProbComp Answer)] ≤ rate := by
+  refine (S2795.Red.probEvent_uniform_pkRootOf_le pk).trans ?_
+  rw [Bgs4.Security.WaveD.Kernel.fr,rate,queryCharge,ENNReal.le_ofReal_iff_toReal_le]
+  · norm_num
+  · finiteness
+  · positivity
+
+
+theorem reroll_live (u : Option Contest.Top)
+    (ht : evalWithAnswerFn h (makeTopM seed) = u) :
+    live (Function.update h (rootWire b) y) adv seed n (rootStrike b) =
+      unitCost (S2795.pkRootOf y = u.elim 0 (rootPK h)) * live h adv seed n (rootProbe b) := by
+  classical
+  have hs := (unchanged_top h seed b y).trans ht
+  cases u with
+  | none =>
+    rw [live,hs,Option.elim_none,live,ht,Option.elim_none,Option.elim_none,mul_zero]
+  | some u =>
+    by_cases hp : (pool h seed u).Nonempty
+    · rw [live,hs,Option.elim_some,unchanged_pool,dif_pos hp,live_eq h u adv seed n ht hp,
+        Option.elim_some]
+      exact root_exchange h seed u b adv n y hp
+    · rw [live,hs,Option.elim_some,unchanged_pool,dif_neg hp,live,ht,Option.elim_some,Option.elim_some,dif_neg hp,mul_zero]
+
+theorem reroll_bound :
+    (expectedValue ($ᵗ Answer : ProbComp Answer) fun z =>
+      live (Function.update h (rootWire b) z) adv seed n (rootStrike b)) ≤
+      rate * live h adv seed n (rootProbe b) := by
+  simp only [reroll_live h seed b adv n _ _ rfl]
+  rw [ev_indicator_mul]
+  exact mul_le_mul_left (one_root _) _
+
+
+variable (D : Finset Query)
+
+theorem ev_same {I : Type} {m m' : ProbComp I} (he : 𝒮[m] = 𝒮[m']) (g : I → ENNReal) :
+    expectedValue m g = expectedValue m' g := by
+  rw [expectedValue_def,expectedValue_def]
+  apply tsum_congr
+  intro i
+  rw [← probOutput_evalSPMF m,he,probOutput_evalSPMF]
+
+noncomputable def drawHash : ProbComp Hash :=
+  tableDraw D >>= fun g => pure (S2795.Budgets.extend D ∅ g)
+
+theorem refresh (q : Query) (hq : q ∈ D) (g : Hash → ENNReal) :
+    expectedValue (drawHash D) g =
+      expectedValue (drawHash D) fun h => expectedValue ($ᵗ Answer : ProbComp Answer)
+        fun z => g (Function.update h q z) := by
+  classical
+  have he := S2795.Security.Proj.absorbs_tableDraw D q hq Hash (fun x => pure x)
+  change 𝒮[($ᵗ Answer : ProbComp Answer) >>= fun z =>
+      drawHash D >>= fun h => pure (Function.update h q z)] =
+        𝒮[drawHash D >>= pure] at he
+  rw [bind_pure] at he
+  rw [← ev_same he g]
+  simp only [expectedValue_bind,expectedValue_pure]
+  rw [ev_swap]
+
+theorem onKeys_hash (g : Hash → Seed → ENNReal) :
+    onKeys D g = expectedValue ($ᵗ SecretKey : ProbComp SecretKey)
+      fun k => expectedValue (drawHash D) fun h => g h (S2795.skSeedOf k) := by
+  simp only [onKeys,draw,drawHash,expectedValue_bind,expectedValue_map,expectedValue_pure]
+
+/-- The full environment is sampled before the player's choices, but
+each distinct off-target visit costs at most a single query. -/
+theorem price_root (hd : Full D) :
+    total adv n D (rootStrike b) ≤ rate * total adv n D (rootProbe b) := by
+  rw [total,onKeys_hash,total,onKeys_hash,← ev_const_mul]
+  apply expectedValue_mono_of_support
+  intro k _
+  rw [refresh D (rootWire b) (hd _) _,← ev_const_mul]
+  exact expectedValue_mono_of_support fun h _ => reroll_bound h (S2795.skSeedOf k) b adv n
+
+
+theorem ascent_query (pk : PublicKey) (x : ParsedSig) (p : Pos) (top : ℕ)
+    (is : List ℕ) (r : RootPair) (ha : Ascent h x p top b is r) :
+    rootWire b ∈ asked h (HT.levelsM ask pk p x.2.2 x.1.2.2.val top is r) := by
+  induction is generalizing r with
+  | nil =>
+    rw [Ascent] at ha
+    subst r
+    rw [HT.levelsM,asked_bind]
+    apply List.mem_append_left
+    rw [HT.rootM,asked_bind]
+    exact List.mem_append_left _ (List.mem_singleton_self _)
+  | cons i is ih =>
+    obtain ⟨z,hz,ht⟩ := ha
+    rw [HT.levelsM,asked_bind,hz]
+    exact List.mem_append_right _ (ih z ht)
+
+theorem chosen_digest {M : Type → Type} [Monad M] {raw : Option (Carry × Digest)}
+    {join : Carry → Option ℕ} {valid : Pos → Bool} (k : Digest → ℕ → M Bool)
+    {c : Carry} {d : Digest} {top : ℕ} (hd : raw = some (c,d))
+    (hj : join c = some top) (hv : valid d.1 = true) :
+    HT.withDigest raw join valid k = k d top := by
+  rw [hd,HT.withDigest,hj]
+  simp only [if_pos hv]
+
+theorem digest_path (pk : PublicKey) (x : ParsedSig) (a : Answer)
+    {c : Carry} {d : Digest} {top : ℕ} (hd : decodeHMsg a = some (c,d))
+    (hj : HT.joinTop x.2.2 c = some top) (hv : HT.padOK d.1 x.2.2 = true) :
+    HT.verifyDigest ask pk x a = HT.verifyPath ask pk x d.1 d.route top :=
+  chosen_digest (valid := fun p => HT.padOK p x.2.2)
+    (fun d => HT.verifyPath ask pk x d.1 d.route) hd hj hv
+
+theorem checked_query (pk : PublicKey) {x : ParsedSig} {c : Carry} {d : Digest}
+    {w : Forgery sizes} (hk : CheckedPath h pk w x c d) {top : ℕ}
+    (hj : HT.joinTop x.2.2 c = some top)
+    (ha : Ascent h x d.1 top b [0,1,2,3]
+      (evalWithAnswerFn h (ftsVerifyM ask d.route x.2.1.opening x.2.1.other))) :
+    rootWire b ∈ asked h (verifyF pk w) := by
+  obtain ⟨hx,hd,_,_,hv,-⟩ := hk
+  rw [verifyF,idealProgram,map_eq_bind_pure_comp,asked_bind]
+  apply List.mem_append_left
+  unfold verifyIdeal HT.verifyIdeal
+  rw [hx,asked_bind]
+  apply List.mem_append_right
+  rw [point_of w x hx,point_addr] at hd
+  rw [ask,S2795.Scheme.evalWithAnswerFn_hQuery,digest_path pk x _ hd hj hv,HT.verifyPath,asked_bind]
+  exact List.mem_append_right _ (ascent_query h b pk x d.1 top _ _ ha)
+
+theorem finishing_visit (s : Signer) (w : Forgery sizes)
+    (r : OracleComp HashSpec (Option Unit)) (l : Log) (u rem sr : ℕ)
+    (hb : (trace h s (finishCheck w r) l u).used < u + rem)
+    (ha : rootWire b ∈ asked h r) :
+    rootWire b ∈ others h s (finishCheck w r) rem sr := by
+  induction r using OracleComp.inductionOn generalizing rem u with
+  | pure x => rw [asked_pure] at ha; cases ha
+  | query_bind q k ih =>
+    change rootWire b ∈ q :: asked h (k (h q)) at ha
+    change (trace h s (finishCheck w (k (h q))) l (u+1)).used < u + rem at hb
+    change rootWire b ∈ others h s (.hash q (fun i => finishCheck w (k i))) rem sr
+    cases rem with
+    | zero =>
+      have hx := (trace_mono h s (finishCheck w (k (h q))) l (u+1)).1
+      omega
+    | succ rem =>
+      rw [other_hash]
+      rcases List.mem_cons.mp ha with he | ha
+      · subst q
+        rw [root_not_message,Option.elim_none]
+        exact List.mem_cons_self
+      · have hm := ih (h q) (u+1) rem (by omega) ha
+        cases address q
+        · exact List.mem_cons_of_mem _ hm
+        · exact hm
+
+
+theorem appended_visit (s : Signer) (pk : PublicKey) (w : Forgery sizes)
+    (p : Script) (l : Log) (u rem sr : ℕ)
+    (hb : (trace h s (appendCheck pk p) l u).used < u + rem)
+    (hl : (trace h s (appendCheck pk p) l u).log.length ≤ l.length + sr)
+    (ho : (trace h s (appendCheck pk p) l u).out = some w)
+    (ha : rootWire b ∈ asked h (verifyF pk w)) :
+    rootWire b ∈ others h s (appendCheck pk p) rem sr := by
+  induction p generalizing l u rem sr with
+  | finish z =>
+    cases z with
+    | none => rw [appendCheck,endCheck,trace] at ho; cases ho
+    | some w' =>
+      rw [appendCheck,endCheck,trace_check] at ho
+      dsimp only at ho
+      split at ho
+      · cases Option.some.inj ho
+        rw [appendCheck,endCheck] at hb ⊢
+        exact finishing_visit h b s _ _ _ _ _ _ hb ha
+      · cases ho
+  | hash q k ih =>
+    rw [appendCheck,trace] at hb hl ho
+    cases rem with
+    | zero =>
+      have hx := (trace_mono h s (appendCheck pk (k (h q))) l (u+1)).1
+      omega
+    | succ rem =>
+      rw [appendCheck,other_hash]
+      have hm := ih (h q) l (u+1) rem sr (by omega) hl ho
+      cases address q
+      · exact List.mem_cons_of_mem _ hm
+      · exact hm
+  | sign m k ih =>
+    rw [appendCheck,trace] at hb hl ho
+    have hx := trace_mono h s (appendCheck pk (k (s m))) (l ++ [⟨m,s m⟩]) (u+1)
+    rw [List.length_append,List.length_singleton] at hx
+    cases rem with
+    | zero => omega
+    | succ rem =>
+      cases sr with
+      | zero => omega
+      | succ sr =>
+        rw [appendCheck,other_sign]
+        exact ih (s m) _ (u+1) rem sr (by omega)
+          (by rw [List.length_append,List.length_singleton]; omega) ho
+
+theorem visit_of_checked {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
+    {w : Forgery sizes} (hw : Succeeds n (shadow h t a f v seed P p [] 0))
+    (ho : (shadow h t a f v seed P p [] 0).out = some w)
+    {x : ParsedSig} {c : Carry} {d : Digest}
+    (hk : CheckedPath (base h f v) (rootPK h t) w x c d)
+    {top : ℕ} (hj : HT.joinTop x.2.2 c = some top)
+    (ha : Ascent (base h f v) x d.1 top b [0,1,2,3]
+      (evalWithAnswerFn (base h f v) (ftsVerifyM ask d.route x.2.1.opening x.2.1.other))) :
+    visits h seed t b n a f v P p := by
+  rw [strategies,support_map,Set.mem_image] at hp
+  obtain ⟨k,-,rfl⟩ := hp
+  have hl := success_life n _ hw
+  unfold shadow at hw hl ho
+  refine appended_visit (base h f v) b (tableSign h t a v seed P) (rootPK h t) w k [] 0 n LIFETIME
+    ?_ ?_ ho (checked_query _ _ _ hk hj ha)
+  · rw [Nat.zero_add]; exact hw.2
+  · simpa using hl
+
+
+/-- Pointwise estimates at actual samples suffice, including for a
+rate that charges a query only when its owner was visited. -/
+theorem total_mono {g j : RateFn} (hle : ∀ h t seed P f p a v,
+    f ∈ support (fiberDraw (pool h seed t) (topTarget t)) →
+    p ∈ support (strategies adv (rootPK h t)) →
+    v ∈ support (valueDraw (pool h seed t) (topTarget t)) →
+    g h t seed P n f p a v ≤ j h t seed P n f p a v) :
+    total adv n D g ≤ total adv n D j := by
+  classical
+  apply onKeys_mono
+  intro h i
+  cases ht : evalWithAnswerFn h (makeTopM i) with
+  | none =>
+    rw [live,ht,Option.elim_none]
+    exact zero_le
+  | some u =>
+    by_cases hp : (pool h i u).Nonempty
+    · rw [live_eq h u adv i n ht hp,live_eq h u adv i n ht hp]
+      unfold average
+      apply expectedValue_mono_of_support
+      intro f hf
+      apply expectedValue_mono_of_support
+      intro p hp'
+      apply expectedValue_mono_of_support
+      intro a _
+      apply expectedValue_mono_of_support
+      intro v hv
+      exact hle _ _ _ _ _ _ _ _ hf hp' hv
+    · rw [live,ht,Option.elim_some,dif_neg hp]
+      exact zero_le
+
+theorem live_cases :
+    (∀ g, live h adv seed n g = 0) ∨ ∃ t P, ∀ g, live h adv seed n g =
+      average h t adv seed (g h t seed P n) := by
+  classical
+  cases ht : evalWithAnswerFn h (makeTopM seed) with
+  | none =>
+    left
+    intro g
+    rw [live,ht,Option.elim_none]
+  | some u =>
+    by_cases hp : (pool h seed u).Nonempty
+    · exact Or.inr ⟨u,_,live_eq h u adv seed n ht hp⟩
+    left
+    intro g
+    rw [live,ht,Option.elim_some,dif_neg hp]
+
+noncomputable def combine (g j : RateFn) : RateFn :=
+  fun h t i P n f p a v => g h t i P n f p a v + j h t i P n f p a v
+
+theorem total_add (g j : RateFn) :
+    total adv n D (combine g j) = total adv n D g + total adv n D j := by
+  classical
+  unfold total
+  rw [← onKeys_add]
+  apply congrArg (onKeys D)
+  funext h i
+  rcases live_cases h i adv n with hz | ⟨u,P,hw⟩
+  · rw [hz,hz,hz,add_zero]
+  · rw [hw,hw,hw]
+    exact average_add ..
+
+noncomputable def scaleFee (w : ENNReal) (g : RateFn) : RateFn :=
+  fun h t i P n f p a v => w * g h t i P n f p a v
+
+theorem total_mul (w : ENNReal) (g : RateFn) :
+    total adv n D (scaleFee w g) = w * total adv n D g := by
+  classical
+  unfold total onKeys
+  rw [← ev_const_mul]
+  apply expectedValue_congr_of_support
+  intro e _
+  dsimp only
+  rcases live_cases e.2 (S2795.skSeedOf e.1) adv n with hz | ⟨u,P,hw⟩
+  · rw [hz,hz,mul_zero]
+  · rw [hw,hw]
+    simp only [average,scaleFee,ev_const_mul]
+
+noncomputable def aggregate {I : Type} (s : Finset I) (g : I → RateFn) : RateFn :=
+  fun h t i P n f p a v => ∑ j ∈ s, g j h t i P n f p a v
+
+theorem total_sum {I : Type} (s : Finset I) (g : I → RateFn) :
+    total adv n D (aggregate s g) = ∑ j ∈ s, total adv n D (g j) := by
+  classical
+  unfold total onKeys
+  rw [← S2795.Cen.ev_sum]
+  apply expectedValue_congr_of_support
+  intro e _
+  dsimp only
+  rcases live_cases e.2 (S2795.skSeedOf e.1) adv n with hz | ⟨u,P,hw⟩
+  · simp only [hz,Finset.sum_const_zero]
+  · simp only [hw,average,aggregate,S2795.Cen.ev_sum]
+
+
+open Classical in
+noncomputable def rootPairs (xs : List Query) : Finset RootPair :=
+  Finset.univ.filter fun r => r ≠ nodes t.pair ∧ rootWire r ∈ xs
+
+theorem separate_card {I J : Type} [DecidableEq I] (xs : List I) (s : Finset I) (r : Finset J) (g : J → I)
+    (hi : Function.Injective g) (hs : ∀ i ∈ s, i ∈ xs)
+    (hr : ∀ j ∈ r, g j ∈ xs) (hd : ∀ j, g j ∉ s) :
+    s.card + r.card ≤ xs.length := by
+  classical
+  have hu : Disjoint s (r.image g) := by
+    rw [Finset.disjoint_left]
+    intro x hx hy
+    obtain ⟨j,_,rfl⟩ := Finset.mem_image.mp hy
+    exact hd j hx
+  have hc : s ∪ r.image g ⊆ xs.toFinset := by
+    intro i hm
+    apply List.mem_toFinset.mpr
+    rcases Finset.mem_union.mp hm with hm | hm
+    · exact hs i hm
+    obtain ⟨j,hj,rfl⟩ := Finset.mem_image.mp hm
+    exact hr j hj
+  have hle := (Finset.card_le_card hc).trans xs.toFinset_card_le
+  rwa [Finset.card_union_of_disjoint hu,Finset.card_image_of_injective _ hi] at hle
+
+theorem salt_separate (x : Seed) (m : Message) :
+    asQuery (saltBlock x m) ≠ rootWire b := by
+  intro he
+  have eq := congrArg (fun q : Query => q.2.toNat % 256) he
+  have ht := rootWire_tag b
+  unfold TreeTag at ht
+  have hx := (Budget.salt_tag x m).symm.trans eq
+  exact (by decide : ¬5 ≤ 2) (ht.trans_eq hx.symm)
+
+theorem paid_mem {I : Type} (s : Finset I) (q : I → Query) (z : I) (xs : List Query)
+    [DecidablePred (fun r => r ≠ z ∧ q r ∈ xs)] :
+    ∀ r ∈ s.filter (fun r => r ≠ z ∧ q r ∈ xs), q r ∈ xs :=
+  fun _ hr => (Finset.mem_filter.mp hr).2.2
+
+theorem roots_fit (xs : List Query) :
+    (probes xs).card + (rootPairs t xs).card ≤ xs.length := by
+  classical
+  refine separate_card xs (probes xs) (rootPairs t xs) rootWire rootWire_inj ?_ ?_ ?_
+  · intro i hi
+    unfold probes at hi
+    exact List.mem_toFinset.mp (Finset.mem_filter.mp hi).1
+  · unfold rootPairs
+    exact paid_mem _ rootWire (nodes t.pair) xs
+  · intro r hr
+    unfold probes at hr
+    obtain ⟨_,k,m,he⟩ := Finset.mem_filter.mp hr
+    exact salt_separate r k m he
+
+noncomputable def rootRemainder : RateFn := fun h t seed P n f p a v =>
+  let xs := externalQueries h t a f v seed P p n LIFETIME
+  rate * (xs.length - (probes xs).card - (rootPairs t xs).card : ℕ)
+
+theorem count_cost {I : Type} (s : Finset I) (E : I → Prop) [DecidablePred E] :
+    (∑ j ∈ s, unitCost (E j)) = ↑(s.filter E).card := by
+  calc
+    _ = ∑ j ∈ s, if E j then (1 : ENNReal) else 0 := by
+      apply Finset.sum_congr rfl
+      intro j _
+      by_cases hj : E j <;> simp [unitCost,hj]
+    _ = _ := by rw [← Finset.sum_filter E (fun _ => (1 : ENNReal)),Finset.sum_const,nsmul_eq_mul,mul_one]
+
+theorem probes_sum (p : Script) :
+    aggregate Finset.univ rootProbe h t seed P n f p a v =
+    ↑(rootPairs t (externalQueries h t a f v seed P p n LIFETIME)).card := by
+  classical
+  unfold aggregate rootProbe visits rootPairs
+  exact count_cost _ _
+
+theorem debit (p : Script) :
+    rate * aggregate Finset.univ rootProbe h t seed P n f p a v +
+      rootRemainder h t seed P n f p a v ≤ unspent h t seed P n f p a v := by
+  rw [probes_sum,unspent,credit,rootRemainder]
+  rw [← mul_add,← Nat.cast_add,Nat.add_sub_of_le]
+  have := roots_fit t (externalQueries h t a f v seed P p n LIFETIME)
+  omega
+
+
+/-- Binding still needs to be shown within the authenticated pair. -/
+def Matched (p : Script) :=
+  let z := shadow h t a f v seed P p [] 0
+  Succeeds n z ∧ ∃ w x c d, z.out = some w ∧
+    CheckedPath (base h f v) (rootPK h t) w x c d ∧ ¬ Authentic h t seed w c d ∧
+    ∃ top, HT.joinTop x.2.2 c = some top ∧
+      Ascent (base h f v) x d.1 top (nodes t.pair) [0,1,2,3]
+        (evalWithAnswerFn (base h f v) (ftsVerifyM ask d.route x.2.1.opening x.2.1.other))
+
+noncomputable def matchedCost : RateFn := fun h t seed P n f p a v =>
+  unitCost (Matched h seed t n a f v P p)
+
+theorem pay_single {I : Type} [Fintype I] (g : I → ENNReal) (i : I) (h : 1 ≤ g i) :
+    1 ≤ ∑ j, g j :=
+  h.trans (Finset.single_le_sum (fun _ _ => zero_le) (Finset.mem_univ i))
+
+theorem match_or_strike (p : Script) (hp : p ∈ support (strategies adv (rootPK h t))) :
+    bindingCost h t seed P n f p a v ≤
+      matchedCost h t seed P n f p a v + aggregate Finset.univ rootStrike h t seed P n f p a v := by
+  classical
+  unfold bindingCost unitCost
+  split
+  · rename_i he
+    obtain ⟨hw,w,x,c,d,ho,hk,hbad⟩ := he
+    obtain ⟨top,last,hj,ha,hpair|⟨hne,heq⟩⟩ := root_split h t f v hk
+    · subst last
+      have hm : Matched h seed t n a f v P p := ⟨hw,w,x,c,d,ho,hk,hbad,top,hj,ha⟩
+      rw [matchedCost,unitCost,if_pos hm]
+      exact le_self_add
+    · have hv := visit_of_checked h seed t last adv n a f v P hp hw ho hk hj ha
+      have hn : last ≠ nodes t.pair := fun e => hne (congrArg _ e)
+      have hh : S2795.pkRootOf (h (rootWire last)) = rootPK h t := by
+        rw [rootPK,root_value]
+        exact heq
+      refine le_trans ?_ le_add_self
+      unfold aggregate
+      refine pay_single (fun r => rootStrike r h t seed P n f p a v) last ?_
+      rw [rootStrike,rootProbe,unitCost,if_pos hh,unitCost,if_pos (And.intro hn hv),one_mul]
+  · exact zero_le
+
+
+theorem roots_paid (hd : Full D) :
+    total adv n D (aggregate Finset.univ rootStrike) + total adv n D rootRemainder ≤
+      total adv n D unspent := by
+  have hp : total adv n D (aggregate Finset.univ rootStrike) ≤
+      total adv n D (scaleFee rate (aggregate Finset.univ rootProbe)) := by
+    rw [total_sum,total_mul,total_sum,Finset.mul_sum]
+    exact Finset.sum_le_sum fun b _ => price_root b adv n D hd
+  refine (add_le_add_left hp _).trans ?_
+  rw [← total_add]
+  exact total_mono adv n D fun h t i P f p a v _ _ _ => debit h i t n a f v P p
+
+/-- All controls here use the same script and live key, including the
+cost of the verifier's final root check. -/
+theorem binding_after_root (hd : Full D) :
+    total adv n D bindingCost + total adv n D rootRemainder ≤
+      total adv n D matchedCost + total adv n D unspent := by
+  have he : total adv n D bindingCost ≤
+      total adv n D matchedCost + total adv n D (aggregate Finset.univ rootStrike) := by
+    rw [← total_add]
+    exact total_mono adv n D fun h t i P f p a v _ hp _ => match_or_strike h i t adv n a f v P p hp
+  refine (add_le_add_left he _).trans ?_
+  rw [add_assoc]
+  exact add_le_add le_rfl (roots_paid adv n D hd)
+
+def BelowRoot : Prop :=
+  ∀ (a : Adversary sizes) (q : ℕ), 381547 ≤ q → q ≤ 2^127 →
+    ∃ D, Covers a D ∧ Full D ∧
+      total a q D matchedCost + total a q D missingCost + ENNReal.ofReal (1 / (2 : ℝ)^160) ≤
+        total a q D rootRemainder + ENNReal.ofReal ((q : ℝ) / (20000 * 2^127))
+
+theorem openings_of_lower (hs : BelowRoot) : OpeningBound := by
+  intro a q hlo hhi
+  obtain ⟨D,hd,hf,he⟩ := hs a q hlo hhi
+  refine ⟨D,hd,hf,?_⟩
+  have hr : total a q D rootRemainder ≠ ∞ := by
+    exact ne_of_lt (lt_of_le_of_lt (le_add_self.trans (roots_paid a q D hf))
+      (lt_top_iff_ne_top.mpr (unspent_finite a q D)))
+  refine ENNReal.le_of_add_le_add_left hr ?_
+  rw [← add_assoc,← add_assoc,add_comm (total a q D rootRemainder) (total a q D bindingCost)]
+  refine (add_le_add (add_le_add (binding_after_root a q D hf) le_rfl) le_rfl).trans ?_
+  rw [add_comm (total a q D matchedCost),add_assoc,add_assoc,add_left_comm (total a q D rootRemainder)]
+  rw [add_assoc] at he
+  exact add_le_add le_rfl he
+
+theorem secure_of_lower (hs : BelowRoot) (hr : MeanTable)
+    (hh : PathRest 1 waterCut) (hp : PairRest 1 waterCut) :
+    S2795.Transfer.IdealSecure idealProgram :=
+  secure_of_openings (openings_of_lower hs) hr hh hp
+
+end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
