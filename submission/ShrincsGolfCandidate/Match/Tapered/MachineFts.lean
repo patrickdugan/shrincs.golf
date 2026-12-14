@@ -2233,3 +2233,337 @@ theorem last_level {s : MachineState} {pk : BitVec 128} {pair : Node × Node}
 
 end Levels
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Levels
+open Routing Limbs Contest RingWalk FtsVerify
+
+def wordHead (layer tree leaf : Word) : Word :=
+  ((leaf <<< 47) ||| (layer + (tree <<< 10))) + 8#64
+
+def wordExtra (off ctr : Word) : Word :=
+  ((if (0#64).ult off then (1 : Word) else 0) + 18446744073709551615#64) &&& (ctr <<< 5)
+
+theorem head_spec {p : Pos} {l : ℕ} {layer tree leaf : Word} (hl : l < 4)
+    (ha : layer.toNat = 256*l) (ht : tree.toNat = HT.tree p l) (hf : leaf.toNat = HT.leaf p l) :
+    (wordHead layer tree leaf).toNat =
+      8 + 256*(l+4*(HT.tree p l + 2^37 * HT.leaf p l)) := by
+  have htr := Address.tree_lt p l
+  have hle := Address.leaf_lt p l
+  have he : (layer + (tree <<< 10)).toNat = 256*l + HT.tree p l*2^10 := by
+    rw [BitVec.toNat_add,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,ha,ht];omega
+  rw [wordHead,BitVec.toNat_add,BitVec.or_comm,concatenate _ _ 47 17 rfl (by omega),he,
+    hf,show (8#64).toNat = 8 by rfl]
+  omega
+
+theorem extra_spec {l k : ℕ} {off ctr : Word} (ho : off.toNat = 8*l)
+    (hc : ctr.toNat = k) (hk : k < 2^24) :
+    (wordExtra off ctr).toNat = (if l = 0 then k else 0) * 2^5 := by
+  have he : ((0#64).ult off = true) ↔ l ≠ 0 := by
+    rw [BitVec.ult_iff_toNat_lt,ho,show (0#64).toNat = 0 by rfl];omega
+  unfold wordExtra
+  by_cases hl : l = 0
+  · rw [if_neg (mt he.mp (not_not.mpr hl)),if_pos hl,
+      show (0 : Word) + 18446744073709551615#64 = BitVec.allOnes 64 from rfl,
+      BitVec.and_comm,BitVec.and_allOnes,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,hc,Nat.mod_eq_of_lt (by omega)]
+  · rw [if_pos (he.mpr hl),if_neg hl,show (1 : Word)+18446744073709551615#64 = 0#64 by rfl,
+      BitVec.zero_and];rfl
+
+theorem word_block {p : Pos} {l k : ℕ} {off ctr layer tree leaf : Word}
+    {a b : Triple} {pair : Node × Node}
+    (hl : l < 4) (ha : layer.toNat = 256*l) (ht : tree.toNat = HT.tree p l)
+    (hf : leaf.toNat = HT.leaf p l) (ho : off.toNat = 8*l) (hc : ctr.toNat = k)
+    (hk : k < 2^24) (hx : a.Holds pair.1) (hy : b.Holds pair.2) :
+    S2795.Wire.packWords 8 (words (wordHead layer tree leaf) (wordExtra off ctr) a b) =
+      HT.wordBlock p l k pair := by
+  have hh := head_spec hl ha ht hf
+  have hg := extra_spec ho hc hk
+  apply pair_block hx hy
+  · rw [hg]; split <;> omega
+  · rw [hh,hg];omega
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def startLevelsCode : List (BitVec 32) := [
+  0x00000a93#32, 0x00000b13#32, 0x00000993#32, 0x4e8a0b93#32, 0x00f91c37#32,
+  0x6c8c0c13#32, 0x4c8a3c83#32, 0x00f91d37#32, 0x720d0d13#32]
+
+shrincs_block startLevelsRun := symRun {noAlias := true} startLevelsCode 0x1000#64 9
+
+theorem startLevels_at : CodeAt verifyImage 0x154c#64 startLevelsCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 14 ordinary cycles. -/
+def putNonceCode : List (BitVec 32) := [
+  0x00f91537#32, 0x9c050513#32, 0x01650533#32, 0x00053a03#32, 0x034cf533#32,
+  0x000115b7#32, 0x2905b583#32, 0x00011637#32, 0x27060613#32, 0x01660633#32,
+  0x00a63023#32]
+
+shrincs_block putNonceRun := symRun {noAlias := true} putNonceCode 0x1000#64 11
+
+theorem putNonce_at : CodeAt verifyImage 0x1570#64 putNonceCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- The remaining mixed-radix nonce digits, least significant first. -/
+def salts (z : HTFields) : ℕ → ℕ
+  | 0 => HT.nonce z 0 + 11 * (HT.nonce z 1 + 10 * (HT.nonce z 2 + 10 * HT.nonce z 3))
+  | 1 => HT.nonce z 1 + 10 * (HT.nonce z 2 + 10 * HT.nonce z 3)
+  | 2 => HT.nonce z 2 + 10 * HT.nonce z 3
+  | 3 => HT.nonce z 3
+  | _ => 0
+
+theorem split_salts (z : HTFields) (l : ℕ) (hl : l < 4) :
+    salts z l % R_nonce l = HT.nonce z l ∧ salts z l / R_nonce l = salts z (l+1) := by
+  have a : HT.nonce z 0 < 11 := z.1.1.isLt
+  have b : HT.nonce z 1 < 10 := z.1.2.1.isLt
+  have c : HT.nonce z 2 < 10 := z.1.2.2.1.isLt
+  have d : HT.nonce z 3 < 12 := z.1.2.2.2.isLt
+  interval_cases l <;> simp only [salts,R_nonce] <;> omega
+
+structure LayerRegs (s : MachineState) (l : ℕ) : Prop where
+  sp : s.getReg .x2 = 16320336
+  fp : s.getReg .x8 = 16320800
+  layer : (s.getReg .x19).toNat = l
+  tag : (s.getReg .x21).toNat = 256*l
+  off : s.getReg .x22 = BitVec.ofNat 64 (8*l)
+  auth : s.getReg .x23 = digit (52+l) + 8#64
+  bound : s.getReg .x24 = BitVec.ofNat 64 (16324296 + 24*l)
+  mul : s.getReg .x26 = BitVec.ofNat 64 (16324384 + 16*l)
+
+def levelTemps : List Reg := [.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x20,
+  .x25,.x28,.x29,.x30,.x31]
+
+theorem LayerRegs.keep {s u : MachineState} {l : ℕ}
+    (h : LayerRegs s l) (r : RegsPreserved levelTemps s u) : LayerRegs u l := by
+  constructor <;> rw [r _ (by decide)]
+  exact h.sp
+  exact h.fp
+  exact h.layer
+  exact h.tag
+  exact h.off
+  exact h.auth
+  exact h.bound
+  exact h.mul
+
+structure CurrentPair (s : MachineState) (pair : Node × Node) : Prop where
+  left : NodeAt s firstOut pair.1
+  right : NodeAt s nextOut pair.2
+
+structure AtLevel (s : MachineState) (z : HTFields) (l : ℕ) (pair : Node × Node) : Prop where
+  pc : s.pc = 0x1570
+  regs : LayerRegs s l
+  rest : (s.getReg .x25).toNat = salts z l
+  roots : CurrentPair s pair
+
+theorem start_levels {s u : MachineState} {z : HTFields} {pair : Node × Node}
+    (h : ToLevels s u pair) (hs : s.getReg .x2 = 16320336) (hf : s.getReg .x8 = 16320800)
+    (hd : s.getReg .x20 = 65552) (hn : (s.getMem (digit 51)).toNat = salts z 0) :
+    ∃ v, Steps verifyImage u 9 9 v ∧ AtLevel v z 0 pair ∧ v.mem = u.mem := by
+  have he := (h.regs .x20 (by decide) (by decide)).trans hd
+  have ho : startLevelsRun.res.obligs u := by
+    simp only [Result.obligs,startLevelsRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,he]
+    decide
+  have hh := symRun_reloc startLevelsRun rfl startLevels_at u h.pc ho
+  have hm := h.mem (digit 51) (clear_low (by decide)) (by unfold untouched;decide)
+    (by unfold untouched;decide)
+  refine ⟨_,hh,⟨rfl,⟨(h.regs _ (by decide) (by decide)).trans hs,
+    (h.regs _ (by decide) (by decide)).trans hf,rfl,rfl,rfl,?_,rfl,rfl⟩,?_,h.left,h.right⟩,rfl⟩
+  · simp only [SymState.toState_getReg,startLevelsRun.res,RegFile.get,E.eval,BinOp.eval,he]
+    rfl
+  · simp only [SymState.toState_getReg,startLevelsRun.res,RegFile.get,E.eval,BinOp.eval,he]
+    rw [show (65552 : Word) + 1224#64 = digit 51 by rfl,hm,hn]
+
+
+def nonceAddr (l : ℕ) := cell 70256 l
+def nonceRad (l : ℕ) := cell 16320960 l
+
+theorem cell4_valid (base : Word) (l : ℕ) (hb : room base 4) (hl : l < 4) :
+    accessValid (base + BitVec.ofNat 64 (8*l)) 8 = true := cell_valid hb hl
+
+theorem nonce_addr {l : ℕ} (hl : l < 4) :
+    70256 ≤ (nonceAddr l).toNat ∧ (nonceAddr l).toNat < 70288 := by
+  rw [nonceAddr,cell_nat (by unfold room;decide : room 70256 4) hl.le,
+    show (70256 : Word).toNat = 70256 by rfl]
+  omega
+
+def nonceState (s : MachineState) := putNonceRun.res.st.toState s 0x159c
+
+theorem nonce_mem {s : MachineState} {l : ℕ} (hr : LayerRegs s l) (a : Word) :
+    (nonceState s).getMem a = if a = nonceAddr l then
+      rv64_remu (s.getReg .x25) (s.getMem (nonceRad l)) else s.getMem a := by
+  rw [nonceState,SymState.toState_getMem]
+  simp only [putNonceRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hr.off]
+  rw [add_comm _ 70256#64,add_comm _ 16320960#64];rfl
+
+structure AtWord (s : MachineState) (z : HTFields) (l k : ℕ) (pair : Node × Node) : Prop where
+  pc : s.pc = 0x159c
+  regs : LayerRegs s l
+  rest : (s.getReg .x25).toNat = salts z l
+  rad : (s.getReg .x20).toNat = R_nonce l
+  ctr : (s.getReg .x11).toNat = k
+  nonce : (s.getMem (nonceAddr l)).toNat = HT.nonce z l
+  roots : CurrentPair s pair
+
+theorem put_nonce {s : MachineState} {z : HTFields} {l k : ℕ} {pair : Node × Node}
+    (h : AtLevel s z l pair) (hl : l < 4)
+    (hr : (s.getMem (nonceRad l)).toNat = R_nonce l) (hk : (s.getMem 70288).toNat = k) :
+    Steps verifyImage s 11 14 (nonceState s) ∧ AtWord (nonceState s) z l k pair ∧
+    ∀ a, a ≠ nonceAddr l → (nonceState s).getMem a = s.getMem a := by
+  have ho : putNonceRun.res.obligs s := by
+    simp only [Result.obligs,putNonceRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      h.regs.off]
+    rw [add_comm _ 70256#64,add_comm _ 16320960#64]
+    exact ⟨cell4_valid _ _ (by unfold room;decide) hl,cell4_valid _ _ (by unfold room;decide) hl⟩
+  have hh := symRun_reloc putNonceRun rfl putNonce_at s h.pc ho
+  have keep (a : Word) (ha : a ≠ nonceAddr l) : (nonceState s).getMem a = s.getMem a := by
+    rw [nonce_mem h.regs,if_neg ha]
+  have ne (a : Word) (ha : 70288 ≤ a.toNat) : a ≠ nonceAddr l := by
+    intro he; rw [he] at ha;exact (nonce_addr hl).2.not_ge ha
+  refine ⟨hh,⟨rfl,h.regs.keep (SymState.regsPreserved rfl s _),h.rest,?_,?_,?_,
+    copy_node h.roots.left ?_,copy_node h.roots.right ?_⟩,keep⟩
+  · simp only [nonceState,SymState.toState_getReg,putNonceRun.res,RegFile.get,E.eval,
+      BinOp.eval,h.regs.off]
+    rw [add_comm];exact hr
+  · exact hk
+  · have he : s.getMem (nonceRad l) ≠ 0#64 := by
+      rw [Ne,BitVec.toNat_eq,hr]
+      interval_cases l <;> decide
+    rw [nonce_mem h.regs,if_pos rfl,rv64_remu_toNat _ _ he,h.rest,hr,(split_salts z l hl).1]
+  all_goals exact ⟨keep _ (ne _ (by decide)),keep _ (ne _ (by decide)),keep _ (ne _ (by decide))⟩
+
+/-- 51 instructions, 51 ordinary cycles. -/
+def wordQCode : List (BitVec 32) := [
+  0x01603533#32, 0x00559593#32, 0xea843603#32, 0xeb043683#32, 0xeb843703#32,
+  0xec043783#32, 0xec843803#32, 0x000128b7#32, 0xdb088893#32, 0x016888b3#32,
+  0x0008b883#32, 0x000122b7#32, 0xd9028293#32, 0x016282b3#32, 0x0002b283#32,
+  0xed043303#32, 0x00a89893#32, 0x011a88b3#32, 0x02f29293#32, 0x0112e8b3#32,
+  0x00888893#32, 0xfff50513#32, 0x00b57533#32, 0xe7143423#32, 0x02861593#32,
+  0x00a5e533#32, 0xe6a43823#32, 0x01865613#32, 0x02869513#32, 0x00c56533#32,
+  0xe6a43c23#32, 0x0186d693#32, 0x02871713#32, 0x00d766b3#32, 0x02979513#32,
+  0x00d56533#32, 0xe8a43023#32, 0x0177d793#32, 0x02981513#32, 0x00f56533#32,
+  0xe8a43423#32, 0x01785513#32, 0x02931313#32, 0x00a36533#32, 0xe8a43823#32,
+  0xe8043c23#32, 0xea043023#32, 0xe6840513#32, 0x04000593#32, 0xf5840613#32,
+  0x00000293#32]
+
+shrincs_block wordQRun := symRun {noAlias := true} wordQCode 0x1000#64 51
+
+theorem wordQ_at : CodeAt verifyImage 0x159c#64 wordQCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def wordSent (s : MachineState) := wordQRun.res.st.toState s 0x1668
+
+def wordData (s : MachineState) (l : ℕ) := words
+  (wordHead (s.getReg .x21) (s.getMem (cell 73136 l)) (s.getMem (cell 73104 l)))
+  (wordExtra (BitVec.ofNat 64 (8*l)) (s.getReg .x11))
+  (loadNode s firstOut) (loadNode s nextOut)
+
+theorem word_mem {s : MachineState} {l : ℕ} (hr : LayerRegs s l) (a : Word) :
+    (wordSent s).getMem a = storeBlock s 16320392 (wordData s l) a := by
+  rw [wordSent,SymState.toState_getMem]
+  simp only [wordQRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hr.fp,hr.off]
+  rw [add_comm _ 73104#64,add_comm _ 73136#64]
+  rfl
+
+structure Coordinates (s : MachineState) (p : Pos) (l : ℕ) : Prop where
+  tree : (s.getMem (cell 73136 l)).toNat = HT.tree p l
+  leaf : (s.getMem (cell 73104 l)).toNat = HT.leaf p l
+
+theorem word_steps {s : MachineState} {z : HTFields} {l k : ℕ} {p : Pos} {pair : Node × Node}
+    (h : AtWord s z l k pair) (hl : l < 4) (hk : k < 2^24) (hc : Coordinates s p l) :
+    Steps verifyImage s 51 51 (wordSent s) ∧ hashArgumentsValid (wordSent s) = true ∧
+    hashInput (wordSent s) = asQuery (HT.wordBlock p l k pair) ∧
+    (wordSent s).getReg .x12 = 16320632 ∧ (wordSent s).getReg .x5 = 0 ∧
+    RegsPreserved [.x5,.x6,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17] s (wordSent s) := by
+  have hr := h.regs
+  have ho : wordQRun.res.obligs s := by
+    simp only [Result.obligs,wordQRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hr.fp,hr.off]
+    repeat' apply And.intro
+    all_goals try decide
+    all_goals rw [add_comm];exact cell4_valid _ _ (by unfold room;decide) hl
+  have hh := symRun_reloc wordQRun rfl wordQ_at s h.pc ho
+  have h₁ : (wordSent s).getReg .x10 = 16320392 := by
+    simp only [wordSent,SymState.toState_getReg,wordQRun.res,RegFile.get,E.eval,BinOp.eval,hr.fp]
+    rfl
+  have h₂ : (wordSent s).getReg .x11 = 64 := rfl
+  have h₃ : (wordSent s).getReg .x12 = 16320632 := by
+    simp only [wordSent,SymState.toState_getReg,wordQRun.res,RegFile.get,E.eval,BinOp.eval,hr.fp]
+    rfl
+  refine ⟨hh,hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) (by decide) (by decide)
+    (by decide) (by decide),?_,h₃,rfl,SymState.regsPreserved rfl s _⟩
+  rw [read_block (word_mem hr) (by decide) (by decide) h₁ h₂]
+  have he : (BitVec.ofNat 64 (8*l)).toNat = 8*l := by
+    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  exact congrArg asQuery (word_block (pair := pair) (a := loadNode s firstOut)
+    (b := loadNode s nextOut) hl hr.tag hc.tree hc.leaf he h.ctr hk h.roots.left h.roots.right)
+
+
+def outsideWord (a : Word) := (a.toNat < 16320392 ∨ 16320456 ≤ a.toNat) ∧
+  (a.toNat < 16320632 ∨ 16320664 ≤ a.toNat)
+
+theorem answer_keeps {s : MachineState} {l : ℕ} (hr : LayerRegs s l)
+    (hd : (wordSent s).getReg .x12 = 16320632) (ans : Answer) (a : Word) (ha : outsideWord a) :
+    (writeHash (wordSent s) ans).getMem a = s.getMem a := by
+  rw [writeHash_getMem_ne,word_mem hr,storeBlock]
+  · repeat' rw [if_neg (by intro e;subst a;exact absurd ha (by unfold outsideWord;decide))]
+  all_goals rw [hd];intro e;subst a;exact absurd ha (by unfold outsideWord;decide)
+
+structure AtCheck (s u : MachineState) (z : HTFields) (l : ℕ) (x : Answer) : Prop where
+  pc : u.pc = 0x166c
+  regs : LayerRegs u l
+  rest : (u.getReg .x25).toNat = salts z l
+  rad : (u.getReg .x20).toNat = R_nonce l
+  nonce : (u.getMem (nonceAddr l)).toNat = HT.nonce z l
+  first : u.getMem 16320632 = x.extractLsb' 0 64
+  second : u.getMem 16320640 = b x
+  third : u.getMem 16320648 = c x
+  last : u.getMem 16320656 = d x
+  mem : ∀ a, outsideWord a → a ≠ nonceAddr l → u.getMem a = s.getMem a
+
+theorem nonce_below {l : ℕ} (hl : l < 4) : outsideWord (nonceAddr l) := by
+  have := (nonce_addr hl).2
+  unfold outsideWord;omega
+
+theorem after_nonce {s u : MachineState} {p : Pos} {l : ℕ} (hc : Coordinates s p l)
+    (hl : l < 4) (hm : ∀ a, a ≠ nonceAddr l → u.getMem a = s.getMem a) :
+    Coordinates u p l := by
+  have ne (base : Word) (hb : room base 4) (hv : 73104 ≤ base.toNat) :
+      cell base l ≠ nonceAddr l := by
+    have hh := (nonce_addr hl).2
+    intro he;rw [← he,cell_nat hb hl.le] at hh;omega
+  constructor
+  · rw [hm _ (ne _ (by unfold room;decide) (by decide))];exact hc.tree
+  · rw [hm _ (ne _ (by unfold room;decide) (by decide))];exact hc.leaf
+
+/-- The nonce store and WOTS query, valid on all four hypertree layers. -/
+theorem word_hash {s : MachineState} {z : HTFields} {l k : ℕ} {p : Pos} {pair : Node × Node}
+    (h : AtLevel s z l pair) (hl : l < 4) (hk : k < 2^24) (hc : Coordinates s p l)
+    (hr : (s.getMem (nonceRad l)).toNat = R_nonce l) (hc₀ : (s.getMem 70288).toNat = k) :
+    SimRun verifyImage s (ask (HT.wordBlock p l k pair)) 63
+      (fun u x c => AtCheck s u z l x ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 195) := by
+  obtain ⟨st,ct,mt⟩ := put_nonce h hl hr hc₀
+  obtain ⟨sv,hv,hq,hd,h₅,rv⟩ := word_steps ct hl hk (after_nonce hc hl mt)
+  have hf : fetch verifyImage (wordSent (nonceState s)) = some (.base .ECALL) := by
+    unfold fetch;rw [show (wordSent (nonceState s)).pc = 0x1668 from rfl];rfl
+  refine (SimRun.steps_then (st.trans sv) (SimRun.of_hash hf h₅ hv hq)).conseq le_rfl ?_
+  rintro _ x _ ⟨fee,⟨rfl,rfl⟩,_,rfl⟩ _
+  have hw := writeHash_getMem_words (wordSent (nonceState s)) x
+  rw [hd] at hw
+  have hm := answer_keeps ct.regs hd x
+  have rr : RegsPreserved levelTemps (nonceState s) (writeHash (wordSent (nonceState s)) x) := by
+    intro r hn
+    rw [writeHash_getReg]
+    exact rv.mono (by simp [levelTemps]) r hn
+  refine ⟨⟨(writeHash_pc _ _).trans (by rfl),ct.regs.keep rr,?_,?_,?_,hw.1,
+    hw.2.1,hw.2.2.1,hw.2.2.2,fun a ha he => (hm a ha).trans (mt a he)⟩,rfl,rfl,rfl⟩
+  · rw [writeHash_getReg,rv _ (by decide)];exact ct.rest
+  · rw [writeHash_getReg,rv _ (by decide)];exact ct.rad
+  · rw [hm _ (nonce_below hl)];exact ct.nonce
+
+end Levels
+end ShrincsGolfCandidate.Match.Tapered.Native
