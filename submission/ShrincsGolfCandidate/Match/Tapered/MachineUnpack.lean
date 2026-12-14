@@ -2089,3 +2089,159 @@ theorem from_stream {s : MachineState} {sig : Sig} (h : StreamStart s sig) :
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 28 instructions, 28 ordinary cycles. -/
+def unpackHeaderCode : List (BitVec 32) := [
+  0x0185d513#32, 0x02869713#32, 0x00a76733#32, 0x02859593#32, 0x0285d593#32,
+  0x0076d793#32, 0x03000837#32, 0x0107f7b3#32, 0x02675713#32, 0x01a51513#32,
+  0x00b56533#32, 0x00f56533#32, 0x00269593#32, 0x07f00793#32, 0x01a79793#32,
+  0x00f5f5b3#32, 0x00b765b3#32, 0x00010737#32, 0x00b73423#32, 0x00a73023#32,
+  0x00769693#32, 0x0286d693#32, 0x00011537#32, 0x28d53823#32, 0x01060513#32,
+  0x000115b7#32, 0x08058593#32, 0x1d058613#32]
+
+shrincs_block unpackHeaderRun := symRun {noAlias := true} unpackHeaderCode 0x1000#64 28
+
+theorem unpackHeader_at : CodeAt verifyImage 0x1940#64 unpackHeaderCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def nonceLow (x y : Word) :=
+  (((x >>> 24) <<< 26) ||| ((x <<< 40) >>> 40)) ||| ((y >>> 7) &&& 0x3000000#64)
+def nonceHigh (x y : Word) :=
+  (((y <<< 40) ||| (x >>> 24)) >>> 38) ||| ((y <<< 2) &&& (127#64 <<< 26))
+def nonceCtr (y : Word) := (y <<< 7) >>> 40
+
+theorem shift_select (w v : Word) (k : ℕ) :
+    w &&& (v <<< k) = ((w >>> k) &&& v) <<< k := by
+  rw [BitVec.shiftLeft_and_distrib,BitVec.shiftLeft_ushiftRight,BitVec.and_assoc,
+    BitVec.allOnes_shiftLeft_and_shiftLeft]
+
+theorem nonce_low_value (x y : Word) :
+    (nonceLow x y).toNat = x.toNat % 2^24 + (y.toNat / 2^31 % 4) * 2^24 +
+      (x.toNat / 2^24 % 2^38) * 2^26 := by
+  let w := ((y >>> 7) >>> 24) &&& 3#64
+  have hw : w.toNat = y.toNat / 2^31 % 4 := by
+    rw [show w = ((y >>> 7) >>> 24) &&& 3#64 from rfl,BitVec.toNat_and,
+      show (3#64).toNat = 2^2-1 by rfl,Nat.and_two_pow_sub_one_eq_mod,
+      BitVec.toNat_ushiftRight,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,
+      Nat.shiftRight_eq_div_pow]
+    omega
+  have he : (y >>> 7) &&& 0x3000000#64 = w <<< 24 := shift_select _ 3#64 24
+  have hl : ((x <<< 40) >>> 40).toNat = x.toNat % 2^24 :=
+    bv_shl_shr_toNat x 40 (by decide)
+  have hm : (((x <<< 40) >>> 40) ||| (w <<< 24)).toNat =
+      x.toNat % 2^24 + (y.toNat / 2^31 % 4) * 2^24 := by
+    rw [concatenate _ _ 24 40 rfl (by rw [hl];omega),hw,hl,Nat.mod_eq_of_lt (show y.toNat / 2^31 % 4 < 2^40 by omega)]
+  rw [nonceLow,he,BitVec.or_assoc,BitVec.or_comm,concatenate _ _ 26 38 rfl (by rw [hm];omega),
+    hm,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+
+theorem nonce_high_value (x y : Word) :
+    (nonceHigh x y).toNat = (x.toNat / 2^24 + (y.toNat % 2^24)*2^40) / 2^38 +
+      (y.toNat / 2^24 % 128) * 2^26 := by
+  have hl : (x >>> 24).toNat = x.toNat / 2^24 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+  have h1 := x.isLt
+  have h2 : (((y <<< 40) ||| (x >>> 24)) >>> 38).toNat =
+      (x.toNat / 2^24 + (y.toNat % 2^24)*2^40) / 2^38 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,BitVec.or_comm,
+      concatenate _ _ 40 24 rfl (by rw [hl];omega),hl]
+  have hm : (((y <<< 2) >>> 26) &&& 127#64).toNat = y.toNat / 2^24 % 128 := by
+    rw [BitVec.toNat_and,show (127#64).toNat = 2^7-1 from rfl,Nat.and_two_pow_sub_one_eq_mod,
+      BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq]
+    omega
+  rw [nonceHigh,shift_select,concatenate _ _ 26 38 rfl (by rw [h2];omega),
+    h2,hm,Nat.mod_eq_of_lt (show y.toNat / 2^24 % 128 < 2^38 by omega)]
+
+def wireNonce (n : ℕ) :=
+  n % 2^24 + 2^24 * (n / 2^95 % 4) + 2^26 * ((n % 2^95) / 2^24)
+
+theorem nonce_value (n : ℕ) :
+    (nonceLow (lo64 n) (hi64 n)).toNat +
+      (nonceHigh (lo64 n) (hi64 n)).toNat * 2^64 = wireNonce n ∧
+    (nonceCtr (hi64 n)).toNat = n / 2^97 % 2^24 := by
+  rw [nonce_low_value,nonce_high_value,nonceCtr,BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,lo_nat,hi_nat,wireNonce]
+  constructor <;> omega
+
+
+structure BeforeHeader (s : MachineState) (sig : Sig) : Prop where
+  pc : s.pc = 0x1940
+  frame : UnpackFrame s
+  base : s.getReg .x12 = wireBase
+  low : s.getReg .x11 = lo64 sig.toNat
+  high : s.getReg .x13 = hi64 sig.toNat
+  copy : WireCopy s sig.toNat
+  pad : zeroExt s
+  tables : UnpackTables s
+
+def headerMem (s : MachineState) (n : ℕ) (a : Word) :=
+  if a = 70288 then nonceCtr (hi64 n) else
+  if a = 65536 then nonceLow (lo64 n) (hi64 n) else
+  if a = 65544 then nonceHigh (lo64 n) (hi64 n) else s.getMem a
+
+def sentHeader (s : MachineState) := unpackHeaderRun.res.st.toState s 0x19b0
+theorem header_store {s : MachineState} {sig : Sig} (h : BeforeHeader s sig) (a : Word) :
+    (sentHeader s).getMem a = headerMem s sig.toNat a := by
+  simp only [sentHeader,SymState.toState_getMem,unpackHeaderRun.res,memEval,Addr.eval,E.eval,
+    BinOp.eval,h.low,h.high]
+  rfl
+
+def offHeader (a : Word) := a.toNat < 65536 ∨ 65552 ≤ a.toNat ∧ a.toNat < 70288 ∨ 70296 ≤ a.toNat
+theorem header_keep {s : MachineState} {sig : Sig} (h : BeforeHeader s sig) (a : Word)
+    (ha : offHeader a) : (sentHeader s).getMem a = s.getMem a := by
+  rw [header_store h,headerMem]
+  repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold offHeader;decide))]
+
+theorem header_steps {s : MachineState} {sig : Sig} (h : BeforeHeader s sig) :
+    Steps verifyImage s 28 28 (sentHeader s) ∧ StreamStart (sentHeader s) sig := by
+  have ho : unpackHeaderRun.res.obligs s := by
+    simp only [Result.obligs,unpackHeaderRun.res,Oblig.all]
+  have hv := symRun_reloc unpackHeaderRun rfl unpackHeader_at s h.pc ho
+  have hm := header_keep h
+  refine ⟨hv,⟨⟨rfl,?_,rfl,rfl,⟨h.frame.sp,h.frame.fp,?_,?_,?_⟩,?_,
+    fun i hi => False.elim (by omega)⟩,?_,?_⟩⟩
+  · change s.getReg .x12 + 16#64 = _
+    rw [h.base];rfl
+  · rw [hm _ (by unfold offHeader;decide),h.frame.link]
+  · rw [hm _ (by unfold offHeader;decide),h.frame.saved]
+  · rw [hm _ (by unfold offHeader;decide),h.frame.outer]
+  · intro i hi
+    rw [hm _ (by unfold offHeader;rw [wire_cell hi.le];omega),h.copy _ hi]
+  · intro i hi hk
+    rw [hm _ (by unfold offHeader;rw [stream_addr hk.le];omega),h.pad _ hi hk]
+  · intro a ha
+    rw [hm _ (by unfold offHeader;omega),h.tables _ ha]
+
+structure RawWire (s : MachineState) (sig : Sig) : Prop extends RawDigits s sig where
+  nonce : (s.getMem 65536).toNat + (s.getMem 65544).toNat * 2^64 = wireNonce sig.toNat
+  ctr : (s.getMem 70288).toNat = sig.toNat / 2^97 % 2^24
+
+def beforeFields (a : Word) := a.toNat < 65536 ∨ 70296 ≤ a.toNat ∧ a.toNat < 16319952
+
+theorem from_header {s : MachineState} {sig : Sig} (h : BeforeHeader s sig) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 32367 ∧ c ≤ 46431 ∧ RawWire u sig ∧
+      ∀ a, beforeFields a → u.getMem a = s.getMem a := by
+  obtain ⟨hv,cv⟩ := header_steps h
+  obtain ⟨u,k,c,hu,hk,hc,cu,mu⟩ := from_stream cv
+  refine ⟨_,_,_,hv.trans hu,by omega,by omega,⟨cu,?_,?_⟩,?_⟩
+  · rw [mu _ (by unfold fixedData;decide),mu _ (by unfold fixedData;decide),
+      header_store h,header_store h]
+    exact (nonce_value _).1
+  · rw [mu _ (by unfold fixedData;decide),header_store h]
+    exact (nonce_value _).2
+  · intro a ha
+    unfold beforeFields at ha
+    rw [mu a (by unfold fixedData;omega),header_keep h a (by unfold offHeader;omega)]
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
