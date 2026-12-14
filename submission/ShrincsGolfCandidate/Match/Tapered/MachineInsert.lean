@@ -1401,3 +1401,346 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+open S2769 (VT Half St Tr nextM fillM)
+open Replay (Entry)
+
+def joined (es : List Entry) (h : Half) : St := .join es h.l h.r h.xs h.ys h.q
+
+structure Join where
+  b : ℕ
+  n : ℕ
+  tl : Tr
+  tr : Tr
+  es : List Entry
+  h : Half
+
+def Join.tree (j : Join) : Tr := .join j.b j.n j.tl j.tr
+def Join.fill (j : Join) (a : Init.Args) (xs : List Leaf) :=
+  fillM j.b (nextM (ctx xs) j.tl (a.k-1) (2*a.i))
+    (nextM (ctx xs) j.tr (a.k-1) (2*a.i+1)) (j.tl.cap+j.tr.cap) j.h
+
+abbrev Pick := Half → VT × VT → Word
+
+/-- On a successful read the low word is a positive child index. The sentinel
+zero is reserved for failure, including an empty pending queue. -/
+def packedHead (pick : Pick) (h : Half) (p : VT × VT) :=
+  if firstId (pick h p) = 0 then (1:Word) else pick h p
+
+theorem nonzero_head (pick : Pick) (h : Half) (p : VT × VT) :
+    firstId (packedHead pick h p) ≠ 0 := by
+  unfold packedHead
+  split
+  · decide
+  · assumption
+
+def packFill (pick : Pick) : Bool × Half → Word
+  | (true,h) => match h.q with
+    | p :: _ => packedHead pick h p
+    | [] => 0
+  | _ => 0
+
+def joinInsert (xs : List Leaf) (a : Init.Args) :
+    Option (Bool × Half) → ℕ → ℕ → OracleComp HashSpec Node
+  | some (true,h), _, _ => match h.q with
+    | p::_ => fresh xs a.k a.i 0 p.1.val p.2.val
+    | [] => pure 0
+  | _, _, _ => pure 0
+
+def joinModel (s : MachineState) (a : Init.Args) (xs : List Leaf) (j : Join) (pick : Pick) :=
+  More.model s a.t (j.fill a xs) (joinInsert xs a) (packFill pick)
+
+def joinOut (j : Join) : More.Outcome (Bool × Half) Node → Option VT × St
+  | .exhausted | .inserted none _ => (none,joined j.es j.h)
+  | .stalled (_,h) => (none,joined j.es h)
+  | .inserted (some (_,h)) x => match h.q with
+    | [] => (none,joined j.es h)
+    | p::q =>
+      (if (j.es.map Prod.snd).contains x then none else some (.up x p.1 p.2),
+       joined (j.es++[(nodes p,x)]) {h with q := q})
+
+theorem join_model_eq {s : MachineState} {a : Init.Args} {xs : List Leaf} {j : Join} {pick : Pick}
+    (hv : More.available s a.t ↔ j.es.length < j.n)
+    (hk : s.getMem (rowAddr a.t 4) = 0) :
+    joinOut j <$> joinModel s a xs j pick =
+      nextM (ctx xs) j.tree a.k a.i (joined j.es j.h) := by
+  unfold joinModel
+  rw [More.model,hk,if_pos rfl,Join.tree,joined,nextM]
+  simp only [hv]
+  split
+  · rw [map_eq_bind_pure_comp,bind_assoc]
+    apply bind_congr
+    rintro ⟨b,h⟩
+    cases b
+    · rw [if_pos (show firstId (packFill pick (false,h)) = 0 by rfl),pure_bind]
+      rfl
+    · cases hq : h.q with
+      | nil =>
+        have he : firstId (packFill pick (true,h)) = 0 := by rw [packFill,hq];rfl
+        rw [if_pos he,pure_bind]
+        simp only [Function.comp_apply,joinOut,joined,hq]
+      | cons p q =>
+        have he : firstId (packFill pick (true,h)) ≠ 0 := by
+          rw [packFill,hq];exact nonzero_head _ _ _
+        rw [if_neg he,joinInsert,hq]
+        simp only [fresh,map_eq_bind_pure_comp,bind_assoc,pure_bind,Function.comp_apply,
+          joinOut,hq]
+        rfl
+  · rw [map_pure]
+    rfl
+
+
+/-- The memory data needed from a successful fill. The wrapper itself
+loads the insertion registers after returning from fill. -/
+structure PairReady (v : MachineState) (a : Init.Args) (lo n fee : ℕ)
+    (vs : List Node) (pair : Word) (key : Node × Node) (q : Pairs.Params)
+    (is : List ℕ) : Prop where
+  kind : v.getMem (rowAddr a.t 4) = 0
+  base : v.getMem (rowAddr a.t 5) = word lo
+  size : v.getMem (rowAddr a.t 7) = word n
+  height : v.getMem (rowAddr a.t 2) = word a.k
+  index : v.getMem (rowAddr a.t 3) = word a.i
+  level : v.getByte 82048 = 1
+  hist : History v a.t lo (lo+n) vs
+  buckets : Buckets v a.t lo (lo+n) fee
+  lower : q.lo = lo
+  upper : q.hi = lo+n
+  exactKey : Pairs.key q = key
+  left : firstId pair < 160000
+  right : secondId pair < 160000
+  x : v.getMem (valPtr (firstId pair)) = q.x
+  y : v.getMem (valPtr (firstId pair)+8#64) = q.y
+  z : v.getMem (valPtr (secondId pair)) = q.z
+  w : v.getMem (valPtr (secondId pair)+8#64) = q.w
+  head : v.getWord32 (ptr32 722072 (Pairs.hash q a.t)) = BitVec.ofNat 32 (headId is)
+  links : Links v 6001064 is
+  children : Pairs.children v q is
+
+theorem PairReady.table {v u : MachineState} {a : Init.Args} {lo n fee : ℕ}
+    {vs : List Node} {pair : Word} {key : Node × Node} {q : Pairs.Params} {is : List ℕ}
+    (h : PairReady v a lo n fee vs pair key q is)
+    (ha : More.InsertArgs u a.t (firstId pair) (secondId pair)) (hm : u.mem = v.mem) :
+    PairTable u a q false is := by
+  have each {i : ℕ} (hi : i < 160000) : firstId (word i) = i := by
+    simp only [firstId,word,BitVec.toNat_ofNat]
+    omega
+  have hl := (congrArg firstId ha.left).trans (each h.left)
+  have hr := (congrArg firstId ha.right).trans (each h.right)
+  have hx : Search.Stable v u 0 0 := fun p _ => congrFun hm p
+  have hb : Below v u := fun p _ => congrFun hm p
+  refine ⟨ha.batch,hl.symm ▸ h.left,hr.symm ▸ h.right,?_,?_,?_,?_,?_,
+    hx.links Pairs.roomNext (Or.inr (by decide)) h.links,(hb.view h.links h.children).1⟩
+  · rw [hl,MachineState.getMem,hm];exact h.x
+  · rw [hl,MachineState.getMem,hm];exact h.y
+  · rw [hr,MachineState.getMem,hm];exact h.z
+  · rw [hr,MachineState.getMem,hm];exact h.w
+  · rw [hx.read32 Pairs.roomHead (Pairs.hash_lt _ _) (Or.inr (by decide))]
+    exact h.head
+
+structure JoinCall (s : MachineState) (p : Word) (a : Init.Args) (j : Join) (lo : ℕ) : Prop where
+  pc : s.pc = 0x289c
+  arg : s.getReg .x10 = word a.t
+  link : s.getReg .x1 = 0x2164
+  sp : s.getReg .x2 = cell (cell p 20) 4
+  roomInsert : room p 20
+  roomCaller : room (cell p 20) 4
+  lower : 7281064 ≤ p.toNat
+  upper : p.toNat + 192 ≤ 16776888
+  ok : a.ok = true
+  cap : s.getMem (rowAddr a.t 0) = word j.n
+  size : s.getMem (rowAddr a.t 7) = word j.es.length
+  kind : s.getMem (rowAddr a.t 4) = 0
+  bound : j.n < 160000
+  limit : lo+j.es.length < 160000
+
+theorem JoinCall.available {s : MachineState} {p : Word} {a : Init.Args}
+    {j : Join} {lo : ℕ} (h : JoinCall s p a j lo) :
+    More.available s a.t ↔ j.es.length < j.n := by
+  have := h.limit
+  rw [More.available,h.cap,h.size,word_nat (by omega),word_nat h.bound]
+
+theorem pair_callee {s u v : MachineState} {p : Word} {a : Init.Args}
+    {j : Join} {lo fee d : ℕ} {pair : Word} {key : Node × Node}
+    {q : Pairs.Params} {is : List ℕ} (h : JoinCall s p a j lo)
+    (hr : PairReady v a lo j.es.length fee (j.es.map Prod.snd) pair key q is)
+    (ha : More.InsertArgs u a.t (firstId pair) (secondId pair))
+    (hf : More.Frame s u (cell p 20)) (hm : u.mem = v.mem)
+    (hd : fee+332 ≤ d) (xs : List Leaf) :
+    Reserves keygenImage u (fresh xs a.k a.i 0 key.1 key.2) (d-24) (fun w x r =>
+      More.InsertReturn u w (cell p 20) (lo+j.es.length) ((j.es.map Prod.snd).contains x) ∧
+      MissResult u p a q is w x ∧ r = d-(fee+332)) := by
+  have hl := h.lower
+  have hu := h.upper
+  have hi := h.limit
+  have ht := Init.Args.tree h.ok
+  have hx : Search.Stable v u 0 0 := fun z _ => congrFun hm z
+  have row : RowInfo u a.t lo j.es.length false :=
+    ⟨ha.tree,(hx _ (Or.inr (Nat.zero_le _))).trans hr.kind,
+      (hx _ (Or.inr (Nat.zero_le _))).trans hr.base,
+      (hx _ (Or.inr (Nat.zero_le _))).trans hr.size,ht,hi⟩
+  have hc : Call u p a.t lo j.es.length false :=
+    ⟨row,ha.pc,hf.sp,h.roomInsert,by omega,Or.inr (Or.inr (Or.inr ha.link))⟩
+  have hs : Source u p a q.lo (q.hi-q.lo) fee false := by
+    rw [hr.lower,hr.upper,Nat.add_sub_cancel_left]
+    refine ⟨hc,hl,by omega,h.ok,(hx _ (Or.inr (Nat.zero_le _))).trans hr.height,
+      (hx _ (Or.inr (Nat.zero_le _))).trans hr.index,?_,
+      hr.buckets.keep hx (by omega) (by omega)⟩
+    rw [MachineState.getByte,hx _ (Or.inr (Nat.zero_le _))];exact hr.level
+  have hist : History u a.t q.lo q.hi (j.es.map Prod.snd) := by
+    rw [hr.lower,hr.upper]
+    exact hr.hist.keep hi hx (by omega) (by omega) (by omega)
+  have hh := pair_reserves (d:=d-24) hs (by rw [hr.lower,hr.upper];omega)
+    (hr.table ha hm) h.roomCaller ha.link hist (by omega) xs
+  rw [hr.exactKey,hr.upper] at hh
+  refine hh.spend le_rfl ?_
+  rintro w x r ⟨ret,effect,he⟩
+  exact ⟨r,⟨ret,effect,by omega⟩,le_rfl⟩
+
+abbrev FillEffect := MachineState → Bool × Half → ℕ → Prop
+
+/-- An available row needs no insertion budget on a failed fill. On a
+successful fill the stored head pair determines the charge for this call. -/
+def Primed (a : Init.Args) (j : Join) (lo : ℕ) (pick : Pick) (F : FillEffect)
+    (v : MachineState) (z : Bool × Half) (r : ℕ) :=
+  F v z r ∧
+  if firstId (packFill pick z) = 0 then 8 ≤ r
+  else ∃ head tail fee q is, z.1 = true ∧ z.2.q = head :: tail ∧
+    PairReady v a lo j.es.length fee (j.es.map Prod.snd) (packFill pick z) (nodes head) q is ∧
+    fee+332 ≤ r
+
+def JoinContinuation (p : Word) (a : Init.Args) (j : Join) (lo : ℕ) (pick : Pick)
+    (F : FillEffect) (b : Option (Bool × Half)) (w : MachineState) (x : Node) (r : ℕ) :=
+  ∃ v u h d head tail fee q is, b = some (true,h) ∧ h.q = head :: tail ∧
+    F v (true,h) d ∧
+    PairReady v a lo j.es.length fee (j.es.map Prod.snd) (packFill pick (true,h)) (nodes head) q is ∧
+    More.InsertArgs u a.t (firstId (packFill pick (true,h))) (secondId (packFill pick (true,h))) ∧
+    u.mem = v.mem ∧ MissResult u p a q is w x ∧ fee+332 ≤ d ∧ r = d-(fee+332)
+
+def JoinPost (s : MachineState) (p : Word) (a : Init.Args) (j : Join)
+    (lo d : ℕ) (pick : Pick) (F : FillEffect) :=
+  More.Post s (fun _ : Node => lo+j.es.length) (j.es.map Prod.snd).contains
+    (Primed a j lo pick F) (JoinContinuation p a j lo pick F) (d-11)
+
+def FillSpec (s : MachineState) (p : Word) (a : Init.Args) (j : Join)
+    (lo d : ℕ) (xs : List Leaf) (pick : Pick) (F : FillEffect) :=
+  j.es.length < j.n → ∀ u, More.FillEntry s u (cell p 20) a.t →
+    Reserves keygenImage u (j.fill a xs) (d-19) (fun v z r =>
+      More.FillReturn u v (cell p 20) (packFill pick z) ∧ Primed a j lo pick F v z r)
+
+theorem run_join {s : MachineState} {p : Word} {a : Init.Args} {j : Join}
+    {lo d : ℕ} {xs : List Leaf} {pick : Pick} {F : FillEffect}
+    (h : JoinCall s p a j lo) (hd : 11 ≤ d) (he : j.es.length < j.n → 19 ≤ d)
+    (fill : FillSpec s p a j lo d xs pick F) :
+    Reserves keygenImage s (joinModel s a xs j pick) d (JoinPost s p a j lo d pick F) := by
+  have ha := h.lower
+  have hi := cell_nat h.roomInsert le_rfl
+  refine More.run h.pc h.arg (Init.Args.tree h.ok) h.link h.sp h.roomCaller (by omega)
+    (fun _ => hd) (fun _ ht => False.elim (ht h.kind))
+    (fun hv _ => he (h.available.mp hv)) ?_ (fun _ ht => False.elim (ht h.kind)) ?_
+  · intro hv _ u hu
+    refine (fill (h.available.mp hv) u hu).spend le_rfl ?_
+    rintro v z r ⟨ret,hz⟩
+    refine ⟨r,⟨ret,hz,?_⟩,le_rfl⟩
+    have hg := hz.2
+    split at hg
+    · rw [if_pos (by assumption)]
+      exact hg
+    · rw [if_neg (by assumption)]
+      obtain ⟨_,_,fee,_,_,_,_,_,hr⟩ := hg
+      omega
+  · rintro _ _ v u ⟨b,z⟩ r ⟨hv,hg⟩ _ hp args fr hm
+    rw [if_neg hp] at hg
+    obtain ⟨head,tail,fee,q,is,hb,hq,hr,hd⟩ := hg
+    change b = true at hb
+    subst b
+    change z.q = _ at hq
+    rw [joinInsert,hq]
+    refine (pair_callee h hr args fr hm hd xs).spend le_rfl ?_
+    rintro w x k ⟨ret,hw,heq⟩
+    exact ⟨k,⟨ret,v,u,z,r,head,tail,fee,q,is,rfl,hq,hv,hr,args,hm,hw,hd,heq⟩,le_rfl⟩
+
+def JoinShape (j : Join) (pick : Pick) : More.Outcome (Bool × Half) Node → Prop
+  | .exhausted => ¬ j.es.length < j.n
+  | .stalled z => j.es.length < j.n ∧ firstId (packFill pick z) = 0
+  | .inserted (some z) _ => j.es.length < j.n ∧ firstId (packFill pick z) ≠ 0
+  | .inserted none _ => False
+
+theorem join_shape {s : MachineState} {p : Word} {a : Init.Args} {j : Join}
+    {lo : ℕ} {xs : List Leaf} {pick : Pick} (h : JoinCall s p a j lo) :
+    PathInv (JoinShape j pick) (joinModel s a xs j pick) := by
+  unfold joinModel
+  rw [More.model]
+  by_cases hv : More.available s a.t
+  · rw [if_pos hv,h.kind,if_pos rfl]
+    refine PathInv.bind (Out.all _) ?_
+    intro z _
+    split
+    · exact ⟨h.available.mp hv,by assumption⟩
+    · rw [map_eq_bind_pure_comp]
+      exact (Out.all _).bind fun _ _ => ⟨h.available.mp hv,by assumption⟩
+  · rw [if_neg hv]
+    exact mt h.available.mpr hv
+
+/-- The caller receives the local index only for a new value. In the
+duplicate case the history still grows and the pair is consumed. -/
+def JoinEffect (s : MachineState) (p : Word) (a : Init.Args) (j : Join)
+    (lo d : ℕ) (pick : Pick) (F : FillEffect)
+    (u : MachineState) (z : Option VT × St) (r : ℕ) : Prop :=
+  More.Returned s u (word (if z.1.isSome then lo+j.es.length else 0)) ∧
+  if j.es.length < j.n then
+    (∃ v b, F v b (8+r) ∧ firstId (packFill pick b) = 0 ∧
+       u.mem = v.mem ∧ z = (none,joined j.es b.2)) ∨
+    (∃ w b x, JoinContinuation p a j lo pick F (some b) w x r ∧
+       u.mem = w.mem ∧ z = joinOut j (.inserted (some b) x))
+  else u.mem = s.mem ∧ r = d-11 ∧ z = (none,joined j.es j.h)
+
+theorem next_join {s : MachineState} {p : Word} {a : Init.Args} {j : Join}
+    {lo d : ℕ} {xs : List Leaf} {pick : Pick} {F : FillEffect}
+    (h : JoinCall s p a j lo) (hd : 11 ≤ d) (he : j.es.length < j.n → 19 ≤ d)
+    (fill : FillSpec s p a j lo d xs pick F) :
+    Reserves keygenImage s (nextM (ctx xs) j.tree a.k a.i (joined j.es j.h)) d
+      (JoinEffect s p a j lo d pick F) := by
+  rw [← join_model_eq (pick:=pick) h.available h.kind]
+  have hm := SimRun.inv (run_join h hd he fill) (join_shape h)
+  refine SimRun.conseq (SimRun.map (joinOut j) hm) le_rfl ?_
+  rintro u z c ⟨o,⟨⟨r,⟨hret,hpost⟩,hstep,hcy⟩,hok⟩,rfl⟩ _
+  refine ⟨r,?_,hstep,hcy⟩
+  unfold JoinEffect
+  cases o with
+  | exhausted =>
+    rw [if_neg (show ¬ j.es.length < j.n from hok)]
+    exact ⟨hret,hpost.1,hpost.2,rfl⟩
+  | stalled b =>
+    obtain ⟨w,hw,hm⟩ := hpost
+    rw [if_pos hok.1]
+    exact ⟨hret,Or.inl ⟨w,b,hw.1,hok.2,hm,rfl⟩⟩
+  | inserted ob x =>
+    cases ob with
+    | none => exact False.elim hok
+    | some b =>
+      rw [if_pos hok.1]
+      obtain ⟨w,hw,hm⟩ := hpost
+      refine ⟨?_,Or.inr ⟨w,b,x,hw,hm,rfl⟩⟩
+      obtain ⟨_,_,z,_,head,tail,_,_,_,heq,hq,_⟩ := hw
+      have hb := Option.some.inj heq
+      subst b
+      cases heq : (j.es.map Prod.snd).contains x <;> simpa only [More.Outcome.id,joinOut,hq,heq,
+        Bool.false_eq_true,if_false,if_true,Option.isSome_none,Option.isSome_some] using hret
+
+end Insert
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
