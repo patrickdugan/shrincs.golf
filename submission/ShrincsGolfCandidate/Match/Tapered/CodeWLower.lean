@@ -739,4 +739,201 @@ theorem below_of_unpaid
     add_comm (total a q D rootRemainder),add_right_comm _ (total a q D rootRemainder)]
   exact add_le_add he le_rfl
 
+
+/-! Off-path FTS blocks. The HT and counter programs only use
+tags below 64, including both phases of each cached search. -/
+namespace OffPath
+attribute [local irreducible] S2769.searchM treeShape leavesM coeffsM saveM cachedTreeM remainingM
+  siblingM openTopM counterM buildLeafM HT.walkM S2769.fullU
+open S2795.Budgets (OnlyQueries onlyQueries_bind onlyQueries_pure onlyQueries_mono
+  onlyQueries_hQuery evalWithAnswerFn_congr_of_onlyQueries)
+open S2769.BudU (pl_seq only_full only_search)
+open S2795.Red (asked)
+open Contest.Retry (Own)
+
+def HTTag (q : Query) := q.2.toNat % 256 < 64
+
+theorem ask_ht {z : Block} {k : ℕ} (ht : (asQuery z).2.toNat % 256 = k)
+    (hk : k < 64) : OnlyQueries HTTag (ask z) :=
+  (onlyQueries_hQuery _ _).mpr (ht.trans_lt hk)
+
+theorem own_ht {p : Pos} {l : ℕ} {q : Query} (ho : Own p l q) : HTTag q := by
+  unfold HTTag
+  rcases ho.tag with hq|hq <;> rw [hq] <;> decide
+
+theorem coeffs_ht (s : Seed) (p : Pos) (l g : ℕ) : OnlyQueries HTTag (coeffsM s p l g) := by
+  rw [coeffsM]
+  exact onlyQueries_bind (pl_seq (fun _ => ask_ht
+    (Budget.tag 9 _ _ _ _ _ _ _ _ _ (by decide)) (by decide)) _ _) fun _ => onlyQueries_pure _ _
+
+theorem walk_ht (p : Pos) (l j : ℕ) (es : List Node) (k st : ℕ) (x : Node) :
+    OnlyQueries HTTag (HT.walkM ask p l j es k st x) := by
+  induction k generalizing st x with
+  | zero => rw [HT.walkM]; exact onlyQueries_pure _ _
+  | succ k ih =>
+    rw [HT.walkM]
+    exact onlyQueries_bind (ask_ht (Budget.tag 5 _ _ _ _ _ _ _ _ _ (by decide)) (by decide))
+      fun _ => ih _ _
+
+theorem chain_ht (p : Pos) (l : ℕ) (co ds : List ℕ) (es : List Node) (j : ℕ) :
+    OnlyQueries HTTag (chainM p l co ds es j) := by
+  unfold chainM
+  dsimp only
+  split
+  · unfold sparseM
+    repeat' refine onlyQueries_bind (walk_ht ..) (fun _ => ?_)
+    exact onlyQueries_pure _ _
+  · exact onlyQueries_bind (walk_ht ..) fun _ =>
+      onlyQueries_bind (walk_ht ..) fun _ => onlyQueries_pure _ _
+
+theorem leaf_ht (p : Pos) (l : ℕ) (co ds : List ℕ) :
+    OnlyQueries HTTag (buildLeafM p l co ds) := by
+  rw [buildLeafM]
+  exact onlyQueries_bind (pl_seq (fun _ => chain_ht ..) _ _) fun _ =>
+    onlyQueries_bind (pl_seq (fun _ => chain_ht ..) _ _) fun _ =>
+    onlyQueries_bind (ask_ht (Budget.tag 6 _ _ _ _ _ _ _ _ _ (by decide)) (by decide))
+      fun _ => onlyQueries_pure _ _
+
+theorem group_ht (s : Seed) (p : Pos) (l : ℕ) (ds : List ℕ) :
+    OnlyQueries HTTag (leavesM s p l ds) := by
+  rw [leavesM]
+  exact onlyQueries_bind (pl_seq (fun _ => onlyQueries_bind (coeffs_ht ..)
+    fun _ => pl_seq (fun _ => leaf_ht ..) _ _) _ _) fun _ => onlyQueries_pure _ _
+
+theorem top_ht (s : Seed) : OnlyQueries HTTag (makeTopM s) := by
+  rw [makeTopM]
+  refine onlyQueries_bind (group_ht ..) fun _ => ?_
+  refine onlyQueries_bind ?_ fun _ => onlyQueries_pure _ _
+  apply only_search
+  intro k i n a b
+  exact own_ht (Own.parent (p := ⟨0,by decide⟩) 3 i (k-1) n a b (by decide))
+
+theorem save_ht (s : Seed) (p : Pos) (l : ℕ) : OnlyQueries HTTag (saveM s p l) := by
+  rw [saveM]
+  exact onlyQueries_bind (coeffs_ht ..) fun _ =>
+    onlyQueries_bind (leaf_ht ..) fun _ => onlyQueries_pure _ _
+
+theorem sibling_ht (s : Seed) (t : Contest.Top) (p : Pos) (l : ℕ) :
+    OnlyQueries HTTag (siblingM s t p l) := by
+  rw [siblingM]
+  split
+  · exact onlyQueries_pure _ _
+  · exact onlyQueries_bind (coeffs_ht ..) fun _ =>
+      onlyQueries_bind (leaf_ht ..) fun _ => onlyQueries_pure _ _
+
+theorem remaining_ht (s : Seed) (p : Pos) (l : ℕ) (ds : List ℕ) (cache : Contest.Saved) :
+    OnlyQueries HTTag (remainingM s p l ds cache) := by
+  rw [remainingM]
+  refine onlyQueries_bind (pl_seq (fun _ => ?_) _ _) fun _ => onlyQueries_pure _ _
+  refine onlyQueries_bind ?_ fun _ => pl_seq (fun _ => ?_) _ _
+  · split
+    · exact onlyQueries_pure _ _
+    · exact coeffs_ht ..
+  · dsimp only
+    split
+    · exact onlyQueries_pure _ _
+    · exact leaf_ht ..
+
+theorem cached_ht (s : Seed) (p : Pos) {l : ℕ} (hl : l < 3)
+    (cache : Contest.Saved) (ds : List ℕ) (x : Node) :
+    OnlyQueries HTTag (cachedTreeM s p l cache ds x) := by
+  rw [cachedTreeM]
+  refine onlyQueries_bind (remaining_ht ..) fun _ => ?_
+  refine onlyQueries_bind (only_full (fun k i n a b =>
+    own_ht (Retry.up_only p hl _ k i n a b)) _ _ _) fun res => ?_
+  cases res with
+  | none => exact onlyQueries_pure _ _
+  | some q =>
+    exact onlyQueries_bind ((onlyQueries_hQuery ..).mpr
+      (own_ht (Own.word (p := p) (l+1) 0 _ _ (by omega))))
+      fun _ => onlyQueries_pure _ _
+
+theorem open_ht (t : Contest.Top) (p : Pos) (ds : List ℕ) :
+    OnlyQueries HTTag (openTopM t p ds) := by
+  rw [openTopM]
+  exact onlyQueries_bind (pl_seq (fun _ => walk_ht ..) _ _) fun _ => onlyQueries_pure _ _
+
+theorem counter_ht (p : Pos) (x : Node) (roots : Node × Node) :
+    OnlyQueries HTTag (counterM p x roots) :=
+  onlyQueries_mono (fun _ => own_ht) (Retry.counter_only ..)
+
+variable {g : Hash}
+def Agrees (h g : Hash) (seed : Seed) :=
+  (∀ q, HTTag q → g q = h q) ∧ ∀ r,
+    evalWithAnswerFn g (ftsSignM ask r seed) = evalWithAnswerFn h (ftsSignM ask r seed)
+
+theorem saved (ha : Agrees h g seed) {α : Type} {oa : OracleComp HashSpec α}
+    (hp : OnlyQueries HTTag oa) : evalWithAnswerFn g oa = evalWithAnswerFn h oa :=
+  evalWithAnswerFn_congr_of_onlyQueries hp ha.1
+
+theorem pool_same (ha : Agrees h g seed) : pool g seed t = pool h seed t := by
+  ext p
+  rw [mem_pool,mem_pool]
+  refine forall_congr' fun i => ?_
+  have same (l : ℕ) (hl : l < 4) : failed g seed t p l = failed h seed t p l := by
+    cases l with
+    | zero =>
+      simp only [failed,probeM,evalWithAnswerFn_bind,evalWithAnswerFn_pure,
+        saved h seed ha (save_ht ..),ha.2,saved h seed ha (counter_ht ..)]
+    | succ l =>
+      unfold failed
+      apply saved h seed ha
+      rw [probeM]
+      exact onlyQueries_bind (save_ht ..) fun _ => onlyQueries_bind (sibling_ht ..) fun _ =>
+        onlyQueries_bind (cached_ht _ _ (l := l) (by omega) ..) fun _ => onlyQueries_pure _ _
+  rw [same i.val i.isLt]
+
+theorem eq_bind {α β : Type} {r : OracleComp HashSpec α} {k : α → OracleComp HashSpec β}
+    (he : evalWithAnswerFn g r = evalWithAnswerFn h r)
+    (hk : ∀ x, evalWithAnswerFn g (k x) = evalWithAnswerFn h (k x)) :
+    evalWithAnswerFn g (r >>= k) = evalWithAnswerFn h (r >>= k) := by
+  rw [evalWithAnswerFn_bind,he,evalWithAnswerFn_bind,hk]
+
+theorem reply_same (ha : Agrees h g seed) (c : Counter) (d : Digest) :
+    reply g seed t c d = reply h seed t c d := by
+  suffices he : evalWithAnswerFn g (attemptM seed t (counterNonce c) d) =
+      evalWithAnswerFn h (attemptM seed t (counterNonce c) d) by rw [reply,reply,he]
+  rw [attemptM]
+  refine eq_bind h (saved h seed ha (save_ht ..)) fun _ => ?_
+  refine eq_bind h (ha.2 _) fun _ => saved h seed ha ?_
+  refine onlyQueries_bind (counter_ht ..) ?_
+  rintro (_|⟨ctr,ds⟩)
+  · exact onlyQueries_pure _ _
+  refine onlyQueries_bind (save_ht ..) fun _ =>
+    onlyQueries_bind (cached_ht _ _ (l := 0) (by decide) ..) ?_
+  rintro (_|⟨o,u⟩)
+  · exact onlyQueries_pure _ _
+  refine onlyQueries_bind (save_ht ..) fun _ =>
+    onlyQueries_bind (cached_ht _ _ (l := 1) (by decide) ..) ?_
+  rintro (_|⟨o',v⟩)
+  · exact onlyQueries_pure _ _
+  refine onlyQueries_bind (sibling_ht ..) fun _ =>
+    onlyQueries_bind (cached_ht _ _ (l := 2) (by decide) ..) ?_
+  rintro (_|⟨o'',z⟩)
+  · exact onlyQueries_pure _ _
+  exact onlyQueries_bind (open_ht ..) fun _ => onlyQueries_pure _ _
+
+theorem pk_same (ha : Agrees h g seed) : rootPK g t = rootPK h t := by
+  rw [rootPK,root_value,rootPK,root_value,ha.1]
+  exact own_ht (root_owner _)
+
+theorem off_path (s : Site) (x y : Node)
+    (hf : ∀ r, asQuery (wire s x y) ∉ asked h (ftsSignM ask r seed)) :
+    Stable h seed (wire s x y) := by
+  have hg (u : Answer) : Agrees h (Function.update h (asQuery (wire s x y)) u) seed := by
+    refine ⟨?_,fun r => unused_update h _ _ u (hf r)⟩
+    intro q hq
+    apply Function.update_of_ne
+    rintro rfl
+    change (wire s x y).toNat % 256 < 64 at hq
+    rw [wire_tag] at hq
+    exact Nat.lt_irrefl _ hq
+  refine ⟨(onlyQueries_hQuery ..).mp (Retry.wire_plain ..),?_⟩
+  intro u w
+  exact ⟨(saved h seed (hg u) (top_ht ..)).trans (saved h seed (hg w) (top_ht ..)).symm,
+    fun t => ⟨(pool_same h seed t (hg u)).trans (pool_same h seed t (hg w)).symm,
+      (pk_same h seed t (hg u)).trans (pk_same h seed t (hg w)).symm,
+      fun i d => (reply_same h seed t (hg u) i d).trans (reply_same h seed t (hg w) i d).symm⟩⟩
+end OffPath
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
