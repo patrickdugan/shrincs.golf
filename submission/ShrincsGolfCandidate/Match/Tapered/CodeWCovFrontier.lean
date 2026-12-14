@@ -3176,3 +3176,205 @@ theorem secure_of_tree (hs : TreeSimulation) (d t : ℕ) (hd : 0 < d)
   secure_of_reduction (planted_of_tree hs) d t hd hr (extend_path hh) (extend_pair hp)
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier
+
+
+/-!
+## Worker A: direct-prefix seam audit (FRAMEUP-05, negative result)
+
+Research checkpoint 677e1a27381737998359c010e99b17298262f879.
+Reference algorithm: research/shrincs-frameup-04/gate_a_pareto_sweep.py
+at 2ce0360c6e4f2eef8d7fee5969b5ef20b9861c65, especially 674-797 and
+1240-1275. ExactBlockRing.A_int_stay/A_int_exit:
+research/shrincs-frameup-02/tapered_ring_audit.py at that same commit.
+
+The direct (without recursive combination) prefix transition can be
+computed exactly in integer arithmetic. The old initial weight
+factorization uses the marginal number of donors still on-path after
+ten binary transitions, then assigns the other donors to S1_0, S1_W,
+FAR with probabilities 31/2047,32/2047,1984/2047. These are the
+unconditional off-route coordinate fractions, not the conditional
+fractions given direct prefix coverage. The conditional law matters.
+
+Fix a target depth word t (1190 admissible words). For each mask s of
+coordinates required to be missed, let C_t(s) count donor words strictly
+below t on all s coordinates. Each donor has 32*N equiprobable pairs
+of branch and depth words, where N=1190. Define the following integer
+miss counts:
+  A = C_t(s) (stay)
+  B = 0 if bit 4 of s is set; otherwise C_t(s & 15) (exit at step 4)
+  C = sum over u=0..3 with bit u absent from s of
+      2^(4-u) * C_t(s & (2^u-1)) (earlier exit).
+Thus J[n,k,w], the mass of a directly covered block with k staying
+donors and w last-step exits, equals
+  choose(n,k)*choose(n-k,w) *
+    sum_(t,s) (-1)^popcount(s) A^k B^w C^(n-k-w)
+    / (N*(32*N)^n).
+The signed sum is evaluated exactly before normalization. Grouping
+identical (A,B,C) yields just 1541 nonzero signed coefficients.
+For n on the same root, k surviving block 0, w last-step exits there,
+and o surviving block 1, the seam state in order ON_0,S1_0,S1_W,FAR
+is (o,k-o,w,q-k-w). Its direct-prefix mass is
+  choose(q,n)/2^q * J[n,k,w] * sum_v J[k,o,v].
+Sum over n,k,w,o; no independence assumption about the conditioned seam.
+
+At q=11 the exact direct-prefix mass is 0.0001312804918429023.
+The exact and factorized laws have identical on-count marginals,
+but conditional total variation 0.835524640461392 before projection.
+The event no ON_0 and no S1_0 has zero actual direct-prefix mass:
+covering the last prefix coordinate requires a donor at the last
+parent, so when none stays, at least one exits at that last step.
+The old factorization assigns 84.54725973436339% of its no-ON mass
+to this impossible event.
+
+Stronger diagnostic: using the restricted initial projection in the
+reference (q<=11), consider the event that some donor lies in the
+upward closure of S1_W under GateC.Renewal.DomLe (S1_W,C4_1W,MAX,ON_P).
+For q=11 the projected conditional mass is 0.2334227764389679 exact
+versus 0.15652566064684284 factorized. Integer rational comparisons
+certify exact > 2334/10000 and factorized < 1566/10000. An analogous
+upward set including S1_0 has mass 0.9908684364031871 versus
+0.2865827703004696. Thus the direct-prefix factorized weights do
+not stochastically dominate the actual projected direct-prefix weights
+in the stated product DomLe order. Simple rounding or a generic
+monotone-coupling proof cannot repair this particular bridge.
+
+Scope: This is a diagnostic for the direct component only. The
+additional prefix/ring combination terms in the unified envelope and
+the eventual weighted backward potential might compensate; that
+requires a separate proof and recomputation. No lower bound on
+forgery probability, violation of RowMean, or security failure is
+claimed. Preserve zero firewall and endpoint probability one.
+Replace the direct initial law with the joint recurrence above;
+for prefix combination cases derive their own conditioned seam law
+or pointwise majorants. Re-evaluate the load-11 cap with the repaired
+initial vector before spending resources on rounded matrix replay.
+Other separate issues: reference lines 1040-1080, 1130-1140 and
+1250-1275 discard small terms or break on thresholds. Account for
+all discarded mass exactly (and prove monotone projection and
+conditional cascade bounds). Neither a float matrix rounded upwards
+nor this prefix calculation closes MeanTable.
+
+Reproduction: extract the Python text between WORKER_A_PY_BEGIN and
+WORKER_A_PY_END below from this file; run with Python 3.10+.
+Local exact reference: all 9 one-/two-donor IE cells cross-checked
+by independent nonnegative OR convolution; loads 1,2,4,8,11 checked.
+Elapsed 7.20s, peak RSS 101276 KiB for the local reference, no swap.
+The Python below is a compact equivalent reproduction. No Lean
+declarations were changed; Lean toolchain unavailable in this
+environment, no new axiom audit or contest verification claimed.
+Keeping the bundle as a comment consumes zero new submission slots.
+
+WORKER_A_PY_BEGIN
+from collections import Counter, defaultdict
+from fractions import Fraction as F
+from itertools import product
+from math import comb
+
+W = tuple(w for w in product(range(7), repeat=5) if sum(w)==12)
+N=len(W)
+D=32*N
+assert N==1190
+co=Counter()
+chk=Counter()
+for t in W:
+    h=[0]*32
+    one=Counter()
+    for w in W:
+        m=sum((w[i]<t[i])<<i for i in range(5))
+        h[m]+=1
+        good=31^m
+        one[1,0,good]+=1
+        for u in range(5):
+            one[0,int(u==4),(good&((1<<u)-1))|(1<<u)]+=1<<(4-u)
+    assert sum(one.values())==D
+    for (k,v,m),a in one.items():
+        if m==31:
+            chk[1,k,v]+=a
+        for (k2,v2,m2),b in one.items():
+            if m|m2==31:
+                chk[2,k+k2,v+v2]+=a*b
+    for i in range(5):
+        for s in range(32):
+            if not s&(1<<i):
+                h[s]+=h[s|(1<<i)]
+    assert h[0]==N
+    for s in range(32):
+        A=h[s]
+        B=0 if s&16 else h[s&15]
+        C=sum((1<<(4-u))*h[s&((1<<u)-1)] for u in range(4)
+              if not s&(1<<u))
+        assert 0<=A+B+C<=D
+        co[A,B,C]+=(-1)**s.bit_count()
+co={k:v for k,v in co.items() if v}
+assert len(co)==1541
+J={}
+for n in range(12):
+    pw=[(v,[a**i for i in range(n+1)],[b**i for i in range(n+1)],
+         [c**i for i in range(n+1)]) for (a,b,c),v in co.items()]
+    for k in range(n+1):
+        for w in range(n-k+1):
+            num=comb(n,k)*comb(n-k,w)*sum(v*a[k]*b[w]*c[n-k-w]
+                                          for v,a,b,c in pw)
+            J[n,k,w]=F(num,N*D**n)
+            assert 0<=J[n,k,w]<=1
+            if n in (1,2):
+                assert num==chk[n,k,w]
+    assert sum(J[n,k,w] for k in range(n+1) for w in range(n-k+1))<=1
+assert J[0,0,0]==0 and J[1,1,0]==F(1,D)
+assert J[1,0,0]==0 and J[1,0,1]>0
+
+def proj(q,k):
+    o,s,w,f=k
+    assert o+s+w+f==q
+    if ((o<=4 and w==0 and s<=6) or
+        (o<=4 and w>0 and s+w<=4) or (o==0 and s==0 and w<=10)):
+        return o,0,s,w,0,0,f
+    if o<=4 and s+w<=10:
+        return 0,o,0,s+w,0,0,f
+    if (o<=5 and s+w<=10) or f==0:
+        return 0,0,0,0,s+w,o,f
+    return 0,0,0,0,q-o,o,0
+
+for q in (1,2,4,8,11):
+    v=defaultdict(F)
+    for n in range(q+1):
+        for k in range(n+1):
+            for w in range(n-k+1):
+                first=F(comb(q,n),2**q)*J[n,k,w]
+                if first:
+                    for o in range(k+1):
+                        second=sum(J[k,o,j] for j in range(k-o+1))
+                        v[o,k-o,w,q-k-w]+=first*second
+    v={k:x for k,x in v.items() if x}
+    marg=defaultdict(F)
+    for k,x in v.items():
+        marg[k[0]]+=x
+    z={}
+    for o,x in marg.items():
+        for s in range(q-o+1):
+            for w in range(q-o-s+1):
+                f=q-o-s-w
+                z[o,s,w,f]=(x*comb(q-o,s)*comb(q-o-s,w)*
+                            F(31,2047)**s*F(32,2047)**w*F(1984,2047)**f)
+    total=sum(v.values())
+    assert total==sum(z.values())
+    assert all(o or s for (o,s,w,f) in v)
+    tv=sum(abs(v.get(k,0)-z.get(k,0)) for k in v.keys()|z.keys())/(2*total)
+    on0=marg[0]
+    impossible=sum(x for (o,s,w,f),x in z.items() if o==s==0)
+    print(q,'prefix mass',float(total),'TV',float(tv),
+          'old impossible fraction given on0',float(impossible/on0))
+    for name,idx in [('close',(2,3,4,5)),('warm',(3,4,5))]:
+        def event(k):
+            p=proj(q,k)
+            return any(p[i] for i in idx)
+        a=sum(x for k,x in v.items() if event(k))/total
+        b=sum(x for k,x in z.items() if event(k))/total
+        print(name,float(a),float(b))
+        if q==11:
+            if name=='warm':
+                assert a>F(2334,10000) and b<F(1566,10000)
+            else:
+                assert a>F(9908,10000) and b<F(2866,10000)
+WORKER_A_PY_END
+-/
