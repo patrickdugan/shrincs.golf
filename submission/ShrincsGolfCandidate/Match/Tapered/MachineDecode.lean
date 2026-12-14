@@ -1288,3 +1288,379 @@ theorem after_range {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : An
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def checkDCode : List (BitVec 32) := [
+  0xf4043683#32, 0xf5043703#32, 0xf4843803#32, 0xffffd537#32, 0x4375059b#32,
+  0x02b71263#32]
+
+shrincs_block checkDRun := symRun {noAlias := true} checkDCode 0x1000#64 6
+
+theorem checkD_at : CodeAt verifyImage 0x1134#64 checkDCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def checkCCode : List (BitVec 32) := [
+  0x00f91537#32, 0x93053583#32, 0x02b81263#32]
+
+shrincs_block checkCRun := symRun {noAlias := true} checkCCode 0x1000#64 3
+
+theorem checkC_at : CodeAt verifyImage 0x114c#64 checkCCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def checkBCode : List (BitVec 32) := [
+  0x00f91537#32, 0x93853583#32, 0x00100513#32, 0x00d5fe63#32]
+
+shrincs_block checkBRun := symRun {noAlias := true} checkBCode 0x1000#64 4
+
+theorem checkB_at : CodeAt verifyImage 0x1158#64 checkBCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def rejectBCode : List (BitVec 32) := [
+  0x7200006f#32]
+
+shrincs_block rejectBRun := symRun {noAlias := true} rejectBCode 0x1000#64 1
+
+theorem rejectB_at : CodeAt verifyImage 0x1168#64 rejectBCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def passDCode : List (BitVec 32) := [
+  0x00100513#32, 0x00b76863#32]
+
+shrincs_block passDRun := symRun {noAlias := true} passDCode 0x1000#64 2
+
+theorem passD_at : CodeAt verifyImage 0x116c#64 passDCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def rejectDCode : List (BitVec 32) := [
+  0x7140006f#32]
+
+shrincs_block rejectDRun := symRun {noAlias := true} rejectDCode 0x1000#64 1
+
+theorem rejectD_at : CodeAt verifyImage 0x1174#64 rejectDCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def passCCode : List (BitVec 32) := [
+  0x00100513#32, 0x70b87663#32]
+
+shrincs_block passCRun := symRun {noAlias := true} passCCode 0x1000#64 2
+
+theorem passC_at : CodeAt verifyImage 0x1178#64 passCCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def maxD : Word := 0xffffffffffffd437
+def maxC : Word := 0x60a3aa450eaaf4b8
+def maxB : Word := 0x8204ddafda000000
+
+structure RangeBounds (s : MachineState) : Prop where
+  middle : s.getMem 16320816 = maxC
+  low : s.getMem 16320824 = 0x8204ddafd9ffffff
+
+theorem range_bounds : RangeBounds Caller.verifier.loaded := by
+  constructor
+  · apply image_word .verifier 0 _ _ rfl (by change _ ≤ verifyData.length;rw [verifyData_length];decide)
+    decide +kernel
+  · apply image_word .verifier 1 _ _ rfl (by change _ ≤ verifyData.length;rw [verifyData_length];decide)
+    decide +kernel
+
+structure RangeWords (s : MachineState) (a : Answer) : Prop where
+  mid : s.getReg .x13 = b a
+  high : s.getReg .x16 = c a
+  last : s.getReg .x14 = d a
+
+structure DigestMem (s : MachineState) (a : Answer) : Prop where
+  low : s.getMem 16320600 = Scan.a a
+  mid : s.getMem 16320608 = b a
+  high : s.getMem 16320616 = c a
+  last : s.getMem 16320624 = d a
+
+theorem high_compare {s : MachineState} {a : Answer} (hp : s.pc = 0x1134)
+    (hf : s.getReg .x8 = 16320800) (h : DigestMem s a) :
+    ∃ u, Steps verifyImage s 6 6 u ∧ Same s u ∧ RangeWords u a ∧ u.getReg .x11 = maxD ∧
+      u.pc = (if d a ≠ maxD then 0x116c else 0x114c) := by
+  have ho : checkDRun.res.obligs s := by
+    simp only [Result.obligs,checkDRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    decide
+  have hh := symRun_reloc checkDRun rfl checkD_at s hp ho
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨?_,?_,?_⟩,rfl,?_⟩
+  all_goals simp only [SymState.toState_pc,SymState.toState_getReg,checkDRun.res,RegFile.get,
+    E.eval,BinOp.eval,CmpOp.eval,hf]
+  · exact h.mid
+  · exact h.high
+  · exact h.last
+  · simp only [bne_iff_ne]
+    change (if s.getMem 16320624 ≠ maxD then _ else _) + _ = _
+    rw [h.last];split <;> rfl
+
+theorem middle_compare {s : MachineState} {a : Answer} (hp : s.pc = 0x114c)
+    (h : RangeWords s a) (ht : RangeBounds s) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ Same s u ∧ RangeWords u a ∧ u.getReg .x11 = maxC ∧
+      u.pc = (if c a ≠ maxC then 0x1178 else 0x1158) := by
+  have ho : checkCRun.res.obligs s := by
+    simp only [Result.obligs,checkCRun.res,Oblig.all]
+  have hh := symRun_reloc checkCRun rfl checkC_at s hp ho
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.mid,h.high,h.last⟩,ht.middle,?_⟩
+  simp only [SymState.toState_pc,checkCRun.res,E.eval,CmpOp.eval,h.high,bne_iff_ne]
+  change (if c a ≠ s.getMem 16320816 then _ else _) + _ = _
+  rw [ht.middle];split <;> rfl
+
+
+theorem low_compare {s : MachineState} {a : Answer} (hp : s.pc = 0x1158)
+    (h : RangeWords s a) (ht : RangeBounds s) :
+    ∃ u, Steps verifyImage s 4 4 u ∧ Same s u ∧ RangeWords u a ∧ u.getReg .x10 = 1 ∧
+      u.pc = (if b a < maxB then 0x1180 else 0x1168) := by
+  have hh := symRun_reloc checkBRun rfl checkB_at s hp (by trivial)
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.mid,h.high,h.last⟩,rfl,?_⟩
+  have he : ¬(s.getMem 16320824 < b a) ↔ b a < maxB := by
+    rw [ht.low,BitVec.lt_def,BitVec.lt_def,
+      show (0x8204ddafd9ffffff : Word).toNat = 0x8204ddafd9ffffff by rfl,
+      show maxB.toNat = 0x8204ddafda000000 by rfl]
+    omega
+  simp only [SymState.toState_pc,checkBRun.res,E.eval,CmpOp.eval,h.mid,
+    Bool.not_eq_true',← Bool.not_eq_true,BitVec.ult_iff_lt]
+  change (if ¬(s.getMem 16320824 < b a) then _ else _) + _ = _
+  simp only [he]
+  split <;> rfl
+
+theorem branch_d {s : MachineState} {a : Answer} (hp : s.pc = 0x116c)
+    (h : RangeWords s a) (hb : s.getReg .x11 = maxD) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ Same s u ∧ RangeWords u a ∧ u.getReg .x10 = 1 ∧
+      u.pc = (if d a < maxD then 0x1180 else 0x1174) := by
+  have hh := symRun_reloc passDRun rfl passD_at s hp (by trivial)
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.mid,h.high,h.last⟩,rfl,?_⟩
+  simp only [SymState.toState_pc,passDRun.res,E.eval,CmpOp.eval,h.last,hb,BitVec.ult_iff_lt]
+  split <;> rfl
+
+theorem branch_c {s : MachineState} {a : Answer} (hp : s.pc = 0x1178)
+    (h : RangeWords s a) (hb : s.getReg .x11 = maxC) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ Same s u ∧ RangeWords u a ∧ u.getReg .x10 = 1 ∧
+      u.pc = (if c a < maxC then 0x1180 else 0x1888) := by
+  have hh := symRun_reloc passCRun rfl passC_at s hp (by trivial)
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.mid,h.high,h.last⟩,rfl,?_⟩
+  simp only [SymState.toState_pc,passCRun.res,E.eval,CmpOp.eval,h.high,hb,
+    Bool.not_eq_true',← Bool.not_eq_true,BitVec.ult_iff_lt]
+  split_ifs <;> rfl
+
+theorem range_fail {s : MachineState} (hp : s.pc = 0x1168 ∨ s.pc = 0x1174)
+    (hb : s.getReg .x10 = 1) : ∃ u, Steps verifyImage s 1 1 u ∧ Same s u ∧ BadPad u := by
+  rcases hp with hp|hp
+  · have hh := symRun_reloc rejectBRun rfl rejectB_at s hp (by trivial)
+    exact ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,rfl,hb⟩
+  · have hh := symRun_reloc rejectDRun rfl rejectD_at s hp (by trivial)
+    exact ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,rfl,hb⟩
+
+theorem RangeBounds.same {s u : MachineState} (h : RangeBounds s) (hu : Same s u) :
+    RangeBounds u := ⟨(congrFun hu.mem _).trans h.middle,(congrFun hu.mem _).trans h.low⟩
+
+theorem compare_digest {s : MachineState} {a : Answer} (hp : s.pc = 0x1134)
+    (hf : s.getReg .x8 = 16320800) (h : DigestMem s a) (ht : RangeBounds s) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 14 ∧ Same s u ∧
+      ((Scan.inRange a ∧ u.pc = 0x1180 ∧ RangeWords u a) ∨ (¬Scan.inRange a ∧ BadPad u)) := by
+  obtain ⟨v,hv,mv,cv,bv,pv⟩ := high_compare hp hf h
+  unfold Scan.inRange
+  rw [← show maxD = 0xffffffffffffd437 from rfl,← show maxC = 0x60a3aa450eaaf4b8 from rfl]
+  by_cases ed : d a ≠ maxD
+  · rw [if_pos ed] at pv ⊢
+    obtain ⟨u,hu,mu,cu,bu,pu⟩ := branch_d pv cv bv
+    split at pu
+    · rename_i hl
+      exact ⟨_,_,hv.trans hu,by decide,mv.trans mu,Or.inl ⟨hl,pu,cu⟩⟩
+    · rename_i hl
+      obtain ⟨w,hw,mw,bw⟩ := range_fail (Or.inr pu) bu
+      exact ⟨_,_,(hv.trans hu).trans hw,by decide,(mv.trans mu).trans mw,Or.inr ⟨hl,bw⟩⟩
+  · rw [if_neg ed] at pv ⊢
+    obtain ⟨t,ht',mt,ct,bt,pt⟩ := middle_compare pv cv (ht.same mv)
+    have st := hv.trans ht'
+    have keep := mv.trans mt
+    by_cases ec : c a ≠ maxC
+    · rw [if_pos ec] at pt ⊢
+      obtain ⟨u,hu,mu,cu,bu,pu⟩ := branch_c pt ct bt
+      refine ⟨_,_,st.trans hu,by decide,keep.trans mu,?_⟩
+      split at pu
+      · rename_i hl
+        exact Or.inl ⟨hl,pu,cu⟩
+      · rename_i hl
+        exact Or.inr ⟨hl,pu,bu⟩
+    · rw [if_neg ec] at pt ⊢
+      obtain ⟨u,hu,mu,cu,bu,pu⟩ := low_compare pt ct (ht.same keep)
+      split at pu
+      · rename_i hl
+        exact ⟨_,_,st.trans hu,by decide,keep.trans mu,Or.inl ⟨hl,pu,cu⟩⟩
+      · rename_i hl
+        obtain ⟨w,hw,mw,bw⟩ := range_fail (Or.inl pu) bu
+        exact ⟨_,_,(st.trans hu).trans hw,le_rfl,(keep.trans mu).trans mw,Or.inr ⟨hl,bw⟩⟩
+
+structure AfterH (s : MachineState) (pk : BitVec 128) (x : ParsedSig) (a : Answer) : Prop where
+  pc : s.pc = 0x1134
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  payload : Payload s pk x
+  digit : topFields s x
+  reply : DigestMem s a
+
+theorem digest_bad (a : Answer) : decodeHMsg a = none ↔ ¬ Scan.inRange a := by
+  rw [Scan.inRange_spec,decodeHMsg,Radix.fromBits]
+  split <;> simp [*]
+
+
+theorem after_hmsg {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : Answer}
+    (h : AfterH s pk x a) :
+    SimRun verifyImage s (HT.verifyDigest ask pk x a) 213152 (Verdict 2253 462256) := by
+  have ht : RangeBounds s := by
+    constructor <;> rw [h.payload.tables _ (by decide)]
+    exact range_bounds.middle
+    exact range_bounds.low
+  obtain ⟨u,m,hu,hm,mu,ru⟩ := compare_digest h.pc h.fp h.reply ht
+  rcases ru with ⟨hr,hp,hg⟩|⟨hr,hb⟩
+  · have he (w : Word) : u.getMem w = s.getMem w := congrFun mu.mem w
+    have ho : RangePass u pk x a := ⟨hp,mu.frame h.frame,mu.fp.trans h.fp,
+      h.payload.keep (fun w _ => he w),⟨(he _).trans h.digit.1,(he _).trans h.digit.2⟩,
+      (he _).trans h.reply.low,hg.mid,hg.high,hg.last⟩
+    obtain ⟨⟨k,q⟩,hd⟩ := Option.ne_none_iff_exists'.mp (show decodeHMsg a ≠ none from
+      fun e => (digest_bad a).mp e hr)
+    refine (SimRun.steps_then hu (after_range ho hd)).conseq (by omega) ?_
+    rintro v ok c ⟨b,⟨hw,ha,ba,ta⟩,_,rfl⟩ _
+    refine ⟨hw,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  · rw [HT.verifyDigest,(digest_bad a).mpr hr,HT.withDigest]
+    refine (SimRun.of_steps_val false hu).conseq (by omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨hb.done (mu.frame h.frame),rfl,Nat.zero_le _,by change m ≤ _;omega⟩
+
+/-- 20 instructions, 20 ordinary cycles. -/
+def hmsgSendCode : List (BitVec 32) := [
+  0x00010537#32, 0x00053583#32, 0x00853503#32, 0x00300613#32, 0xeec43c23#32,
+  0xf0b43023#32, 0xf0a43423#32, 0x03003503#32, 0xf0a43823#32, 0x03803503#32,
+  0xf0a43c23#32, 0x04003503#32, 0xf2a43023#32, 0x04803503#32, 0xf2a43423#32,
+  0xf2043823#32, 0xef840513#32, 0x04000593#32, 0xf3840613#32, 0x00000293#32]
+
+shrincs_block hmsgSendRun := symRun {noAlias := true} hmsgSendCode 0x1000#64 20
+
+theorem hmsgSend_at : CodeAt verifyImage 0x10e0#64 hmsgSendCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def signedNonce (x : ParsedSig) : Nonce := (x.1.1,x.1.2.1)
+def nonceAt (s : MachineState) (x : ParsedSig) :=
+  (s.getMem 65536).toNat + (s.getMem 65544).toNat * 2^64 = nonceNum (signedNonce x)
+
+structure Unpacked (s : MachineState) (pk : BitVec 128) (msg : Answer) (x : ParsedSig) :
+    Prop where
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  payload : Payload s pk x
+  digit : topFields s x
+  nonce : nonceAt s x
+  message : Scan.message s msg
+
+def hmsgWords (s : MachineState) : ℕ → Word
+  | 0 => 3
+  | 1 => s.getMem 65536
+  | 2 => s.getMem 65544
+  | 3 => s.getMem 48
+  | 4 => s.getMem 56
+  | 5 => s.getMem 64
+  | 6 => s.getMem 72
+  | _ => 0
+
+def hmsgSent (s : MachineState) := hmsgSendRun.res.st.toState s 0x1130
+
+theorem message_store {s : MachineState} (hf : s.getReg .x8 = 16320800) (w : Word) :
+    (hmsgSent s).getMem w = storeBlock s 16320536 (hmsgWords s) w := by
+  simp only [hmsgSent,SymState.toState_getMem,hmsgSendRun.res,memEval,Addr.eval,E.eval,
+    hf]
+  rfl
+
+set_option exponentiation.threshold 1024 in
+theorem message_packet {s : MachineState} {pk : BitVec 128} {msg : Answer} {x : ParsedSig}
+    (h : Unpacked s pk msg x) :
+    S2795.Wire.packWords 8 (hmsgWords s) = msgBlock (signedNonce x) msg := by
+  apply BitVec.eq_of_toNat_eq
+  rw [msgBlock_exact]
+  simp only [S2795.Wire.packWords_toNat,Finset.sum_range_succ,Finset.sum_range_zero,hmsgWords]
+  have hm := h.message
+  have hn := h.nonce
+  unfold Scan.message at hm
+  unfold nonceAt at hn
+  rw [← hm,← hn]
+  norm_num [show (0 : Word).toNat = 0 from rfl,show (3 : Word).toNat = 3 from rfl]
+  ring
+
+theorem prepare_msg {s : MachineState} (hp : s.pc = 0x10e0) (hf : s.getReg .x8 = 16320800) :
+    Steps verifyImage s 20 20 (hmsgSent s) ∧ (hmsgSent s).getReg .x5 = 0 ∧
+    (hmsgSent s).getReg .x10 = 16320536 ∧ (hmsgSent s).getReg .x11 = 64 ∧
+      (hmsgSent s).getReg .x12 = 16320600 := by
+  have ho : hmsgSendRun.res.obligs s := by
+    simp only [Result.obligs,hmsgSendRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc hmsgSendRun rfl hmsgSend_at s hp ho
+  refine ⟨hh,rfl,?_,rfl,?_⟩
+  all_goals simp only [hmsgSent,SymState.toState_getReg,hmsgSendRun.res,RegFile.get,E.eval,
+    BinOp.eval,hf];rfl
+
+
+theorem message_saved {s : MachineState} (a : Answer) (hf : s.getReg .x8 = 16320800)
+    (hd : (hmsgSent s).getReg .x12 = 16320600) :
+    SavedInput s (writeHash (hmsgSent s) a) := by
+  intro w hw
+  rw [writeHash_getMem_ne,message_store hf,storeBlock]
+  · repeat' rw [if_neg (by intro he;subst w;exact absurd hw (by unfold savedCell;decide))]
+  all_goals rw [hd];intro he;subst w;exact absurd hw (by unfold savedCell;decide)
+
+theorem call_hmsg {s : MachineState} {pk : BitVec 128} {msg : Answer} {x : ParsedSig}
+    (hp : s.pc = 0x10e0) (h : Unpacked s pk msg x) :
+    SimRun verifyImage s (ask (msgBlock (signedNonce x) msg)) 21 (fun u a c =>
+      AfterH u pk x a ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 150) := by
+  obtain ⟨hv,h₅,h₁,h₂,h₃⟩ := prepare_msg hp h.fp
+  have valid : hashArgumentsValid (hmsgSent s) = true :=
+    hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hx : hashInput (hmsgSent s) = asQuery (msgBlock (signedNonce x) msg) := by
+    rw [read_block (message_store (s:=s) h.fp) (by decide) (by decide) h₁ h₂,message_packet h]
+  have he : fetch verifyImage (hmsgSent s) = some (.base .ECALL) := by
+    unfold fetch;rw [show (hmsgSent s).pc = 0x1130 from rfl];rfl
+  refine (SimRun.steps_then hv (SimRun.of_hash he h₅ valid hx)).conseq le_rfl ?_
+  rintro u a fee ⟨cost,⟨rfl,rfl⟩,_,rfl⟩ _
+  have hm := message_saved a h.fp h₃
+  have hw := writeHash_getMem_words (hmsgSent s) a
+  rw [h₃] at hw
+  refine ⟨⟨(writeHash_pc _ _).trans (by rfl),⟨?_,?_⟩,?_,h.payload.keep hm,⟨?_,?_⟩,
+    ⟨hw.1,hw.2.1,hw.2.2.1,hw.2.2.2⟩⟩,rfl,rfl,rfl⟩
+  · rw [writeHash_getReg];exact h.frame.1
+  · rw [hm _ (by unfold savedCell;decide)];exact h.frame.2
+  · rw [writeHash_getReg];exact h.fp
+  · rw [hm _ (Or.inl (by decide))];exact h.digit.1
+  · rw [hm _ (Or.inl (by decide))];exact h.digit.2
+
+def verifyParsed (pk : BitVec 128) (msg : Answer) (x : ParsedSig) : OracleComp HashSpec Bool := do
+  let a ← ask (msgBlock (signedNonce x) msg)
+  HT.verifyDigest ask pk x a
+
+theorem verify_parsed {s : MachineState} {pk : BitVec 128} {msg : Answer} {x : ParsedSig}
+    (hp : s.pc = 0x10e0) (h : Unpacked s pk msg x) :
+    SimRun verifyImage s (verifyParsed pk msg x) 213173 (Verdict 2254 462406) := by
+  have hh := call_hmsg hp h
+  unfold verifyParsed
+  refine (SimRun.bind (m₂:=213152) (P₂:=fun _ _ _ => Verdict 2253 462256) hh
+    ?_).conseq le_rfl ?_
+  · rintro u a c ⟨hu,_⟩ _
+    exact after_hmsg hu
+  · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
