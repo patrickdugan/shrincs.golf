@@ -2655,11 +2655,24 @@ theorem Still.before {s u v : MachineState} (h : Still u v) (hu : Retains s u 0)
   intro a ha
   exact (h _ ha).trans (hu a (by unfold resting at ha;unfold protectedAt;omega))
 
+structure ParentRegs (s : MachineState) (l : ℕ) : Prop where
+  treePtr : s.getReg .x15 = cell 73136 l
+  layerTag : s.getReg .x16 = BitVec.ofNat 64 l <<< 8
+
+theorem parent_args {s : MachineState} {l : ℕ} (hl : l < 4)
+    (hr : LoopRegs s l (L l)) (hb : prefixRegs s l) : ParentRegs (loadedLeaf s) l := by
+  constructor
+  all_goals simp only [loadedLeaf,SymState.toState_getReg,leafLoadRun.res,RegFile.get,E.eval,BinOp.eval,
+    hr.fp,hr.layer,show (16320336 : Word)+18446744073709550792#64 = 16319512 by rfl,hb.2]
+  · interval_cases l <;> rfl
+  · rfl
+
 structure LeafReply (s u : MachineState) (l : ℕ) (ans : Answer) : Prop where
   pc : u.pc = 0x29a8
   regs : LoopRegs u l (L l)
   off : u.getReg .x13 = BitVec.ofNat 64 (8*l)
   mask : u.getReg .x14 = 0x00ffffffffffffff
+  parent : ParentRegs u l
   w₀ : u.getMem 16320200 = ans.extractLsb' 0 64
   w₁ : u.getMem 16320208 = b ans
   w₂ : u.getMem 16320216 = c ans
@@ -2669,7 +2682,7 @@ structure LeafReply (s u : MachineState) (l : ℕ) (ans : Answer) : Prop where
 theorem leaf_ecall {s : MachineState} {l : ℕ} {q : Block}
     (hp : s.pc = 0x2918) (hg : LoopRegs s l (L l))
     (ho : s.getReg .x13 = BitVec.ofNat 64 (8*l)) (hm : s.getReg .x14 = 0x00ffffffffffffff)
-    (hq : S2795.Wire.packWords 8 (leafWords s) = q) :
+    (ht : ParentRegs s l) (hq : S2795.Wire.packWords 8 (leafWords s) = q) :
     SimRun verifyImage s (ask q) 36
       (fun u ans fee => LeafReply s u l ans ∧ fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles = 165) := by
   obtain ⟨hs,hr,h₁,h₂,h₃,h₅,h₁₃,h₁₄⟩ := leaf_send hp hg
@@ -2685,6 +2698,7 @@ theorem leaf_ecall {s : MachineState} {l : ℕ} {q : Block}
   rw [h₃] at hw
   refine ⟨⟨(writeHash_pc _ _).trans (by rfl),hr.keep (fun _ _ _ => writeHash_getReg _ _ _),
     (writeHash_getReg _ _ _).trans (h₁₃.trans ho),(writeHash_getReg _ _ _).trans (h₁₄.trans hm),
+    ⟨(writeHash_getReg _ _ _).trans ht.treePtr,(writeHash_getReg _ _ _).trans ht.layerTag⟩,
     hw.1,hw.2.1,hw.2.2.1,hw.2.2.2,?_⟩,rfl,rfl,rfl⟩
   intro a ha
   rw [writeHash_getMem_ne,leaf_store hg.fp,storeBlock]
@@ -2706,12 +2720,12 @@ theorem leaf_hash {s v : MachineState} {l : ℕ} {p : Pos} {ts : List Node}
     intro k hk
     rw [NodeAt,mx,mx,mx];exact h.out k hk
   have hq := leaf_packet hl gw wh aw wc h.len wx
-  have hh := leaf_ecall (s:=loadedLeaf w) rfl gt ot (mt.trans mw) hq
+  have hh := leaf_ecall (s:=loadedLeaf w) rfl gt ot (mt.trans mw) (parent_args hl gw wh) hq
   refine (SimRun.steps_then (hw.trans ht) hh).conseq le_rfl ?_
   rintro u ans fee ⟨cost,⟨hu,hc,hb,hy⟩,_,rfl⟩ _
   have hm : Retains s (loadedLeaf w) 0 :=
     fun a ha => (congrFun (et.trans ew) a).trans (h.mem a ha)
-  exact ⟨⟨hu.pc,hu.regs,hu.off,hu.mask,hu.w₀,hu.w₁,hu.w₂,hu.w₃,hu.mem.before hm⟩,
+  exact ⟨⟨hu.pc,hu.regs,hu.off,hu.mask,hu.parent,hu.w₀,hu.w₁,hu.w₂,hu.w₃,hu.mem.before hm⟩,
     by simp [ExecCost.add,hc],by simp [ExecCost.add,hb],by simp [ExecCost.add,hy]⟩
 
 def leafResult (u : MachineState) : FtsVerify.Triple :=
@@ -2723,6 +2737,8 @@ structure AfterLeaf (s u : MachineState) (z : HTFields) (l : ℕ) (x : Node) : P
   regs : LoopRegs u l (L l)
   node : (leafResult u).Holds x
   off : u.getReg .x13 = BitVec.ofNat 64 (8*l)
+  mask : u.getReg .x14 = 0x00ffffffffffffff
+  parent : ParentRegs u l
   low : u.getReg .x5 = lo64 (HT.rem0 z l)
   high : u.getReg .x6 = hi64 (HT.rem0 z l)
   ct : u.getReg .x7 = BitVec.ofNat 64 (CT l)
@@ -2756,7 +2772,9 @@ theorem merkle_steps {s u : MachineState} {l : ℕ} {ans : Answer} {z : HTFields
   have h₁ := (hm (FtsVerify.digit (52+l)) (by interval_cases l <;> unfold constantAddr <;> decide)).trans hr.1
   have h₂ := (hm (FtsVerify.digit (52+l)+8#64)
     (by interval_cases l <;> unfold constantAddr <;> decide)).trans hr.2
-  refine ⟨hh,rfl,h.regs.keep ?_,?_,(hg _ (by decide)).trans h.off,?_,?_,?_,
+  refine ⟨hh,rfl,h.regs.keep ?_,?_,(hg _ (by decide)).trans h.off,
+    (hg _ (by decide)).trans h.mask,⟨(hg _ (by decide)).trans h.parent.treePtr,
+    (hg _ (by decide)).trans h.parent.layerTag⟩,?_,?_,?_,
     fun a ha => (congrFun hx a).trans (h.mem a ha)⟩
   · intro r hr _
     apply hg
