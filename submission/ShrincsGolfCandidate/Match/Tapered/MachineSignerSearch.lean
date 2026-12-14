@@ -5678,3 +5678,782 @@ theorem Growth.memoized (d : Growth w pos l b n lt rt a es h x st g)
 end Model
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def bTipEmptyCode : List (BitVec 32) := [
+  0x60070a63#32]
+
+shrincs_block bTipEmptyRun := symRun {noAlias := true} bTipEmptyCode 0x4160#64 1
+
+theorem bTipEmpty_at : CodeAt signImage 0x4160#64 bTipEmptyCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def bTipNoListCode : List (BitVec 32) := [
+  0x00000993#32, 0x00098513#32]
+
+shrincs_block bTipNoListRun := symRun {noAlias := true} bTipNoListCode 0x4774#64 2
+
+theorem bTipNoList_at : CodeAt signImage 0x4774#64 bTipNoListCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 16 instructions, 16 ordinary cycles. -/
+def bTipListCode : List (BitVec 32) := [
+  0x050a3503#32, 0xfff00593#32, 0x0205d593#32, 0x028a3603#32, 0x015506b3#32,
+  0x00269693#32, 0x00b777b7#32, 0x17078793#32, 0x00d786b3#32, 0x00c70733#32,
+  0x008cc7b7#32, 0x59078793#32, 0x00bcb837#32, 0x13080813#32, 0x00060893#32,
+  0x0180006f#32]
+
+shrincs_block bTipListRun := symRun {noAlias := true} bTipListCode 0x4164#64 16
+
+theorem bTipList_at : CodeAt signImage 0x4164#64 bTipListCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def bTipNextCode : List (BitVec 32) := [
+  0x00468693#32, 0x00188893#32, 0x00160613#32, 0x00150513#32, 0x02e88c63#32]
+
+shrincs_block bTipNextRun := symRun {noAlias := true} bTipNextCode 0x41a4#64 5
+
+theorem bTipNext_at : CodeAt signImage 0x41a4#64 bTipNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem tip_empty_steps {s : MachineState} (hp : s.pc = 0x4160)
+    (hn : s.getReg .x14 = 0#64) :
+    ∃ u, Steps signImage s 3 3 u ∧ u.pc = 0x477c ∧ u.getReg .x10 = 0 ∧
+      RegsPreserved [.x10,.x19] s u ∧ u.mem = s.mem := by
+  let v := bTipEmptyRun.res.toState s
+  have hv := symRun_sound bTipEmptyRun bTipEmpty_at s hp (by trivial)
+  have hpc : v.pc = 0x4774 := by
+    change (if s.getReg .x14 == 0#64 then 0x4774#64 else 0x4164#64) = _
+    rw [hn];rfl
+  have hr : RegsPreserved [] s v := SymState.regsPreserved (st:=bTipEmptyRun.res.st) rfl _ _
+  refine ⟨_,hv.trans (symRun_sound bTipNoListRun bTipNoList_at v hpc (by trivial)),rfl,rfl,
+    hr.trans (SymState.regsPreserved (clob:=[.x10,.x19]) (st:=bTipNoListRun.res.st) rfl _ _)
+      (by intro r h;cases h) (fun _ g => g),rfl⟩
+
+def firstBase : ℕ := 12022128
+def cleanBase : ℕ := 12366128
+theorem firstRoom : room32 firstBase 86000 := by unfold room32;decide
+theorem cleanRoom : room32 cleanBase 86000 := by unfold room32;decide
+
+theorem add_word (a b : ℕ) : word a + word b = word (a+b) := bv_ofNat_add _ _
+
+theorem ptr_word (b j : ℕ) : (word j <<< 2) + word b = ptr32 b j := by
+  change (word j <<< 2) + word b = word (b+4*j)
+  rw [add_comm,← add_word]
+  congr 1
+  rw [BitVec.toNat_eq,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,word,word,BitVec.toNat_ofNat,
+    BitVec.toNat_ofNat]
+  change (j % 2^64 * 4) % 2^64 = (4*j)%2^64
+  simp only [Nat.mul_comm 4 j]
+  calc
+    (j % 2^64 * 4) % 2^64 = (j % 2^64 * (4%2^64)) % 2^64 := by rfl
+    _ = (j*4)%2^64 := (Nat.mul_mod _ _ _).symm
+
+theorem ptr_succ (b j : ℕ) : ptr32 b j + 4#64 = ptr32 b (j+1) := by
+  change word (b+4*j) + word 4 = word (b+4*(j+1))
+  rw [add_word,Nat.mul_succ,Nat.add_assoc]
+
+theorem low_id {i : ℕ} (hi : i < 160000) : (word i <<< 32) >>> 32 = word i := by
+  rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,BitVec.toNat_shiftLeft,
+    Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq,word,BitVec.toNat_ofNat]
+  omega
+
+structure ListRegs (s : MachineState) (t mid count endId i : ℕ) : Prop where
+  row : s.getReg .x20 = rowAddr t 0
+  m : s.getReg .x21 = word mid
+  id : s.getReg .x12 = word i
+  it : s.getReg .x17 = word i
+  pos : s.getReg .x10 = word count
+  out : s.getReg .x13 = ptr32 firstBase (mid+count)
+  stop : s.getReg .x14 = word endId
+  flag : s.getReg .x15 = word 9225616
+  mask : s.getReg .x11 = 4294967295
+  clean : s.getReg .x16 = word cleanBase
+
+/-- Lists begin at the current first-list length and at the row's ID base. -/
+theorem tip_list_start {s : MachineState} {t m n f k : ℕ}
+    (hp : s.pc = 0x4160) (ht : t < 1024) (hrow : s.getReg .x20 = rowAddr t 0)
+    (hm : s.getReg .x21 = word m) (hn : s.getReg .x14 = word n) (hnpos : 0 < n)
+    (hlimit : n < 160000)
+    (hf : s.getMem (rowAddr t 10) = word f) (hk : s.getMem (rowAddr t 5) = word k) :
+    ∃ u, Steps signImage s 17 17 u ∧ u.pc = 0x41b8 ∧
+      ListRegs u t m f (k+n) k ∧
+      RegsPreserved [.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17] s u ∧ u.mem = s.mem := by
+  let v := bTipEmptyRun.res.toState s
+  have hv := symRun_sound bTipEmptyRun bTipEmpty_at s hp (by trivial)
+  have hnz : s.getReg .x14 ≠ 0#64 := by
+    rw [hn,ne_eq,BitVec.toNat_eq,word,BitVec.toNat_ofNat,BitVec.toNat_zero]
+    omega
+  have hpc : v.pc = 0x4164 := by
+    change (if s.getReg .x14 == 0#64 then 0x4774#64 else 0x4164#64) = _
+    have he : (s.getReg .x14 == 0#64) = false := Bool.eq_false_iff.mpr (fun g => hnz (beq_iff_eq.mp g))
+    rw [he];rfl
+  let u := bTipListRun.res.toState v
+  have h5 : v.getReg .x20 + 40#64 = rowAddr t 5 := by rw [show v.getReg .x20 = _ from hrow];exact row_offset t 5
+  have h10 : v.getReg .x20 + 80#64 = rowAddr t 10 := by rw [show v.getReg .x20 = _ from hrow];exact row_offset t 10
+  have ho : bTipListRun.res.obligs v := by
+    simp only [Result.obligs,bTipListRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h5,h10]
+    exact ⟨row_valid ht (by decide),row_valid ht (by decide)⟩
+  have hbase : v.getMem (v.getReg .x20 + 40#64) = word k := by rw [h5];exact hk
+  have hfirst : v.getMem (v.getReg .x20 + 80#64) = word f := by rw [h10];exact hf
+  refine ⟨u,hv.trans (symRun_sound bTipListRun bTipList_at v hpc ho),rfl,
+    ⟨hrow,hm,hbase,hbase,hfirst,?_,?_,rfl,rfl,rfl⟩,?_,rfl⟩
+  · change ((v.getMem (v.getReg .x20 + 80#64) + v.getReg .x21) <<< 2) + word firstBase = _
+    rw [hfirst,show v.getReg .x21 = word m from hm,add_comm (word f) (word m),add_word,ptr_word]
+  · change v.getReg .x14 + v.getMem (v.getReg .x20 + 40#64) = _
+    rw [show v.getReg .x14 = word n from hn,hbase,add_comm (word n) (word k),add_word]
+  · exact (SymState.regsPreserved (clob:=[]) (st:=bTipEmptyRun.res.st) rfl _ _).trans
+      (SymState.regsPreserved (st:=bTipListRun.res.st) rfl _ _) (by intro r h;cases h) (fun _ g => g)
+
+theorem ListRegs.move {s u : MachineState} {t m k stop i : ℕ}
+    (h : ListRegs s t m k stop i) (hg : RegsPreserved [.x6,.x5] s u) :
+    ListRegs u t m k stop i :=
+  ⟨(hg _ (by decide)).trans h.row,(hg _ (by decide)).trans h.m,
+    (hg _ (by decide)).trans h.id,(hg _ (by decide)).trans h.it,
+    (hg _ (by decide)).trans h.pos,(hg _ (by decide)).trans h.out,
+    (hg _ (by decide)).trans h.stop,(hg _ (by decide)).trans h.flag,
+    (hg _ (by decide)).trans h.mask,(hg _ (by decide)).trans h.clean⟩
+
+theorem tip_list_next {s : MachineState} {t m k stop i : ℕ}
+    (hp : s.pc = 0x41a4) (h : ListRegs s t m k stop i)
+    (hi : i < 160000) (hs : stop ≤ 160000) :
+    ∃ u, Steps signImage s 5 5 u ∧ u.pc = (if i+1 = stop then 0x41ec else 0x41b8) ∧
+      ListRegs u t m (k+1) stop (i+1) ∧
+      RegsPreserved [.x12,.x10,.x13,.x17] s u ∧ u.mem = s.mem := by
+  let u := bTipNextRun.res.toState s
+  have hiw : word i + 1#64 = word (i+1) := add_word _ _
+  have hkw : word k + 1#64 = word (k+1) := add_word _ _
+  have hqw : ptr32 firstBase (m+k) + 4#64 = ptr32 firstBase (m+(k+1)) := by
+    rw [ptr_succ,Nat.add_assoc]
+  refine ⟨u,symRun_sound bTipNextRun bTipNext_at s hp (by trivial),?_,
+    ⟨h.row,h.m,?_,?_,?_,?_,h.stop,h.flag,h.mask,h.clean⟩,
+    SymState.regsPreserved (st:=bTipNextRun.res.st) rfl _ _,rfl⟩
+  · change (if (s.getReg .x17 + 1#64) == s.getReg .x14 then 0x41ec#64 else 0x41b8#64) = _
+    rw [h.it,hiw,h.stop]
+    simp only [beq_iff_eq]
+    have he : word (i+1) = word stop ↔ i+1 = stop := by
+      rw [BitVec.toNat_eq,word,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+      omega
+    simp only [he]
+    rfl
+  · change s.getReg .x12 + 1#64 = _
+    rw [h.id,hiw]
+  · change s.getReg .x17 + 1#64 = _
+    rw [h.it,hiw]
+  · change s.getReg .x10 + 1#64 = _
+    rw [h.pos,hkw]
+  · change s.getReg .x13 + 4#64 = _
+    rw [h.out,hqw]
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def bTipFlagAddrCode : List (BitVec 32) := [
+  0x00b8f2b3#32, 0x005782b3#32]
+
+shrincs_block bTipFlagAddrRun := symRun {noAlias := true} bTipFlagAddrCode 0x41b8#64 2
+
+theorem bTipFlagAddr_at : CodeAt signImage 0x41b8#64 bTipFlagAddrCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def bTipSkipCode : List (BitVec 32) := [
+  0xfc029ee3#32]
+
+shrincs_block bTipSkipRun := symRun {noAlias := true} bTipSkipCode 0x41c8#64 1
+
+theorem bTipSkip_at : CodeAt signImage 0x41c8#64 bTipSkipCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def bTipCleanAddrCode : List (BitVec 32) := [
+  0x058a3283#32, 0x00128313#32, 0x046a3c23#32, 0x015282b3#32, 0x00229293#32,
+  0x005802b3#32]
+
+shrincs_block bTipCleanAddrRun := symRun {noAlias := true} bTipCleanAddrCode 0x41cc#64 6
+
+theorem bTipCleanAddr_at : CodeAt signImage 0x41cc#64 bTipCleanAddrCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def bTipJumpCode : List (BitVec 32) := [
+  0xfbdff06f#32]
+
+shrincs_block bTipJumpRun := symRun {noAlias := true} bTipJumpCode 0x41e8#64 1
+
+theorem bTipJump_at : CodeAt signImage 0x41e8#64 bTipJumpCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def bTipFlagLoadCode : List (BitVec 32) := [
+  0x0002c283#32]
+
+theorem bTipFlagLoad_at : CodeAt signImage 0x41c0#64 bTipFlagLoadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def bTipFirstWriteCode : List (BitVec 32) := [
+  0x00c6a023#32]
+
+theorem bTipFirstWrite_at : CodeAt signImage 0x41c4#64 bTipFirstWriteCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def bTipWriteCleanCode : List (BitVec 32) := [
+  0x00c2a023#32]
+
+theorem bTipWriteClean_at : CodeAt signImage 0x41e4#64 bTipWriteCleanCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def flagAddr (i : ℕ) := word 9225616 + word i
+
+theorem flag_nat {i : ℕ} (hi : i < 160000) : (flagAddr i).toNat = 9225616+i := by
+  rw [flagAddr,word,word,BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat];omega
+
+theorem valid_flag {i : ℕ} (hi : i < 160000) : accessValid (flagAddr i) 1 = true := by
+  apply accessValid_of_nat <;> rw [flag_nat hi]
+  · unfold MEMORY_BYTES;omega
+  · omega
+
+theorem mask_id {i : ℕ} (hi : i < 160000) : word i &&& 4294967295 = word i := by
+  rw [BitVec.toNat_eq,BitVec.toNat_and,show (4294967295:Word).toNat = 2^32-1 by rfl,
+    Nat.and_two_pow_sub_one_eq_mod,word,BitVec.toNat_ofNat]
+  omega
+
+def cleanCount (s : MachineState) (t : ℕ) := (s.getMem (rowAddr t 11)).toNat
+def keepId (s : MachineState) (i : ℕ) := s.getByte (flagAddr i) = 0#8
+
+instance (s : MachineState) (i : ℕ) : Decidable (keepId s i) := by
+  unfold keepId
+  infer_instance
+
+def writeFirst (s : MachineState) (m k i : ℕ) :=
+  s.setWord32 (ptr32 firstBase (m+k)) (BitVec.ofNat 32 i)
+
+def writeClean (s : MachineState) (t m c i : ℕ) :=
+  (s.setMem (rowAddr t 11) (word (c+1))).setWord32 (ptr32 cleanBase (m+c)) (BitVec.ofNat 32 i)
+
+def listItem (s : MachineState) (t m k i : ℕ) : MachineState :=
+  let w := writeFirst s m k i
+  if keepId s i then writeClean w t m (cleanCount s t) i else w
+
+theorem first_count {s : MachineState} {t m k i : ℕ}
+    (ht : t < 1024) (hk : m+k < 86000) :
+    (writeFirst s m k i).getMem (rowAddr t 11) = s.getMem (rowAddr t 11) := by
+  unfold writeFirst MachineState.setWord32
+  apply MachineState.getMem_setMem_ne
+  rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide),alignToDword_toNat,ptr32_nat firstRoom hk.le]
+  unfold firstBase
+  omega
+
+theorem load_flag {s : MachineState} {i : ℕ} (hp : s.pc = 0x41b8)
+    (hi : i < 160000) (hx : s.getReg .x17 = word i) (hb : s.getReg .x15 = word 9225616)
+    (mask : s.getReg .x11 = 4294967295) :
+    ∃ u, Steps signImage s 3 3 u ∧ u.pc = 0x41c4 ∧
+      u.getReg .x5 = (s.getByte (flagAddr i)).zeroExtend 64 ∧
+      RegsPreserved [.x5] s u ∧ u.mem = s.mem := by
+  let v := bTipFlagAddrRun.res.toState s
+  have hv := symRun_sound bTipFlagAddrRun bTipFlagAddr_at s hp (by trivial)
+  have haddr : v.getReg .x5 + signExtend12 0 = flagAddr i := by
+    change (s.getReg .x15 + (s.getReg .x17 &&& s.getReg .x11)) + 0#64 = _
+    rw [hx,hb,mask,mask_id hi,show 0#64 = (0 : Word) by rfl,add_zero]
+    rfl
+  have hf : fetch signImage v = some (.base (.LBU .x5 .x5 0)) :=
+    CodeAt.fetch_at bTipFlagLoad_at 0 0x0002c283#32 rfl v rfl
+  have hstep := Steps.of_lbu hf (by rw [haddr];exact valid_flag hi)
+  rw [haddr] at hstep
+  refine ⟨_,hv.trans hstep,rfl,rfl,?_,rfl⟩
+  intro r h
+  cases r <;> first | rfl | simp at h
+
+theorem write_first_steps {s : MachineState} {m k i : ℕ}
+    (hp : s.pc = 0x41c4) (hptr : s.getReg .x13 = ptr32 firstBase (m+k))
+    (ha : s.getReg .x12 = word i) (hk : m+k < 86000) :
+    Steps signImage s 1 1 ((writeFirst s m k i).setPC 0x41c8) := by
+  have hf : fetch signImage s = some (.base (.SW .x13 .x12 0)) :=
+    CodeAt.fetch_at bTipFirstWrite_at 0 0x00c6a023#32 rfl s hp
+  have haddr : s.getReg .x13 + signExtend12 0 = ptr32 firstBase (m+k) := by
+    change s.getReg .x13 + (0 : Word) = _
+    rw [add_zero,hptr]
+  have hs := sw_step hf haddr ha (ptr32_valid firstRoom hk)
+  rwa [trunc_word,hp] at hs
+
+theorem zero_extend_test (b : BitVec 8) : b.zeroExtend 64 = 0#64 ↔ b = 0#8 := by
+  rw [BitVec.toNat_eq,BitVec.toNat_setWidth,BitVec.toNat_zero,
+    BitVec.toNat_eq,BitVec.toNat_zero]
+  have h := b.isLt
+  omega
+
+theorem dup_test {s : MachineState} {b : BitVec 8}
+    (hp : s.pc = 0x41c8) (hb : s.getReg .x5 = b.zeroExtend 64) :
+    ∃ u, Steps signImage s 1 1 u ∧ u.pc = (if b = 0#8 then 0x41cc else 0x41a4) ∧
+      RegsPreserved [] s u ∧ u.mem = s.mem := by
+  let u := bTipSkipRun.res.toState s
+  refine ⟨u,symRun_sound bTipSkipRun bTipSkip_at s hp (by trivial),?_,
+    SymState.regsPreserved (st:=bTipSkipRun.res.st) rfl _ _,rfl⟩
+  change (if s.getReg .x5 != 0#64 then 0x41a4#64 else 0x41cc#64) = _
+  rw [hb]
+  by_cases hz : b = 0#8
+  · rw [if_pos hz,(zero_extend_test b).mpr hz];rfl
+  · have he : (b.zeroExtend 64 != 0#64) = true := bne_iff_ne.mpr (fun g => hz ((zero_extend_test b).mp g))
+    rw [if_neg hz,he];rfl
+
+theorem write_clean_steps {s : MachineState} {t m c i : ℕ} (hp : s.pc = 0x41cc)
+    (ht : t < 1024) (hrow : s.getReg .x20 = rowAddr t 0)
+    (hm : s.getReg .x21 = word m) (ha : s.getReg .x12 = word i)
+    (hcBase : s.getReg .x16 = word cleanBase) (hn : s.getMem (rowAddr t 11) = word c)
+    (hc : m+c < 86000) :
+    ∃ u, Steps signImage s 8 8 u ∧ u.pc = 0x41a4 ∧
+      RegsPreserved [.x6,.x5] s u ∧ u.mem = (writeClean s t m c i).mem := by
+  let v := bTipCleanAddrRun.res.toState s
+  have hoff : s.getReg .x20 + 88#64 = rowAddr t 11 := by rw [hrow];exact row_offset t 11
+  have ho : bTipCleanAddrRun.res.obligs s := by
+    simp only [Result.obligs,bTipCleanAddrRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hoff]
+    exact row_valid ht (by decide)
+  have hv := symRun_sound bTipCleanAddrRun bTipCleanAddr_at s hp ho
+  have haddr : v.getReg .x5 + signExtend12 0 = ptr32 cleanBase (m+c) := by
+    change (s.getReg .x16 + ((s.getMem (s.getReg .x20 + 88#64) + s.getReg .x21) <<< 2)) + 0#64 = _
+    rw [hcBase,hoff,hn,hm,add_comm (word c) (word m),add_word,
+      show 0#64 = (0 : Word) by rfl,add_zero,add_comm,ptr_word]
+  have hvG : RegsPreserved [.x6,.x5] s v :=
+    SymState.regsPreserved (st:=bTipCleanAddrRun.res.st) rfl _ _
+  have hf : fetch signImage v = some (.base (.SW .x5 .x12 0)) :=
+    CodeAt.fetch_at bTipWriteClean_at 0 0x00c2a023#32 rfl v rfl
+  have hmem : v.mem = (s.setMem (rowAddr t 11) (word (c+1))).mem := by
+    funext q
+    change v.getMem q = (s.setMem (rowAddr t 11) (word (c+1))).getMem q
+    simp only [v,Result.toState,SymState.toState_getMem,bTipCleanAddrRun.res,memEval,Addr.eval,
+      E.eval,BinOp.eval,hoff,hn]
+    have ha1 : word c + 1#64 = word (c+1) := add_word _ _
+    rw [ha1]
+    by_cases hq : q = rowAddr t 11
+    · rw [hq,if_pos rfl,MachineState.getMem_setMem_eq]
+    · rw [if_neg hq,MachineState.getMem_setMem_ne hq]
+  let w := ((v.setWord32 (ptr32 cleanBase (m+c)) (BitVec.ofNat 32 i)).setPC 0x41e8)
+  have hw : Steps signImage v 1 1 w := by
+    have hstep := sw_step hf haddr ((hvG _ (by decide)).trans ha) (ptr32_valid cleanRoom hc)
+    rw [trunc_word] at hstep
+    exact hstep
+  let u := bTipJumpRun.res.toState w
+  have hu := symRun_sound bTipJumpRun bTipJump_at w rfl (by trivial)
+  refine ⟨u,hv.trans (hw.trans hu),rfl,?_,?_⟩
+  · exact hvG.trans (SymState.regsPreserved (clob:=[]) (st:=bTipJumpRun.res.st) rfl _ _)
+      (fun _ g => g) (by intro r g;cases g)
+  · change (v.setWord32 (ptr32 cleanBase (m+c)) (BitVec.ofNat 32 i)).mem = _
+    simp only [MachineState.setWord32,MachineState.setMem,MachineState.getMem,writeClean,hmem]
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def bTipCloseCode : List (BitVec 32) := [
+  0x00000993#32, 0x04aa3823#32, 0x5840006f#32]
+
+shrincs_block bTipCloseRun := symRun {noAlias := true} bTipCloseCode 0x41ec#64 3
+
+theorem bTipClose_at : CodeAt signImage 0x41ec#64 bTipCloseCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def bTipOutCode : List (BitVec 32) := [
+  0x00098513#32]
+
+shrincs_block bTipOutRun := symRun {noAlias := true} bTipOutCode 0x4778#64 1
+
+theorem bTipOut_at : CodeAt signImage 0x4778#64 bTipOutCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- Each installed ID enters the first list. A clear duplicate flag additionally
+appends the ID to the clean list and increments the clean count. -/
+theorem tip_list_item {s : MachineState} {t m k stop i : ℕ}
+    (hp : s.pc = 0x41b8) (h : ListRegs s t m k stop i) (ht : t < 1024) (hi : i < 160000)
+    (hf : m+k < 86000) (hc : m+cleanCount s t < 86000) :
+    ∃ u n, Steps signImage s n n u ∧ n = (if keepId s i then 13 else 5) ∧
+      u.pc = 0x41a4 ∧ RegsPreserved [.x6,.x5] s u ∧ u.mem = (listItem s t m k i).mem := by
+  obtain ⟨v,hv,hvp,hflag,hvg,hvm⟩ := load_flag hp hi h.it h.flag h.mask
+  let w := (writeFirst v m k i).setPC 0x41c8
+  have hw : Steps signImage v 1 1 w :=
+    write_first_steps hvp ((hvg _ (by decide)).trans h.out) ((hvg _ (by decide)).trans h.id) hf
+  obtain ⟨a,ha,hap,hag,ham⟩ := dup_test (s:=w) rfl hflag
+  have hgs : RegsPreserved [.x6,.x5] s a :=
+    hvg.trans hag (by intro r g;cases r <;> first | decide | simp at g) (by intro r g;cases g)
+  have hawm : a.mem = (writeFirst s m k i).mem := by
+    rw [ham]
+    simp only [w,writeFirst,MachineState.setPC,MachineState.setWord32,MachineState.setMem,
+      MachineState.getMem,hvm]
+  by_cases hkeep : keepId s i
+  · have hclear : s.getByte (flagAddr i) = 0#8 := hkeep
+    rw [if_pos hclear] at hap
+    have hread : a.getMem (rowAddr t 11) = word (cleanCount s t) := by
+      rw [show a.getMem (rowAddr t 11) = (writeFirst s m k i).getMem (rowAddr t 11) by
+        simp only [MachineState.getMem,hawm],first_count ht hf]
+      rw [cleanCount,word,BitVec.ofNat_toNat,BitVec.setWidth_eq]
+    obtain ⟨u,hu,hup,hug,hum⟩ := write_clean_steps hap ht ((hgs _ (by decide)).trans h.row)
+      ((hgs _ (by decide)).trans h.m) ((hgs _ (by decide)).trans h.id)
+      ((hgs _ (by decide)).trans h.clean) hread hc
+    refine ⟨u,13,hv.trans (hw.trans (ha.trans hu)),(if_pos hkeep).symm,hup,
+      hgs.trans hug (fun _ g => g) (fun _ g => g),?_⟩
+    rw [hum,listItem,if_pos hkeep]
+    simp only [writeClean,MachineState.setWord32,MachineState.setMem,MachineState.getMem,hawm]
+  · have hdup : s.getByte (flagAddr i) ≠ 0#8 := hkeep
+    rw [if_neg hdup] at hap
+    refine ⟨a,5,hv.trans (hw.trans ha),(if_neg hkeep).symm,hap,hgs,?_⟩
+    rw [listItem,if_neg hkeep]
+    exact hawm
+
+/-- After the final list iteration the first count is stored in the row and the
+status is cleared before the common epilogue. -/
+theorem tip_list_finish {s : MachineState} {t k : ℕ} (hp : s.pc = 0x41ec)
+    (ht : t < 1024) (hrow : s.getReg .x20 = rowAddr t 0) (hk : s.getReg .x10 = word k) :
+    ∃ u, Steps signImage s 4 4 u ∧ u.pc = 0x477c ∧ u.getReg .x10 = 0 ∧
+      RegsPreserved [.x10,.x19] s u ∧ u.mem = (s.setMem (rowAddr t 10) (word k)).mem := by
+  let u := bTipCloseRun.res.toState s
+  have hoff : s.getReg .x20 + 80#64 = rowAddr t 10 := by rw [hrow];exact row_offset t 10
+  have ho : bTipCloseRun.res.obligs s := by
+    simp only [Result.obligs,bTipCloseRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hoff]
+    exact row_valid ht (by decide)
+  have a : RegsPreserved [.x19] s u := SymState.regsPreserved (st:=bTipCloseRun.res.st) rfl _ _
+  have b : RegsPreserved [.x10] u (bTipOutRun.res.toState u) :=
+    SymState.regsPreserved (st:=bTipOutRun.res.st) rfl _ _
+  have st := symRun_sound bTipCloseRun bTipClose_at s hp ho
+  refine ⟨_,st.trans (symRun_sound bTipOutRun bTipOut_at u rfl (by trivial)),rfl,rfl,
+    a.trans b (by decide) (by decide),?_⟩
+  funext q
+  change u.getMem q = (s.setMem (rowAddr t 10) (word k)).getMem q
+  simp only [u,Result.toState,SymState.toState_getMem,bTipCloseRun.res,memEval,Addr.eval,E.eval,hoff,hk]
+  by_cases hq : q = rowAddr t 10
+  · rw [hq,if_pos rfl,MachineState.getMem_setMem_eq]
+  · rw [if_neg hq,MachineState.getMem_setMem_ne hq]
+
+theorem listItem_count {s : MachineState} {t m k i : ℕ}
+    (ht : t < 1024) (hf : m+k < 86000) (hc : m+cleanCount s t < 86000) :
+    cleanCount (listItem s t m k i) t =
+      if keepId s i then cleanCount s t+1 else cleanCount s t := by
+  by_cases h : keepId s i
+  · rw [listItem,if_pos h,if_pos h]
+    have hne : rowAddr t 11 ≠ alignToDword (ptr32 cleanBase (m+cleanCount s t)) := by
+      rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide),alignToDword_toNat,ptr32_nat cleanRoom hc.le]
+      unfold cleanBase
+      omega
+    rw [cleanCount,writeClean,MachineState.setWord32,MachineState.getMem_setMem_ne hne,
+      MachineState.getMem_setMem_eq,word,BitVec.toNat_ofNat]
+    omega
+  · rw [listItem,if_neg h,if_neg h,cleanCount,first_count ht hf]
+    rfl
+
+theorem listItem_mem {s u : MachineState} {t m k i : ℕ} (hm : s.mem = u.mem) :
+    (listItem s t m k i).mem = (listItem u t m k i).mem := by
+  have hc : cleanCount s t = cleanCount u t := by
+    simp only [cleanCount,MachineState.getMem,hm]
+  have hk : keepId s i ↔ keepId u i := by
+    simp only [keepId,MachineState.getByte,MachineState.getMem,hm]
+  by_cases he : keepId s i
+  · rw [listItem,listItem,if_pos he,if_pos (hk.mp he),hc]
+    simp only [writeFirst,writeClean,MachineState.setWord32,MachineState.setMem,MachineState.getMem,hm]
+  · rw [listItem,listItem,if_neg he,if_neg (fun g => he (hk.mpr g))]
+    simp only [writeFirst,MachineState.setWord32,MachineState.setMem,MachineState.getMem,hm]
+
+/-- Materialize consecutive tip IDs into both arrays, in their encounter order. -/
+def listItems (t m : ℕ) : ℕ → ℕ → ℕ → MachineState → MachineState
+  | 0, _, _, s => s
+  | n+1, k, i, s => listItems t m n (k+1) (i+1) (listItem s t m k i)
+
+theorem listItems_mem {s u : MachineState} {t m k i n : ℕ} (hm : s.mem = u.mem) :
+    (listItems t m n k i s).mem = (listItems t m n k i u).mem := by
+  induction n generalizing s u k i with
+  | zero => exact hm
+  | succ n ih => exact ih (listItem_mem hm)
+
+/-- The materialization loop takes at most nineteen ordinary cycles per ID. -/
+theorem tip_list_loop {s : MachineState} {t m k i n : ℕ}
+    (hp : s.pc = (if n = 0 then 0x41ec else 0x41b8))
+    (h : ListRegs s t m k (i+n) i) (ht : t < 1024)
+    (hi : i+n ≤ 160000) (hf : m+k+n ≤ 86000) (hc : m+cleanCount s t+n ≤ 86000) :
+    ∃ u l, Steps signImage s l l u ∧ l ≤ 18*n ∧ u.pc = 0x41ec ∧
+      ListRegs u t m (k+n) (i+n) (i+n) ∧
+      RegsPreserved [.x6,.x12,.x10,.x13,.x17,.x5] s u ∧
+      u.mem = (listItems t m n k i s).mem := by
+  induction n generalizing s k i with
+  | zero =>
+    exact ⟨s,0,Steps.refl _,by simp,hp,by simpa using h,RegsPreserved.refl _ _,rfl⟩
+  | succ n ih =>
+    obtain ⟨v,j,hv,hjb,hvp,hvg,hvm⟩ := tip_list_item
+      (hp.trans (if_neg (Nat.succ_ne_zero _))) h ht (by omega) (by omega) (by omega)
+    obtain ⟨w,hw,hwp,hwr,hwg,hwm⟩ := tip_list_next hvp (h.move hvg) (by omega) hi
+    have hpc : w.pc = (if n = 0 then 0x41ec else 0x41b8) := by
+      rw [hwp]
+      simp only [show i+1 = i+(n+1) ↔ n = 0 by omega]
+    have hstop : i+(n+1) = (i+1)+n := by omega
+    have hwr' : ListRegs w t m (k+1) ((i+1)+n) (i+1) := hstop ▸ hwr
+    have hm : w.mem = (listItem s t m k i).mem := hwm.trans hvm
+    have hcc : cleanCount w t ≤ cleanCount s t+1 := by
+      have he : cleanCount w t = cleanCount (listItem s t m k i) t := by
+        simp only [cleanCount,MachineState.getMem,hm]
+      rw [he,listItem_count ht (by omega) (by omega)]
+      split <;> omega
+    obtain ⟨u,l,hu,hl,hup,hur,hug,hum⟩ :=
+      ih hpc hwr' (by omega) (by omega) (by omega)
+    have hj : j ≤ 13 := by rw [hjb];split <;> omega
+    refine ⟨u,j+(5+l),hv.trans (hw.trans hu),by omega,hup,?_,?_,?_⟩
+    · simpa only [hstop,show k+(n+1) = (k+1)+n by omega] using hur
+    · apply (hvg.trans hwg (c:=[.x6,.x12,.x10,.x13,.x17,.x5]) ?_ ?_).trans hug
+      all_goals intro r e
+      all_goals cases r <;> first | decide | simp at e
+    · exact hum.trans (listItems_mem hm)
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-! ## Lookup and return from packed buckets -/
+
+namespace Model
+open ShrincsGolfCandidate.S2769 (Tr St VT Ctx Half nextM fillM merkleNodeOf)
+open KeyRoot.Search.Queue (request reject accept fill_request)
+open KeyRoot.Search.Replay (seen)
+
+variable {s v u f : MachineState} {sp ix base b n l tr k i : ℕ}
+  {es : List Search.Replay.Entry} {t : Tree} {h : Half}
+  {nl nr : St → OracleComp HashSpec (Option VT × St)}
+
+
+open Search.Init (Args left right Below values nextBucket)
+open Search.Queue.World (SubtreeAt)
+variable {tree lt rt : Tr} {a : Args} {pos : Pos} {st : St} {z : Area}
+  {x y : ℕ} {node : Node} {vs xs : List Node}
+
+variable {w p : MachineState} {g : ℕ} {x : VT}
+
+def lookupResult (p : MachineState) (ix : ℕ) (count : Word) (g : ℕ) (value : Word) :
+    List ℕ → Transition
+  | [] => ⟨memo p ix count g value,g,0⟩
+  | i::_ => ⟨p,g,i⟩
+
+theorem lookupStep {ys : List VT} {count value : Word} {tag : ℕ}
+    (entry : pick p count (topTag p ix value) = localHead base (group b tag base ys))
+    (origin : baseId p (other ix count) = base) :
+    topStep p ix count g value = lookupResult p ix count g value (group b tag base ys) := by
+  simp only [topStep,entry]
+  cases eq : group b tag base ys with
+  | nil => rfl
+  | cons i ids =>
+    have pos : localHead base (i::ids) ≠ 0 := by rw [localHead];omega
+    rw [if_neg pos,globalEntry,origin,local_global eq,lookupResult]
+
+theorem Growth.lookup (d : Growth w pos l b n lt rt a es h x st g)
+    (post : PostedData w p a b h x st g) (special : a.t = 1 ∧ l = 3) :
+    topStep p a.t (countOf h) g (valueWord w g) =
+      lookupResult p a.t (countOf h) g (valueWord w g) (oppositeGroup a b lt rt h x) := by
+  obtain ⟨lo,hi⟩ := loadedBases (d.loaded post.same)
+  have first := (d.tables post.same).first
+  have second := (d.tables post.same).second
+  rw [Lane,if_pos special] at first second
+  have lim := Nat.mod_lt x.val.toNat (Nat.two_pow_pos b)
+  rw [oppositeGroup]
+  split
+  · next eq =>
+    apply lookupStep
+    · rw [pick,d.tag post.same,d.parity,if_pos eq,Nat.sub_zero]
+      exact second _ lim
+    · rw [other,d.parity,if_pos eq,Nat.sub_zero,hi]
+  · next ne =>
+    apply lookupStep
+    · rw [pick,d.tag post.same,d.parity,if_neg ne,Nat.sub_self]
+      exact first _ lim
+    · simp only [other,d.parity,if_neg ne,Nat.sub_self,Nat.add_zero,lo]
+
+theorem Context.miss (ctx : Context s w pos l xs b n lt rt a es t h x st g)
+    (post : PostedData w p a b h x st g) (special : a.t = 1 ∧ l = 3)
+    (empty : (accept b h x st).q = [])
+    (m : f.mem = (memo p a.t (countOf h) g (valueWord w g)).mem) (keep : Keeps a.t w f) :
+    LiveAt s pos l xs b n lt rt a es t (accept b h x st) f := by
+  have tab := ctx.memoized post special
+  have width := (ctx.mask post.same).2
+  have tag := ctx.tag post.same
+  have limit : (topTag p a.t (valueWord w g)).toNat < 2^19 := by
+    rw [tag]
+    exact (Nat.mod_lt _ (Nat.two_pow_pos b)).trans_le (Nat.pow_le_pow_right (by decide) width)
+  have rows (j : ℕ) (hj : j < 14) : f.getMem (field a.t j) = p.getMem (field a.t j) := by
+    have ok := tree_valid ctx.site.high hj
+    exact clearWord (side_lt _) limit m _ (.inl (by rw [field,ok.1.nat];omega))
+  have same := Same.saved (b:=b) (n:=n) (lt:=lt) (rt:=rt) special.1 (side_lt _) limit m
+  refine ctx.again keep ((post.same.restrict (untouchedRow ..)).trans same)
+    ⟨(rows 6 (by decide)).trans post.count,?_,Cursor.empty ((rows 8 (by decide)).trans post.zero) empty⟩
+  exact tab.move ctx.site (semanticLengths ctx.live) (.ofMem (z:=exceptRow a.t) m)
+    (fun _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
+    (fun _ _ _ => trivial) (fun _ _ _ => trivial)
+
+theorem Context.compact (ctx : Context s w pos l xs b n lt rt a es t h x st g)
+    (post : PostedData w p a b h x st g) (special : a.t = 1 ∧ l = 3) :
+    AfterWrite v w a.t (accept b h x st) (topStep p a.t (countOf h) g (valueWord w g))
+      (LiveAt s pos l xs b n lt rt a es t) (FilledAt s pos l b n lt rt a es t) := by
+  rw [ctx.lookup post special]
+  have rel := ctx.pairs
+  generalize opp : oppositeGroup a b lt rt h x = ids at rel ⊢
+  generalize q : (accept b h x st).q = ps at rel
+  cases rel with
+  | nil =>
+    rw [lookupResult,AfterWrite,if_pos rfl]
+    exact ⟨q,fun _ m keep => ctx.miss post special q m keep⟩
+  | @cons y pair ys qs mat _ =>
+    have bounds := ctx.groupHome (i:=y) (by rw [opp];simp)
+    have span := ctx.site.span
+    have hy : 0 < y ∧ y < 160000 := by omega
+    simp only [lookupResult,AfterWrite,if_neg hy.1.ne']
+    refine ⟨by rw [q];simp,?_⟩
+    intro f m keep ret
+    exact ctx.hit q mat hy keep
+      ((post.same.restrict (untouchedRow ..)).trans (.ofMem m)) (fun ne => (ne special).elim) ret
+
+theorem accepts (pos : Pos) (l : ℕ) (xs : List Node) : Accepts pos l xs := by
+  intro s w v b n lt rt a es t h x st g site cap writes buf track d p m
+  have ctx : Context s w pos l xs b n lt rt a es t h x st g := ⟨d,cap,writes,buf,track⟩
+  have post := d.posted m
+  rw [nextStep]
+  split
+  · next special => exact ctx.compact post ((d.special post.same).mp special)
+  · next ordinary =>
+    exact ctx.ordinary (d.normalTables post (fun h => ordinary ((d.special post.same).mpr h)))
+
+theorem loopProof (pos : Pos) (l : ℕ) (xs : List Node) : LoopProof pos l xs :=
+  loopFromStep (accepts pos l xs)
+
+theorem rootRun (shape : treeShape l = .join b n lt rt)
+    (initial : Initial s pos l) (ranges : Ranges l) (buf : Buffer s l xs)
+    (room : Headroom sp (ht l)) (req : Request s sp 1) :
+    Reserves signImage s (solve (context pos l xs) (ht l) 0 b lt rt (emptyHalf lt rt))
+      (73 + total lt + total rt)
+      (Ended s sp (Done lt rt (FilledAt s pos l b n lt rt (Alloc.start l) [] .nil))) :=
+  rootFill shape initial ranges buf room req (loopProof pos l xs)
+
+end Model
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace TopBatch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open Native.Scan
+open Signer.TopLeaves (leafStack leafSlot leafWords)
+open S2769 (grpLeaves grpCoefs nGrps)
+open S2795.Scheme (seqM)
+open KeyRoot (groupCount group_count group_size origin leafProgram groupProgram Within)
+open Signer.TopCallees Signer.LeafHorner Signer.LeafWalk
+open Signer.TopLeaves (leaf_nat leaf_mid)
+open Signer.TopLeaves (Prepared AtSearch outsideCopy initialStack copyWords)
+open S2769 (VT Half St searchM)
+open KeyRoot.Search (lazyTop batchTop subTree split_top root_shape)
+open SignerFill.Model (LoopProof FilledAt Ended Done Buffer Ranges Headroom rootFill)
+
+/-- The native generation of the leaves and recursive discovery, including
+memory setup and ending at the branch on the selected pair. -/
+def firstPhase (sk : SecretKey) := do
+  let xs ← leavesM (skSeedOf sk) origin 3 []
+  let z ← lazyTop xs
+  pure (xs,z)
+
+def firstResult (sk : SecretKey) (m : Message) (u : MachineState)
+    (ans : List Leaf × Bool × Half) : Prop :=
+  ∃ s, SearchState sk m ans.1 s ∧ Filled s u ans.2
+
+theorem firstCost :
+    preparationCost = 128758848 ∧ rootCost = 98272057 ∧
+    preparationCost + (245065 + rootCost) = 227275970 := by decide +kernel
+
+theorem native_discovery (sk : SecretKey) (m : Message) :
+    Within signImage (innerStart .sign (sk,m)) (firstPhase sk) 227275970 (firstResult sk m) := by
+  rw [← firstCost.2.2,firstPhase]
+  refine (native_preparation sk m).bind ?_
+  intro s xs h
+  have run := run_fill h (SignerFill.Model.loopProof _ _ _)
+  have w := run.map (Prod.mk xs) (Q:=firstResult sk m) (fun _ _ f => ⟨s,h,f⟩)
+  rwa [map_eq_bind_pure_comp] at w
+
+theorem native_top {sk : SecretKey} {m : Message} {d : ℕ}
+    (path : PathSpec sk m) (batch : BatchSpec sk m d) :
+    Signer.TopSpec (Signer.Init.TopData sk m) sk m (topCost d) :=
+  close_top Signer.CoeffSeed.coeff_spec native_leaf_spec
+    (fun _ _ => SignerFill.Model.loopProof _ _ _) path batch
+
+end TopBatch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
