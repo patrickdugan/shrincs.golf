@@ -3775,3 +3775,2708 @@ theorem body_of_lower {sk : SecretKey} {msg : Message} {A : ℕ} (lo : 18 ≤ A)
   omega
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
+variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
+variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
+open RingBuild (attemptRingState digitAt)
+
+open LowerSave (siblingSlot leafIndexSlot savedCoeffSlot frameLow SiblingAt)
+open LowerLeaf (Digits digitsAt cutAt layerOff)
+variable {l k : ℕ} {n : Node}
+
+structure Loaded (s : MachineState) (p : Pos) (l : ℕ) (o : Contest.Saved) : Prop where
+  stored : LowerSave.storedAt s l o.co o.co.length
+  sibling : SiblingAt s l o.leaf.node
+  coeffLen : o.co.length = S2769.grpCoefs l (sibIndex p l/12)
+  bound : ∀ k < o.co.length, o.co.getD k 0 < S2769.P_F
+
+theorem load_saved (h : LowerSave.Returned s u l sp o) (hl : l < 3)
+    (path : Digits.PathData s p) : Loaded u p l o := by
+  refine ⟨h.stored,h.sibling,?_,h.coeffBound⟩
+  rw [h.coeff,show (s.getMem (leafIndexSlot l)).toNat = HT.leaf p l from path.leaves l (by omega),
+    sibIndex,LowerArithmetic.same_sibling_group]
+
+def hasSaved (l : ℕ) (q : Word) :=
+  (frameLow l ≤ q.toNat ∧ q.toNat < frameLow l+600) ∨
+    (364464+16*l ≤ q.toNat ∧ q.toNat < 364480+16*l)
+
+theorem Loaded.keep (h : Loaded s p l o) (hl : l < 3)
+    (hm : ∀ q, hasSaved l q → u.getMem q = s.getMem q) : Loaded u p l o := by
+  refine ⟨?_,?_,h.coeffLen,h.bound⟩
+  · intro j hj
+    have lim := (Universal.group_math (by omega : l < 4)
+      (LowerSave.sibling_index_bound (p:=p) hl).2).2.2.2.2.2.2.2
+    have bound : j < 25 := by rw [← h.coeffLen] at lim;omega
+    have lo := LowerSave.stored_zero hl bound
+    have mi : (savedCoeffSlot l j+8#64).toNat = frameLow l+24*j+8 :=
+      LowerSave.stored_limb hl bound (by decide : 1<3)
+    have hi : (savedCoeffSlot l j+16#64).toNat = frameLow l+24*j+16 :=
+      LowerSave.stored_limb hl bound (by decide : 2<3)
+    have old := h.stored j hj
+    exact ⟨(hm _ (.inl (by omega))).trans old.low,(hm _ (.inl (by omega))).trans old.mid,
+      by rw [hm _ (.inl (by omega))];exact old.high⟩
+  · unfold SiblingAt
+    rw [hm _ (by unfold hasSaved;interval_cases l <;> decide),
+        hm _ (by unfold hasSaved;interval_cases l <;> decide)]
+    exact h.sibling
+
+theorem FirstHit.load (h : FirstHit s w d.1 o f j ds)
+    (entry : AttemptEntry (Init.region seed t) t m r i left a b d s) :
+    Loaded w d.1 0 o := by
+  obtain ⟨u,h0,m⟩ := h.memory
+  have c := state entry
+  refine (load_saved h0 (by decide) ((enter entry c).2.1.path c.path)).keep (by decide) ?_
+  intro q hq
+  unfold hasSaved frameLow at hq
+  apply m <;> omega
+
+theorem make_input (h : Loaded s p l o) (hl : l < 3) (data : Init.Data seed t s)
+    (path : Digits.PathData s p) (dg : LowerLeaf.Digits s l ds)
+    (pc : s.pc = 0x23d8) (hs : s.getReg .x2 = sp) (arg : s.getReg .x10 = BitVec.ofNat 64 l) :
+    LowerMake.Input s seed p l sp ds o := by
+  have hl' : l < 4 := by omega
+  have n := leaves data.pre.high hl'
+  refine ⟨⟨pc,hs,room.toRoom,⟨⟨by decide,by decide,by decide⟩,by decide⟩,hl,arg,?_,n⟩,
+    by decide,dg,h.stored,h.sibling,h.coeffLen,h.bound,chain_meta data.pre.high path hl',
+    data.pre.lowSeed,data.pre.highSeed,?_,n⟩
+  · change s.getMem (Digits.leafAddr l) = _
+    rw [← path.leaves l hl',BitVec.ofNat_toNat,BitVec.setWidth_eq]
+  · have tr := path.trees l hl'
+    interval_cases l <;> exact tr
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def topSiblingCode : List (BitVec 32) := [
+  0x00491913#32, 0x00057537#32, 0xc6050513#32, 0x01250533#32, 0x00853583#32,
+  0x00053503#32, 0x00059637#32, 0xfb060613#32, 0x02b63c23#32, 0x02a63823#32,
+  0x0a40006f#32]
+
+shrincs_block topSiblingRun := symRun {noAlias := true} topSiblingCode 0x577c#64 11
+
+theorem topSibling_at : CodeAt signImage 0x577c#64 topSiblingCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
+variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
+variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
+open RingBuild (attemptRingState digitAt)
+
+open LowerSave (siblingSlot leafIndexSlot savedCoeffSlot frameLow SiblingAt)
+open LowerLeaf (Digits digitsAt cutAt layerOff)
+variable {l k : ℕ} {n : Node}
+
+open LowerSave (entered saveEnterRun saveEnter_at SaveRegs)
+def readTop (s : MachineState) := topSiblingRun.res.toState (entered s)
+def leafPtr (p : Pos) := Init.leafCopy (sibIndex p 3)
+
+theorem sib_bound (p : Pos) : sibIndex p 3 < 412 :=
+  ShrincsGolfCandidate.S2795.Red.xor_one_lt (n:=206) (Nat.mod_lt _ (by decide : 0 < N 3))
+
+theorem ptr_add (p : Pos) :
+    BitVec.ofNat 64 (sibIndex p 3) <<< 4 + 355424#64 = leafPtr p := by
+  have := sib_bound p
+  rw [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,
+    BitVec.toNat_ofNat,leafPtr,Init.leafCopy,Init.iw,BitVec.toNat_ofNat]
+  rw [BitVec.toNat_ofNat]
+  omega
+
+theorem ptr_nat (p : Pos) : (leafPtr p).toNat = 355424 + 16*sibIndex p 3 ∧
+    (leafPtr p+8#64).toNat = 355432 + 16*sibIndex p 3 := by
+  have := sib_bound p
+  simp only [leafPtr,Init.leafCopy,Init.iw,BitVec.toNat_add,BitVec.toNat_ofNat,
+    show (8#64).toNat = 8 by rfl]
+  constructor <;> omega
+
+structure PinnedTop (s u : MachineState) (p : Pos) : Prop where
+  atPC : u.pc = 0x577c
+  stack : u.getReg .x2 = LowerSave.saveAdjusted sp
+  arg : u.getReg .x18 = BitVec.ofNat 64 (sibIndex p 3)
+  mem : ∀ q : Word, q.toNat < 16769056 ∨ 16769088 ≤ q.toNat → u.getMem q = s.getMem q
+  saved : LowerSave.Saved s u sp
+  regs : RegsPreserved [.x1,.x2,.x8,.x9,.x10,.x11,.x18] s u
+
+theorem start_top (hp : s.pc = 0x5740) (hs : s.getReg .x2 = sp)
+    (h10 : s.getReg .x10 = 3) (path : Digits.PathData s p) :
+    Steps signImage s 15 15 (entered s) ∧ PinnedTop s (entered s) p := by
+  have ob : saveEnterRun.res.obligs s := by
+    simp only [Result.obligs,saveEnterRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,hs,h10]
+    decide
+  have leaf : s.getMem (leafIndexSlot 3) = BitVec.ofNat 64 (HT.leaf p 3) := by
+    rw [← path.leaves 3 (by decide),BitVec.ofNat_toNat,BitVec.setWidth_eq];rfl
+  have mt (q : Word) : (entered s).getMem q =
+      if q = 16769056 then s.getReg .x18 else if q = 16769064 then s.getReg .x9 else
+      if q = 16769072 then s.getReg .x8 else if q = 16769080 then s.getReg .x1 else s.getMem q := by
+    rw [entered,Result.toState,SymState.toState_getMem]
+    simp only [saveEnterRun.res,memEval,Addr.eval,E.eval,hs];rfl
+  refine ⟨symRun_sound saveEnterRun saveEnter_at s hp ob,?_,?_,?_,?_,?_,SymState.regsPreserved rfl s _⟩
+  · simp only [entered,Result.toState,SymState.toState_pc,saveEnterRun.res,E.eval,CmpOp.eval,h10]
+    rfl
+  · change s.getReg .x2+_ = _;rw [hs];rfl
+  · simp only [entered,Result.toState,SymState.toState_getReg,saveEnterRun.res,RegFile.get,E.eval,BinOp.eval,h10]
+    change s.getMem (leafIndexSlot 3) ^^^ 1#64 = _
+    rw [leaf];exact LowerSave.sibling_word _
+  · intro q hq
+    rw [mt]
+    split_ifs with h h h h <;> first | rfl | subst q; exact absurd hq (by decide)
+  · intro rr hr
+    simp only [SaveRegs,List.mem_cons,List.mem_nil_iff,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl <;> rw [mt] <;> rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
+variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
+variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
+open RingBuild (attemptRingState digitAt)
+
+open LowerSave (siblingSlot leafIndexSlot savedCoeffSlot frameLow SiblingAt)
+open LowerLeaf (Digits digitsAt cutAt layerOff)
+variable {l k : ℕ} {n : Node}
+
+open LowerSave (entered saveEnterRun saveEnter_at SaveRegs)
+def topStore (s : MachineState) := topSiblingRun.res.toState s
+
+def copied (q : Word) := q.toNat < 364512 ∨ 364528 ≤ q.toNat
+
+theorem copy_top (h : PinnedTop s u p) (z : Init.Precomputed seed t s) :
+    Steps signImage u 11 11 (topStore u) ∧ (topStore u).pc = 0x5848 ∧
+    (topStore u).getReg .x2 = LowerSave.saveAdjusted sp ∧
+    RegsPreserved [.x10,.x11,.x12,.x18] u (topStore u) ∧
+    SiblingAt (topStore u) 3 (Init.child t (sibIndex p 3)).node ∧
+    ∀ q, copied q → (topStore u).getMem q = u.getMem q := by
+  have a : (u.getReg .x18 <<< ((4#64).toNat % 64)) + 355424#64 = leafPtr p := by
+    rw [h.arg];exact ptr_add p
+  have a' : (u.getReg .x18 <<< ((4#64).toNat % 64)) + 355432#64 = leafPtr p+8#64 := by
+    rw [←a,add_assoc];rfl
+  obtain ⟨lo,hi⟩ := ptr_nat p
+  have lim := sib_bound p
+  have acc : accessValid (leafPtr p) 8 = true ∧ accessValid (leafPtr p+8#64) 8 = true := by
+    constructor <;> apply accessValid_of_nat <;> simp only [lo,hi,MEMORY_BYTES] <;> omega
+  have ob : topSiblingRun.res.obligs u := by
+    simp only [Result.obligs,topSiblingRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,a,a']
+    repeat' first | constructor | exact acc.1 | exact acc.2
+  have mem (q : Word) : (topStore u).getMem q =
+      if q = 364512 then u.getMem (leafPtr p) else if q = 364520 then u.getMem (leafPtr p+8#64)
+      else u.getMem q := by
+    rw [topStore,Result.toState,SymState.toState_getMem]
+    simp only [topSiblingRun.res,memEval,Addr.eval,E.eval,BinOp.eval,a,a']
+    rfl
+  refine ⟨symRun_sound topSiblingRun topSibling_at u h.atPC ob,rfl,h.stack,
+    SymState.regsPreserved rfl u _,?_,?_⟩
+  · have v : (topStore u).getMem (siblingSlot 3) = s.getMem (leafPtr p) := by
+      rw [mem,if_pos (by decide)];exact h.mem _ (.inl (by omega))
+    have w : (topStore u).getMem (siblingSlot 3+8#64) = s.getMem (leafPtr p+8#64) := by
+      rw [mem,if_neg (by decide),if_pos (by decide)];exact h.mem _ (.inl (by omega))
+    unfold SiblingAt
+    rw [v,w]
+    refine ⟨?_,by change (0:Word).toNat < 2;decide⟩
+    change BitVec.ofNat 129 ((s.getMem (leafPtr p)).toNat+
+      ((s.getMem (leafPtr p+8#64)).toNat+0*2^64)*2^64) = _
+    rw [zero_mul,add_zero,leafPtr,show _ = _ from z.leaves _ lim,BitVec.ofNat_toNat,BitVec.setWidth_eq]
+  · intro q hq
+    rw [mem]
+    split_ifs with e e <;> first | rfl | subst q; exact absurd hq (by unfold copied;decide)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
+variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
+variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
+open RingBuild (attemptRingState digitAt)
+
+open LowerSave (siblingSlot leafIndexSlot savedCoeffSlot frameLow SiblingAt)
+open LowerLeaf (Digits digitsAt cutAt layerOff)
+variable {l k : ℕ} {n : Node}
+
+open LowerSave (entered saveEnterRun saveEnter_at SaveRegs)
+
+structure TopCopied (s u : MachineState) (n : Node) : Prop where
+  pc : u.pc = s.getReg .x1 &&& ~~~1#64
+  stack : u.getReg .x2 = sp
+  regs : ∀ q ∈ FtsVerify.preserved, u.getReg q = s.getReg q
+  sibling : SiblingAt u 3 n
+  mem : ∀ q : Word, copied q → (q.toNat < 16769056 ∨ 16769088 ≤ q.toNat) →
+    u.getMem q = s.getMem q
+
+theorem kept_top (rr : Reg) (h0 : rr ∈ FtsVerify.preserved)
+    (h1 : rr ∉ [.x1,.x2,.x8,.x9,.x18]) :
+    rr ∉ [.x10,.x11,.x12,.x18] ∧ rr ∉ [.x1,.x2,.x8,.x9,.x10,.x11,.x18] := by
+  cases rr <;> first | decide | exact absurd h0 (by decide) | exact (h1 (by decide)).elim
+
+theorem saved_top (rr : Reg) (hr : rr ∈ SaveRegs) : copied (back sp (LowerSave.saveOff rr)) := by
+  simp only [SaveRegs,List.mem_cons,List.mem_nil_iff,or_false] at hr
+  rcases hr with rfl|rfl|rfl|rfl <;> unfold copied LowerSave.saveOff <;> decide
+
+theorem top_pop (hs : s.getReg .x2 = sp) (k : PinnedTop s u p)
+    (pc : v.pc = 0x5848) (stack : v.getReg .x2 = LowerSave.saveAdjusted sp)
+    (regs : RegsPreserved [.x10,.x11,.x12,.x18] u v)
+    (sib : SiblingAt v 3 n) (mem : ∀ q, copied q → v.getMem q = u.getMem q) :
+    ∃ w, Steps signImage v 6 6 w ∧ TopCopied s w n := by
+  have saved : LowerSave.Saved s v sp := fun r hr => (mem _ (saved_top r hr)).trans (k.saved r hr)
+  have kept : ∀ rr ∈ FtsVerify.preserved, rr ∉ [.x1,.x2,.x8,.x9,.x18] →
+      v.getReg rr = s.getReg rr := by
+    intro rr h0 h1
+    obtain ⟨r0,r1⟩ := kept_top rr h0 h1
+    exact (regs _ r0).trans (k.regs _ r1)
+  obtain ⟨w,sw,pw,hw,rw,mw⟩ := LowerSave.pop room.toRoom pc stack hs saved kept
+  refine ⟨w,sw,pw,hw,rw,?_,?_⟩
+  · unfold SiblingAt MachineState.getMem
+    rw [mw];exact sib
+  · intro q hc hq
+    exact (congrFun mw q).trans ((mem q hc).trans (k.mem q hq))
+
+theorem top_program (seed : Seed) (t : Top) (p : Pos) :
+    siblingM seed t p 3 = pure (Init.child t (sibIndex p 3)).node := by
+  simp only [siblingM];rfl
+
+theorem top_save (hp : s.pc = 0x5740) (hs : s.getReg .x2 = sp)
+    (h10 : s.getReg .x10 = 3) (path : Digits.PathData s p) (data : Init.Data seed t s) :
+    Within signImage s (siblingM seed t p 3) 32 (fun u n => TopCopied s u n) := by
+  obtain ⟨h,k⟩ := start_top hp hs h10 path
+  obtain ⟨copy,pc,stack,regs,sib,mem⟩ := copy_top k data.pre
+  obtain ⟨w,sw,post⟩ := top_pop hs k pc stack regs sib mem
+  rw [top_program]
+  exact Within.prefix_steps ((h.trans copy).trans sw)
+    (Within.ret (P:=fun u n => TopCopied s u n) _ post) (e:=32) le_rfl le_rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def stack (fp : Word) := back fp 576
+def source (fp : Word) := back fp 576
+def target (fp : Word) := back fp 552
+def endsBase (fp : Word) := back fp 528
+
+def pathSlot (j : ℕ) : Word := BitVec.ofNat 64 (12712240+16*j)
+def saltSlot : Word := 12712408
+def leafIndex : Word := LowerSave.leafIndexSlot 3
+def siblingSlot : Word := LowerSave.siblingSlot 3
+def cutSlot (j : ℕ) : Word := LowerLeaf.cutAt 3 j
+
+def selected (t : Top) (p : Pos) : List Chain := (t.leaves.getD (HT.leaf p 3) default).chains
+def endpointList (t : Top) (p : Pos) : List Node := ((selected t p).take 19).map Chain.last
+def topCut (t : Top) (p : Pos) (ds : List ℕ) (j : ℕ) : OracleComp HashSpec Node :=
+  let st := 42-ds.getD j 0
+  let x := ((selected t p).getD j default).checkpoints.getD (st/8) 0
+  HT.walkM ask p 3 j (endpointList t p) (st%8) (8*(st/8)) x
+
+def openResult (t : Top) (p : Pos) (cuts : List Node) : OpenLayer :=
+  ⟨(t.leaves.getD (HT.leaf p 3 ^^^ 1) default).node,(topPath p 3 t.pair).1,(topPath p 3 t.pair).2,cuts⟩
+
+theorem open_program (t : Top) (p : Pos) (ds : List ℕ) :
+    openTopM t p ds = (openResult t p <$> S2795.Scheme.seqM (topCut t p ds) 22 0) := by
+  simp only [openTopM,openResult,topCut,endpointList,selected,map_eq_bind_pure_comp,Function.comp_def,
+    show L 3=22 from rfl,show w 3-1=42 from rfl,show L 3-3=19 from rfl]
+  rfl
+
+theorem leaf_lt (p : Pos) : HT.leaf p 3 < 412 := by exact LeafBuild.top_leaf_bound p
+
+theorem endpoints_len {s : MachineState} {seed : Seed} {t : Top} (p : Pos) (h : Init.Precomputed seed t s) :
+    (endpointList t p).length = 19 := by
+  have size : (selected t p).length = 22 := h.chains _ (leaf_lt p)
+  rw [endpointList,List.length_map,List.length_take,size]
+  decide
+
+theorem endpoint_get {s : MachineState} {seed : Seed} {t : Top} (p : Pos) (h : Init.Precomputed seed t s)
+    {j : ℕ} (hj : j < 19) : (endpointList t p).getD j 0 = ((selected t p).getD j default).last := by
+  have size : (selected t p).length = 22 := h.chains _ (leaf_lt p)
+  rw [endpointList,List.getD_eq_getElem?_getD]
+  simp only [List.getElem?_map,List.getElem?_take,hj,if_true,List.getElem?_eq_getElem (by omega : j < (selected t p).length),
+    Option.map_some,Option.getD_some]
+  rw [List.getD_eq_getElem?_getD]
+  simp only [List.getElem?_eq_getElem (by omega : j < (selected t p).length),Option.getD_some]
+
+structure Room (fp : Word) : Prop extends LowerLeaf.Room fp where
+  heapLow : 12853920 ≤ fp.toNat
+
+structure Input (s : MachineState) (fp : Word) (seed : Seed) (t : Top) (p : Pos) (ds : List ℕ) : Prop where
+  pc : s.pc = 0x5f48
+  sp : s.getReg .x2 = fp
+  room : Room fp
+  prec : Init.Precomputed seed t s
+  path : ∀ i, i < 412 → ∃ z : Init.Trail, z.holds i t ∧ Init.Saved s i z
+  sibling : Init.nodeAt s siblingSlot (t.leaves.getD (HT.leaf p 3 ^^^ 1) default).node
+  tables : Chains.Meta .signer s p 3
+  index : s.getMem leafIndex = BitVec.ofNat 64 (HT.leaf p 3)
+  digits : LowerLeaf.Digits s 3 ds
+
+def keepCallee (s u : MachineState) : Prop := ∀ r ∈ ([.x24,.x25,.x26,.x27] : List Reg), u.getReg r = s.getReg r
+
+def Stable (fp q : Word) : Prop :=
+  q.toNat < fp.toNat-848 ∨ fp.toNat ≤ q.toNat
+
+def Public (fp q : Word) : Prop :=
+  Stable fp q ∧ (q.toNat < 12712240 ∨ 12712368 ≤ q.toNat) ∧ q ≠ saltSlot ∧
+    (q.toNat < 1890368 ∨ 1890896 ≤ q.toNat)
+
+structure Returned (s u : MachineState) (fp : Word) (o : OpenLayer) : Prop where
+  pc : u.pc = s.getReg .x1 &&& ~~~1#64
+  sp : u.getReg .x2 = fp
+  preserved : ∀ r ∈ FtsVerify.preserved, u.getReg r = s.getReg r
+  sibling : Init.nodeAt u siblingSlot o.sibling
+  path : ∀ j < o.path.length, Init.nodeAt u (pathSlot j) (o.path.getD j 0)
+  salt : (u.getMem saltSlot).toNat = o.salt
+  cuts : ∀ j < 22, NodeAt u (cutSlot j) (o.cuts.getD j 0)
+  frame : ∀ q : Word, Public fp q → u.getMem q = s.getMem q
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1350000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def Ends (s : MachineState) (fp : Word) (es : List Node) : Prop :=
+  ∀ j < 19, NodeAt s (endAddr (endsBase fp) j) (es.getD j 0)
+
+theorem slot_safety {fp : Word} (room : Room fp) {d : ℕ}
+    (hd : 24 ≤ d) (hu : d ≤ 576) (ha : d%8=0) : accessible (back fp d) ∧ Far (stack fp) (back fp d) := by
+  have a0 := slot_nat room.toRoom (d:=d) (by omega)
+  have a1 : back fp d+8#64 = back fp (d-8) := slot_add (k:=8) (by omega) (by omega)
+  have a2 : back fp d+16#64 = back fp (d-16) := slot_add (k:=16) (by omega) (by omega)
+  have a8 := slot_nat room.toRoom (d:=d-8) (by omega)
+  have a16 := slot_nat room.toRoom (d:=d-16) (by omega)
+  have sp : (stack fp).toNat = fp.toNat-576 := slot_nat room.toRoom (d:=576) (by decide)
+  refine ⟨⟨slot_access room.toRoom (by omega) (by omega) ha,?_,?_⟩,?_⟩
+  · rw [a1]
+    exact slot_access room.toRoom (by omega) (by omega) (by omega)
+  · rw [a2]
+    exact slot_access room.toRoom (by omega) (by omega) (by omega)
+  · unfold Far Distant
+    rw [a1,a2,a0,a8,a16,sp]
+    exact ⟨.inr (by omega),.inr (by omega),.inr (by omega)⟩
+
+theorem end_limb {fp : Word} {j d : ℕ} (hj : j < 19) (hd : d < 3) :
+    endAddr (endsBase fp) j+BitVec.ofNat 64 (8*d) = back fp (528-24*j-8*d) := by
+  unfold endAddr endsBase
+  rw [slot_add (d:=528) (k:=24*j) (by decide) (by omega),slot_add (by omega) (by omega)]
+
+def WalkQuiet (fp q : Word) : Prop :=
+  q.toNat < fp.toNat-848 ∨ fp.toNat-528 ≤ q.toNat
+
+theorem walked_away {fp q : Word} {d : ℕ} (room : Room fp) (hq : WalkQuiet fp q)
+    (lo : 552 ≤ d) (hi : d ≤ 576) : untouched q (back fp d) := by
+  unfold WalkQuiet at hq
+  have low := room.heapLow
+  unfold untouched
+  rw [slot_add (k:=8) (by omega) (by omega),slot_add (k:=16) (by omega) (by omega)]
+  refine ⟨?_,?_,?_⟩ <;> rw [ne_eq,BitVec.toNat_eq,slot_nat room.toRoom (by omega)] <;> omega
+
+structure WalkInput (s : MachineState) (fp : Word) (p : Pos) (j i stop : ℕ) (x : Node) : Prop where
+  pc : s.pc = 0x3694
+  sp : s.getReg .x2 = stack fp
+  layer : s.getReg .x11 = 3#64
+  leaf : (s.getReg .x12).toNat = HT.leaf p 3
+  index : (s.getReg .x13).toNat = j
+  start : (s.getReg .x14).toNat = i
+  stop : (s.getReg .x15).toNat = stop
+  tables : Chains.Meta .signer s p 3
+  ends : s.getReg .x16 = endsBase fp
+  src : s.getReg .x17 = source fp
+  dst : s.getReg .x10 = target fp
+  value : NodeAt s (source fp) x
+
+structure Walked (s u : MachineState) (fp : Word) (x : Node) : Prop where
+  pc : u.pc = s.getReg .x1 &&& ~~~1#64
+  regs : ∀ r ∈ FtsVerify.preserved, u.getReg r = s.getReg r
+  value : NodeAt u (target fp) x
+  frame : ∀ q, WalkQuiet fp q → u.getMem q = s.getMem q
+
+theorem walk {s : MachineState} {fp : Word} {p : Pos} {j i n : ℕ} {x : Node} {es : List Node}
+    (room : Room fp) (hj : j < 22) (hn : i+n ≤ 42)
+    (h : WalkInput s fp p j i (i+n) x) (ends : Ends s fp es) (hlen : es.length = 19) :
+    Within signImage s (HT.walkM ask p 3 j es n i x) (71+226*n) (fun u y => Walked s u fp y) := by
+  have low := room.chainLow
+  have high := room.high
+  have aligned := room.aligned
+  have sp : (stack fp).toNat = fp.toNat-576 := slot_nat room.toRoom (d:=576) (by decide)
+  have src := slot_safety room (d:=576) (by decide) (by decide) (by decide)
+  have dst := slot_safety room (d:=552) (by decide) (by decide) (by decide)
+  have args : Chains.Incoming .signer s p 3 j i (i+n) x :=
+    ⟨h.pc,by rw [h.sp];unfold Chains.Room;rw [sp];unfold MEMORY_BYTES;omega,
+      by rw [h.sp,sp];omega,by rw [h.sp,sp,show Caller.dataStart .signer=16773168 from rfl];omega,
+      h.layer,h.leaf,h.index,h.start,h.stop,h.tables,by rw [h.src];exact src.1,by rw [h.dst];exact dst.1,
+      by rw [h.src];exact h.value,by rw [h.sp,h.src];exact src.2,by rw [h.sp,h.dst];exact dst.2⟩
+  have result {u : MachineState} {y : Node} (r : FinishedChain s u y) : Walked s u fp y := by
+    refine ⟨r.pc,r.regs,by simpa only [h.dst] using r.out,?_⟩
+    intro q qh
+    apply r.mem q
+    · rw [h.sp]
+      unfold Distant
+      rw [sp]
+      unfold WalkQuiet at qh
+      omega
+    · rw [h.src]
+      exact walked_away room qh (by decide) (by decide)
+    · rw [h.dst]
+      exact walked_away room qh (by decide) (by decide)
+  by_cases ordinary : j < 19
+  · exact (Chains.ordinary args (by decide) ordinary (by omega) rfl es).conseq
+      (by omega) (fun _ _ c w _ => ⟨result w.1,by have := w.2.2.2;omega⟩)
+  · have ep : Chains.Endpoints s 3 es := by
+      refine ⟨hlen,?_⟩
+      intro d hd
+      change d < 19 at hd
+      have eq : endAddr (endsBase fp) d = back fp (528-24*d) := slot_add (d:=528) (k:=24*d) (by decide) (by omega)
+      have valid := slot_safety room (d:=528-24*d) (by omega) (by omega) (by omega)
+      have away (k : ℕ) (hk : k<3) : untouched (endAddr (endsBase fp) d+BitVec.ofNat 64 (8*k)) (source fp) := by
+        rw [end_limb hd hk]
+        unfold source untouched
+        rw [slot_add (d:=576) (k:=8) (by decide) (by decide),slot_add (d:=576) (k:=16) (by decide) (by decide)]
+        refine ⟨?_,?_,?_⟩ <;> rw [ne_eq,BitVec.toNat_eq,slot_nat room.toRoom (by omega),slot_nat room.toRoom (by decide)] <;> omega
+      simp only [h.ends,h.sp,h.src]
+      refine ⟨by rw [eq];exact valid.1,by rw [eq];exact valid.2,?_,away 1 (by decide),away 2 (by decide),ends d hd⟩
+      simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using away 0 (by decide)
+    exact (Chains.folded args (by decide) (by change 19 ≤ j;omega) hj hn rfl ep).conseq
+      (by omega) (fun _ _ c w _ => ⟨result w.1,by have := w.2.2.2;omega⟩)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1350000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def openPushCode : List (BitVec 32) := [
+  0xdc010113#32, 0x22113c23#32, 0x22813823#32, 0x22913423#32, 0x23213023#32,
+  0x21313c23#32, 0x21413823#32, 0x21513423#32, 0x21613023#32, 0x1f713c23#32,
+  0x24010413#32]
+
+shrincs_block openPushRun := symRun {noAlias := true} openPushCode 0x5f48#64 11
+
+theorem openPush_at : CodeAt signImage 0x5f48#64 openPushCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def openPopCode : List (BitVec 32) := [
+  0x23813083#32, 0x23013403#32, 0x22813483#32, 0x22013903#32, 0x21813983#32,
+  0x21013a03#32, 0x20813a83#32, 0x20013b03#32, 0x1f813b83#32, 0x24010113#32,
+  0x00008067#32]
+
+shrincs_block openPopRun := symRun {noAlias := true} openPopCode 0x62b8#64 11
+
+theorem openPop_at : CodeAt signImage 0x62b8#64 openPopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def savedRegs : List Reg := [.x1,.x8,.x9,.x18,.x19,.x20,.x21,.x22,.x23]
+
+def savedAt : Reg → ℕ
+  | .x1 => 8
+  | .x8 => 16
+  | .x9 => 24
+  | .x18 => 32
+  | .x19 => 40
+  | .x20 => 48
+  | .x21 => 56
+  | .x22 => 64
+  | .x23 => 72
+  | _ => 0
+
+def Saved (s u : MachineState) (fp : Word) : Prop :=
+  ∀ r ∈ savedRegs, u.getMem (back fp (savedAt r)) = s.getReg r
+
+structure Pushed (s u : MachineState) (fp : Word) : Prop where
+  pc : u.pc = 0x5f74
+  frame : u.getReg .x8 = fp
+  sp : u.getReg .x2 = stack fp
+  saved : Saved s u fp
+  keep : keepCallee s u
+  mem : ∀ q, q.toNat < fp.toNat-72 ∨ fp.toNat ≤ q.toNat → u.getMem q = s.getMem q
+
+theorem push {s : MachineState} {fp : Word} (room : Room fp)
+    (pc : s.pc = 0x5f48) (sp : s.getReg .x2 = fp) :
+    ∃ u, Steps signImage s 11 11 u ∧ Pushed s u fp := by
+  let u := openPushRun.res.toState s
+  have ob : openPushRun.res.obligs s := by
+    simp only [Result.obligs,openPushRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,sp]
+    exact ⟨slot_access room.toRoom (d:=72) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=64) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=56) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=48) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=40) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=32) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=24) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=16) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=8) (by decide) (by decide) (by decide)⟩
+  have mem (q : Word) : u.getMem q =
+      if q=back fp 72 then s.getReg .x23 else
+      if q=back fp 64 then s.getReg .x22 else
+      if q=back fp 56 then s.getReg .x21 else
+      if q=back fp 48 then s.getReg .x20 else
+      if q=back fp 40 then s.getReg .x19 else
+      if q=back fp 32 then s.getReg .x18 else
+      if q=back fp 24 then s.getReg .x9 else
+      if q=back fp 16 then s.getReg .x8 else
+      if q=back fp 8 then s.getReg .x1 else
+      s.getMem q := by
+    simp only [u,Result.toState,SymState.toState_getMem,openPushRun.res,memEval,Addr.eval,E.eval,sp]
+    rfl
+  have far := room.chainLow
+  have reg : u.getReg .x8 = fp := by
+    simp only [u,Result.toState,SymState.toState_getReg,openPushRun.res,RegFile.get,E.eval,BinOp.eval,sp]
+  have distinct (i j : ℕ) (hi : i ≤ 72) (hj : j ≤ 72) (hij : i ≠ j) : back fp i ≠ back fp j := by
+    rw [ne_eq,BitVec.toNat_eq,slot_nat room.toRoom (by omega),slot_nat room.toRoom (by omega)]
+    omega
+  refine ⟨u,symRun_sound openPushRun openPush_at s pc ob,rfl,reg,?_,?_,?_,?_⟩
+  · change s.getReg .x2+18446744073709551040#64 = _
+    rw [sp]
+    exact (show fp+18446744073709551040#64 = stack fp from rfl)
+  · intro r hr
+    cases r <;> simp only [savedRegs,List.mem_cons,List.mem_nil_iff] at hr
+    all_goals try contradiction
+    all_goals simp only [savedAt,mem]
+    all_goals repeat' first | rw [if_pos rfl] | rw [if_neg (distinct _ _ (by decide) (by decide) (by decide))]
+    all_goals simp only [if_true]
+  · intro q hq
+    cases q <;> first | contradiction | rfl
+  · intro q hq
+    have ne (d : ℕ) (lo : 8 ≤ d) (hi : d ≤ 72) : q ≠ back fp d := by
+      rw [ne_eq,BitVec.toNat_eq,slot_nat room.toRoom (by omega)]
+      omega
+    rw [mem]
+    repeat' rw [if_neg (ne _ (by decide) (by decide))]
+
+theorem pop {s u : MachineState} {fp : Word} (room : Room fp)
+    (pc : u.pc = 0x62b8) (sp : u.getReg .x2 = stack fp) (old : s.getReg .x2 = fp) (h : Saved s u fp)
+    (keep : ∀ r ∈ ([.x24,.x25,.x26,.x27] : List Reg), u.getReg r = s.getReg r) :
+    ∃ v, Steps signImage u 11 11 v ∧ v.pc = s.getReg .x1 &&& ~~~1#64 ∧
+      v.getReg .x2 = fp ∧ (∀ rr ∈ FtsVerify.preserved, v.getReg rr = s.getReg rr) ∧ v.mem = u.mem := by
+  let v := openPopRun.res.toState u
+  have st : u.getReg .x2 = back fp 576 := sp
+  have a8 : back fp 576+568#64 = back fp 8 := slot_add (d:=576) (k:=568) (by decide) (by decide)
+  have a16 : back fp 576+560#64 = back fp 16 := slot_add (d:=576) (k:=560) (by decide) (by decide)
+  have a24 : back fp 576+552#64 = back fp 24 := slot_add (d:=576) (k:=552) (by decide) (by decide)
+  have a32 : back fp 576+544#64 = back fp 32 := slot_add (d:=576) (k:=544) (by decide) (by decide)
+  have a40 : back fp 576+536#64 = back fp 40 := slot_add (d:=576) (k:=536) (by decide) (by decide)
+  have a48 : back fp 576+528#64 = back fp 48 := slot_add (d:=576) (k:=528) (by decide) (by decide)
+  have a56 : back fp 576+520#64 = back fp 56 := slot_add (d:=576) (k:=520) (by decide) (by decide)
+  have a64 : back fp 576+512#64 = back fp 64 := slot_add (d:=576) (k:=512) (by decide) (by decide)
+  have a72 : back fp 576+504#64 = back fp 72 := slot_add (d:=576) (k:=504) (by decide) (by decide)
+  have ob : openPopRun.res.obligs u := by
+    simp only [Result.obligs,openPopRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,st,a8,a16,a24,a32,a40,a48,a56,a64,a72]
+    exact ⟨slot_access room.toRoom (d:=72) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=64) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=56) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=48) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=40) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=32) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=24) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=16) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=8) (by decide) (by decide) (by decide)⟩
+  have link : u.getMem (back fp 8) = s.getReg .x1 := h .x1 (by decide)
+  have stackRestored : v.getReg .x2 = fp := by
+    change u.getReg .x2+576#64 = _
+    rw [st,back,add_assoc]
+    exact add_zero _
+  refine ⟨v,symRun_sound openPopRun openPop_at u pc ob,?_,stackRestored,?_,rfl⟩
+  · change u.getMem (u.getReg .x2+568#64) &&& ~~~1#64 = _
+    rw [st,a8,link]
+  · intro rr hr
+    cases rr <;> simp only [FtsVerify.preserved,List.mem_cons,List.mem_nil_iff] at hr
+    all_goals try contradiction
+    all_goals try exact stackRestored.trans old.symm
+    all_goals try rfl
+    all_goals simp only [v,Result.toState,SymState.toState_getReg,openPopRun.res,RegFile.get,E.eval,BinOp.eval,st,
+        a8,a16,a24,a32,a40,a48,a56,a64,a72]
+    · exact h .x1 (by decide)
+    · exact h .x8 (by decide)
+    · exact h .x9 (by decide)
+    · exact h .x18 (by decide)
+    · exact h .x19 (by decide)
+    · exact h .x20 (by decide)
+    · exact h .x21 (by decide)
+    · exact h .x22 (by decide)
+    · exact h .x23 (by decide)
+    · exact keep .x24 (by decide)
+    · exact keep .x25 (by decide)
+    · exact keep .x26 (by decide)
+    · exact keep .x27 (by decide)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1350000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 21 instructions, 21 ordinary cycles. -/
+def openCutCallCode : List (BitVec 32) := [
+  0x000ab503#32, 0x40ab07b3#32, 0xff87f713#32, 0x00279513#32, 0xfe057513#32,
+  0x40e985b3#32, 0x00a58533#32, 0x01053583#32, 0x00853603#32, 0x00053503#32,
+  0xdcb43823#32, 0xdcc43423#32, 0xdca43023#32, 0xdd840513#32, 0x00300593#32,
+  0xdf040813#32, 0xdc040893#32, 0x00048613#32, 0x00090693#32, 0xffffd097#32,
+  0x410080e7#32]
+
+shrincs_block openCutCallRun := symRun {noAlias := true} openCutCallCode 0x6238#64 21
+
+theorem openCutCall_at : CodeAt signImage 0x6238#64 openCutCallCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def openCutStoreCode : List (BitVec 32) := [
+  0xde843503#32, 0xde043583#32, 0xdd843603#32, 0x00aa3823#32, 0x00ba3423#32,
+  0x00ca3023#32, 0x00190913#32, 0x018a0a13#32, 0x008a8a93#32, 0x0a898993#32,
+  0xf97912e3#32]
+
+shrincs_block openCutStoreRun := symRun {noAlias := true} openCutStoreCode 0x628c#64 11
+
+theorem openCutStore_at : CodeAt signImage 0x628c#64 openCutStoreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+structure Cursor (s : MachineState) (fp : Word) (p : Pos) (j : ℕ) : Prop where
+  frame : s.getReg .x8 = fp
+  sp : s.getReg .x2 = stack fp
+  leaf : s.getReg .x9 = BitVec.ofNat 64 (HT.leaf p 3)
+  chain : s.getReg .x18 = BitVec.ofNat 64 j
+  cp : s.getReg .x19 = Init.cpAddr (HT.leaf p 3) j 0
+  cut : s.getReg .x20 = cutSlot j
+  digit : s.getReg .x21 = LowerLeaf.digitsAt j
+  len : s.getReg .x22 = 42
+  stop : s.getReg .x23 = 22
+
+theorem checkpoint_nat {i c k d : ℕ} (hi : i < 412) (hc : c < 22) (hk : k < 7) (hd : d < 3) :
+    (Init.cpAddr i c k+BitVec.ofNat 64 (8*d)).toNat = 364560+3696*i+168*c+24*k+8*d := by
+  unfold Init.cpAddr Init.iw
+  rw [BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+theorem checkpoint_access {i c k d : ℕ} (hi : i < 412) (hc : c < 22) (hk : k < 7) (hd : d < 3) :
+    accessValid (Init.cpAddr i c k+BitVec.ofNat 64 (8*d)) 8 = true := by
+  apply accessValid_of_nat <;> rw [checkpoint_nat hi hc hk hd] <;> (try unfold MEMORY_BYTES) <;> omega
+
+theorem checkpoint_address (i c k : ℕ) :
+    Init.cpAddr i c 0 + BitVec.ofNat 64 (24*k) = Init.cpAddr i c k := by
+  simp only [Init.cpAddr,Init.iw,Nat.mul_zero,Nat.add_zero,BitVec.ofNat_add]
+
+theorem digit_slot_nat {c : ℕ} (hc : c ≤ 22) : (LowerLeaf.digitsAt c).toNat = 1887312+8*c := by
+  rw [LowerLeaf.digitsAt,BitVec.toNat_ofNat]
+  omega
+
+theorem digit_slot_next (c : ℕ) : LowerLeaf.digitsAt c+8#64 = LowerLeaf.digitsAt (c+1) := by
+  unfold LowerLeaf.digitsAt
+  change BitVec.ofNat 64 (1887312+8*c)+BitVec.ofNat 64 8 = _
+  rw [bv_ofNat_add,show 1887312+8*c+8=1887312+8*(c+1) by omega]
+
+theorem cut_slot_next (c : ℕ) : cutSlot c+24#64 = cutSlot (c+1) := by
+  unfold cutSlot LowerLeaf.cutAt
+  rw [show LowerLeaf.layerOff 3 = 120 from rfl]
+  change BitVec.ofNat 64 (1887488+24*(120+c))+BitVec.ofNat 64 24 = _
+  rw [bv_ofNat_add,show 1887488+24*(120+c)+24=1887488+24*(120+(c+1)) by omega]
+
+theorem cut_address {c d : ℕ} (hc : c < 22) (hd : d < 3) :
+    (cutSlot c+BitVec.ofNat 64 (8*d)).toNat = 1890368+24*c+8*d := by
+  unfold cutSlot LowerLeaf.cutAt
+  rw [show LowerLeaf.layerOff 3 = 120 from rfl]
+  rw [BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+theorem cut_access {c d : ℕ} (hc : c < 22) (hd : d < 3) :
+    accessValid (cutSlot c+BitVec.ofNat 64 (8*d)) 8 = true := by
+  apply accessValid_of_nat <;> rw [cut_address hc hd] <;> (try unfold MEMORY_BYTES) <;> omega
+
+theorem step_word {n : ℕ} (hn : n ≤ 42) :
+    ((BitVec.ofNat 64 n) &&& 18446744073709551608#64) = BitVec.ofNat 64 (8*(n/8)) := by
+  interval_cases n <;> rfl
+
+theorem checkpoint_offset {n : ℕ} (hn : n ≤ 42) :
+    ((BitVec.ofNat 64 n <<< ((2#64).toNat%64)) &&& 18446744073709551584#64) -
+      (BitVec.ofNat 64 n &&& 18446744073709551608#64) = BitVec.ofNat 64 (24*(n/8)) := by
+  interval_cases n <;> rfl
+
+def CutCallWrites : List Reg := [.x1,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17]
+
+structure CutCalled (s u : MachineState) (fp : Word) (p : Pos) (j n : ℕ) (x : Node) : Prop where
+  call : WalkInput u fp p j (8*(n/8)) n x
+  ret : u.getReg .x1 = 0x628c
+  regs : RegsPreserved CutCallWrites s u
+  mem : ∀ q, untouched q (source fp) → u.getMem q = s.getMem q
+
+theorem cut_call {s : MachineState} {fp : Word} {p : Pos} {j d : ℕ} {x : Node}
+    (room : Room fp) (hj : j < 22) (hd : d < 43) (pc : s.pc = 0x6238) (h : Cursor s fp p j)
+    (table : Chains.Meta .signer s p 3) (digit : s.getMem (LowerLeaf.digitsAt j) = BitVec.ofNat 64 d)
+    (cp : NodeAt s (Init.cpAddr (HT.leaf p 3) j ((42-d)/8)) x) :
+    ∃ u, Steps signImage s 21 21 u ∧ CutCalled s u fp p j (42-d) x := by
+  let u := openCutCallRun.res.toState s
+  let stop := 42-d
+  let sourceCp := Init.cpAddr (HT.leaf p 3) j (stop/8)
+  have iBound := leaf_lt p
+  have kBound : stop/8 < 7 := by omega
+  have st : (42:Word)-BitVec.ofNat 64 d = BitVec.ofNat 64 stop :=
+    bv_ofNat_sub (a:=42) (b:=d) (by omega) (by decide)
+  have cap : (Init.cpAddr (HT.leaf p 3) j 0 - (BitVec.ofNat 64 stop &&& 18446744073709551608#64)) +
+      ((BitVec.ofNat 64 stop <<< ((2#64).toNat%64)) &&& 18446744073709551584#64) = sourceCp := by
+    rw [sub_eq_add_neg,add_assoc,add_comm (-_),← sub_eq_add_neg,checkpoint_offset (by omega),checkpoint_address]
+  have ca0 : accessValid sourceCp 8 = true := by
+    simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using checkpoint_access iBound hj kBound (d:=0) (by decide)
+  have digitValid : accessValid (LowerLeaf.digitsAt j) 8 = true := by
+    apply accessValid_of_nat <;> rw [digit_slot_nat (by omega)] <;> (try unfold MEMORY_BYTES) <;> omega
+  have ob : openCutCallRun.res.obligs s := by
+    simp only [Result.obligs,openCutCallRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,h.frame,h.digit,h.len,h.cp,
+      digit,st,cap,show 0#64 = (0:Word) from rfl,add_zero]
+    exact ⟨slot_access room.toRoom (d:=576) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=568) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=560) (by decide) (by decide) (by decide),ca0,
+      checkpoint_access iBound hj kBound (by decide : 1<3),checkpoint_access iBound hj kBound (by decide : 2<3),digitValid⟩
+  have hu : Steps signImage s 21 21 u := symRun_sound openCutCallRun openCutCall_at s pc ob
+  have mem (q : Word) : u.getMem q =
+      if q=source fp then s.getMem sourceCp else
+      if q=back fp 568 then s.getMem (sourceCp+8#64) else
+      if q=back fp 560 then s.getMem (sourceCp+16#64) else s.getMem q := by
+    simp only [u,Result.toState,SymState.toState_getMem,openCutCallRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.frame,h.digit,h.len,h.cp,
+      digit,st,cap,show 0#64 = (0:Word) from rfl,add_zero]
+    rfl
+  have ne (d e : ℕ) (da : d≤576) (ea : e≤576) (de : d≠e) : back fp d ≠ back fp e := by
+    rw [ne_eq,BitVec.toNat_eq,slot_nat room.toRoom (by omega),slot_nat room.toRoom (by omega)]
+    have := room.heapLow
+    omega
+  have m (q : Word) (hq : untouched q (source fp)) : u.getMem q = s.getMem q := by
+    unfold untouched source at hq
+    rw [slot_add (d:=576) (k:=8) (by decide) (by decide),slot_add (d:=576) (k:=16) (by decide) (by decide)] at hq
+    rw [mem,source,if_neg hq.1,if_neg hq.2.1,if_neg hq.2.2]
+  have tabView : Chains.Meta .signer u p 3 := by
+    have high := room.high
+    have low := room.heapLow
+    have ml : u.getMem (BitVec.ofNat 64 (8*3)+Chains.lenBase .signer) =
+        s.getMem (BitVec.ofNat 64 (8*3)+Chains.lenBase .signer) := by
+      apply m
+      exact walked_away (d:=576) room (.inr (by change fp.toNat-528 ≤ 16773328;omega)) (by decide) (by decide)
+    have mw : u.getMem (BitVec.ofNat 64 (8*3)+Chains.widthBase .signer) =
+        s.getMem (BitVec.ofNat 64 (8*3)+Chains.widthBase .signer) := by
+      apply m
+      exact walked_away (d:=576) room (.inr (by change fp.toNat-528 ≤ 16773488;omega)) (by decide) (by decide)
+    have mt : u.getMem (BitVec.ofNat 64 (8*3)+Chains.trBase .signer) =
+        s.getMem (BitVec.ofNat 64 (8*3)+Chains.trBase .signer) := by
+      apply m
+      exact walked_away (d:=576) room (.inl (by change 364552 < fp.toNat-848;omega)) (by decide) (by decide)
+    exact ⟨ml.trans table.len,mw.trans table.width,(congrArg BitVec.toNat mt).trans table.tree⟩
+  refine ⟨u,hu,⟨rfl,h.sp,rfl,?_,?_,?_,?_,tabView,?_,?_,?_,?_⟩,rfl,SymState.regsPreserved rfl _ _,m⟩
+  · change (s.getReg .x9).toNat = _
+    rw [h.leaf,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  · change (s.getReg .x18).toNat = _
+    rw [h.chain,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  · simp only [u,Result.toState,SymState.toState_getReg,openCutCallRun.res,RegFile.get,E.eval,BinOp.eval,h.digit,h.len,digit,st,step_word (n:=stop) (by omega)]
+    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  · simp only [u,Result.toState,SymState.toState_getReg,openCutCallRun.res,RegFile.get,E.eval,BinOp.eval,h.digit,h.len,digit,st]
+    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  · change s.getReg .x8+18446744073709551088#64 = _
+    rw [h.frame]
+    rfl
+  · change s.getReg .x8+18446744073709551040#64 = _
+    rw [h.frame]
+    rfl
+  · change s.getReg .x8+18446744073709551064#64 = _
+    rw [h.frame]
+    rfl
+  · rw [NodeAt,source,slot_add (d:=576) (k:=8) (by decide) (by decide),slot_add (d:=576) (k:=16) (by decide) (by decide),
+      mem,mem,mem]
+    simp only [source,if_true,if_false,if_pos rfl,ne 568 576 (by decide) (by decide) (by decide),
+      ne 560 576 (by decide) (by decide) (by decide),ne 560 568 (by decide) (by decide) (by decide)]
+    exact cp
+
+def CutSaveWrites : List Reg := [.x10,.x11,.x12,.x18,.x19,.x20,.x21]
+
+structure CutStored (s u : MachineState) (fp : Word) (p : Pos) (j : ℕ) (x : Node) : Prop where
+  pc : u.pc = if j+1=22 then 0x62b8 else 0x6238
+  cursor : Cursor u fp p (j+1)
+  data : NodeAt u (cutSlot j) x
+  regs : RegsPreserved CutSaveWrites s u
+  mem : ∀ q, untouched q (cutSlot j) → u.getMem q = s.getMem q
+
+theorem cut_slot_limbs {j : ℕ} (hj : j < 22) :
+    (cutSlot j).toNat = 1890368+24*j ∧ (cutSlot j+8#64).toNat = 1890368+24*j+8 ∧
+      (cutSlot j+16#64).toNat = 1890368+24*j+16 := by
+  refine ⟨?_,cut_address hj (by decide : 1<3),cut_address hj (by decide : 2<3)⟩
+  simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,Nat.mul_zero,add_zero] using cut_address hj (d:=0) (by decide)
+
+theorem cut_store {s : MachineState} {fp : Word} {p : Pos} {j : ℕ} {x : Node}
+    (room : Room fp) (hj : j < 22) (pc : s.pc = 0x628c) (h : Cursor s fp p j)
+    (node : NodeAt s (target fp) x) :
+    ∃ u, Steps signImage s 11 11 u ∧ CutStored s u fp p j x := by
+  let u := openCutStoreRun.res.toState s
+  have e0 : accessValid (cutSlot j) 8 = true := by
+    simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using cut_access hj (d:=0) (by decide)
+  have ob : openCutStoreRun.res.obligs s := by
+    simp only [Result.obligs,openCutStoreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.frame,h.cut,
+      show 0#64 = (0:Word) from rfl,add_zero]
+    exact ⟨e0,cut_access hj (by decide : 1<3),cut_access hj (by decide : 2<3),
+      slot_access room.toRoom (d:=552) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=544) (by decide) (by decide) (by decide),
+      slot_access room.toRoom (d:=536) (by decide) (by decide) (by decide)⟩
+  have hu : Steps signImage s 11 11 u := symRun_sound openCutStoreRun openCutStore_at s pc ob
+  have mem (q : Word) : u.getMem q =
+      if q=cutSlot j then s.getMem (target fp) else
+      if q=cutSlot j+8#64 then s.getMem (target fp+8#64) else
+      if q=cutSlot j+16#64 then s.getMem (target fp+16#64) else s.getMem q := by
+    simp only [u,Result.toState,SymState.toState_getMem,openCutStoreRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.frame,h.cut,
+      show 0#64=(0:Word) from rfl,add_zero, target,slot_add (d:=552) (k:=8) (by decide) (by decide),
+      slot_add (d:=552) (k:=16) (by decide) (by decide)]
+    rfl
+  obtain ⟨a,b,c⟩ := cut_slot_limbs hj
+  have ab : cutSlot j+8#64 ≠ cutSlot j := by rw [ne_eq,BitVec.toNat_eq,a,b];omega
+  have ac : cutSlot j+16#64 ≠ cutSlot j := by rw [ne_eq,BitVec.toNat_eq,a,c];omega
+  have bc : cutSlot j+16#64 ≠ cutSlot j+8#64 := by rw [ne_eq,BitVec.toNat_eq,b,c];omega
+  have val : NodeAt u (cutSlot j) x := by
+    rw [NodeAt,mem,mem,mem,if_pos rfl,if_neg ab,if_pos rfl,if_neg ac,if_neg bc,if_pos rfl]
+    exact node
+  have inc : s.getReg .x18+1#64 = BitVec.ofNat 64 (j+1) := by
+    rw [h.chain,show 1#64=BitVec.ofNat 64 1 from rfl,bv_ofNat_add]
+  have eq : (s.getReg .x18+1#64 = s.getReg .x23) ↔ j+1=22 := by
+    rw [inc,h.stop,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+    rfl
+  refine ⟨u,hu,?_,⟨h.frame,h.sp,h.leaf,inc,?_,?_,?_,h.len,h.stop⟩,val,
+    SymState.regsPreserved rfl _ _,?_⟩
+  · simp only [u,Result.toState,SymState.toState_pc,openCutStoreRun.res,E.eval,BinOp.eval,CmpOp.eval,bne_iff_ne,ne_eq,eq,ite_not]
+    split <;> rfl
+  · change s.getReg .x19+168#64 = _
+    rw [h.cp,Init.cpAddr,Init.cpAddr,Init.iw,Init.iw,show 168#64=BitVec.ofNat 64 168 from rfl,bv_ofNat_add]
+    congr 1 <;> omega
+  · change s.getReg .x20+24#64 = _
+    rw [h.cut,cut_slot_next]
+  · change s.getReg .x21+8#64 = _
+    rw [h.digit,digit_slot_next]
+  · intro q hq
+    rw [mem,if_neg hq.1,if_neg hq.2.1,if_neg hq.2.2]
+
+structure CutProduced (s u : MachineState) (fp : Word) (p : Pos) (j : ℕ) (x : Node) : Prop where
+  pc : u.pc = if j+1=22 then 0x62b8 else 0x6238
+  cursor : Cursor u fp p (j+1)
+  data : NodeAt u (cutSlot j) x
+  regs : keepCallee s u
+  mem : ∀ q, WalkQuiet fp q → untouched q (cutSlot j) → u.getMem q = s.getMem q
+
+theorem cut_run {s : MachineState} {fp : Word} {seed : Seed} {t : Top} {p : Pos} {ds : List ℕ} {j : ℕ}
+    (room : Room fp) (hj : j < 22) (pc : s.pc = 0x6238) (cur : Cursor s fp p j)
+    (prec : Init.Precomputed seed t s) (digits : LowerLeaf.Digits s 3 ds) (tabView : Chains.Meta .signer s p 3)
+    (e : Ends s fp (endpointList t p)) :
+    Within signImage s (topCut t p ds j) 1685 (fun u x => CutProduced s u fp p j x) := by
+  let st := 42-ds.getD j 0
+  let start := 8*(st/8)
+  let n := st%8
+  let es := endpointList t p
+  have de : ds.getD j 0 < 43 := digits.bound j hj
+  have k : st/8 < 7 := by omega
+  have hx : NodeAt s (Init.cpAddr (HT.leaf p 3) j (st/8)) (((selected t p).getD j default).checkpoints.getD (st/8) 0) :=
+    (prec.sparse _ (leaf_lt p) j hj).2.2 _ k
+  obtain ⟨c,hc,args⟩ := cut_call room hj de pc cur tabView (digits.data j hj) hx
+  have hs : start+n=st := by omega
+  have ha : WalkInput c fp p j start (start+n) (((selected t p).getD j default).checkpoints.getD (st/8) 0) := by
+    rw [hs]
+    exact args.call
+  have ev : Ends c fp es := by
+    intro k hk
+    have move (d : ℕ) (hd : d < 3) :
+        c.getMem (endAddr (endsBase fp) k+BitVec.ofNat 64 (8*d)) =
+          s.getMem (endAddr (endsBase fp) k+BitVec.ofNat 64 (8*d)) := by
+      rw [end_limb hk hd]
+      apply args.mem
+      exact walked_away (d:=576) room (.inr (by rw [slot_nat room.toRoom (by omega)];omega)) (by decide) (by decide)
+    rw [NodeAt]
+    have q := move 0 (by decide)
+    rw [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] at q
+    rw [q,move 1 (by decide),move 2 (by decide)]
+    exact e k hk
+  have run := walk room hj (by omega : start+n≤42) ha ev (endpoints_len p prec)
+  unfold topCut
+  refine (Within.prefix_steps hc (run.suffix_steps (e:=11) ?_) (e:=21) le_rfl le_rfl).weaken (by omega) (fun _ _ z => z)
+  intro u cut h
+  have back : Cursor u fp p j := by
+    have same (r : Reg) (hr : r ∈ FtsVerify.preserved) (hr' : r ∉ CutCallWrites) :
+        u.getReg r = s.getReg r := (h.regs r hr).trans (args.regs r hr')
+    exact ⟨(same _ (by decide) (by decide)).trans cur.frame,(same _ (by decide) (by decide)).trans cur.sp,
+      (same _ (by decide) (by decide)).trans cur.leaf,(same _ (by decide) (by decide)).trans cur.chain,
+      (same _ (by decide) (by decide)).trans cur.cp,(same _ (by decide) (by decide)).trans cur.cut,
+      (same _ (by decide) (by decide)).trans cur.digit,(same _ (by decide) (by decide)).trans cur.len,
+      (same _ (by decide) (by decide)).trans cur.stop⟩
+  obtain ⟨v,hv,r⟩ := cut_store room hj (h.pc.trans (congrArg (fun x => x &&& ~~~1#64) args.ret)) back h.value
+  refine ⟨v,11,11,hv,le_rfl,le_rfl,r.pc,r.cursor,r.data,?_,?_⟩
+  · intro q hq
+    have w : q∈FtsVerify.preserved ∧ q∉CutCallWrites ∧ q∉CutSaveWrites := by
+      cases q <;> first | contradiction | decide
+    exact (r.regs q w.2.2).trans ((h.regs q w.1).trans (args.regs q w.2.1))
+  · intro q hq hcut
+    exact (r.mem q hcut).trans ((h.frame q hq).trans (args.mem q (walked_away room hq (by decide) (by decide))))
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1350000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 14 instructions, 17 ordinary cycles. -/
+def trailHeadCode : List (BitVec 32) := [
+  0x00058537#32, 0x63853483#32, 0x00000913#32, 0x00349513#32, 0x0001e5b7#32,
+  0x7c058593#32, 0x00a58533#32, 0x00053503#32, 0x00c205b7#32, 0x09000613#32,
+  0x02c48633#32, 0x000106b7#32, 0x00068693#32, 0x00c68633#32]
+
+shrincs_block trailHeadRun := symRun {noAlias := true} trailHeadCode 0x5f74#64 14
+
+theorem trailHead_at : CodeAt signImage 0x5f74#64 trailHeadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 42 instructions, 45 ordinary cycles. -/
+def copyTrailCode : List (BitVec 32) := [
+  0x00863683#32, 0x9ca5bc23#32, 0x00063503#32, 0x00c1f5b7#32, 0x78058593#32,
+  0x1ad5bc23#32, 0x01863683#32, 0x01063703#32, 0x1aa5b823#32, 0x02863503#32,
+  0x1cd5b423#32, 0x1ce5b023#32, 0x02063683#32, 0x1ca5bc23#32, 0x03863503#32,
+  0x03063703#32, 0x1cd5b823#32, 0x04863683#32, 0x1ea5b423#32, 0x1ee5b023#32,
+  0x04063503#32, 0x1ed5bc23#32, 0x05863683#32, 0x05063703#32, 0x1ea5b823#32,
+  0x06863503#32, 0x20d5b423#32, 0x20e5b023#32, 0x06063683#32, 0x20a5bc23#32,
+  0x07063503#32, 0x07863603#32, 0x00001737#32, 0xe707071b#32, 0x02e489b3#32,
+  0x00059737#32, 0x01070713#32, 0x013709b3#32, 0x0a09b703#32, 0x20d5b823#32,
+  0x22c5b423#32, 0x22a5b023#32]
+
+shrincs_block copyTrailRun := symRun {noAlias := true} copyTrailCode 0x5fac#64 42
+
+theorem copyTrail_at : CodeAt signImage 0x5fac#64 copyTrailCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+structure TrailHead (s u : MachineState) (fp : Word) (p : Pos) : Prop where
+  pc : u.pc = 0x5fac
+  frame : u.getReg .x8 = fp
+  sp : u.getReg .x2 = stack fp
+  leaf : u.getReg .x9 = BitVec.ofNat 64 (HT.leaf p 3)
+  shift : u.getReg .x18 = 0
+  salt : u.getReg .x10 = s.getMem (Init.off (HT.leaf p 3))
+  saltBase : u.getReg .x11 = 0xc20000
+  path : u.getReg .x12 = Init.buf (HT.leaf p 3)
+  keep : keepCallee s u
+  mem : u.mem = s.mem
+
+theorem trail_head {s : MachineState} {fp : Word} {p : Pos} (pc : s.pc = 0x5f74)
+    (frame : s.getReg .x8 = fp) (sp : s.getReg .x2 = stack fp)
+    (leaf : s.getMem leafIndex = BitVec.ofNat 64 (HT.leaf p 3)) :
+    ∃ u, Steps signImage s 14 17 u ∧ TrailHead s u fp p := by
+  let u := trailHeadRun.res.toState s
+  let i := HT.leaf p 3
+  have hi : i < 412 := leaf_lt p
+  have value : s.getMem 362040#64 = BitVec.ofNat 64 i := leaf
+  have address : (BitVec.ofNat 64 i <<< ((3#64).toNat%64))+124864#64 = Init.off i := by
+    rw [show (3#64).toNat%64=3 from rfl,BitVec.shiftLeft_eq_mul_twoPow]
+    change BitVec.ofNat 64 i*BitVec.ofNat 64 8+BitVec.ofNat 64 124864 = _
+    rw [← BitVec.ofNat_mul,bv_ofNat_add,Nat.mul_comm i,Nat.add_comm (8*i)]
+    rfl
+  have ofNat (k : ℕ) (hk : k < 128) : (Init.buf i+BitVec.ofNat 64 k).toNat = 65536+144*i+k := by
+    unfold Init.buf Init.iw
+    rw [BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  have valid : accessValid (Init.off i) 8 = true := by
+    have q := Init.off_nat hi
+    apply accessValid_of_nat <;> rw [q] <;> (try unfold MEMORY_BYTES) <;> omega
+  have ob : trailHeadRun.res.obligs s := by
+    simp only [Result.obligs,trailHeadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,value,address]
+    first | exact valid | exact ⟨valid,by decide⟩
+  refine ⟨u,symRun_sound trailHeadRun trailHead_at s pc ob,rfl,frame,sp,value,rfl,?_,rfl,?_,?_,rfl⟩
+  · simp only [u,Result.toState,SymState.toState_getReg,trailHeadRun.res,RegFile.get,E.eval,BinOp.eval,value,address]
+    rfl
+  · have buf : 65536#64+BitVec.ofNat 64 i*144#64 = Init.buf i := by
+      unfold Init.buf Init.iw
+      change BitVec.ofNat 64 65536+BitVec.ofNat 64 i*BitVec.ofNat 64 144 = _
+      rw [← BitVec.ofNat_mul,bv_ofNat_add,Nat.mul_comm i]
+    have buf' : BitVec.ofNat 64 i*144#64+65536#64 = Init.buf i := by rw [add_comm,buf]
+    simp only [u,Result.toState,SymState.toState_getReg,trailHeadRun.res,RegFile.get,E.eval,BinOp.eval,value]
+    exact buf'
+  · intro q hq
+    have r : RegsPreserved [.x9,.x10,.x11,.x12,.x13,.x18] s u := SymState.regsPreserved rfl _ _
+    have disjoint : ∀ x ∈ ([.x24,.x25,.x26,.x27] : List Reg), x ∉ ([.x9,.x10,.x11,.x12,.x13,.x18] : List Reg) := by decide
+    exact r q (disjoint q hq)
+
+def trailSource (i k : ℕ) : Word := Init.buf i+BitVec.ofNat 64 k
+
+theorem trail_source_nat {i k : ℕ} (hi : i < 412) (hk : k < 144) :
+    (trailSource i k).toNat = 65536+144*i+k := by
+  unfold trailSource Init.buf Init.iw
+  rw [BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+theorem trail_source_access {i k : ℕ} (hi : i < 412) (hk : k < 144) (ha : k%8=0) :
+    accessValid (trailSource i k) 8 = true := by
+  apply accessValid_of_nat <;> rw [trail_source_nat hi hk] <;> (try unfold MEMORY_BYTES) <;> omega
+
+structure TrailCopied (s u : MachineState) (fp : Word) (p : Pos) (cuts : List Node) (off : ℕ) : Prop where
+  pc : u.pc = 0x6054
+  frame : u.getReg .x8 = fp
+  sp : u.getReg .x2 = stack fp
+  leaf : u.getReg .x9 = BitVec.ofNat 64 (HT.leaf p 3)
+  start : u.getReg .x18 = 0
+  chain : u.getReg .x19 = Init.cpAddr (HT.leaf p 3) 0 0
+  firstEnd : u.getReg .x14 = s.getMem (Init.cpAddr (HT.leaf p 3) 0 6+16#64)
+  salt : (u.getMem saltSlot).toNat = off
+  path : ∀ j < cuts.length, Init.nodeAt u (pathSlot j) (cuts.getD j 0)
+  keep : keepCallee s u
+  mem : ∀ q : Word, (q.toNat < 12712240 ∨ 12712368 ≤ q.toNat) → q ≠ saltSlot →
+    u.getMem q = s.getMem q
+
+theorem trail_slot_addr (i j : ℕ) : trailSource i (16*j) = Init.slot i j := by
+  unfold trailSource Init.buf Init.slot Init.iw
+  rw [bv_ofNat_add]
+
+theorem trail_slot_next (i j : ℕ) : trailSource i (16*j+8) = Init.slot i j+8#64 := by
+  unfold trailSource Init.buf Init.slot Init.iw
+  rw [bv_ofNat_add,show 8#64 = BitVec.ofNat 64 8 from rfl,bv_ofNat_add,Nat.add_assoc,Nat.add_assoc,Nat.add_assoc]
+
+theorem trail_copy {s₀ s : MachineState} {fp : Word} {p : Pos} {z : Init.Trail}
+    (h : TrailHead s₀ s fp p) (path : Init.Saved s₀ (HT.leaf p 3) z) :
+    ∃ u, Steps signImage s 42 45 u ∧
+      TrailCopied s u fp p ((List.range (Init.height (HT.leaf p 3))).map z.path) z.offset := by
+  let u := copyTrailRun.res.toState s
+  let i := HT.leaf p 3
+  have hi : i < 412 := leaf_lt p
+  have kslot : 364560#64+BitVec.ofNat 64 i*3696#64 = Init.cpAddr i 0 0 := by
+    unfold Init.cpAddr Init.iw
+    change BitVec.ofNat 64 364560+BitVec.ofNat 64 i*BitVec.ofNat 64 3696 = _
+    simp only [← BitVec.ofNat_mul,bv_ofNat_add,Nat.mul_comm i,Nat.mul_zero,Nat.add_zero]
+  have kslot' : BitVec.ofNat 64 i*3696#64+364560#64 = Init.cpAddr i 0 0 := by rw [add_comm,kslot]
+  have first : Init.cpAddr i 0 0+160#64 = Init.cpAddr i 0 6+16#64 := by
+    unfold Init.cpAddr Init.iw
+    change BitVec.ofNat 64 (364560+3696*i+168*0+24*0)+BitVec.ofNat 64 160 =
+      BitVec.ofNat 64 (364560+3696*i+168*0+24*6)+BitVec.ofNat 64 16
+    rw [bv_ofNat_add,bv_ofNat_add] <;> congr 1 <;> omega
+  have firstAddr : BitVec.ofNat 64 i*3696#64+364720#64 = Init.cpAddr i 0 0+160#64 := by
+    rw [show 364720#64=364560#64+160#64 from rfl,← add_assoc,kslot']
+  have firstExpr := firstAddr.trans first
+  have firstNum : (Init.cpAddr i 0 0+160#64).toNat = 364720+3696*i := by
+    unfold Init.cpAddr Init.iw
+    rw [BitVec.toNat_add,BitVec.toNat_ofNat,show (160#64).toNat=160 from rfl]
+    omega
+  have firstVal : accessValid (Init.cpAddr i 0 0+160#64) 8 = true := by
+    apply accessValid_of_nat <;> rw [firstNum] <;> (try unfold MEMORY_BYTES) <;> omega
+  have firstNeg (a : Word) (ha : 12712240 ≤ a.toNat) :
+      Init.cpAddr i 0 0+160#64 ≠ a := by
+    rw [ne_eq,BitVec.toNat_eq,firstNum]
+    omega
+  have firstAt : BitVec.ofNat 64 (HT.leaf p 3)*3696#64+364720#64 = Init.cpAddr i 0 0+160#64 := firstAddr
+  have sal : (12713984:Word)+18446744073709550040#64=12712408#64 := rfl
+  have pn0 : (Init.buf (HT.leaf p 3)).toNat = 65536+144*i := by
+    simpa only [trailSource,show BitVec.ofNat 64 0=(0:Word) from rfl,add_zero,Nat.add_zero] using trail_source_nat hi (k:=0) (by decide)
+  have pn8 : (Init.buf (HT.leaf p 3)+8#64).toNat = 65536+144*i+8 := trail_source_nat hi (k:=8) (by decide)
+  have pn16 : (Init.buf (HT.leaf p 3)+16#64).toNat = 65536+144*i+16 := trail_source_nat hi (k:=16) (by decide)
+  have pn24 : (Init.buf (HT.leaf p 3)+24#64).toNat = 65536+144*i+24 := trail_source_nat hi (k:=24) (by decide)
+  have pn32 : (Init.buf (HT.leaf p 3)+32#64).toNat = 65536+144*i+32 := trail_source_nat hi (k:=32) (by decide)
+  have pn40 : (Init.buf (HT.leaf p 3)+40#64).toNat = 65536+144*i+40 := trail_source_nat hi (k:=40) (by decide)
+  have pn48 : (Init.buf (HT.leaf p 3)+48#64).toNat = 65536+144*i+48 := trail_source_nat hi (k:=48) (by decide)
+  have pn56 : (Init.buf (HT.leaf p 3)+56#64).toNat = 65536+144*i+56 := trail_source_nat hi (k:=56) (by decide)
+  have pn64 : (Init.buf (HT.leaf p 3)+64#64).toNat = 65536+144*i+64 := trail_source_nat hi (k:=64) (by decide)
+  have pn72 : (Init.buf (HT.leaf p 3)+72#64).toNat = 65536+144*i+72 := trail_source_nat hi (k:=72) (by decide)
+  have pn80 : (Init.buf (HT.leaf p 3)+80#64).toNat = 65536+144*i+80 := trail_source_nat hi (k:=80) (by decide)
+  have pn88 : (Init.buf (HT.leaf p 3)+88#64).toNat = 65536+144*i+88 := trail_source_nat hi (k:=88) (by decide)
+  have pn96 : (Init.buf (HT.leaf p 3)+96#64).toNat = 65536+144*i+96 := trail_source_nat hi (k:=96) (by decide)
+  have pn104 : (Init.buf (HT.leaf p 3)+104#64).toNat = 65536+144*i+104 := trail_source_nat hi (k:=104) (by decide)
+  have pn112 : (Init.buf (HT.leaf p 3)+112#64).toNat = 65536+144*i+112 := trail_source_nat hi (k:=112) (by decide)
+  have pn120 : (Init.buf (HT.leaf p 3)+120#64).toNat = 65536+144*i+120 := trail_source_nat hi (k:=120) (by decide)
+  have ob : copyTrailRun.res.obligs s := by
+    simp only [Result.obligs,copyTrailRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.path,h.leaf,h.saltBase,firstAt,sal,show 0#64 = (0:Word) from rfl,add_zero]
+    repeat' apply And.intro
+    all_goals first
+    | exact firstVal
+    | apply firstNeg <;> decide
+    | solve
+      | rw [ne_eq,BitVec.toNat_eq]
+        simp only [firstNum,pn0,pn8,pn16,pn24,pn32,pn40,pn48,pn56,pn64,pn72,pn80,pn88,pn96,pn104,pn112,pn120,
+        show (12712408#64).toNat=12712408 from rfl,
+        show (12712240#64).toNat=12712240 from rfl,
+        show (12712248#64).toNat=12712248 from rfl,
+        show (12712256#64).toNat=12712256 from rfl,
+        show (12712264#64).toNat=12712264 from rfl,
+        show (12712272#64).toNat=12712272 from rfl,
+        show (12712280#64).toNat=12712280 from rfl,
+        show (12712288#64).toNat=12712288 from rfl,
+        show (12712296#64).toNat=12712296 from rfl,
+        show (12712304#64).toNat=12712304 from rfl,
+        show (12712312#64).toNat=12712312 from rfl,
+        show (12712320#64).toNat=12712320 from rfl,
+        show (12712328#64).toNat=12712328 from rfl,
+        show (12712336#64).toNat=12712336 from rfl,
+        show (12712344#64).toNat=12712344 from rfl,
+        show (12712352#64).toNat=12712352 from rfl,
+        show (12712360#64).toNat=12712360 from rfl]
+        omega
+    | apply accessValid_of_nat <;> simp only [pn0,pn8,pn16,pn24,pn32,pn40,pn48,pn56,pn64,pn72,pn80,pn88,pn96,pn104,pn112,pn120,
+        show (12712408#64).toNat=12712408 from rfl,
+        show (12712240#64).toNat=12712240 from rfl,
+        show (12712248#64).toNat=12712248 from rfl,
+        show (12712256#64).toNat=12712256 from rfl,
+        show (12712264#64).toNat=12712264 from rfl,
+        show (12712272#64).toNat=12712272 from rfl,
+        show (12712280#64).toNat=12712280 from rfl,
+        show (12712288#64).toNat=12712288 from rfl,
+        show (12712296#64).toNat=12712296 from rfl,
+        show (12712304#64).toNat=12712304 from rfl,
+        show (12712312#64).toNat=12712312 from rfl,
+        show (12712320#64).toNat=12712320 from rfl,
+        show (12712328#64).toNat=12712328 from rfl,
+        show (12712336#64).toNat=12712336 from rfl,
+        show (12712344#64).toNat=12712344 from rfl,
+        show (12712352#64).toNat=12712352 from rfl,
+        show (12712360#64).toNat=12712360 from rfl] <;> (try unfold MEMORY_BYTES) <;> omega
+  have step : Steps signImage s 42 45 u := symRun_sound copyTrailRun copyTrail_at s h.pc ob
+  have mem (q : Word) : u.getMem q =
+      if q=12712352#64 then s.getMem (trailSource i 112) else
+      if q=12712360#64 then s.getMem (trailSource i 120) else
+      if q=12712336#64 then s.getMem (trailSource i 96) else
+      if q=12712344#64 then s.getMem (trailSource i 104) else
+      if q=12712320#64 then s.getMem (trailSource i 80) else
+      if q=12712328#64 then s.getMem (trailSource i 88) else
+      if q=12712304#64 then s.getMem (trailSource i 64) else
+      if q=12712312#64 then s.getMem (trailSource i 72) else
+      if q=12712288#64 then s.getMem (trailSource i 48) else
+      if q=12712296#64 then s.getMem (trailSource i 56) else
+      if q=12712272#64 then s.getMem (trailSource i 32) else
+      if q=12712280#64 then s.getMem (trailSource i 40) else
+      if q=12712256#64 then s.getMem (trailSource i 16) else
+      if q=12712264#64 then s.getMem (trailSource i 24) else
+      if q=12712240#64 then s.getMem (trailSource i 0) else
+      if q=12712248#64 then s.getMem (trailSource i 8) else
+      if q=12712408#64 then s.getReg .x10 else
+      s.getMem q := by
+    simp only [u,Result.toState,SymState.toState_getMem,copyTrailRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      h.path,h.saltBase,h.leaf,trailSource,sal,show 0#64 = (0:Word) from rfl,add_zero]
+    rfl
+  have offsets : ∀ j < 8,
+      u.getMem (pathSlot j) = s.getMem (trailSource i (16*j)) ∧
+      u.getMem (pathSlot j+8#64) = s.getMem (trailSource i (16*j+8)) := by
+    intro j hj
+    interval_cases j
+    all_goals rw [mem,mem]
+    all_goals try simp only [show saltSlot = 12712408#64 from rfl]
+    · change _ ∧ _
+      have m0 : pathSlot 0 = 12712240#64 := rfl
+      have m1 : 12712240#64+8#64 = 12712248#64 := rfl
+      simp only [m0,m1,true_and,if_true,if_false,if_pos rfl,
+        show 12712240#64 ≠ 12712408#64 by decide,
+        show 12712240#64 ≠ 12712248#64 by decide,
+        show 12712240#64 ≠ 12712264#64 by decide,
+        show 12712240#64 ≠ 12712256#64 by decide,
+        show 12712240#64 ≠ 12712280#64 by decide,
+        show 12712240#64 ≠ 12712272#64 by decide,
+        show 12712240#64 ≠ 12712296#64 by decide,
+        show 12712240#64 ≠ 12712288#64 by decide,
+        show 12712240#64 ≠ 12712312#64 by decide,
+        show 12712240#64 ≠ 12712304#64 by decide,
+        show 12712240#64 ≠ 12712328#64 by decide,
+        show 12712240#64 ≠ 12712320#64 by decide,
+        show 12712240#64 ≠ 12712344#64 by decide,
+        show 12712240#64 ≠ 12712336#64 by decide,
+        show 12712240#64 ≠ 12712360#64 by decide,
+        show 12712240#64 ≠ 12712352#64 by decide,
+        show 12712248#64 ≠ 12712408#64 by decide,
+        show 12712248#64 ≠ 12712240#64 by decide,
+        show 12712248#64 ≠ 12712264#64 by decide,
+        show 12712248#64 ≠ 12712256#64 by decide,
+        show 12712248#64 ≠ 12712280#64 by decide,
+        show 12712248#64 ≠ 12712272#64 by decide,
+        show 12712248#64 ≠ 12712296#64 by decide,
+        show 12712248#64 ≠ 12712288#64 by decide,
+        show 12712248#64 ≠ 12712312#64 by decide,
+        show 12712248#64 ≠ 12712304#64 by decide,
+        show 12712248#64 ≠ 12712328#64 by decide,
+        show 12712248#64 ≠ 12712320#64 by decide,
+        show 12712248#64 ≠ 12712344#64 by decide,
+        show 12712248#64 ≠ 12712336#64 by decide,
+        show 12712248#64 ≠ 12712360#64 by decide,
+        show 12712248#64 ≠ 12712352#64 by decide]
+    · change _ ∧ _
+      have m0 : pathSlot 1 = 12712256#64 := rfl
+      have m1 : 12712256#64+8#64 = 12712264#64 := rfl
+      simp only [m0,m1,true_and,if_true,if_false,if_pos rfl,
+        show 12712256#64 ≠ 12712408#64 by decide,
+        show 12712256#64 ≠ 12712248#64 by decide,
+        show 12712256#64 ≠ 12712240#64 by decide,
+        show 12712256#64 ≠ 12712264#64 by decide,
+        show 12712256#64 ≠ 12712280#64 by decide,
+        show 12712256#64 ≠ 12712272#64 by decide,
+        show 12712256#64 ≠ 12712296#64 by decide,
+        show 12712256#64 ≠ 12712288#64 by decide,
+        show 12712256#64 ≠ 12712312#64 by decide,
+        show 12712256#64 ≠ 12712304#64 by decide,
+        show 12712256#64 ≠ 12712328#64 by decide,
+        show 12712256#64 ≠ 12712320#64 by decide,
+        show 12712256#64 ≠ 12712344#64 by decide,
+        show 12712256#64 ≠ 12712336#64 by decide,
+        show 12712256#64 ≠ 12712360#64 by decide,
+        show 12712256#64 ≠ 12712352#64 by decide,
+        show 12712264#64 ≠ 12712408#64 by decide,
+        show 12712264#64 ≠ 12712248#64 by decide,
+        show 12712264#64 ≠ 12712240#64 by decide,
+        show 12712264#64 ≠ 12712256#64 by decide,
+        show 12712264#64 ≠ 12712280#64 by decide,
+        show 12712264#64 ≠ 12712272#64 by decide,
+        show 12712264#64 ≠ 12712296#64 by decide,
+        show 12712264#64 ≠ 12712288#64 by decide,
+        show 12712264#64 ≠ 12712312#64 by decide,
+        show 12712264#64 ≠ 12712304#64 by decide,
+        show 12712264#64 ≠ 12712328#64 by decide,
+        show 12712264#64 ≠ 12712320#64 by decide,
+        show 12712264#64 ≠ 12712344#64 by decide,
+        show 12712264#64 ≠ 12712336#64 by decide,
+        show 12712264#64 ≠ 12712360#64 by decide,
+        show 12712264#64 ≠ 12712352#64 by decide]
+    · change _ ∧ _
+      have m0 : pathSlot 2 = 12712272#64 := rfl
+      have m1 : 12712272#64+8#64 = 12712280#64 := rfl
+      simp only [m0,m1,true_and,if_true,if_false,if_pos rfl,
+        show 12712272#64 ≠ 12712408#64 by decide,
+        show 12712272#64 ≠ 12712248#64 by decide,
+        show 12712272#64 ≠ 12712240#64 by decide,
+        show 12712272#64 ≠ 12712264#64 by decide,
+        show 12712272#64 ≠ 12712256#64 by decide,
+        show 12712272#64 ≠ 12712280#64 by decide,
+        show 12712272#64 ≠ 12712296#64 by decide,
+        show 12712272#64 ≠ 12712288#64 by decide,
+        show 12712272#64 ≠ 12712312#64 by decide,
+        show 12712272#64 ≠ 12712304#64 by decide,
+        show 12712272#64 ≠ 12712328#64 by decide,
+        show 12712272#64 ≠ 12712320#64 by decide,
+        show 12712272#64 ≠ 12712344#64 by decide,
+        show 12712272#64 ≠ 12712336#64 by decide,
+        show 12712272#64 ≠ 12712360#64 by decide,
+        show 12712272#64 ≠ 12712352#64 by decide,
+        show 12712280#64 ≠ 12712408#64 by decide,
+        show 12712280#64 ≠ 12712248#64 by decide,
+        show 12712280#64 ≠ 12712240#64 by decide,
+        show 12712280#64 ≠ 12712264#64 by decide,
+        show 12712280#64 ≠ 12712256#64 by decide,
+        show 12712280#64 ≠ 12712272#64 by decide,
+        show 12712280#64 ≠ 12712296#64 by decide,
+        show 12712280#64 ≠ 12712288#64 by decide,
+        show 12712280#64 ≠ 12712312#64 by decide,
+        show 12712280#64 ≠ 12712304#64 by decide,
+        show 12712280#64 ≠ 12712328#64 by decide,
+        show 12712280#64 ≠ 12712320#64 by decide,
+        show 12712280#64 ≠ 12712344#64 by decide,
+        show 12712280#64 ≠ 12712336#64 by decide,
+        show 12712280#64 ≠ 12712360#64 by decide,
+        show 12712280#64 ≠ 12712352#64 by decide]
+    · change _ ∧ _
+      have m0 : pathSlot 3 = 12712288#64 := rfl
+      have m1 : 12712288#64+8#64 = 12712296#64 := rfl
+      simp only [m0,m1,true_and,if_true,if_false,if_pos rfl,
+        show 12712288#64 ≠ 12712408#64 by decide,
+        show 12712288#64 ≠ 12712248#64 by decide,
+        show 12712288#64 ≠ 12712240#64 by decide,
+        show 12712288#64 ≠ 12712264#64 by decide,
+        show 12712288#64 ≠ 12712256#64 by decide,
+        show 12712288#64 ≠ 12712280#64 by decide,
+        show 12712288#64 ≠ 12712272#64 by decide,
+        show 12712288#64 ≠ 12712296#64 by decide,
+        show 12712288#64 ≠ 12712312#64 by decide,
+        show 12712288#64 ≠ 12712304#64 by decide,
+        show 12712288#64 ≠ 12712328#64 by decide,
+        show 12712288#64 ≠ 12712320#64 by decide,
+        show 12712288#64 ≠ 12712344#64 by decide,
+        show 12712288#64 ≠ 12712336#64 by decide,
+        show 12712288#64 ≠ 12712360#64 by decide,
+        show 12712288#64 ≠ 12712352#64 by decide,
+        show 12712296#64 ≠ 12712408#64 by decide,
+        show 12712296#64 ≠ 12712248#64 by decide,
+        show 12712296#64 ≠ 12712240#64 by decide,
+        show 12712296#64 ≠ 12712264#64 by decide,
+        show 12712296#64 ≠ 12712256#64 by decide,
+        show 12712296#64 ≠ 12712280#64 by decide,
+        show 12712296#64 ≠ 12712272#64 by decide,
+        show 12712296#64 ≠ 12712288#64 by decide,
+        show 12712296#64 ≠ 12712312#64 by decide,
+        show 12712296#64 ≠ 12712304#64 by decide,
+        show 12712296#64 ≠ 12712328#64 by decide,
+        show 12712296#64 ≠ 12712320#64 by decide,
+        show 12712296#64 ≠ 12712344#64 by decide,
+        show 12712296#64 ≠ 12712336#64 by decide,
+        show 12712296#64 ≠ 12712360#64 by decide,
+        show 12712296#64 ≠ 12712352#64 by decide]
+    · change _ ∧ _
+      have m0 : pathSlot 4 = 12712304#64 := rfl
+      have m1 : 12712304#64+8#64 = 12712312#64 := rfl
+      simp only [m0,m1,true_and,if_true,if_false,if_pos rfl,
+        show 12712304#64 ≠ 12712408#64 by decide,
+        show 12712304#64 ≠ 12712248#64 by decide,
+        show 12712304#64 ≠ 12712240#64 by decide,
+        show 12712304#64 ≠ 12712264#64 by decide,
+        show 12712304#64 ≠ 12712256#64 by decide,
+        show 12712304#64 ≠ 12712280#64 by decide,
+        show 12712304#64 ≠ 12712272#64 by decide,
+        show 12712304#64 ≠ 12712296#64 by decide,
+        show 12712304#64 ≠ 12712288#64 by decide,
+        show 12712304#64 ≠ 12712312#64 by decide,
+        show 12712304#64 ≠ 12712328#64 by decide,
+        show 12712304#64 ≠ 12712320#64 by decide,
+        show 12712304#64 ≠ 12712344#64 by decide,
+        show 12712304#64 ≠ 12712336#64 by decide,
+        show 12712304#64 ≠ 12712360#64 by decide,
+        show 12712304#64 ≠ 12712352#64 by decide,
+        show 12712312#64 ≠ 12712408#64 by decide,
+        show 12712312#64 ≠ 12712248#64 by decide,
+        show 12712312#64 ≠ 12712240#64 by decide,
+        show 12712312#64 ≠ 12712264#64 by decide,
+        show 12712312#64 ≠ 12712256#64 by decide,
+        show 12712312#64 ≠ 12712280#64 by decide,
+        show 12712312#64 ≠ 12712272#64 by decide,
+        show 12712312#64 ≠ 12712296#64 by decide,
+        show 12712312#64 ≠ 12712288#64 by decide,
+        show 12712312#64 ≠ 12712304#64 by decide,
+        show 12712312#64 ≠ 12712328#64 by decide,
+        show 12712312#64 ≠ 12712320#64 by decide,
+        show 12712312#64 ≠ 12712344#64 by decide,
+        show 12712312#64 ≠ 12712336#64 by decide,
+        show 12712312#64 ≠ 12712360#64 by decide,
+        show 12712312#64 ≠ 12712352#64 by decide]
+    · change _ ∧ _
+      have m0 : pathSlot 5 = 12712320#64 := rfl
+      have m1 : 12712320#64+8#64 = 12712328#64 := rfl
+      simp only [m0,m1,true_and,if_true,if_false,if_pos rfl,
+        show 12712320#64 ≠ 12712408#64 by decide,
+        show 12712320#64 ≠ 12712248#64 by decide,
+        show 12712320#64 ≠ 12712240#64 by decide,
+        show 12712320#64 ≠ 12712264#64 by decide,
+        show 12712320#64 ≠ 12712256#64 by decide,
+        show 12712320#64 ≠ 12712280#64 by decide,
+        show 12712320#64 ≠ 12712272#64 by decide,
+        show 12712320#64 ≠ 12712296#64 by decide,
+        show 12712320#64 ≠ 12712288#64 by decide,
+        show 12712320#64 ≠ 12712312#64 by decide,
+        show 12712320#64 ≠ 12712304#64 by decide,
+        show 12712320#64 ≠ 12712328#64 by decide,
+        show 12712320#64 ≠ 12712344#64 by decide,
+        show 12712320#64 ≠ 12712336#64 by decide,
+        show 12712320#64 ≠ 12712360#64 by decide,
+        show 12712320#64 ≠ 12712352#64 by decide,
+        show 12712328#64 ≠ 12712408#64 by decide,
+        show 12712328#64 ≠ 12712248#64 by decide,
+        show 12712328#64 ≠ 12712240#64 by decide,
+        show 12712328#64 ≠ 12712264#64 by decide,
+        show 12712328#64 ≠ 12712256#64 by decide,
+        show 12712328#64 ≠ 12712280#64 by decide,
+        show 12712328#64 ≠ 12712272#64 by decide,
+        show 12712328#64 ≠ 12712296#64 by decide,
+        show 12712328#64 ≠ 12712288#64 by decide,
+        show 12712328#64 ≠ 12712312#64 by decide,
+        show 12712328#64 ≠ 12712304#64 by decide,
+        show 12712328#64 ≠ 12712320#64 by decide,
+        show 12712328#64 ≠ 12712344#64 by decide,
+        show 12712328#64 ≠ 12712336#64 by decide,
+        show 12712328#64 ≠ 12712360#64 by decide,
+        show 12712328#64 ≠ 12712352#64 by decide]
+    · change _ ∧ _
+      have m0 : pathSlot 6 = 12712336#64 := rfl
+      have m1 : 12712336#64+8#64 = 12712344#64 := rfl
+      simp only [m0,m1,true_and,if_true,if_false,if_pos rfl,
+        show 12712336#64 ≠ 12712408#64 by decide,
+        show 12712336#64 ≠ 12712248#64 by decide,
+        show 12712336#64 ≠ 12712240#64 by decide,
+        show 12712336#64 ≠ 12712264#64 by decide,
+        show 12712336#64 ≠ 12712256#64 by decide,
+        show 12712336#64 ≠ 12712280#64 by decide,
+        show 12712336#64 ≠ 12712272#64 by decide,
+        show 12712336#64 ≠ 12712296#64 by decide,
+        show 12712336#64 ≠ 12712288#64 by decide,
+        show 12712336#64 ≠ 12712312#64 by decide,
+        show 12712336#64 ≠ 12712304#64 by decide,
+        show 12712336#64 ≠ 12712328#64 by decide,
+        show 12712336#64 ≠ 12712320#64 by decide,
+        show 12712336#64 ≠ 12712344#64 by decide,
+        show 12712336#64 ≠ 12712360#64 by decide,
+        show 12712336#64 ≠ 12712352#64 by decide,
+        show 12712344#64 ≠ 12712408#64 by decide,
+        show 12712344#64 ≠ 12712248#64 by decide,
+        show 12712344#64 ≠ 12712240#64 by decide,
+        show 12712344#64 ≠ 12712264#64 by decide,
+        show 12712344#64 ≠ 12712256#64 by decide,
+        show 12712344#64 ≠ 12712280#64 by decide,
+        show 12712344#64 ≠ 12712272#64 by decide,
+        show 12712344#64 ≠ 12712296#64 by decide,
+        show 12712344#64 ≠ 12712288#64 by decide,
+        show 12712344#64 ≠ 12712312#64 by decide,
+        show 12712344#64 ≠ 12712304#64 by decide,
+        show 12712344#64 ≠ 12712328#64 by decide,
+        show 12712344#64 ≠ 12712320#64 by decide,
+        show 12712344#64 ≠ 12712336#64 by decide,
+        show 12712344#64 ≠ 12712360#64 by decide,
+        show 12712344#64 ≠ 12712352#64 by decide]
+    · change _ ∧ _
+      have m0 : pathSlot 7 = 12712352#64 := rfl
+      have m1 : 12712352#64+8#64 = 12712360#64 := rfl
+      simp only [m0,m1,true_and,if_true,if_false,if_pos rfl,
+        show 12712352#64 ≠ 12712408#64 by decide,
+        show 12712352#64 ≠ 12712248#64 by decide,
+        show 12712352#64 ≠ 12712240#64 by decide,
+        show 12712352#64 ≠ 12712264#64 by decide,
+        show 12712352#64 ≠ 12712256#64 by decide,
+        show 12712352#64 ≠ 12712280#64 by decide,
+        show 12712352#64 ≠ 12712272#64 by decide,
+        show 12712352#64 ≠ 12712296#64 by decide,
+        show 12712352#64 ≠ 12712288#64 by decide,
+        show 12712352#64 ≠ 12712312#64 by decide,
+        show 12712352#64 ≠ 12712304#64 by decide,
+        show 12712352#64 ≠ 12712328#64 by decide,
+        show 12712352#64 ≠ 12712320#64 by decide,
+        show 12712352#64 ≠ 12712344#64 by decide,
+        show 12712352#64 ≠ 12712336#64 by decide,
+        show 12712352#64 ≠ 12712360#64 by decide,
+        show 12712360#64 ≠ 12712408#64 by decide,
+        show 12712360#64 ≠ 12712248#64 by decide,
+        show 12712360#64 ≠ 12712240#64 by decide,
+        show 12712360#64 ≠ 12712264#64 by decide,
+        show 12712360#64 ≠ 12712256#64 by decide,
+        show 12712360#64 ≠ 12712280#64 by decide,
+        show 12712360#64 ≠ 12712272#64 by decide,
+        show 12712360#64 ≠ 12712296#64 by decide,
+        show 12712360#64 ≠ 12712288#64 by decide,
+        show 12712360#64 ≠ 12712312#64 by decide,
+        show 12712360#64 ≠ 12712304#64 by decide,
+        show 12712360#64 ≠ 12712328#64 by decide,
+        show 12712360#64 ≠ 12712320#64 by decide,
+        show 12712360#64 ≠ 12712344#64 by decide,
+        show 12712360#64 ≠ 12712336#64 by decide,
+        show 12712360#64 ≠ 12712352#64 by decide]
+  refine ⟨u,step,rfl,h.frame,h.sp,h.leaf,h.shift,?_,?_,?_,?_,?_,?_⟩
+  · simp only [u,Result.toState,SymState.toState_getReg,copyTrailRun.res,RegFile.get,E.eval,BinOp.eval,h.leaf]
+    exact kslot'
+  · simp only [u,Result.toState,SymState.toState_getReg,copyTrailRun.res,RegFile.get,E.eval,BinOp.eval,h.leaf]
+    exact congrArg s.getMem firstExpr
+  · rw [show saltSlot = 12712408#64 from rfl,mem,h.salt]
+    simp only [if_true,if_false,if_pos rfl,
+      show 12712408#64 ≠ 12712240#64 by decide,
+      show 12712408#64 ≠ 12712248#64 by decide,
+      show 12712408#64 ≠ 12712256#64 by decide,
+      show 12712408#64 ≠ 12712264#64 by decide,
+      show 12712408#64 ≠ 12712272#64 by decide,
+      show 12712408#64 ≠ 12712280#64 by decide,
+      show 12712408#64 ≠ 12712288#64 by decide,
+      show 12712408#64 ≠ 12712296#64 by decide,
+      show 12712408#64 ≠ 12712304#64 by decide,
+      show 12712408#64 ≠ 12712312#64 by decide,
+      show 12712408#64 ≠ 12712320#64 by decide,
+      show 12712408#64 ≠ 12712328#64 by decide,
+      show 12712408#64 ≠ 12712336#64 by decide,
+      show 12712408#64 ≠ 12712344#64 by decide,
+      show 12712408#64 ≠ 12712352#64 by decide,
+      show 12712408#64 ≠ 12712360#64 by decide]
+    exact path.offset
+  · intro j hj
+    have hl : j < Init.height i := by simpa only [List.length_map,List.length_range] using hj
+    have h8 := (Init.height_bd i).2
+    obtain ⟨a,b⟩ := offsets j (by omega)
+    rw [Init.nodeAt,a,b,trail_slot_addr,trail_slot_next]
+    have access : ((List.range (Init.height i)).map z.path).getD j 0 = z.path j := by
+      rw [List.getD_eq_getElem?_getD,List.getElem?_map,List.getElem?_range hl]
+      rfl
+    rw [access]
+    have m0 : s.getMem (Init.slot i j) = s₀.getMem (Init.slot i j) := congrFun h.mem _
+    have m1 : s.getMem (Init.slot i j+8#64) = s₀.getMem (Init.slot i j+8#64) := congrFun h.mem _
+    rw [m0,m1]
+    exact path.path j hl
+  · intro q hq
+    have r : RegsPreserved [.x10,.x11,.x12,.x13,.x14,.x19] s u := SymState.regsPreserved rfl _ _
+    have disjoint : ∀ x ∈ ([.x24,.x25,.x26,.x27] : List Reg), x ∉ ([.x10,.x11,.x12,.x13,.x14,.x19] : List Reg) := by decide
+    exact r q (disjoint q hq)
+  · intro q outside neSalt
+    have eq (j : ℕ) (hj : 12712240 ≤ j ∧ j < 12712368) : q ≠ BitVec.ofNat 64 j := by
+      rw [ne_eq,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+      omega
+    have saltNe : q ≠ 12712408#64 := neSalt
+    rw [mem]
+    repeat' first | rw [if_neg saltNe] | rw [if_neg (eq _ (by decide))]
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 4400000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 115 instructions, 115 ordinary cycles. -/
+def cacheEndsCode : List (BitVec 32) := [
+  0xe0e43023#32, 0x0989b503#32, 0x0909b583#32, 0x1389b603#32, 0x1409b683#32,
+  0xdea43c23#32, 0xdeb43823#32, 0xe0c43423#32, 0xe0d43823#32, 0x1489b503#32,
+  0x1e09b583#32, 0x1e89b603#32, 0x1f09b683#32, 0xe0a43c23#32, 0xe2b43023#32,
+  0xe2c43423#32, 0xe2d43823#32, 0x2989b503#32, 0x2909b583#32, 0x2889b603#32,
+  0x3309b683#32, 0xe4a43423#32, 0xe4b43023#32, 0xe2c43c23#32, 0xe4d43823#32,
+  0x3389b503#32, 0x3409b583#32, 0x3d89b603#32, 0x3e09b683#32, 0xe4a43c23#32,
+  0xe6b43023#32, 0xe6c43423#32, 0xe6d43823#32, 0x3e89b503#32, 0x4909b583#32,
+  0x4889b603#32, 0x4809b683#32, 0xe6a43c23#32, 0xe8b43823#32, 0xe8c43423#32,
+  0xe8d43023#32, 0x5389b503#32, 0x5309b583#32, 0x5289b603#32, 0x5e09b683#32,
+  0xeaa43423#32, 0xeab43023#32, 0xe8c43c23#32, 0xecd43023#32, 0x5d89b503#32,
+  0x5d09b583#32, 0x6889b603#32, 0x6809b683#32, 0xeaa43c23#32, 0xeab43823#32,
+  0xecc43c23#32, 0xecd43823#32, 0x6789b503#32, 0x7309b583#32, 0x7289b603#32,
+  0x7209b683#32, 0xeca43423#32, 0xeeb43823#32, 0xeec43423#32, 0xeed43023#32,
+  0x7d89b503#32, 0x7d09b583#32, 0x7c89b603#32, 0x7e098693#32, 0x0a06b703#32,
+  0xf0a43423#32, 0xf0b43023#32, 0xeec43c23#32, 0xf2e43023#32, 0x0986b503#32,
+  0x0906b583#32, 0x7ff98613#32, 0x12963683#32, 0x12163703#32, 0xf0a43c23#32,
+  0xf0b43823#32, 0xf2d43c23#32, 0xf2e43823#32, 0x11963503#32, 0x1d163583#32,
+  0x1c963683#32, 0x1c163703#32, 0xf2a43423#32, 0xf4b43823#32, 0xf4d43423#32,
+  0xf4e43023#32, 0x27963503#32, 0x27163583#32, 0x26963683#32, 0x32163703#32,
+  0xf6a43423#32, 0xf6b43023#32, 0xf4d43c23#32, 0xf8e43023#32, 0x31963503#32,
+  0x31163583#32, 0x3c963683#32, 0x3c163703#32, 0xf6a43c23#32, 0xf6b43823#32,
+  0xf8d43c23#32, 0xf8e43823#32, 0x3b963503#32, 0x47163583#32, 0x46963683#32,
+  0x46163603#32, 0xf8a43423#32, 0xfab43823#32, 0xfad43423#32, 0xfac43023#32]
+
+shrincs_block cacheEndsRun := symRun {noAlias := true} cacheEndsCode 0x6054#64 115
+
+theorem cacheEnds_at : CodeAt signImage 0x6054#64 cacheEndsCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def openLoopCode : List (BitVec 32) := [
+  0x001cea37#32, 0x840a0a13#32, 0x001cdab7#32, 0xc50a8a93#32, 0x02a00b13#32,
+  0x01600b93#32]
+
+shrincs_block openLoopRun := symRun {noAlias := true} openLoopCode 0x6220#64 6
+
+theorem openLoop_at : CodeAt signImage 0x6220#64 openLoopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+def endpointMoves : List (ℕ × ℕ) := [
+  (96,3168), (88,3176), (80,3184), (120,3000), (112,3008), (104,3016),
+  (144,2832), (136,2840), (128,2848), (168,2664), (160,2672), (152,2680),
+  (192,2496), (184,2504), (176,2512), (216,2328), (208,2336), (200,2344),
+  (240,2160), (232,2168), (224,2176), (264,1992), (256,2000), (248,2008),
+  (288,1824), (280,1832), (272,1840), (312,1656), (304,1664), (296,1672),
+  (336,1488), (328,1496), (320,1504), (360,1320), (352,1328), (344,1336),
+  (384,1152), (376,1160), (368,1168), (392,1000), (400,992), (408,984),
+  (416,832), (424,824), (432,816), (456,648), (448,656), (440,664),
+  (464,496), (472,488), (480,480), (488,328), (496,320), (504,312),
+  (528,144), (520,152), (512,160)]
+
+theorem endpoints_unique : (endpointMoves.map Prod.fst).Nodup := by decide +kernel
+theorem endpoints_bounded : ∀ x ∈ endpointMoves, 80 ≤ x.1 ∧ x.1 ≤ 528 := by decide +kernel
+
+theorem endpoint_move {j d : ℕ} (hj : j < 19) (hd : d < 3) :
+    (528-24*j-8*d,168*j+144+8*d) ∈ endpointMoves := by
+  have h : ∀ (a : Fin 19) (b : Fin 3), (528-24*a.val-8*b.val,168*a.val+144+8*b.val) ∈ endpointMoves := by decide +kernel
+  exact h ⟨j,hj⟩ ⟨d,hd⟩
+
+def movedEnds (s : MachineState) (fp base q : Word) (l : List (ℕ × ℕ)) : Word :=
+  l.foldr (fun a saved => if q=back fp a.1 then s.getMem (base+BitVec.ofNat 64 a.2) else saved) (s.getMem q)
+
+theorem moved_ends_other (s : MachineState) (fp base q : Word) (l : List (ℕ × ℕ))
+    (h : ∀ a ∈ l, q ≠ back fp a.1) : movedEnds s fp base q l = s.getMem q := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    unfold movedEnds at *
+    rw [List.foldr_cons,if_neg (h _ (List.mem_cons_self))]
+    exact ih (fun a ha => h a (List.mem_cons_of_mem _ ha))
+
+theorem moved_ends_value (s : MachineState) (fp base : Word) (l : List (ℕ × ℕ)) (d o : ℕ)
+    (room : Room fp) (h : (d,o) ∈ l) (nodup : (l.map Prod.fst).Nodup) (bound : ∀ a ∈ l, a.1 ≤ 528) :
+    movedEnds s fp base (back fp d) l = s.getMem (base+BitVec.ofNat 64 o) := by
+  induction l with
+  | nil => contradiction
+  | cons a l ih =>
+    rw [List.mem_cons] at h
+    rw [List.map_cons,List.nodup_cons] at nodup
+    unfold movedEnds
+    rw [List.foldr_cons]
+    rcases h with rfl|ha
+    · rw [if_pos rfl]
+    · have hn : d ≠ a.1 := by
+        intro eq
+        exact nodup.1 (eq ▸ List.mem_map_of_mem ha)
+      have e : back fp d ≠ back fp a.1 := by
+        have h1 := bound (d,o) (List.mem_cons_of_mem _ ha)
+        have h2 := bound a List.mem_cons_self
+        have low := room.chainLow
+        rw [ne_eq,BitVec.toNat_eq,slot_nat room.toRoom (by omega),slot_nat room.toRoom (by omega)]
+        omega
+      rw [if_neg e]
+      exact ih ha nodup.2 (fun a ha => bound a (List.mem_cons_of_mem _ ha))
+
+theorem end_source {i j d : ℕ} :
+    Init.cpAddr i 0 0+BitVec.ofNat 64 (168*j+144+8*d) = Init.cpAddr i j 6+BitVec.ofNat 64 (8*d) := by
+  unfold Init.cpAddr Init.iw
+  rw [bv_ofNat_add,bv_ofNat_add]
+  congr 1
+  omega
+
+structure CachedEnds (s u : MachineState) (fp : Word) (p : Pos) (es : List Node) : Prop where
+  pc : u.pc = 0x6238
+  cursor : Cursor u fp p 0
+  ends : Ends u fp es
+  keep : keepCallee s u
+  mem : ∀ q, q.toNat < fp.toNat-528 ∨ fp.toNat-80 < q.toNat → u.getMem q = s.getMem q
+
+theorem cached_ends {s₀ s : MachineState} {fp : Word} {seed : Seed} {p : Pos} {t : Top} {path : List Node} {offset : ℕ}
+    (room : Room fp) (h : TrailCopied s₀ s fp p path offset)
+    (prec : Init.Precomputed seed t s) :
+    ∃ u, Steps signImage s 121 121 u ∧ CachedEnds s u fp p (endpointList t p) := by
+  let a := cacheEndsRun.res.toState s
+  let u := openLoopRun.res.toState a
+  let base := Init.cpAddr (HT.leaf p 3) 0 0
+  have hb : s.getReg .x19 = base := h.chain
+  have hi := leaf_lt p
+  have cpNat (n : ℕ) (hn : n < 3696) : (base+BitVec.ofNat 64 n).toNat = 364560+3696*(HT.leaf p 3)+n := by
+    unfold base Init.cpAddr Init.iw
+    rw [BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  have baseNat : base.toNat = 364560+3696*(HT.leaf p 3) := by
+    simpa only [show BitVec.ofNat 64 0=(0:Word) from rfl,add_zero,Nat.add_zero] using cpNat 0 (by decide)
+  have load (a : Word) (ha : a.toNat < 3696) (h8 : a.toNat%8=0) :
+      accessValid (base+a) 8 = true := by
+    apply accessValid_of_nat <;> rw [BitVec.toNat_add,baseNat,Nat.mod_eq_of_lt (by omega : 364560+3696*(HT.leaf p 3)+a.toNat < 2^64)] <;>
+      (try unfold MEMORY_BYTES) <;> omega
+  have low := room.heapLow
+  have high := room.high
+  have aligned := room.aligned
+  have slot (b : Word) (hb : 2^64-528 ≤ b.toNat) (hi : b.toNat ≤ 2^64-80) (h8 : b.toNat%8=0) :
+      accessValid (fp+b) 8 = true := by
+    apply accessValid_of_nat <;> rw [BitVec.toNat_add] <;> (try unfold MEMORY_BYTES) <;> omega
+  have noAlias (a b : Word) (ha : a.toNat < 3696) (hb : 2^64-528 ≤ b.toNat) (hi : b.toNat ≤ 2^64-80) :
+      base+a ≠ fp+b := by
+    rw [ne_eq,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_add,baseNat,
+      Nat.mod_eq_of_lt (by omega : 364560+3696*(HT.leaf p 3)+a.toNat < 2^64)]
+    omega
+  have first : s.getReg .x14 = s.getMem (base+160#64) := by
+    have q : (base+160#64).toNat = 364720+3696*(HT.leaf p 3) := by have := cpNat 160 (by decide);omega
+    have keep := h.mem (base+160#64) (.inl (by omega))
+      (by rw [ne_eq,BitVec.toNat_eq,q];change 364720+3696*HT.leaf p 3 ≠ 12712408;omega)
+    rw [keep,h.firstEnd]
+    congr 1
+    exact (end_source (i:=HT.leaf p 3) (j:=0) (d:=2)).symm
+  have ob : cacheEndsRun.res.obligs s := by
+    simp only [Result.obligs,cacheEndsRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,h.frame,hb,add_assoc,
+      show 2016#64+160#64=2176#64 from rfl,
+      show 2016#64+152#64=2168#64 from rfl,
+      show 2016#64+144#64=2160#64 from rfl,
+      show 2047#64+297#64=2344#64 from rfl,
+      show 2047#64+289#64=2336#64 from rfl,
+      show 2047#64+281#64=2328#64 from rfl,
+      show 2047#64+465#64=2512#64 from rfl,
+      show 2047#64+457#64=2504#64 from rfl,
+      show 2047#64+449#64=2496#64 from rfl,
+      show 2047#64+633#64=2680#64 from rfl,
+      show 2047#64+625#64=2672#64 from rfl,
+      show 2047#64+617#64=2664#64 from rfl,
+      show 2047#64+801#64=2848#64 from rfl,
+      show 2047#64+793#64=2840#64 from rfl,
+      show 2047#64+785#64=2832#64 from rfl,
+      show 2047#64+969#64=3016#64 from rfl,
+      show 2047#64+961#64=3008#64 from rfl,
+      show 2047#64+953#64=3000#64 from rfl,
+      show 2047#64+1137#64=3184#64 from rfl,
+      show 2047#64+1129#64=3176#64 from rfl,
+      show 2047#64+1121#64=3168#64 from rfl]
+    have bd80 : 2^64-528 ≤ (18446744073709551536#64).toNat ∧ (18446744073709551536#64).toNat ≤ 2^64-80 ∧ (18446744073709551536#64).toNat%8=0 := by decide
+    have wr80 := slot 18446744073709551536#64 bd80.1 bd80.2.1 bd80.2.2
+    have bd88 : 2^64-528 ≤ (18446744073709551528#64).toNat ∧ (18446744073709551528#64).toNat ≤ 2^64-80 ∧ (18446744073709551528#64).toNat%8=0 := by decide
+    have wr88 := slot 18446744073709551528#64 bd88.1 bd88.2.1 bd88.2.2
+    have bd96 : 2^64-528 ≤ (18446744073709551520#64).toNat ∧ (18446744073709551520#64).toNat ≤ 2^64-80 ∧ (18446744073709551520#64).toNat%8=0 := by decide
+    have wr96 := slot 18446744073709551520#64 bd96.1 bd96.2.1 bd96.2.2
+    have bd104 : 2^64-528 ≤ (18446744073709551512#64).toNat ∧ (18446744073709551512#64).toNat ≤ 2^64-80 ∧ (18446744073709551512#64).toNat%8=0 := by decide
+    have wr104 := slot 18446744073709551512#64 bd104.1 bd104.2.1 bd104.2.2
+    have bd112 : 2^64-528 ≤ (18446744073709551504#64).toNat ∧ (18446744073709551504#64).toNat ≤ 2^64-80 ∧ (18446744073709551504#64).toNat%8=0 := by decide
+    have wr112 := slot 18446744073709551504#64 bd112.1 bd112.2.1 bd112.2.2
+    have bd120 : 2^64-528 ≤ (18446744073709551496#64).toNat ∧ (18446744073709551496#64).toNat ≤ 2^64-80 ∧ (18446744073709551496#64).toNat%8=0 := by decide
+    have wr120 := slot 18446744073709551496#64 bd120.1 bd120.2.1 bd120.2.2
+    have bd128 : 2^64-528 ≤ (18446744073709551488#64).toNat ∧ (18446744073709551488#64).toNat ≤ 2^64-80 ∧ (18446744073709551488#64).toNat%8=0 := by decide
+    have wr128 := slot 18446744073709551488#64 bd128.1 bd128.2.1 bd128.2.2
+    have bd136 : 2^64-528 ≤ (18446744073709551480#64).toNat ∧ (18446744073709551480#64).toNat ≤ 2^64-80 ∧ (18446744073709551480#64).toNat%8=0 := by decide
+    have wr136 := slot 18446744073709551480#64 bd136.1 bd136.2.1 bd136.2.2
+    have bd144 : 2^64-528 ≤ (18446744073709551472#64).toNat ∧ (18446744073709551472#64).toNat ≤ 2^64-80 ∧ (18446744073709551472#64).toNat%8=0 := by decide
+    have wr144 := slot 18446744073709551472#64 bd144.1 bd144.2.1 bd144.2.2
+    have bd152 : 2^64-528 ≤ (18446744073709551464#64).toNat ∧ (18446744073709551464#64).toNat ≤ 2^64-80 ∧ (18446744073709551464#64).toNat%8=0 := by decide
+    have wr152 := slot 18446744073709551464#64 bd152.1 bd152.2.1 bd152.2.2
+    have bd160 : 2^64-528 ≤ (18446744073709551456#64).toNat ∧ (18446744073709551456#64).toNat ≤ 2^64-80 ∧ (18446744073709551456#64).toNat%8=0 := by decide
+    have wr160 := slot 18446744073709551456#64 bd160.1 bd160.2.1 bd160.2.2
+    have bd168 : 2^64-528 ≤ (18446744073709551448#64).toNat ∧ (18446744073709551448#64).toNat ≤ 2^64-80 ∧ (18446744073709551448#64).toNat%8=0 := by decide
+    have wr168 := slot 18446744073709551448#64 bd168.1 bd168.2.1 bd168.2.2
+    have bd176 : 2^64-528 ≤ (18446744073709551440#64).toNat ∧ (18446744073709551440#64).toNat ≤ 2^64-80 ∧ (18446744073709551440#64).toNat%8=0 := by decide
+    have wr176 := slot 18446744073709551440#64 bd176.1 bd176.2.1 bd176.2.2
+    have bd184 : 2^64-528 ≤ (18446744073709551432#64).toNat ∧ (18446744073709551432#64).toNat ≤ 2^64-80 ∧ (18446744073709551432#64).toNat%8=0 := by decide
+    have wr184 := slot 18446744073709551432#64 bd184.1 bd184.2.1 bd184.2.2
+    have bd192 : 2^64-528 ≤ (18446744073709551424#64).toNat ∧ (18446744073709551424#64).toNat ≤ 2^64-80 ∧ (18446744073709551424#64).toNat%8=0 := by decide
+    have wr192 := slot 18446744073709551424#64 bd192.1 bd192.2.1 bd192.2.2
+    have bd200 : 2^64-528 ≤ (18446744073709551416#64).toNat ∧ (18446744073709551416#64).toNat ≤ 2^64-80 ∧ (18446744073709551416#64).toNat%8=0 := by decide
+    have wr200 := slot 18446744073709551416#64 bd200.1 bd200.2.1 bd200.2.2
+    have bd208 : 2^64-528 ≤ (18446744073709551408#64).toNat ∧ (18446744073709551408#64).toNat ≤ 2^64-80 ∧ (18446744073709551408#64).toNat%8=0 := by decide
+    have wr208 := slot 18446744073709551408#64 bd208.1 bd208.2.1 bd208.2.2
+    have bd216 : 2^64-528 ≤ (18446744073709551400#64).toNat ∧ (18446744073709551400#64).toNat ≤ 2^64-80 ∧ (18446744073709551400#64).toNat%8=0 := by decide
+    have wr216 := slot 18446744073709551400#64 bd216.1 bd216.2.1 bd216.2.2
+    have bd224 : 2^64-528 ≤ (18446744073709551392#64).toNat ∧ (18446744073709551392#64).toNat ≤ 2^64-80 ∧ (18446744073709551392#64).toNat%8=0 := by decide
+    have wr224 := slot 18446744073709551392#64 bd224.1 bd224.2.1 bd224.2.2
+    have bd232 : 2^64-528 ≤ (18446744073709551384#64).toNat ∧ (18446744073709551384#64).toNat ≤ 2^64-80 ∧ (18446744073709551384#64).toNat%8=0 := by decide
+    have wr232 := slot 18446744073709551384#64 bd232.1 bd232.2.1 bd232.2.2
+    have bd240 : 2^64-528 ≤ (18446744073709551376#64).toNat ∧ (18446744073709551376#64).toNat ≤ 2^64-80 ∧ (18446744073709551376#64).toNat%8=0 := by decide
+    have wr240 := slot 18446744073709551376#64 bd240.1 bd240.2.1 bd240.2.2
+    have bd248 : 2^64-528 ≤ (18446744073709551368#64).toNat ∧ (18446744073709551368#64).toNat ≤ 2^64-80 ∧ (18446744073709551368#64).toNat%8=0 := by decide
+    have wr248 := slot 18446744073709551368#64 bd248.1 bd248.2.1 bd248.2.2
+    have bd256 : 2^64-528 ≤ (18446744073709551360#64).toNat ∧ (18446744073709551360#64).toNat ≤ 2^64-80 ∧ (18446744073709551360#64).toNat%8=0 := by decide
+    have wr256 := slot 18446744073709551360#64 bd256.1 bd256.2.1 bd256.2.2
+    have bd264 : 2^64-528 ≤ (18446744073709551352#64).toNat ∧ (18446744073709551352#64).toNat ≤ 2^64-80 ∧ (18446744073709551352#64).toNat%8=0 := by decide
+    have wr264 := slot 18446744073709551352#64 bd264.1 bd264.2.1 bd264.2.2
+    have bd272 : 2^64-528 ≤ (18446744073709551344#64).toNat ∧ (18446744073709551344#64).toNat ≤ 2^64-80 ∧ (18446744073709551344#64).toNat%8=0 := by decide
+    have wr272 := slot 18446744073709551344#64 bd272.1 bd272.2.1 bd272.2.2
+    have bd280 : 2^64-528 ≤ (18446744073709551336#64).toNat ∧ (18446744073709551336#64).toNat ≤ 2^64-80 ∧ (18446744073709551336#64).toNat%8=0 := by decide
+    have wr280 := slot 18446744073709551336#64 bd280.1 bd280.2.1 bd280.2.2
+    have bd288 : 2^64-528 ≤ (18446744073709551328#64).toNat ∧ (18446744073709551328#64).toNat ≤ 2^64-80 ∧ (18446744073709551328#64).toNat%8=0 := by decide
+    have wr288 := slot 18446744073709551328#64 bd288.1 bd288.2.1 bd288.2.2
+    have bd296 : 2^64-528 ≤ (18446744073709551320#64).toNat ∧ (18446744073709551320#64).toNat ≤ 2^64-80 ∧ (18446744073709551320#64).toNat%8=0 := by decide
+    have wr296 := slot 18446744073709551320#64 bd296.1 bd296.2.1 bd296.2.2
+    have bd304 : 2^64-528 ≤ (18446744073709551312#64).toNat ∧ (18446744073709551312#64).toNat ≤ 2^64-80 ∧ (18446744073709551312#64).toNat%8=0 := by decide
+    have wr304 := slot 18446744073709551312#64 bd304.1 bd304.2.1 bd304.2.2
+    have bd312 : 2^64-528 ≤ (18446744073709551304#64).toNat ∧ (18446744073709551304#64).toNat ≤ 2^64-80 ∧ (18446744073709551304#64).toNat%8=0 := by decide
+    have wr312 := slot 18446744073709551304#64 bd312.1 bd312.2.1 bd312.2.2
+    have bd320 : 2^64-528 ≤ (18446744073709551296#64).toNat ∧ (18446744073709551296#64).toNat ≤ 2^64-80 ∧ (18446744073709551296#64).toNat%8=0 := by decide
+    have wr320 := slot 18446744073709551296#64 bd320.1 bd320.2.1 bd320.2.2
+    have bd328 : 2^64-528 ≤ (18446744073709551288#64).toNat ∧ (18446744073709551288#64).toNat ≤ 2^64-80 ∧ (18446744073709551288#64).toNat%8=0 := by decide
+    have wr328 := slot 18446744073709551288#64 bd328.1 bd328.2.1 bd328.2.2
+    have bd336 : 2^64-528 ≤ (18446744073709551280#64).toNat ∧ (18446744073709551280#64).toNat ≤ 2^64-80 ∧ (18446744073709551280#64).toNat%8=0 := by decide
+    have wr336 := slot 18446744073709551280#64 bd336.1 bd336.2.1 bd336.2.2
+    have bd344 : 2^64-528 ≤ (18446744073709551272#64).toNat ∧ (18446744073709551272#64).toNat ≤ 2^64-80 ∧ (18446744073709551272#64).toNat%8=0 := by decide
+    have wr344 := slot 18446744073709551272#64 bd344.1 bd344.2.1 bd344.2.2
+    have bd352 : 2^64-528 ≤ (18446744073709551264#64).toNat ∧ (18446744073709551264#64).toNat ≤ 2^64-80 ∧ (18446744073709551264#64).toNat%8=0 := by decide
+    have wr352 := slot 18446744073709551264#64 bd352.1 bd352.2.1 bd352.2.2
+    have bd360 : 2^64-528 ≤ (18446744073709551256#64).toNat ∧ (18446744073709551256#64).toNat ≤ 2^64-80 ∧ (18446744073709551256#64).toNat%8=0 := by decide
+    have wr360 := slot 18446744073709551256#64 bd360.1 bd360.2.1 bd360.2.2
+    have bd368 : 2^64-528 ≤ (18446744073709551248#64).toNat ∧ (18446744073709551248#64).toNat ≤ 2^64-80 ∧ (18446744073709551248#64).toNat%8=0 := by decide
+    have wr368 := slot 18446744073709551248#64 bd368.1 bd368.2.1 bd368.2.2
+    have bd376 : 2^64-528 ≤ (18446744073709551240#64).toNat ∧ (18446744073709551240#64).toNat ≤ 2^64-80 ∧ (18446744073709551240#64).toNat%8=0 := by decide
+    have wr376 := slot 18446744073709551240#64 bd376.1 bd376.2.1 bd376.2.2
+    have bd384 : 2^64-528 ≤ (18446744073709551232#64).toNat ∧ (18446744073709551232#64).toNat ≤ 2^64-80 ∧ (18446744073709551232#64).toNat%8=0 := by decide
+    have wr384 := slot 18446744073709551232#64 bd384.1 bd384.2.1 bd384.2.2
+    have bd392 : 2^64-528 ≤ (18446744073709551224#64).toNat ∧ (18446744073709551224#64).toNat ≤ 2^64-80 ∧ (18446744073709551224#64).toNat%8=0 := by decide
+    have wr392 := slot 18446744073709551224#64 bd392.1 bd392.2.1 bd392.2.2
+    have bd400 : 2^64-528 ≤ (18446744073709551216#64).toNat ∧ (18446744073709551216#64).toNat ≤ 2^64-80 ∧ (18446744073709551216#64).toNat%8=0 := by decide
+    have wr400 := slot 18446744073709551216#64 bd400.1 bd400.2.1 bd400.2.2
+    have bd408 : 2^64-528 ≤ (18446744073709551208#64).toNat ∧ (18446744073709551208#64).toNat ≤ 2^64-80 ∧ (18446744073709551208#64).toNat%8=0 := by decide
+    have wr408 := slot 18446744073709551208#64 bd408.1 bd408.2.1 bd408.2.2
+    have bd416 : 2^64-528 ≤ (18446744073709551200#64).toNat ∧ (18446744073709551200#64).toNat ≤ 2^64-80 ∧ (18446744073709551200#64).toNat%8=0 := by decide
+    have wr416 := slot 18446744073709551200#64 bd416.1 bd416.2.1 bd416.2.2
+    have bd424 : 2^64-528 ≤ (18446744073709551192#64).toNat ∧ (18446744073709551192#64).toNat ≤ 2^64-80 ∧ (18446744073709551192#64).toNat%8=0 := by decide
+    have wr424 := slot 18446744073709551192#64 bd424.1 bd424.2.1 bd424.2.2
+    have bd432 : 2^64-528 ≤ (18446744073709551184#64).toNat ∧ (18446744073709551184#64).toNat ≤ 2^64-80 ∧ (18446744073709551184#64).toNat%8=0 := by decide
+    have wr432 := slot 18446744073709551184#64 bd432.1 bd432.2.1 bd432.2.2
+    have bd440 : 2^64-528 ≤ (18446744073709551176#64).toNat ∧ (18446744073709551176#64).toNat ≤ 2^64-80 ∧ (18446744073709551176#64).toNat%8=0 := by decide
+    have wr440 := slot 18446744073709551176#64 bd440.1 bd440.2.1 bd440.2.2
+    have bd448 : 2^64-528 ≤ (18446744073709551168#64).toNat ∧ (18446744073709551168#64).toNat ≤ 2^64-80 ∧ (18446744073709551168#64).toNat%8=0 := by decide
+    have wr448 := slot 18446744073709551168#64 bd448.1 bd448.2.1 bd448.2.2
+    have bd456 : 2^64-528 ≤ (18446744073709551160#64).toNat ∧ (18446744073709551160#64).toNat ≤ 2^64-80 ∧ (18446744073709551160#64).toNat%8=0 := by decide
+    have wr456 := slot 18446744073709551160#64 bd456.1 bd456.2.1 bd456.2.2
+    have bd464 : 2^64-528 ≤ (18446744073709551152#64).toNat ∧ (18446744073709551152#64).toNat ≤ 2^64-80 ∧ (18446744073709551152#64).toNat%8=0 := by decide
+    have wr464 := slot 18446744073709551152#64 bd464.1 bd464.2.1 bd464.2.2
+    have bd472 : 2^64-528 ≤ (18446744073709551144#64).toNat ∧ (18446744073709551144#64).toNat ≤ 2^64-80 ∧ (18446744073709551144#64).toNat%8=0 := by decide
+    have wr472 := slot 18446744073709551144#64 bd472.1 bd472.2.1 bd472.2.2
+    have bd480 : 2^64-528 ≤ (18446744073709551136#64).toNat ∧ (18446744073709551136#64).toNat ≤ 2^64-80 ∧ (18446744073709551136#64).toNat%8=0 := by decide
+    have wr480 := slot 18446744073709551136#64 bd480.1 bd480.2.1 bd480.2.2
+    have bd488 : 2^64-528 ≤ (18446744073709551128#64).toNat ∧ (18446744073709551128#64).toNat ≤ 2^64-80 ∧ (18446744073709551128#64).toNat%8=0 := by decide
+    have wr488 := slot 18446744073709551128#64 bd488.1 bd488.2.1 bd488.2.2
+    have bd496 : 2^64-528 ≤ (18446744073709551120#64).toNat ∧ (18446744073709551120#64).toNat ≤ 2^64-80 ∧ (18446744073709551120#64).toNat%8=0 := by decide
+    have wr496 := slot 18446744073709551120#64 bd496.1 bd496.2.1 bd496.2.2
+    have bd504 : 2^64-528 ≤ (18446744073709551112#64).toNat ∧ (18446744073709551112#64).toNat ≤ 2^64-80 ∧ (18446744073709551112#64).toNat%8=0 := by decide
+    have wr504 := slot 18446744073709551112#64 bd504.1 bd504.2.1 bd504.2.2
+    have bd512 : 2^64-528 ≤ (18446744073709551104#64).toNat ∧ (18446744073709551104#64).toNat ≤ 2^64-80 ∧ (18446744073709551104#64).toNat%8=0 := by decide
+    have wr512 := slot 18446744073709551104#64 bd512.1 bd512.2.1 bd512.2.2
+    have bd520 : 2^64-528 ≤ (18446744073709551096#64).toNat ∧ (18446744073709551096#64).toNat ≤ 2^64-80 ∧ (18446744073709551096#64).toNat%8=0 := by decide
+    have wr520 := slot 18446744073709551096#64 bd520.1 bd520.2.1 bd520.2.2
+    have bd528 : 2^64-528 ≤ (18446744073709551088#64).toNat ∧ (18446744073709551088#64).toNat ≤ 2^64-80 ∧ (18446744073709551088#64).toNat%8=0 := by decide
+    have wr528 := slot 18446744073709551088#64 bd528.1 bd528.2.1 bd528.2.2
+    have sep144 (b : Word) := noAlias 144#64 b (by decide)
+    have rd144 := load 144#64 (by decide) (by decide)
+    have sep152 (b : Word) := noAlias 152#64 b (by decide)
+    have rd152 := load 152#64 (by decide) (by decide)
+    have sep312 (b : Word) := noAlias 312#64 b (by decide)
+    have rd312 := load 312#64 (by decide) (by decide)
+    have sep320 (b : Word) := noAlias 320#64 b (by decide)
+    have rd320 := load 320#64 (by decide) (by decide)
+    have sep328 (b : Word) := noAlias 328#64 b (by decide)
+    have rd328 := load 328#64 (by decide) (by decide)
+    have sep480 (b : Word) := noAlias 480#64 b (by decide)
+    have rd480 := load 480#64 (by decide) (by decide)
+    have sep488 (b : Word) := noAlias 488#64 b (by decide)
+    have rd488 := load 488#64 (by decide) (by decide)
+    have sep496 (b : Word) := noAlias 496#64 b (by decide)
+    have rd496 := load 496#64 (by decide) (by decide)
+    have sep648 (b : Word) := noAlias 648#64 b (by decide)
+    have rd648 := load 648#64 (by decide) (by decide)
+    have sep656 (b : Word) := noAlias 656#64 b (by decide)
+    have rd656 := load 656#64 (by decide) (by decide)
+    have sep664 (b : Word) := noAlias 664#64 b (by decide)
+    have rd664 := load 664#64 (by decide) (by decide)
+    have sep816 (b : Word) := noAlias 816#64 b (by decide)
+    have rd816 := load 816#64 (by decide) (by decide)
+    have sep824 (b : Word) := noAlias 824#64 b (by decide)
+    have rd824 := load 824#64 (by decide) (by decide)
+    have sep832 (b : Word) := noAlias 832#64 b (by decide)
+    have rd832 := load 832#64 (by decide) (by decide)
+    have sep984 (b : Word) := noAlias 984#64 b (by decide)
+    have rd984 := load 984#64 (by decide) (by decide)
+    have sep992 (b : Word) := noAlias 992#64 b (by decide)
+    have rd992 := load 992#64 (by decide) (by decide)
+    have sep1000 (b : Word) := noAlias 1000#64 b (by decide)
+    have rd1000 := load 1000#64 (by decide) (by decide)
+    have sep1152 (b : Word) := noAlias 1152#64 b (by decide)
+    have rd1152 := load 1152#64 (by decide) (by decide)
+    have sep1160 (b : Word) := noAlias 1160#64 b (by decide)
+    have rd1160 := load 1160#64 (by decide) (by decide)
+    have sep1168 (b : Word) := noAlias 1168#64 b (by decide)
+    have rd1168 := load 1168#64 (by decide) (by decide)
+    have sep1320 (b : Word) := noAlias 1320#64 b (by decide)
+    have rd1320 := load 1320#64 (by decide) (by decide)
+    have sep1328 (b : Word) := noAlias 1328#64 b (by decide)
+    have rd1328 := load 1328#64 (by decide) (by decide)
+    have sep1336 (b : Word) := noAlias 1336#64 b (by decide)
+    have rd1336 := load 1336#64 (by decide) (by decide)
+    have sep1488 (b : Word) := noAlias 1488#64 b (by decide)
+    have rd1488 := load 1488#64 (by decide) (by decide)
+    have sep1496 (b : Word) := noAlias 1496#64 b (by decide)
+    have rd1496 := load 1496#64 (by decide) (by decide)
+    have sep1504 (b : Word) := noAlias 1504#64 b (by decide)
+    have rd1504 := load 1504#64 (by decide) (by decide)
+    have sep1656 (b : Word) := noAlias 1656#64 b (by decide)
+    have rd1656 := load 1656#64 (by decide) (by decide)
+    have sep1664 (b : Word) := noAlias 1664#64 b (by decide)
+    have rd1664 := load 1664#64 (by decide) (by decide)
+    have sep1672 (b : Word) := noAlias 1672#64 b (by decide)
+    have rd1672 := load 1672#64 (by decide) (by decide)
+    have sep1824 (b : Word) := noAlias 1824#64 b (by decide)
+    have rd1824 := load 1824#64 (by decide) (by decide)
+    have sep1832 (b : Word) := noAlias 1832#64 b (by decide)
+    have rd1832 := load 1832#64 (by decide) (by decide)
+    have sep1840 (b : Word) := noAlias 1840#64 b (by decide)
+    have rd1840 := load 1840#64 (by decide) (by decide)
+    have sep1992 (b : Word) := noAlias 1992#64 b (by decide)
+    have rd1992 := load 1992#64 (by decide) (by decide)
+    have sep2000 (b : Word) := noAlias 2000#64 b (by decide)
+    have rd2000 := load 2000#64 (by decide) (by decide)
+    have sep2008 (b : Word) := noAlias 2008#64 b (by decide)
+    have rd2008 := load 2008#64 (by decide) (by decide)
+    have sep2160 (b : Word) := noAlias 2160#64 b (by decide)
+    have rd2160 := load 2160#64 (by decide) (by decide)
+    have sep2168 (b : Word) := noAlias 2168#64 b (by decide)
+    have rd2168 := load 2168#64 (by decide) (by decide)
+    have sep2176 (b : Word) := noAlias 2176#64 b (by decide)
+    have rd2176 := load 2176#64 (by decide) (by decide)
+    have sep2328 (b : Word) := noAlias 2328#64 b (by decide)
+    have rd2328 := load 2328#64 (by decide) (by decide)
+    have sep2336 (b : Word) := noAlias 2336#64 b (by decide)
+    have rd2336 := load 2336#64 (by decide) (by decide)
+    have sep2344 (b : Word) := noAlias 2344#64 b (by decide)
+    have rd2344 := load 2344#64 (by decide) (by decide)
+    have sep2496 (b : Word) := noAlias 2496#64 b (by decide)
+    have rd2496 := load 2496#64 (by decide) (by decide)
+    have sep2504 (b : Word) := noAlias 2504#64 b (by decide)
+    have rd2504 := load 2504#64 (by decide) (by decide)
+    have sep2512 (b : Word) := noAlias 2512#64 b (by decide)
+    have rd2512 := load 2512#64 (by decide) (by decide)
+    have sep2664 (b : Word) := noAlias 2664#64 b (by decide)
+    have rd2664 := load 2664#64 (by decide) (by decide)
+    have sep2672 (b : Word) := noAlias 2672#64 b (by decide)
+    have rd2672 := load 2672#64 (by decide) (by decide)
+    have sep2680 (b : Word) := noAlias 2680#64 b (by decide)
+    have rd2680 := load 2680#64 (by decide) (by decide)
+    have sep2832 (b : Word) := noAlias 2832#64 b (by decide)
+    have rd2832 := load 2832#64 (by decide) (by decide)
+    have sep2840 (b : Word) := noAlias 2840#64 b (by decide)
+    have rd2840 := load 2840#64 (by decide) (by decide)
+    have sep2848 (b : Word) := noAlias 2848#64 b (by decide)
+    have rd2848 := load 2848#64 (by decide) (by decide)
+    have sep3000 (b : Word) := noAlias 3000#64 b (by decide)
+    have rd3000 := load 3000#64 (by decide) (by decide)
+    have sep3008 (b : Word) := noAlias 3008#64 b (by decide)
+    have rd3008 := load 3008#64 (by decide) (by decide)
+    have sep3016 (b : Word) := noAlias 3016#64 b (by decide)
+    have rd3016 := load 3016#64 (by decide) (by decide)
+    have sep3168 (b : Word) := noAlias 3168#64 b (by decide)
+    have rd3168 := load 3168#64 (by decide) (by decide)
+    have sep3176 (b : Word) := noAlias 3176#64 b (by decide)
+    have rd3176 := load 3176#64 (by decide) (by decide)
+    have sep3184 (b : Word) := noAlias 3184#64 b (by decide)
+    have rd3184 := load 3184#64 (by decide) (by decide)
+    exact ⟨wr96, wr88, wr80, wr120, sep3168 _ bd512.1 bd512.2.1,
+      sep3168 _ bd520.1 bd520.2.1, sep3168 _ bd528.1 bd528.2.1, sep3168 _ bd504.1 bd504.2.1, sep3168 _ bd496.1 bd496.2.1, sep3168 _ bd488.1 bd488.2.1,
+      sep3168 _ bd480.1 bd480.2.1, sep3168 _ bd472.1 bd472.2.1, sep3168 _ bd464.1 bd464.2.1, sep3168 _ bd440.1 bd440.2.1, sep3168 _ bd448.1 bd448.2.1,
+      sep3168 _ bd456.1 bd456.2.1, sep3168 _ bd432.1 bd432.2.1, sep3168 _ bd424.1 bd424.2.1, sep3168 _ bd416.1 bd416.2.1, sep3168 _ bd408.1 bd408.2.1,
+      sep3168 _ bd400.1 bd400.2.1, sep3168 _ bd392.1 bd392.2.1, sep3168 _ bd368.1 bd368.2.1, sep3168 _ bd376.1 bd376.2.1, sep3168 _ bd384.1 bd384.2.1,
+      sep3168 _ bd344.1 bd344.2.1, sep3168 _ bd352.1 bd352.2.1, sep3168 _ bd360.1 bd360.2.1, sep3168 _ bd320.1 bd320.2.1, sep3168 _ bd328.1 bd328.2.1,
+      sep3168 _ bd336.1 bd336.2.1, sep3168 _ bd296.1 bd296.2.1, sep3168 _ bd304.1 bd304.2.1, sep3168 _ bd312.1 bd312.2.1, sep3168 _ bd272.1 bd272.2.1,
+      sep3168 _ bd280.1 bd280.2.1, sep3168 _ bd288.1 bd288.2.1, sep3168 _ bd248.1 bd248.2.1, sep3168 _ bd256.1 bd256.2.1, sep3168 _ bd264.1 bd264.2.1,
+      sep3168 _ bd224.1 bd224.2.1, sep3168 _ bd232.1 bd232.2.1, sep3168 _ bd240.1 bd240.2.1, sep3168 _ bd200.1 bd200.2.1, sep3168 _ bd208.1 bd208.2.1,
+      sep3168 _ bd216.1 bd216.2.1, sep3168 _ bd176.1 bd176.2.1, sep3168 _ bd184.1 bd184.2.1, sep3168 _ bd192.1 bd192.2.1, sep3168 _ bd152.1 bd152.2.1,
+      sep3168 _ bd160.1 bd160.2.1, sep3168 _ bd168.1 bd168.2.1, sep3168 _ bd128.1 bd128.2.1, sep3168 _ bd136.1 bd136.2.1, sep3168 _ bd144.1 bd144.2.1,
+      sep3168 _ bd104.1 bd104.2.1, sep3168 _ bd112.1 bd112.2.1, rd3168, sep3176 _ bd512.1 bd512.2.1, sep3176 _ bd520.1 bd520.2.1,
+      sep3176 _ bd528.1 bd528.2.1, sep3176 _ bd504.1 bd504.2.1, sep3176 _ bd496.1 bd496.2.1, sep3176 _ bd488.1 bd488.2.1, sep3176 _ bd480.1 bd480.2.1,
+      sep3176 _ bd472.1 bd472.2.1, sep3176 _ bd464.1 bd464.2.1, sep3176 _ bd440.1 bd440.2.1, sep3176 _ bd448.1 bd448.2.1, sep3176 _ bd456.1 bd456.2.1,
+      sep3176 _ bd432.1 bd432.2.1, sep3176 _ bd424.1 bd424.2.1, sep3176 _ bd416.1 bd416.2.1, sep3176 _ bd408.1 bd408.2.1, sep3176 _ bd400.1 bd400.2.1,
+      sep3176 _ bd392.1 bd392.2.1, sep3176 _ bd368.1 bd368.2.1, sep3176 _ bd376.1 bd376.2.1, sep3176 _ bd384.1 bd384.2.1, sep3176 _ bd344.1 bd344.2.1,
+      sep3176 _ bd352.1 bd352.2.1, sep3176 _ bd360.1 bd360.2.1, sep3176 _ bd320.1 bd320.2.1, sep3176 _ bd328.1 bd328.2.1, sep3176 _ bd336.1 bd336.2.1,
+      sep3176 _ bd296.1 bd296.2.1, sep3176 _ bd304.1 bd304.2.1, sep3176 _ bd312.1 bd312.2.1, sep3176 _ bd272.1 bd272.2.1, sep3176 _ bd280.1 bd280.2.1,
+      sep3176 _ bd288.1 bd288.2.1, sep3176 _ bd248.1 bd248.2.1, sep3176 _ bd256.1 bd256.2.1, sep3176 _ bd264.1 bd264.2.1, sep3176 _ bd224.1 bd224.2.1,
+      sep3176 _ bd232.1 bd232.2.1, sep3176 _ bd240.1 bd240.2.1, sep3176 _ bd200.1 bd200.2.1, sep3176 _ bd208.1 bd208.2.1, sep3176 _ bd216.1 bd216.2.1,
+      sep3176 _ bd176.1 bd176.2.1, sep3176 _ bd184.1 bd184.2.1, sep3176 _ bd192.1 bd192.2.1, sep3176 _ bd152.1 bd152.2.1, sep3176 _ bd160.1 bd160.2.1,
+      sep3176 _ bd168.1 bd168.2.1, sep3176 _ bd128.1 bd128.2.1, sep3176 _ bd136.1 bd136.2.1, sep3176 _ bd144.1 bd144.2.1, sep3176 _ bd104.1 bd104.2.1,
+      sep3176 _ bd112.1 bd112.2.1, rd3176, sep3184 _ bd512.1 bd512.2.1, sep3184 _ bd520.1 bd520.2.1, sep3184 _ bd528.1 bd528.2.1,
+      sep3184 _ bd504.1 bd504.2.1, sep3184 _ bd496.1 bd496.2.1, sep3184 _ bd488.1 bd488.2.1, sep3184 _ bd480.1 bd480.2.1, sep3184 _ bd472.1 bd472.2.1,
+      sep3184 _ bd464.1 bd464.2.1, sep3184 _ bd440.1 bd440.2.1, sep3184 _ bd448.1 bd448.2.1, sep3184 _ bd456.1 bd456.2.1, sep3184 _ bd432.1 bd432.2.1,
+      sep3184 _ bd424.1 bd424.2.1, sep3184 _ bd416.1 bd416.2.1, sep3184 _ bd408.1 bd408.2.1, sep3184 _ bd400.1 bd400.2.1, sep3184 _ bd392.1 bd392.2.1,
+      sep3184 _ bd368.1 bd368.2.1, sep3184 _ bd376.1 bd376.2.1, sep3184 _ bd384.1 bd384.2.1, sep3184 _ bd344.1 bd344.2.1, sep3184 _ bd352.1 bd352.2.1,
+      sep3184 _ bd360.1 bd360.2.1, sep3184 _ bd320.1 bd320.2.1, sep3184 _ bd328.1 bd328.2.1, sep3184 _ bd336.1 bd336.2.1, sep3184 _ bd296.1 bd296.2.1,
+      sep3184 _ bd304.1 bd304.2.1, sep3184 _ bd312.1 bd312.2.1, sep3184 _ bd272.1 bd272.2.1, sep3184 _ bd280.1 bd280.2.1, sep3184 _ bd288.1 bd288.2.1,
+      sep3184 _ bd248.1 bd248.2.1, sep3184 _ bd256.1 bd256.2.1, sep3184 _ bd264.1 bd264.2.1, sep3184 _ bd224.1 bd224.2.1, sep3184 _ bd232.1 bd232.2.1,
+      sep3184 _ bd240.1 bd240.2.1, sep3184 _ bd200.1 bd200.2.1, sep3184 _ bd208.1 bd208.2.1, sep3184 _ bd216.1 bd216.2.1, sep3184 _ bd176.1 bd176.2.1,
+      sep3184 _ bd184.1 bd184.2.1, sep3184 _ bd192.1 bd192.2.1, sep3184 _ bd152.1 bd152.2.1, sep3184 _ bd160.1 bd160.2.1, sep3184 _ bd168.1 bd168.2.1,
+      sep3184 _ bd128.1 bd128.2.1, sep3184 _ bd136.1 bd136.2.1, sep3184 _ bd144.1 bd144.2.1, sep3184 _ bd104.1 bd104.2.1, sep3184 _ bd112.1 bd112.2.1,
+      rd3184, sep3000 _ bd512.1 bd512.2.1, sep3000 _ bd520.1 bd520.2.1, sep3000 _ bd528.1 bd528.2.1, sep3000 _ bd504.1 bd504.2.1,
+      sep3000 _ bd496.1 bd496.2.1, sep3000 _ bd488.1 bd488.2.1, sep3000 _ bd480.1 bd480.2.1, sep3000 _ bd472.1 bd472.2.1, sep3000 _ bd464.1 bd464.2.1,
+      sep3000 _ bd440.1 bd440.2.1, sep3000 _ bd448.1 bd448.2.1, sep3000 _ bd456.1 bd456.2.1, sep3000 _ bd432.1 bd432.2.1, sep3000 _ bd424.1 bd424.2.1,
+      sep3000 _ bd416.1 bd416.2.1, sep3000 _ bd408.1 bd408.2.1, sep3000 _ bd400.1 bd400.2.1, sep3000 _ bd392.1 bd392.2.1, sep3000 _ bd368.1 bd368.2.1,
+      sep3000 _ bd376.1 bd376.2.1, sep3000 _ bd384.1 bd384.2.1, sep3000 _ bd344.1 bd344.2.1, sep3000 _ bd352.1 bd352.2.1, sep3000 _ bd360.1 bd360.2.1,
+      sep3000 _ bd320.1 bd320.2.1, sep3000 _ bd328.1 bd328.2.1, sep3000 _ bd336.1 bd336.2.1, sep3000 _ bd296.1 bd296.2.1, sep3000 _ bd304.1 bd304.2.1,
+      sep3000 _ bd312.1 bd312.2.1, sep3000 _ bd272.1 bd272.2.1, sep3000 _ bd280.1 bd280.2.1, sep3000 _ bd288.1 bd288.2.1, sep3000 _ bd248.1 bd248.2.1,
+      sep3000 _ bd256.1 bd256.2.1, sep3000 _ bd264.1 bd264.2.1, sep3000 _ bd224.1 bd224.2.1, sep3000 _ bd232.1 bd232.2.1, sep3000 _ bd240.1 bd240.2.1,
+      sep3000 _ bd200.1 bd200.2.1, sep3000 _ bd208.1 bd208.2.1, sep3000 _ bd216.1 bd216.2.1, sep3000 _ bd176.1 bd176.2.1, sep3000 _ bd184.1 bd184.2.1,
+      sep3000 _ bd192.1 bd192.2.1, sep3000 _ bd152.1 bd152.2.1, sep3000 _ bd160.1 bd160.2.1, sep3000 _ bd168.1 bd168.2.1, sep3000 _ bd128.1 bd128.2.1,
+      sep3000 _ bd136.1 bd136.2.1, sep3000 _ bd144.1 bd144.2.1, sep3000 _ bd104.1 bd104.2.1, sep3000 _ bd112.1 bd112.2.1, rd3000,
+      wr112, wr104, wr144, wr136, sep3008 _ bd512.1 bd512.2.1,
+      sep3008 _ bd520.1 bd520.2.1, sep3008 _ bd528.1 bd528.2.1, sep3008 _ bd504.1 bd504.2.1, sep3008 _ bd496.1 bd496.2.1, sep3008 _ bd488.1 bd488.2.1,
+      sep3008 _ bd480.1 bd480.2.1, sep3008 _ bd472.1 bd472.2.1, sep3008 _ bd464.1 bd464.2.1, sep3008 _ bd440.1 bd440.2.1, sep3008 _ bd448.1 bd448.2.1,
+      sep3008 _ bd456.1 bd456.2.1, sep3008 _ bd432.1 bd432.2.1, sep3008 _ bd424.1 bd424.2.1, sep3008 _ bd416.1 bd416.2.1, sep3008 _ bd408.1 bd408.2.1,
+      sep3008 _ bd400.1 bd400.2.1, sep3008 _ bd392.1 bd392.2.1, sep3008 _ bd368.1 bd368.2.1, sep3008 _ bd376.1 bd376.2.1, sep3008 _ bd384.1 bd384.2.1,
+      sep3008 _ bd344.1 bd344.2.1, sep3008 _ bd352.1 bd352.2.1, sep3008 _ bd360.1 bd360.2.1, sep3008 _ bd320.1 bd320.2.1, sep3008 _ bd328.1 bd328.2.1,
+      sep3008 _ bd336.1 bd336.2.1, sep3008 _ bd296.1 bd296.2.1, sep3008 _ bd304.1 bd304.2.1, sep3008 _ bd312.1 bd312.2.1, sep3008 _ bd272.1 bd272.2.1,
+      sep3008 _ bd280.1 bd280.2.1, sep3008 _ bd288.1 bd288.2.1, sep3008 _ bd248.1 bd248.2.1, sep3008 _ bd256.1 bd256.2.1, sep3008 _ bd264.1 bd264.2.1,
+      sep3008 _ bd224.1 bd224.2.1, sep3008 _ bd232.1 bd232.2.1, sep3008 _ bd240.1 bd240.2.1, sep3008 _ bd200.1 bd200.2.1, sep3008 _ bd208.1 bd208.2.1,
+      sep3008 _ bd216.1 bd216.2.1, sep3008 _ bd176.1 bd176.2.1, sep3008 _ bd184.1 bd184.2.1, sep3008 _ bd192.1 bd192.2.1, sep3008 _ bd152.1 bd152.2.1,
+      sep3008 _ bd160.1 bd160.2.1, sep3008 _ bd168.1 bd168.2.1, sep3008 _ bd128.1 bd128.2.1, rd3008, sep3016 _ bd512.1 bd512.2.1,
+      sep3016 _ bd520.1 bd520.2.1, sep3016 _ bd528.1 bd528.2.1, sep3016 _ bd504.1 bd504.2.1, sep3016 _ bd496.1 bd496.2.1, sep3016 _ bd488.1 bd488.2.1,
+      sep3016 _ bd480.1 bd480.2.1, sep3016 _ bd472.1 bd472.2.1, sep3016 _ bd464.1 bd464.2.1, sep3016 _ bd440.1 bd440.2.1, sep3016 _ bd448.1 bd448.2.1,
+      sep3016 _ bd456.1 bd456.2.1, sep3016 _ bd432.1 bd432.2.1, sep3016 _ bd424.1 bd424.2.1, sep3016 _ bd416.1 bd416.2.1, sep3016 _ bd408.1 bd408.2.1,
+      sep3016 _ bd400.1 bd400.2.1, sep3016 _ bd392.1 bd392.2.1, sep3016 _ bd368.1 bd368.2.1, sep3016 _ bd376.1 bd376.2.1, sep3016 _ bd384.1 bd384.2.1,
+      sep3016 _ bd344.1 bd344.2.1, sep3016 _ bd352.1 bd352.2.1, sep3016 _ bd360.1 bd360.2.1, sep3016 _ bd320.1 bd320.2.1, sep3016 _ bd328.1 bd328.2.1,
+      sep3016 _ bd336.1 bd336.2.1, sep3016 _ bd296.1 bd296.2.1, sep3016 _ bd304.1 bd304.2.1, sep3016 _ bd312.1 bd312.2.1, sep3016 _ bd272.1 bd272.2.1,
+      sep3016 _ bd280.1 bd280.2.1, sep3016 _ bd288.1 bd288.2.1, sep3016 _ bd248.1 bd248.2.1, sep3016 _ bd256.1 bd256.2.1, sep3016 _ bd264.1 bd264.2.1,
+      sep3016 _ bd224.1 bd224.2.1, sep3016 _ bd232.1 bd232.2.1, sep3016 _ bd240.1 bd240.2.1, sep3016 _ bd200.1 bd200.2.1, sep3016 _ bd208.1 bd208.2.1,
+      sep3016 _ bd216.1 bd216.2.1, sep3016 _ bd176.1 bd176.2.1, sep3016 _ bd184.1 bd184.2.1, sep3016 _ bd192.1 bd192.2.1, sep3016 _ bd152.1 bd152.2.1,
+      sep3016 _ bd160.1 bd160.2.1, sep3016 _ bd168.1 bd168.2.1, sep3016 _ bd128.1 bd128.2.1, rd3016, sep2832 _ bd512.1 bd512.2.1,
+      sep2832 _ bd520.1 bd520.2.1, sep2832 _ bd528.1 bd528.2.1, sep2832 _ bd504.1 bd504.2.1, sep2832 _ bd496.1 bd496.2.1, sep2832 _ bd488.1 bd488.2.1,
+      sep2832 _ bd480.1 bd480.2.1, sep2832 _ bd472.1 bd472.2.1, sep2832 _ bd464.1 bd464.2.1, sep2832 _ bd440.1 bd440.2.1, sep2832 _ bd448.1 bd448.2.1,
+      sep2832 _ bd456.1 bd456.2.1, sep2832 _ bd432.1 bd432.2.1, sep2832 _ bd424.1 bd424.2.1, sep2832 _ bd416.1 bd416.2.1, sep2832 _ bd408.1 bd408.2.1,
+      sep2832 _ bd400.1 bd400.2.1, sep2832 _ bd392.1 bd392.2.1, sep2832 _ bd368.1 bd368.2.1, sep2832 _ bd376.1 bd376.2.1, sep2832 _ bd384.1 bd384.2.1,
+      sep2832 _ bd344.1 bd344.2.1, sep2832 _ bd352.1 bd352.2.1, sep2832 _ bd360.1 bd360.2.1, sep2832 _ bd320.1 bd320.2.1, sep2832 _ bd328.1 bd328.2.1,
+      sep2832 _ bd336.1 bd336.2.1, sep2832 _ bd296.1 bd296.2.1, sep2832 _ bd304.1 bd304.2.1, sep2832 _ bd312.1 bd312.2.1, sep2832 _ bd272.1 bd272.2.1,
+      sep2832 _ bd280.1 bd280.2.1, sep2832 _ bd288.1 bd288.2.1, sep2832 _ bd248.1 bd248.2.1, sep2832 _ bd256.1 bd256.2.1, sep2832 _ bd264.1 bd264.2.1,
+      sep2832 _ bd224.1 bd224.2.1, sep2832 _ bd232.1 bd232.2.1, sep2832 _ bd240.1 bd240.2.1, sep2832 _ bd200.1 bd200.2.1, sep2832 _ bd208.1 bd208.2.1,
+      sep2832 _ bd216.1 bd216.2.1, sep2832 _ bd176.1 bd176.2.1, sep2832 _ bd184.1 bd184.2.1, sep2832 _ bd192.1 bd192.2.1, sep2832 _ bd152.1 bd152.2.1,
+      sep2832 _ bd160.1 bd160.2.1, sep2832 _ bd168.1 bd168.2.1, sep2832 _ bd128.1 bd128.2.1, rd2832, sep2840 _ bd512.1 bd512.2.1,
+      sep2840 _ bd520.1 bd520.2.1, sep2840 _ bd528.1 bd528.2.1, sep2840 _ bd504.1 bd504.2.1, sep2840 _ bd496.1 bd496.2.1, sep2840 _ bd488.1 bd488.2.1,
+      sep2840 _ bd480.1 bd480.2.1, sep2840 _ bd472.1 bd472.2.1, sep2840 _ bd464.1 bd464.2.1, sep2840 _ bd440.1 bd440.2.1, sep2840 _ bd448.1 bd448.2.1,
+      sep2840 _ bd456.1 bd456.2.1, sep2840 _ bd432.1 bd432.2.1, sep2840 _ bd424.1 bd424.2.1, sep2840 _ bd416.1 bd416.2.1, sep2840 _ bd408.1 bd408.2.1,
+      sep2840 _ bd400.1 bd400.2.1, sep2840 _ bd392.1 bd392.2.1, sep2840 _ bd368.1 bd368.2.1, sep2840 _ bd376.1 bd376.2.1, sep2840 _ bd384.1 bd384.2.1,
+      sep2840 _ bd344.1 bd344.2.1, sep2840 _ bd352.1 bd352.2.1, sep2840 _ bd360.1 bd360.2.1, sep2840 _ bd320.1 bd320.2.1, sep2840 _ bd328.1 bd328.2.1,
+      sep2840 _ bd336.1 bd336.2.1, sep2840 _ bd296.1 bd296.2.1, sep2840 _ bd304.1 bd304.2.1, sep2840 _ bd312.1 bd312.2.1, sep2840 _ bd272.1 bd272.2.1,
+      sep2840 _ bd280.1 bd280.2.1, sep2840 _ bd288.1 bd288.2.1, sep2840 _ bd248.1 bd248.2.1, sep2840 _ bd256.1 bd256.2.1, sep2840 _ bd264.1 bd264.2.1,
+      sep2840 _ bd224.1 bd224.2.1, sep2840 _ bd232.1 bd232.2.1, sep2840 _ bd240.1 bd240.2.1, sep2840 _ bd200.1 bd200.2.1, sep2840 _ bd208.1 bd208.2.1,
+      sep2840 _ bd216.1 bd216.2.1, sep2840 _ bd176.1 bd176.2.1, sep2840 _ bd184.1 bd184.2.1, sep2840 _ bd192.1 bd192.2.1, sep2840 _ bd152.1 bd152.2.1,
+      sep2840 _ bd160.1 bd160.2.1, sep2840 _ bd168.1 bd168.2.1, sep2840 _ bd128.1 bd128.2.1, rd2840, wr128,
+      wr168, wr160, wr152, sep2848 _ bd512.1 bd512.2.1, sep2848 _ bd520.1 bd520.2.1,
+      sep2848 _ bd528.1 bd528.2.1, sep2848 _ bd504.1 bd504.2.1, sep2848 _ bd496.1 bd496.2.1, sep2848 _ bd488.1 bd488.2.1, sep2848 _ bd480.1 bd480.2.1,
+      sep2848 _ bd472.1 bd472.2.1, sep2848 _ bd464.1 bd464.2.1, sep2848 _ bd440.1 bd440.2.1, sep2848 _ bd448.1 bd448.2.1, sep2848 _ bd456.1 bd456.2.1,
+      sep2848 _ bd432.1 bd432.2.1, sep2848 _ bd424.1 bd424.2.1, sep2848 _ bd416.1 bd416.2.1, sep2848 _ bd408.1 bd408.2.1, sep2848 _ bd400.1 bd400.2.1,
+      sep2848 _ bd392.1 bd392.2.1, sep2848 _ bd368.1 bd368.2.1, sep2848 _ bd376.1 bd376.2.1, sep2848 _ bd384.1 bd384.2.1, sep2848 _ bd344.1 bd344.2.1,
+      sep2848 _ bd352.1 bd352.2.1, sep2848 _ bd360.1 bd360.2.1, sep2848 _ bd320.1 bd320.2.1, sep2848 _ bd328.1 bd328.2.1, sep2848 _ bd336.1 bd336.2.1,
+      sep2848 _ bd296.1 bd296.2.1, sep2848 _ bd304.1 bd304.2.1, sep2848 _ bd312.1 bd312.2.1, sep2848 _ bd272.1 bd272.2.1, sep2848 _ bd280.1 bd280.2.1,
+      sep2848 _ bd288.1 bd288.2.1, sep2848 _ bd248.1 bd248.2.1, sep2848 _ bd256.1 bd256.2.1, sep2848 _ bd264.1 bd264.2.1, sep2848 _ bd224.1 bd224.2.1,
+      sep2848 _ bd232.1 bd232.2.1, sep2848 _ bd240.1 bd240.2.1, sep2848 _ bd200.1 bd200.2.1, sep2848 _ bd208.1 bd208.2.1, sep2848 _ bd216.1 bd216.2.1,
+      sep2848 _ bd176.1 bd176.2.1, sep2848 _ bd184.1 bd184.2.1, sep2848 _ bd192.1 bd192.2.1, rd2848, sep2664 _ bd512.1 bd512.2.1,
+      sep2664 _ bd520.1 bd520.2.1, sep2664 _ bd528.1 bd528.2.1, sep2664 _ bd504.1 bd504.2.1, sep2664 _ bd496.1 bd496.2.1, sep2664 _ bd488.1 bd488.2.1,
+      sep2664 _ bd480.1 bd480.2.1, sep2664 _ bd472.1 bd472.2.1, sep2664 _ bd464.1 bd464.2.1, sep2664 _ bd440.1 bd440.2.1, sep2664 _ bd448.1 bd448.2.1,
+      sep2664 _ bd456.1 bd456.2.1, sep2664 _ bd432.1 bd432.2.1, sep2664 _ bd424.1 bd424.2.1, sep2664 _ bd416.1 bd416.2.1, sep2664 _ bd408.1 bd408.2.1,
+      sep2664 _ bd400.1 bd400.2.1, sep2664 _ bd392.1 bd392.2.1, sep2664 _ bd368.1 bd368.2.1, sep2664 _ bd376.1 bd376.2.1, sep2664 _ bd384.1 bd384.2.1,
+      sep2664 _ bd344.1 bd344.2.1, sep2664 _ bd352.1 bd352.2.1, sep2664 _ bd360.1 bd360.2.1, sep2664 _ bd320.1 bd320.2.1, sep2664 _ bd328.1 bd328.2.1,
+      sep2664 _ bd336.1 bd336.2.1, sep2664 _ bd296.1 bd296.2.1, sep2664 _ bd304.1 bd304.2.1, sep2664 _ bd312.1 bd312.2.1, sep2664 _ bd272.1 bd272.2.1,
+      sep2664 _ bd280.1 bd280.2.1, sep2664 _ bd288.1 bd288.2.1, sep2664 _ bd248.1 bd248.2.1, sep2664 _ bd256.1 bd256.2.1, sep2664 _ bd264.1 bd264.2.1,
+      sep2664 _ bd224.1 bd224.2.1, sep2664 _ bd232.1 bd232.2.1, sep2664 _ bd240.1 bd240.2.1, sep2664 _ bd200.1 bd200.2.1, sep2664 _ bd208.1 bd208.2.1,
+      sep2664 _ bd216.1 bd216.2.1, sep2664 _ bd176.1 bd176.2.1, sep2664 _ bd184.1 bd184.2.1, sep2664 _ bd192.1 bd192.2.1, rd2664,
+      sep2672 _ bd512.1 bd512.2.1, sep2672 _ bd520.1 bd520.2.1, sep2672 _ bd528.1 bd528.2.1, sep2672 _ bd504.1 bd504.2.1, sep2672 _ bd496.1 bd496.2.1,
+      sep2672 _ bd488.1 bd488.2.1, sep2672 _ bd480.1 bd480.2.1, sep2672 _ bd472.1 bd472.2.1, sep2672 _ bd464.1 bd464.2.1, sep2672 _ bd440.1 bd440.2.1,
+      sep2672 _ bd448.1 bd448.2.1, sep2672 _ bd456.1 bd456.2.1, sep2672 _ bd432.1 bd432.2.1, sep2672 _ bd424.1 bd424.2.1, sep2672 _ bd416.1 bd416.2.1,
+      sep2672 _ bd408.1 bd408.2.1, sep2672 _ bd400.1 bd400.2.1, sep2672 _ bd392.1 bd392.2.1, sep2672 _ bd368.1 bd368.2.1, sep2672 _ bd376.1 bd376.2.1,
+      sep2672 _ bd384.1 bd384.2.1, sep2672 _ bd344.1 bd344.2.1, sep2672 _ bd352.1 bd352.2.1, sep2672 _ bd360.1 bd360.2.1, sep2672 _ bd320.1 bd320.2.1,
+      sep2672 _ bd328.1 bd328.2.1, sep2672 _ bd336.1 bd336.2.1, sep2672 _ bd296.1 bd296.2.1, sep2672 _ bd304.1 bd304.2.1, sep2672 _ bd312.1 bd312.2.1,
+      sep2672 _ bd272.1 bd272.2.1, sep2672 _ bd280.1 bd280.2.1, sep2672 _ bd288.1 bd288.2.1, sep2672 _ bd248.1 bd248.2.1, sep2672 _ bd256.1 bd256.2.1,
+      sep2672 _ bd264.1 bd264.2.1, sep2672 _ bd224.1 bd224.2.1, sep2672 _ bd232.1 bd232.2.1, sep2672 _ bd240.1 bd240.2.1, sep2672 _ bd200.1 bd200.2.1,
+      sep2672 _ bd208.1 bd208.2.1, sep2672 _ bd216.1 bd216.2.1, sep2672 _ bd176.1 bd176.2.1, sep2672 _ bd184.1 bd184.2.1, sep2672 _ bd192.1 bd192.2.1,
+      rd2672, sep2680 _ bd512.1 bd512.2.1, sep2680 _ bd520.1 bd520.2.1, sep2680 _ bd528.1 bd528.2.1, sep2680 _ bd504.1 bd504.2.1,
+      sep2680 _ bd496.1 bd496.2.1, sep2680 _ bd488.1 bd488.2.1, sep2680 _ bd480.1 bd480.2.1, sep2680 _ bd472.1 bd472.2.1, sep2680 _ bd464.1 bd464.2.1,
+      sep2680 _ bd440.1 bd440.2.1, sep2680 _ bd448.1 bd448.2.1, sep2680 _ bd456.1 bd456.2.1, sep2680 _ bd432.1 bd432.2.1, sep2680 _ bd424.1 bd424.2.1,
+      sep2680 _ bd416.1 bd416.2.1, sep2680 _ bd408.1 bd408.2.1, sep2680 _ bd400.1 bd400.2.1, sep2680 _ bd392.1 bd392.2.1, sep2680 _ bd368.1 bd368.2.1,
+      sep2680 _ bd376.1 bd376.2.1, sep2680 _ bd384.1 bd384.2.1, sep2680 _ bd344.1 bd344.2.1, sep2680 _ bd352.1 bd352.2.1, sep2680 _ bd360.1 bd360.2.1,
+      sep2680 _ bd320.1 bd320.2.1, sep2680 _ bd328.1 bd328.2.1, sep2680 _ bd336.1 bd336.2.1, sep2680 _ bd296.1 bd296.2.1, sep2680 _ bd304.1 bd304.2.1,
+      sep2680 _ bd312.1 bd312.2.1, sep2680 _ bd272.1 bd272.2.1, sep2680 _ bd280.1 bd280.2.1, sep2680 _ bd288.1 bd288.2.1, sep2680 _ bd248.1 bd248.2.1,
+      sep2680 _ bd256.1 bd256.2.1, sep2680 _ bd264.1 bd264.2.1, sep2680 _ bd224.1 bd224.2.1, sep2680 _ bd232.1 bd232.2.1, sep2680 _ bd240.1 bd240.2.1,
+      sep2680 _ bd200.1 bd200.2.1, sep2680 _ bd208.1 bd208.2.1, sep2680 _ bd216.1 bd216.2.1, sep2680 _ bd176.1 bd176.2.1, sep2680 _ bd184.1 bd184.2.1,
+      sep2680 _ bd192.1 bd192.2.1, rd2680, wr192, wr184, wr176,
+      wr216, sep2496 _ bd512.1 bd512.2.1, sep2496 _ bd520.1 bd520.2.1, sep2496 _ bd528.1 bd528.2.1, sep2496 _ bd504.1 bd504.2.1,
+      sep2496 _ bd496.1 bd496.2.1, sep2496 _ bd488.1 bd488.2.1, sep2496 _ bd480.1 bd480.2.1, sep2496 _ bd472.1 bd472.2.1, sep2496 _ bd464.1 bd464.2.1,
+      sep2496 _ bd440.1 bd440.2.1, sep2496 _ bd448.1 bd448.2.1, sep2496 _ bd456.1 bd456.2.1, sep2496 _ bd432.1 bd432.2.1, sep2496 _ bd424.1 bd424.2.1,
+      sep2496 _ bd416.1 bd416.2.1, sep2496 _ bd408.1 bd408.2.1, sep2496 _ bd400.1 bd400.2.1, sep2496 _ bd392.1 bd392.2.1, sep2496 _ bd368.1 bd368.2.1,
+      sep2496 _ bd376.1 bd376.2.1, sep2496 _ bd384.1 bd384.2.1, sep2496 _ bd344.1 bd344.2.1, sep2496 _ bd352.1 bd352.2.1, sep2496 _ bd360.1 bd360.2.1,
+      sep2496 _ bd320.1 bd320.2.1, sep2496 _ bd328.1 bd328.2.1, sep2496 _ bd336.1 bd336.2.1, sep2496 _ bd296.1 bd296.2.1, sep2496 _ bd304.1 bd304.2.1,
+      sep2496 _ bd312.1 bd312.2.1, sep2496 _ bd272.1 bd272.2.1, sep2496 _ bd280.1 bd280.2.1, sep2496 _ bd288.1 bd288.2.1, sep2496 _ bd248.1 bd248.2.1,
+      sep2496 _ bd256.1 bd256.2.1, sep2496 _ bd264.1 bd264.2.1, sep2496 _ bd224.1 bd224.2.1, sep2496 _ bd232.1 bd232.2.1, sep2496 _ bd240.1 bd240.2.1,
+      sep2496 _ bd200.1 bd200.2.1, sep2496 _ bd208.1 bd208.2.1, rd2496, sep2504 _ bd512.1 bd512.2.1, sep2504 _ bd520.1 bd520.2.1,
+      sep2504 _ bd528.1 bd528.2.1, sep2504 _ bd504.1 bd504.2.1, sep2504 _ bd496.1 bd496.2.1, sep2504 _ bd488.1 bd488.2.1, sep2504 _ bd480.1 bd480.2.1,
+      sep2504 _ bd472.1 bd472.2.1, sep2504 _ bd464.1 bd464.2.1, sep2504 _ bd440.1 bd440.2.1, sep2504 _ bd448.1 bd448.2.1, sep2504 _ bd456.1 bd456.2.1,
+      sep2504 _ bd432.1 bd432.2.1, sep2504 _ bd424.1 bd424.2.1, sep2504 _ bd416.1 bd416.2.1, sep2504 _ bd408.1 bd408.2.1, sep2504 _ bd400.1 bd400.2.1,
+      sep2504 _ bd392.1 bd392.2.1, sep2504 _ bd368.1 bd368.2.1, sep2504 _ bd376.1 bd376.2.1, sep2504 _ bd384.1 bd384.2.1, sep2504 _ bd344.1 bd344.2.1,
+      sep2504 _ bd352.1 bd352.2.1, sep2504 _ bd360.1 bd360.2.1, sep2504 _ bd320.1 bd320.2.1, sep2504 _ bd328.1 bd328.2.1, sep2504 _ bd336.1 bd336.2.1,
+      sep2504 _ bd296.1 bd296.2.1, sep2504 _ bd304.1 bd304.2.1, sep2504 _ bd312.1 bd312.2.1, sep2504 _ bd272.1 bd272.2.1, sep2504 _ bd280.1 bd280.2.1,
+      sep2504 _ bd288.1 bd288.2.1, sep2504 _ bd248.1 bd248.2.1, sep2504 _ bd256.1 bd256.2.1, sep2504 _ bd264.1 bd264.2.1, sep2504 _ bd224.1 bd224.2.1,
+      sep2504 _ bd232.1 bd232.2.1, sep2504 _ bd240.1 bd240.2.1, sep2504 _ bd200.1 bd200.2.1, sep2504 _ bd208.1 bd208.2.1, rd2504,
+      sep2512 _ bd512.1 bd512.2.1, sep2512 _ bd520.1 bd520.2.1, sep2512 _ bd528.1 bd528.2.1, sep2512 _ bd504.1 bd504.2.1, sep2512 _ bd496.1 bd496.2.1,
+      sep2512 _ bd488.1 bd488.2.1, sep2512 _ bd480.1 bd480.2.1, sep2512 _ bd472.1 bd472.2.1, sep2512 _ bd464.1 bd464.2.1, sep2512 _ bd440.1 bd440.2.1,
+      sep2512 _ bd448.1 bd448.2.1, sep2512 _ bd456.1 bd456.2.1, sep2512 _ bd432.1 bd432.2.1, sep2512 _ bd424.1 bd424.2.1, sep2512 _ bd416.1 bd416.2.1,
+      sep2512 _ bd408.1 bd408.2.1, sep2512 _ bd400.1 bd400.2.1, sep2512 _ bd392.1 bd392.2.1, sep2512 _ bd368.1 bd368.2.1, sep2512 _ bd376.1 bd376.2.1,
+      sep2512 _ bd384.1 bd384.2.1, sep2512 _ bd344.1 bd344.2.1, sep2512 _ bd352.1 bd352.2.1, sep2512 _ bd360.1 bd360.2.1, sep2512 _ bd320.1 bd320.2.1,
+      sep2512 _ bd328.1 bd328.2.1, sep2512 _ bd336.1 bd336.2.1, sep2512 _ bd296.1 bd296.2.1, sep2512 _ bd304.1 bd304.2.1, sep2512 _ bd312.1 bd312.2.1,
+      sep2512 _ bd272.1 bd272.2.1, sep2512 _ bd280.1 bd280.2.1, sep2512 _ bd288.1 bd288.2.1, sep2512 _ bd248.1 bd248.2.1, sep2512 _ bd256.1 bd256.2.1,
+      sep2512 _ bd264.1 bd264.2.1, sep2512 _ bd224.1 bd224.2.1, sep2512 _ bd232.1 bd232.2.1, sep2512 _ bd240.1 bd240.2.1, sep2512 _ bd200.1 bd200.2.1,
+      sep2512 _ bd208.1 bd208.2.1, rd2512, sep2328 _ bd512.1 bd512.2.1, sep2328 _ bd520.1 bd520.2.1, sep2328 _ bd528.1 bd528.2.1,
+      sep2328 _ bd504.1 bd504.2.1, sep2328 _ bd496.1 bd496.2.1, sep2328 _ bd488.1 bd488.2.1, sep2328 _ bd480.1 bd480.2.1, sep2328 _ bd472.1 bd472.2.1,
+      sep2328 _ bd464.1 bd464.2.1, sep2328 _ bd440.1 bd440.2.1, sep2328 _ bd448.1 bd448.2.1, sep2328 _ bd456.1 bd456.2.1, sep2328 _ bd432.1 bd432.2.1,
+      sep2328 _ bd424.1 bd424.2.1, sep2328 _ bd416.1 bd416.2.1, sep2328 _ bd408.1 bd408.2.1, sep2328 _ bd400.1 bd400.2.1, sep2328 _ bd392.1 bd392.2.1,
+      sep2328 _ bd368.1 bd368.2.1, sep2328 _ bd376.1 bd376.2.1, sep2328 _ bd384.1 bd384.2.1, sep2328 _ bd344.1 bd344.2.1, sep2328 _ bd352.1 bd352.2.1,
+      sep2328 _ bd360.1 bd360.2.1, sep2328 _ bd320.1 bd320.2.1, sep2328 _ bd328.1 bd328.2.1, sep2328 _ bd336.1 bd336.2.1, sep2328 _ bd296.1 bd296.2.1,
+      sep2328 _ bd304.1 bd304.2.1, sep2328 _ bd312.1 bd312.2.1, sep2328 _ bd272.1 bd272.2.1, sep2328 _ bd280.1 bd280.2.1, sep2328 _ bd288.1 bd288.2.1,
+      sep2328 _ bd248.1 bd248.2.1, sep2328 _ bd256.1 bd256.2.1, sep2328 _ bd264.1 bd264.2.1, sep2328 _ bd224.1 bd224.2.1, sep2328 _ bd232.1 bd232.2.1,
+      sep2328 _ bd240.1 bd240.2.1, sep2328 _ bd200.1 bd200.2.1, sep2328 _ bd208.1 bd208.2.1, rd2328, wr208,
+      wr200, wr240, wr232, sep2336 _ bd512.1 bd512.2.1, sep2336 _ bd520.1 bd520.2.1,
+      sep2336 _ bd528.1 bd528.2.1, sep2336 _ bd504.1 bd504.2.1, sep2336 _ bd496.1 bd496.2.1, sep2336 _ bd488.1 bd488.2.1, sep2336 _ bd480.1 bd480.2.1,
+      sep2336 _ bd472.1 bd472.2.1, sep2336 _ bd464.1 bd464.2.1, sep2336 _ bd440.1 bd440.2.1, sep2336 _ bd448.1 bd448.2.1, sep2336 _ bd456.1 bd456.2.1,
+      sep2336 _ bd432.1 bd432.2.1, sep2336 _ bd424.1 bd424.2.1, sep2336 _ bd416.1 bd416.2.1, sep2336 _ bd408.1 bd408.2.1, sep2336 _ bd400.1 bd400.2.1,
+      sep2336 _ bd392.1 bd392.2.1, sep2336 _ bd368.1 bd368.2.1, sep2336 _ bd376.1 bd376.2.1, sep2336 _ bd384.1 bd384.2.1, sep2336 _ bd344.1 bd344.2.1,
+      sep2336 _ bd352.1 bd352.2.1, sep2336 _ bd360.1 bd360.2.1, sep2336 _ bd320.1 bd320.2.1, sep2336 _ bd328.1 bd328.2.1, sep2336 _ bd336.1 bd336.2.1,
+      sep2336 _ bd296.1 bd296.2.1, sep2336 _ bd304.1 bd304.2.1, sep2336 _ bd312.1 bd312.2.1, sep2336 _ bd272.1 bd272.2.1, sep2336 _ bd280.1 bd280.2.1,
+      sep2336 _ bd288.1 bd288.2.1, sep2336 _ bd248.1 bd248.2.1, sep2336 _ bd256.1 bd256.2.1, sep2336 _ bd264.1 bd264.2.1, sep2336 _ bd224.1 bd224.2.1,
+      rd2336, sep2344 _ bd512.1 bd512.2.1, sep2344 _ bd520.1 bd520.2.1, sep2344 _ bd528.1 bd528.2.1, sep2344 _ bd504.1 bd504.2.1,
+      sep2344 _ bd496.1 bd496.2.1, sep2344 _ bd488.1 bd488.2.1, sep2344 _ bd480.1 bd480.2.1, sep2344 _ bd472.1 bd472.2.1, sep2344 _ bd464.1 bd464.2.1,
+      sep2344 _ bd440.1 bd440.2.1, sep2344 _ bd448.1 bd448.2.1, sep2344 _ bd456.1 bd456.2.1, sep2344 _ bd432.1 bd432.2.1, sep2344 _ bd424.1 bd424.2.1,
+      sep2344 _ bd416.1 bd416.2.1, sep2344 _ bd408.1 bd408.2.1, sep2344 _ bd400.1 bd400.2.1, sep2344 _ bd392.1 bd392.2.1, sep2344 _ bd368.1 bd368.2.1,
+      sep2344 _ bd376.1 bd376.2.1, sep2344 _ bd384.1 bd384.2.1, sep2344 _ bd344.1 bd344.2.1, sep2344 _ bd352.1 bd352.2.1, sep2344 _ bd360.1 bd360.2.1,
+      sep2344 _ bd320.1 bd320.2.1, sep2344 _ bd328.1 bd328.2.1, sep2344 _ bd336.1 bd336.2.1, sep2344 _ bd296.1 bd296.2.1, sep2344 _ bd304.1 bd304.2.1,
+      sep2344 _ bd312.1 bd312.2.1, sep2344 _ bd272.1 bd272.2.1, sep2344 _ bd280.1 bd280.2.1, sep2344 _ bd288.1 bd288.2.1, sep2344 _ bd248.1 bd248.2.1,
+      sep2344 _ bd256.1 bd256.2.1, sep2344 _ bd264.1 bd264.2.1, sep2344 _ bd224.1 bd224.2.1, rd2344, sep2160 _ bd512.1 bd512.2.1,
+      sep2160 _ bd520.1 bd520.2.1, sep2160 _ bd528.1 bd528.2.1, sep2160 _ bd504.1 bd504.2.1, sep2160 _ bd496.1 bd496.2.1, sep2160 _ bd488.1 bd488.2.1,
+      sep2160 _ bd480.1 bd480.2.1, sep2160 _ bd472.1 bd472.2.1, sep2160 _ bd464.1 bd464.2.1, sep2160 _ bd440.1 bd440.2.1, sep2160 _ bd448.1 bd448.2.1,
+      sep2160 _ bd456.1 bd456.2.1, sep2160 _ bd432.1 bd432.2.1, sep2160 _ bd424.1 bd424.2.1, sep2160 _ bd416.1 bd416.2.1, sep2160 _ bd408.1 bd408.2.1,
+      sep2160 _ bd400.1 bd400.2.1, sep2160 _ bd392.1 bd392.2.1, sep2160 _ bd368.1 bd368.2.1, sep2160 _ bd376.1 bd376.2.1, sep2160 _ bd384.1 bd384.2.1,
+      sep2160 _ bd344.1 bd344.2.1, sep2160 _ bd352.1 bd352.2.1, sep2160 _ bd360.1 bd360.2.1, sep2160 _ bd320.1 bd320.2.1, sep2160 _ bd328.1 bd328.2.1,
+      sep2160 _ bd336.1 bd336.2.1, sep2160 _ bd296.1 bd296.2.1, sep2160 _ bd304.1 bd304.2.1, sep2160 _ bd312.1 bd312.2.1, sep2160 _ bd272.1 bd272.2.1,
+      sep2160 _ bd280.1 bd280.2.1, sep2160 _ bd288.1 bd288.2.1, sep2160 _ bd248.1 bd248.2.1, sep2160 _ bd256.1 bd256.2.1, sep2160 _ bd264.1 bd264.2.1,
+      sep2160 _ bd224.1 bd224.2.1, rd2160, sep2168 _ bd512.1 bd512.2.1, sep2168 _ bd520.1 bd520.2.1, sep2168 _ bd528.1 bd528.2.1,
+      sep2168 _ bd504.1 bd504.2.1, sep2168 _ bd496.1 bd496.2.1, sep2168 _ bd488.1 bd488.2.1, sep2168 _ bd480.1 bd480.2.1, sep2168 _ bd472.1 bd472.2.1,
+      sep2168 _ bd464.1 bd464.2.1, sep2168 _ bd440.1 bd440.2.1, sep2168 _ bd448.1 bd448.2.1, sep2168 _ bd456.1 bd456.2.1, sep2168 _ bd432.1 bd432.2.1,
+      sep2168 _ bd424.1 bd424.2.1, sep2168 _ bd416.1 bd416.2.1, sep2168 _ bd408.1 bd408.2.1, sep2168 _ bd400.1 bd400.2.1, sep2168 _ bd392.1 bd392.2.1,
+      sep2168 _ bd368.1 bd368.2.1, sep2168 _ bd376.1 bd376.2.1, sep2168 _ bd384.1 bd384.2.1, sep2168 _ bd344.1 bd344.2.1, sep2168 _ bd352.1 bd352.2.1,
+      sep2168 _ bd360.1 bd360.2.1, sep2168 _ bd320.1 bd320.2.1, sep2168 _ bd328.1 bd328.2.1, sep2168 _ bd336.1 bd336.2.1, sep2168 _ bd296.1 bd296.2.1,
+      sep2168 _ bd304.1 bd304.2.1, sep2168 _ bd312.1 bd312.2.1, sep2168 _ bd272.1 bd272.2.1, sep2168 _ bd280.1 bd280.2.1, sep2168 _ bd288.1 bd288.2.1,
+      sep2168 _ bd248.1 bd248.2.1, sep2168 _ bd256.1 bd256.2.1, sep2168 _ bd264.1 bd264.2.1, sep2168 _ bd224.1 bd224.2.1, rd2168,
+      wr224, wr264, wr256, wr248, sep2176 _ bd512.1 bd512.2.1,
+      sep2176 _ bd520.1 bd520.2.1, sep2176 _ bd528.1 bd528.2.1, sep2176 _ bd504.1 bd504.2.1, sep2176 _ bd496.1 bd496.2.1, sep2176 _ bd488.1 bd488.2.1,
+      sep2176 _ bd480.1 bd480.2.1, sep2176 _ bd472.1 bd472.2.1, sep2176 _ bd464.1 bd464.2.1, sep2176 _ bd440.1 bd440.2.1, sep2176 _ bd448.1 bd448.2.1,
+      sep2176 _ bd456.1 bd456.2.1, sep2176 _ bd432.1 bd432.2.1, sep2176 _ bd424.1 bd424.2.1, sep2176 _ bd416.1 bd416.2.1, sep2176 _ bd408.1 bd408.2.1,
+      sep2176 _ bd400.1 bd400.2.1, sep2176 _ bd392.1 bd392.2.1, sep2176 _ bd368.1 bd368.2.1, sep2176 _ bd376.1 bd376.2.1, sep2176 _ bd384.1 bd384.2.1,
+      sep2176 _ bd344.1 bd344.2.1, sep2176 _ bd352.1 bd352.2.1, sep2176 _ bd360.1 bd360.2.1, sep2176 _ bd320.1 bd320.2.1, sep2176 _ bd328.1 bd328.2.1,
+      sep2176 _ bd336.1 bd336.2.1, sep2176 _ bd296.1 bd296.2.1, sep2176 _ bd304.1 bd304.2.1, sep2176 _ bd312.1 bd312.2.1, sep2176 _ bd272.1 bd272.2.1,
+      sep2176 _ bd280.1 bd280.2.1, sep2176 _ bd288.1 bd288.2.1, rd2176, sep1992 _ bd512.1 bd512.2.1, sep1992 _ bd520.1 bd520.2.1,
+      sep1992 _ bd528.1 bd528.2.1, sep1992 _ bd504.1 bd504.2.1, sep1992 _ bd496.1 bd496.2.1, sep1992 _ bd488.1 bd488.2.1, sep1992 _ bd480.1 bd480.2.1,
+      sep1992 _ bd472.1 bd472.2.1, sep1992 _ bd464.1 bd464.2.1, sep1992 _ bd440.1 bd440.2.1, sep1992 _ bd448.1 bd448.2.1, sep1992 _ bd456.1 bd456.2.1,
+      sep1992 _ bd432.1 bd432.2.1, sep1992 _ bd424.1 bd424.2.1, sep1992 _ bd416.1 bd416.2.1, sep1992 _ bd408.1 bd408.2.1, sep1992 _ bd400.1 bd400.2.1,
+      sep1992 _ bd392.1 bd392.2.1, sep1992 _ bd368.1 bd368.2.1, sep1992 _ bd376.1 bd376.2.1, sep1992 _ bd384.1 bd384.2.1, sep1992 _ bd344.1 bd344.2.1,
+      sep1992 _ bd352.1 bd352.2.1, sep1992 _ bd360.1 bd360.2.1, sep1992 _ bd320.1 bd320.2.1, sep1992 _ bd328.1 bd328.2.1, sep1992 _ bd336.1 bd336.2.1,
+      sep1992 _ bd296.1 bd296.2.1, sep1992 _ bd304.1 bd304.2.1, sep1992 _ bd312.1 bd312.2.1, sep1992 _ bd272.1 bd272.2.1, sep1992 _ bd280.1 bd280.2.1,
+      sep1992 _ bd288.1 bd288.2.1, rd1992, sep2000 _ bd512.1 bd512.2.1, sep2000 _ bd520.1 bd520.2.1, sep2000 _ bd528.1 bd528.2.1,
+      sep2000 _ bd504.1 bd504.2.1, sep2000 _ bd496.1 bd496.2.1, sep2000 _ bd488.1 bd488.2.1, sep2000 _ bd480.1 bd480.2.1, sep2000 _ bd472.1 bd472.2.1,
+      sep2000 _ bd464.1 bd464.2.1, sep2000 _ bd440.1 bd440.2.1, sep2000 _ bd448.1 bd448.2.1, sep2000 _ bd456.1 bd456.2.1, sep2000 _ bd432.1 bd432.2.1,
+      sep2000 _ bd424.1 bd424.2.1, sep2000 _ bd416.1 bd416.2.1, sep2000 _ bd408.1 bd408.2.1, sep2000 _ bd400.1 bd400.2.1, sep2000 _ bd392.1 bd392.2.1,
+      sep2000 _ bd368.1 bd368.2.1, sep2000 _ bd376.1 bd376.2.1, sep2000 _ bd384.1 bd384.2.1, sep2000 _ bd344.1 bd344.2.1, sep2000 _ bd352.1 bd352.2.1,
+      sep2000 _ bd360.1 bd360.2.1, sep2000 _ bd320.1 bd320.2.1, sep2000 _ bd328.1 bd328.2.1, sep2000 _ bd336.1 bd336.2.1, sep2000 _ bd296.1 bd296.2.1,
+      sep2000 _ bd304.1 bd304.2.1, sep2000 _ bd312.1 bd312.2.1, sep2000 _ bd272.1 bd272.2.1, sep2000 _ bd280.1 bd280.2.1, sep2000 _ bd288.1 bd288.2.1,
+      rd2000, sep2008 _ bd512.1 bd512.2.1, sep2008 _ bd520.1 bd520.2.1, sep2008 _ bd528.1 bd528.2.1, sep2008 _ bd504.1 bd504.2.1,
+      sep2008 _ bd496.1 bd496.2.1, sep2008 _ bd488.1 bd488.2.1, sep2008 _ bd480.1 bd480.2.1, sep2008 _ bd472.1 bd472.2.1, sep2008 _ bd464.1 bd464.2.1,
+      sep2008 _ bd440.1 bd440.2.1, sep2008 _ bd448.1 bd448.2.1, sep2008 _ bd456.1 bd456.2.1, sep2008 _ bd432.1 bd432.2.1, sep2008 _ bd424.1 bd424.2.1,
+      sep2008 _ bd416.1 bd416.2.1, sep2008 _ bd408.1 bd408.2.1, sep2008 _ bd400.1 bd400.2.1, sep2008 _ bd392.1 bd392.2.1, sep2008 _ bd368.1 bd368.2.1,
+      sep2008 _ bd376.1 bd376.2.1, sep2008 _ bd384.1 bd384.2.1, sep2008 _ bd344.1 bd344.2.1, sep2008 _ bd352.1 bd352.2.1, sep2008 _ bd360.1 bd360.2.1,
+      sep2008 _ bd320.1 bd320.2.1, sep2008 _ bd328.1 bd328.2.1, sep2008 _ bd336.1 bd336.2.1, sep2008 _ bd296.1 bd296.2.1, sep2008 _ bd304.1 bd304.2.1,
+      sep2008 _ bd312.1 bd312.2.1, sep2008 _ bd272.1 bd272.2.1, sep2008 _ bd280.1 bd280.2.1, sep2008 _ bd288.1 bd288.2.1, rd2008,
+      wr288, wr280, wr272, wr312, sep1824 _ bd512.1 bd512.2.1,
+      sep1824 _ bd520.1 bd520.2.1, sep1824 _ bd528.1 bd528.2.1, sep1824 _ bd504.1 bd504.2.1, sep1824 _ bd496.1 bd496.2.1, sep1824 _ bd488.1 bd488.2.1,
+      sep1824 _ bd480.1 bd480.2.1, sep1824 _ bd472.1 bd472.2.1, sep1824 _ bd464.1 bd464.2.1, sep1824 _ bd440.1 bd440.2.1, sep1824 _ bd448.1 bd448.2.1,
+      sep1824 _ bd456.1 bd456.2.1, sep1824 _ bd432.1 bd432.2.1, sep1824 _ bd424.1 bd424.2.1, sep1824 _ bd416.1 bd416.2.1, sep1824 _ bd408.1 bd408.2.1,
+      sep1824 _ bd400.1 bd400.2.1, sep1824 _ bd392.1 bd392.2.1, sep1824 _ bd368.1 bd368.2.1, sep1824 _ bd376.1 bd376.2.1, sep1824 _ bd384.1 bd384.2.1,
+      sep1824 _ bd344.1 bd344.2.1, sep1824 _ bd352.1 bd352.2.1, sep1824 _ bd360.1 bd360.2.1, sep1824 _ bd320.1 bd320.2.1, sep1824 _ bd328.1 bd328.2.1,
+      sep1824 _ bd336.1 bd336.2.1, sep1824 _ bd296.1 bd296.2.1, sep1824 _ bd304.1 bd304.2.1, rd1824, sep1832 _ bd512.1 bd512.2.1,
+      sep1832 _ bd520.1 bd520.2.1, sep1832 _ bd528.1 bd528.2.1, sep1832 _ bd504.1 bd504.2.1, sep1832 _ bd496.1 bd496.2.1, sep1832 _ bd488.1 bd488.2.1,
+      sep1832 _ bd480.1 bd480.2.1, sep1832 _ bd472.1 bd472.2.1, sep1832 _ bd464.1 bd464.2.1, sep1832 _ bd440.1 bd440.2.1, sep1832 _ bd448.1 bd448.2.1,
+      sep1832 _ bd456.1 bd456.2.1, sep1832 _ bd432.1 bd432.2.1, sep1832 _ bd424.1 bd424.2.1, sep1832 _ bd416.1 bd416.2.1, sep1832 _ bd408.1 bd408.2.1,
+      sep1832 _ bd400.1 bd400.2.1, sep1832 _ bd392.1 bd392.2.1, sep1832 _ bd368.1 bd368.2.1, sep1832 _ bd376.1 bd376.2.1, sep1832 _ bd384.1 bd384.2.1,
+      sep1832 _ bd344.1 bd344.2.1, sep1832 _ bd352.1 bd352.2.1, sep1832 _ bd360.1 bd360.2.1, sep1832 _ bd320.1 bd320.2.1, sep1832 _ bd328.1 bd328.2.1,
+      sep1832 _ bd336.1 bd336.2.1, sep1832 _ bd296.1 bd296.2.1, sep1832 _ bd304.1 bd304.2.1, rd1832, sep1840 _ bd512.1 bd512.2.1,
+      sep1840 _ bd520.1 bd520.2.1, sep1840 _ bd528.1 bd528.2.1, sep1840 _ bd504.1 bd504.2.1, sep1840 _ bd496.1 bd496.2.1, sep1840 _ bd488.1 bd488.2.1,
+      sep1840 _ bd480.1 bd480.2.1, sep1840 _ bd472.1 bd472.2.1, sep1840 _ bd464.1 bd464.2.1, sep1840 _ bd440.1 bd440.2.1, sep1840 _ bd448.1 bd448.2.1,
+      sep1840 _ bd456.1 bd456.2.1, sep1840 _ bd432.1 bd432.2.1, sep1840 _ bd424.1 bd424.2.1, sep1840 _ bd416.1 bd416.2.1, sep1840 _ bd408.1 bd408.2.1,
+      sep1840 _ bd400.1 bd400.2.1, sep1840 _ bd392.1 bd392.2.1, sep1840 _ bd368.1 bd368.2.1, sep1840 _ bd376.1 bd376.2.1, sep1840 _ bd384.1 bd384.2.1,
+      sep1840 _ bd344.1 bd344.2.1, sep1840 _ bd352.1 bd352.2.1, sep1840 _ bd360.1 bd360.2.1, sep1840 _ bd320.1 bd320.2.1, sep1840 _ bd328.1 bd328.2.1,
+      sep1840 _ bd336.1 bd336.2.1, sep1840 _ bd296.1 bd296.2.1, sep1840 _ bd304.1 bd304.2.1, rd1840, sep1656 _ bd512.1 bd512.2.1,
+      sep1656 _ bd520.1 bd520.2.1, sep1656 _ bd528.1 bd528.2.1, sep1656 _ bd504.1 bd504.2.1, sep1656 _ bd496.1 bd496.2.1, sep1656 _ bd488.1 bd488.2.1,
+      sep1656 _ bd480.1 bd480.2.1, sep1656 _ bd472.1 bd472.2.1, sep1656 _ bd464.1 bd464.2.1, sep1656 _ bd440.1 bd440.2.1, sep1656 _ bd448.1 bd448.2.1,
+      sep1656 _ bd456.1 bd456.2.1, sep1656 _ bd432.1 bd432.2.1, sep1656 _ bd424.1 bd424.2.1, sep1656 _ bd416.1 bd416.2.1, sep1656 _ bd408.1 bd408.2.1,
+      sep1656 _ bd400.1 bd400.2.1, sep1656 _ bd392.1 bd392.2.1, sep1656 _ bd368.1 bd368.2.1, sep1656 _ bd376.1 bd376.2.1, sep1656 _ bd384.1 bd384.2.1,
+      sep1656 _ bd344.1 bd344.2.1, sep1656 _ bd352.1 bd352.2.1, sep1656 _ bd360.1 bd360.2.1, sep1656 _ bd320.1 bd320.2.1, sep1656 _ bd328.1 bd328.2.1,
+      sep1656 _ bd336.1 bd336.2.1, sep1656 _ bd296.1 bd296.2.1, sep1656 _ bd304.1 bd304.2.1, rd1656, wr304,
+      wr296, wr336, wr328, sep1664 _ bd512.1 bd512.2.1, sep1664 _ bd520.1 bd520.2.1,
+      sep1664 _ bd528.1 bd528.2.1, sep1664 _ bd504.1 bd504.2.1, sep1664 _ bd496.1 bd496.2.1, sep1664 _ bd488.1 bd488.2.1, sep1664 _ bd480.1 bd480.2.1,
+      sep1664 _ bd472.1 bd472.2.1, sep1664 _ bd464.1 bd464.2.1, sep1664 _ bd440.1 bd440.2.1, sep1664 _ bd448.1 bd448.2.1, sep1664 _ bd456.1 bd456.2.1,
+      sep1664 _ bd432.1 bd432.2.1, sep1664 _ bd424.1 bd424.2.1, sep1664 _ bd416.1 bd416.2.1, sep1664 _ bd408.1 bd408.2.1, sep1664 _ bd400.1 bd400.2.1,
+      sep1664 _ bd392.1 bd392.2.1, sep1664 _ bd368.1 bd368.2.1, sep1664 _ bd376.1 bd376.2.1, sep1664 _ bd384.1 bd384.2.1, sep1664 _ bd344.1 bd344.2.1,
+      sep1664 _ bd352.1 bd352.2.1, sep1664 _ bd360.1 bd360.2.1, sep1664 _ bd320.1 bd320.2.1, rd1664, sep1672 _ bd512.1 bd512.2.1,
+      sep1672 _ bd520.1 bd520.2.1, sep1672 _ bd528.1 bd528.2.1, sep1672 _ bd504.1 bd504.2.1, sep1672 _ bd496.1 bd496.2.1, sep1672 _ bd488.1 bd488.2.1,
+      sep1672 _ bd480.1 bd480.2.1, sep1672 _ bd472.1 bd472.2.1, sep1672 _ bd464.1 bd464.2.1, sep1672 _ bd440.1 bd440.2.1, sep1672 _ bd448.1 bd448.2.1,
+      sep1672 _ bd456.1 bd456.2.1, sep1672 _ bd432.1 bd432.2.1, sep1672 _ bd424.1 bd424.2.1, sep1672 _ bd416.1 bd416.2.1, sep1672 _ bd408.1 bd408.2.1,
+      sep1672 _ bd400.1 bd400.2.1, sep1672 _ bd392.1 bd392.2.1, sep1672 _ bd368.1 bd368.2.1, sep1672 _ bd376.1 bd376.2.1, sep1672 _ bd384.1 bd384.2.1,
+      sep1672 _ bd344.1 bd344.2.1, sep1672 _ bd352.1 bd352.2.1, sep1672 _ bd360.1 bd360.2.1, sep1672 _ bd320.1 bd320.2.1, rd1672,
+      sep1488 _ bd512.1 bd512.2.1, sep1488 _ bd520.1 bd520.2.1, sep1488 _ bd528.1 bd528.2.1, sep1488 _ bd504.1 bd504.2.1, sep1488 _ bd496.1 bd496.2.1,
+      sep1488 _ bd488.1 bd488.2.1, sep1488 _ bd480.1 bd480.2.1, sep1488 _ bd472.1 bd472.2.1, sep1488 _ bd464.1 bd464.2.1, sep1488 _ bd440.1 bd440.2.1,
+      sep1488 _ bd448.1 bd448.2.1, sep1488 _ bd456.1 bd456.2.1, sep1488 _ bd432.1 bd432.2.1, sep1488 _ bd424.1 bd424.2.1, sep1488 _ bd416.1 bd416.2.1,
+      sep1488 _ bd408.1 bd408.2.1, sep1488 _ bd400.1 bd400.2.1, sep1488 _ bd392.1 bd392.2.1, sep1488 _ bd368.1 bd368.2.1, sep1488 _ bd376.1 bd376.2.1,
+      sep1488 _ bd384.1 bd384.2.1, sep1488 _ bd344.1 bd344.2.1, sep1488 _ bd352.1 bd352.2.1, sep1488 _ bd360.1 bd360.2.1, sep1488 _ bd320.1 bd320.2.1,
+      rd1488, sep1496 _ bd512.1 bd512.2.1, sep1496 _ bd520.1 bd520.2.1, sep1496 _ bd528.1 bd528.2.1, sep1496 _ bd504.1 bd504.2.1,
+      sep1496 _ bd496.1 bd496.2.1, sep1496 _ bd488.1 bd488.2.1, sep1496 _ bd480.1 bd480.2.1, sep1496 _ bd472.1 bd472.2.1, sep1496 _ bd464.1 bd464.2.1,
+      sep1496 _ bd440.1 bd440.2.1, sep1496 _ bd448.1 bd448.2.1, sep1496 _ bd456.1 bd456.2.1, sep1496 _ bd432.1 bd432.2.1, sep1496 _ bd424.1 bd424.2.1,
+      sep1496 _ bd416.1 bd416.2.1, sep1496 _ bd408.1 bd408.2.1, sep1496 _ bd400.1 bd400.2.1, sep1496 _ bd392.1 bd392.2.1, sep1496 _ bd368.1 bd368.2.1,
+      sep1496 _ bd376.1 bd376.2.1, sep1496 _ bd384.1 bd384.2.1, sep1496 _ bd344.1 bd344.2.1, sep1496 _ bd352.1 bd352.2.1, sep1496 _ bd360.1 bd360.2.1,
+      sep1496 _ bd320.1 bd320.2.1, rd1496, wr320, wr360, wr352,
+      wr344, sep1504 _ bd512.1 bd512.2.1, sep1504 _ bd520.1 bd520.2.1, sep1504 _ bd528.1 bd528.2.1, sep1504 _ bd504.1 bd504.2.1,
+      sep1504 _ bd496.1 bd496.2.1, sep1504 _ bd488.1 bd488.2.1, sep1504 _ bd480.1 bd480.2.1, sep1504 _ bd472.1 bd472.2.1, sep1504 _ bd464.1 bd464.2.1,
+      sep1504 _ bd440.1 bd440.2.1, sep1504 _ bd448.1 bd448.2.1, sep1504 _ bd456.1 bd456.2.1, sep1504 _ bd432.1 bd432.2.1, sep1504 _ bd424.1 bd424.2.1,
+      sep1504 _ bd416.1 bd416.2.1, sep1504 _ bd408.1 bd408.2.1, sep1504 _ bd400.1 bd400.2.1, sep1504 _ bd392.1 bd392.2.1, sep1504 _ bd368.1 bd368.2.1,
+      sep1504 _ bd376.1 bd376.2.1, sep1504 _ bd384.1 bd384.2.1, rd1504, sep1320 _ bd512.1 bd512.2.1, sep1320 _ bd520.1 bd520.2.1,
+      sep1320 _ bd528.1 bd528.2.1, sep1320 _ bd504.1 bd504.2.1, sep1320 _ bd496.1 bd496.2.1, sep1320 _ bd488.1 bd488.2.1, sep1320 _ bd480.1 bd480.2.1,
+      sep1320 _ bd472.1 bd472.2.1, sep1320 _ bd464.1 bd464.2.1, sep1320 _ bd440.1 bd440.2.1, sep1320 _ bd448.1 bd448.2.1, sep1320 _ bd456.1 bd456.2.1,
+      sep1320 _ bd432.1 bd432.2.1, sep1320 _ bd424.1 bd424.2.1, sep1320 _ bd416.1 bd416.2.1, sep1320 _ bd408.1 bd408.2.1, sep1320 _ bd400.1 bd400.2.1,
+      sep1320 _ bd392.1 bd392.2.1, sep1320 _ bd368.1 bd368.2.1, sep1320 _ bd376.1 bd376.2.1, sep1320 _ bd384.1 bd384.2.1, rd1320,
+      sep1328 _ bd512.1 bd512.2.1, sep1328 _ bd520.1 bd520.2.1, sep1328 _ bd528.1 bd528.2.1, sep1328 _ bd504.1 bd504.2.1, sep1328 _ bd496.1 bd496.2.1,
+      sep1328 _ bd488.1 bd488.2.1, sep1328 _ bd480.1 bd480.2.1, sep1328 _ bd472.1 bd472.2.1, sep1328 _ bd464.1 bd464.2.1, sep1328 _ bd440.1 bd440.2.1,
+      sep1328 _ bd448.1 bd448.2.1, sep1328 _ bd456.1 bd456.2.1, sep1328 _ bd432.1 bd432.2.1, sep1328 _ bd424.1 bd424.2.1, sep1328 _ bd416.1 bd416.2.1,
+      sep1328 _ bd408.1 bd408.2.1, sep1328 _ bd400.1 bd400.2.1, sep1328 _ bd392.1 bd392.2.1, sep1328 _ bd368.1 bd368.2.1, sep1328 _ bd376.1 bd376.2.1,
+      sep1328 _ bd384.1 bd384.2.1, rd1328, sep1336 _ bd512.1 bd512.2.1, sep1336 _ bd520.1 bd520.2.1, sep1336 _ bd528.1 bd528.2.1,
+      sep1336 _ bd504.1 bd504.2.1, sep1336 _ bd496.1 bd496.2.1, sep1336 _ bd488.1 bd488.2.1, sep1336 _ bd480.1 bd480.2.1, sep1336 _ bd472.1 bd472.2.1,
+      sep1336 _ bd464.1 bd464.2.1, sep1336 _ bd440.1 bd440.2.1, sep1336 _ bd448.1 bd448.2.1, sep1336 _ bd456.1 bd456.2.1, sep1336 _ bd432.1 bd432.2.1,
+      sep1336 _ bd424.1 bd424.2.1, sep1336 _ bd416.1 bd416.2.1, sep1336 _ bd408.1 bd408.2.1, sep1336 _ bd400.1 bd400.2.1, sep1336 _ bd392.1 bd392.2.1,
+      sep1336 _ bd368.1 bd368.2.1, sep1336 _ bd376.1 bd376.2.1, sep1336 _ bd384.1 bd384.2.1, rd1336, wr384,
+      wr376, wr368, wr392, sep1152 _ bd512.1 bd512.2.1, sep1152 _ bd520.1 bd520.2.1,
+      sep1152 _ bd528.1 bd528.2.1, sep1152 _ bd504.1 bd504.2.1, sep1152 _ bd496.1 bd496.2.1, sep1152 _ bd488.1 bd488.2.1, sep1152 _ bd480.1 bd480.2.1,
+      sep1152 _ bd472.1 bd472.2.1, sep1152 _ bd464.1 bd464.2.1, sep1152 _ bd440.1 bd440.2.1, sep1152 _ bd448.1 bd448.2.1, sep1152 _ bd456.1 bd456.2.1,
+      sep1152 _ bd432.1 bd432.2.1, sep1152 _ bd424.1 bd424.2.1, sep1152 _ bd416.1 bd416.2.1, sep1152 _ bd408.1 bd408.2.1, sep1152 _ bd400.1 bd400.2.1,
+      rd1152, sep1160 _ bd512.1 bd512.2.1, sep1160 _ bd520.1 bd520.2.1, sep1160 _ bd528.1 bd528.2.1, sep1160 _ bd504.1 bd504.2.1,
+      sep1160 _ bd496.1 bd496.2.1, sep1160 _ bd488.1 bd488.2.1, sep1160 _ bd480.1 bd480.2.1, sep1160 _ bd472.1 bd472.2.1, sep1160 _ bd464.1 bd464.2.1,
+      sep1160 _ bd440.1 bd440.2.1, sep1160 _ bd448.1 bd448.2.1, sep1160 _ bd456.1 bd456.2.1, sep1160 _ bd432.1 bd432.2.1, sep1160 _ bd424.1 bd424.2.1,
+      sep1160 _ bd416.1 bd416.2.1, sep1160 _ bd408.1 bd408.2.1, sep1160 _ bd400.1 bd400.2.1, rd1160, sep1168 _ bd512.1 bd512.2.1,
+      sep1168 _ bd520.1 bd520.2.1, sep1168 _ bd528.1 bd528.2.1, sep1168 _ bd504.1 bd504.2.1, sep1168 _ bd496.1 bd496.2.1, sep1168 _ bd488.1 bd488.2.1,
+      sep1168 _ bd480.1 bd480.2.1, sep1168 _ bd472.1 bd472.2.1, sep1168 _ bd464.1 bd464.2.1, sep1168 _ bd440.1 bd440.2.1, sep1168 _ bd448.1 bd448.2.1,
+      sep1168 _ bd456.1 bd456.2.1, sep1168 _ bd432.1 bd432.2.1, sep1168 _ bd424.1 bd424.2.1, sep1168 _ bd416.1 bd416.2.1, sep1168 _ bd408.1 bd408.2.1,
+      sep1168 _ bd400.1 bd400.2.1, rd1168, sep1000 _ bd512.1 bd512.2.1, sep1000 _ bd520.1 bd520.2.1, sep1000 _ bd528.1 bd528.2.1,
+      sep1000 _ bd504.1 bd504.2.1, sep1000 _ bd496.1 bd496.2.1, sep1000 _ bd488.1 bd488.2.1, sep1000 _ bd480.1 bd480.2.1, sep1000 _ bd472.1 bd472.2.1,
+      sep1000 _ bd464.1 bd464.2.1, sep1000 _ bd440.1 bd440.2.1, sep1000 _ bd448.1 bd448.2.1, sep1000 _ bd456.1 bd456.2.1, sep1000 _ bd432.1 bd432.2.1,
+      sep1000 _ bd424.1 bd424.2.1, sep1000 _ bd416.1 bd416.2.1, sep1000 _ bd408.1 bd408.2.1, sep1000 _ bd400.1 bd400.2.1, rd1000,
+      wr400, wr408, wr416, wr424, sep992 _ bd512.1 bd512.2.1,
+      sep992 _ bd520.1 bd520.2.1, sep992 _ bd528.1 bd528.2.1, sep992 _ bd504.1 bd504.2.1, sep992 _ bd496.1 bd496.2.1, sep992 _ bd488.1 bd488.2.1,
+      sep992 _ bd480.1 bd480.2.1, sep992 _ bd472.1 bd472.2.1, sep992 _ bd464.1 bd464.2.1, sep992 _ bd440.1 bd440.2.1, sep992 _ bd448.1 bd448.2.1,
+      sep992 _ bd456.1 bd456.2.1, sep992 _ bd432.1 bd432.2.1, rd992, sep984 _ bd512.1 bd512.2.1, sep984 _ bd520.1 bd520.2.1,
+      sep984 _ bd528.1 bd528.2.1, sep984 _ bd504.1 bd504.2.1, sep984 _ bd496.1 bd496.2.1, sep984 _ bd488.1 bd488.2.1, sep984 _ bd480.1 bd480.2.1,
+      sep984 _ bd472.1 bd472.2.1, sep984 _ bd464.1 bd464.2.1, sep984 _ bd440.1 bd440.2.1, sep984 _ bd448.1 bd448.2.1, sep984 _ bd456.1 bd456.2.1,
+      sep984 _ bd432.1 bd432.2.1, rd984, sep832 _ bd512.1 bd512.2.1, sep832 _ bd520.1 bd520.2.1, sep832 _ bd528.1 bd528.2.1,
+      sep832 _ bd504.1 bd504.2.1, sep832 _ bd496.1 bd496.2.1, sep832 _ bd488.1 bd488.2.1, sep832 _ bd480.1 bd480.2.1, sep832 _ bd472.1 bd472.2.1,
+      sep832 _ bd464.1 bd464.2.1, sep832 _ bd440.1 bd440.2.1, sep832 _ bd448.1 bd448.2.1, sep832 _ bd456.1 bd456.2.1, sep832 _ bd432.1 bd432.2.1,
+      rd832, sep824 _ bd512.1 bd512.2.1, sep824 _ bd520.1 bd520.2.1, sep824 _ bd528.1 bd528.2.1, sep824 _ bd504.1 bd504.2.1,
+      sep824 _ bd496.1 bd496.2.1, sep824 _ bd488.1 bd488.2.1, sep824 _ bd480.1 bd480.2.1, sep824 _ bd472.1 bd472.2.1, sep824 _ bd464.1 bd464.2.1,
+      sep824 _ bd440.1 bd440.2.1, sep824 _ bd448.1 bd448.2.1, sep824 _ bd456.1 bd456.2.1, sep824 _ bd432.1 bd432.2.1, rd824,
+      wr432, wr456, wr448, wr440, sep816 _ bd512.1 bd512.2.1,
+      sep816 _ bd520.1 bd520.2.1, sep816 _ bd528.1 bd528.2.1, sep816 _ bd504.1 bd504.2.1, sep816 _ bd496.1 bd496.2.1, sep816 _ bd488.1 bd488.2.1,
+      sep816 _ bd480.1 bd480.2.1, sep816 _ bd472.1 bd472.2.1, sep816 _ bd464.1 bd464.2.1, rd816, sep648 _ bd512.1 bd512.2.1,
+      sep648 _ bd520.1 bd520.2.1, sep648 _ bd528.1 bd528.2.1, sep648 _ bd504.1 bd504.2.1, sep648 _ bd496.1 bd496.2.1, sep648 _ bd488.1 bd488.2.1,
+      sep648 _ bd480.1 bd480.2.1, sep648 _ bd472.1 bd472.2.1, sep648 _ bd464.1 bd464.2.1, rd648, sep656 _ bd512.1 bd512.2.1,
+      sep656 _ bd520.1 bd520.2.1, sep656 _ bd528.1 bd528.2.1, sep656 _ bd504.1 bd504.2.1, sep656 _ bd496.1 bd496.2.1, sep656 _ bd488.1 bd488.2.1,
+      sep656 _ bd480.1 bd480.2.1, sep656 _ bd472.1 bd472.2.1, sep656 _ bd464.1 bd464.2.1, rd656, sep664 _ bd512.1 bd512.2.1,
+      sep664 _ bd520.1 bd520.2.1, sep664 _ bd528.1 bd528.2.1, sep664 _ bd504.1 bd504.2.1, sep664 _ bd496.1 bd496.2.1, sep664 _ bd488.1 bd488.2.1,
+      sep664 _ bd480.1 bd480.2.1, sep664 _ bd472.1 bd472.2.1, sep664 _ bd464.1 bd464.2.1, rd664, wr464,
+      wr472, wr480, wr488, sep496 _ bd512.1 bd512.2.1, sep496 _ bd520.1 bd520.2.1,
+      sep496 _ bd528.1 bd528.2.1, sep496 _ bd504.1 bd504.2.1, sep496 _ bd496.1 bd496.2.1, rd496, sep488 _ bd512.1 bd512.2.1,
+      sep488 _ bd520.1 bd520.2.1, sep488 _ bd528.1 bd528.2.1, sep488 _ bd504.1 bd504.2.1, sep488 _ bd496.1 bd496.2.1, rd488,
+      sep480 _ bd512.1 bd512.2.1, sep480 _ bd520.1 bd520.2.1, sep480 _ bd528.1 bd528.2.1, sep480 _ bd504.1 bd504.2.1, sep480 _ bd496.1 bd496.2.1,
+      rd480, sep328 _ bd512.1 bd512.2.1, sep328 _ bd520.1 bd520.2.1, sep328 _ bd528.1 bd528.2.1, sep328 _ bd504.1 bd504.2.1,
+      sep328 _ bd496.1 bd496.2.1, rd328, wr496, wr504, wr528,
+      wr520, sep320 _ bd512.1 bd512.2.1, rd320, sep312 _ bd512.1 bd512.2.1, rd312,
+      sep144 _ bd512.1 bd512.2.1, rd144, sep152 _ bd512.1 bd512.2.1, rd152, wr512⟩
+  have ha : Steps signImage s 115 115 a := symRun_sound cacheEndsRun cacheEnds_at s h.pc ob
+  have hu : Steps signImage a 6 6 u := symRun_sound openLoopRun openLoop_at a rfl (by trivial)
+  have mem (q : Word) : u.getMem q = movedEnds s fp base q endpointMoves := by
+    change a.getMem q = _
+    simp only [a,Result.toState,SymState.toState_getMem,cacheEndsRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.frame,hb,first,
+      endpointMoves,movedEnds,List.foldr_cons,List.foldr_nil,add_assoc,
+      show 2016#64+160#64=2176#64 from rfl,
+      show 2016#64+152#64=2168#64 from rfl,
+      show 2016#64+144#64=2160#64 from rfl,
+      show 2047#64+297#64=2344#64 from rfl,
+      show 2047#64+289#64=2336#64 from rfl,
+      show 2047#64+281#64=2328#64 from rfl,
+      show 2047#64+465#64=2512#64 from rfl,
+      show 2047#64+457#64=2504#64 from rfl,
+      show 2047#64+449#64=2496#64 from rfl,
+      show 2047#64+633#64=2680#64 from rfl,
+      show 2047#64+625#64=2672#64 from rfl,
+      show 2047#64+617#64=2664#64 from rfl,
+      show 2047#64+801#64=2848#64 from rfl,
+      show 2047#64+793#64=2840#64 from rfl,
+      show 2047#64+785#64=2832#64 from rfl,
+      show 2047#64+969#64=3016#64 from rfl,
+      show 2047#64+961#64=3008#64 from rfl,
+      show 2047#64+953#64=3000#64 from rfl,
+      show 2047#64+1137#64=3184#64 from rfl,
+      show 2047#64+1129#64=3176#64 from rfl,
+      show 2047#64+1121#64=3168#64 from rfl]
+    rfl
+  refine ⟨u,ha.trans hu,rfl,⟨h.frame,h.sp,h.leaf,h.start,h.chain,rfl,rfl,rfl,rfl⟩,?_,?_,?_⟩
+  · intro j hj
+    have q (d : ℕ) (hd : d<3) :
+        u.getMem (endAddr (endsBase fp) j+BitVec.ofNat 64 (8*d)) =
+        s.getMem (Init.cpAddr (HT.leaf p 3) j 6+BitVec.ofNat 64 (8*d)) := by
+      rw [end_limb hj hd,mem,moved_ends_value s fp base endpointMoves _ _ room (endpoint_move hj hd)
+        endpoints_unique (fun a ha => (endpoints_bounded a ha).2),end_source]
+    have q0 := q 0 (by decide)
+    rw [show BitVec.ofNat 64 (8*0) = (0:Word) from rfl,add_zero,add_zero] at q0
+    rw [NodeAt,q0,q 1 (by decide),q 2 (by decide),endpoint_get p prec hj]
+    obtain ⟨_,eq,v⟩ := prec.sparse (HT.leaf p 3) hi j (by omega)
+    have endValue := v 6 (by decide)
+    rw [← eq] at endValue
+    exact endValue
+  · intro q hq
+    have t : RegsPreserved [.x0,.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x20,.x21,.x22,.x23] s a :=
+      SymState.regsPreserved rfl _ _
+    have z : RegsPreserved [.x20,.x21,.x22,.x23] a u := SymState.regsPreserved rfl _ _
+    have n : q∉([.x0,.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x20,.x21,.x22,.x23] : List Reg) ∧
+        q∉([.x20,.x21,.x22,.x23] : List Reg) := by cases q <;> first | contradiction | decide
+    exact (z q n.2).trans (t q n.1)
+  · intro q hq
+    rw [mem]
+    apply moved_ends_other
+    intro k hk
+    obtain ⟨a,b⟩ := endpoints_bounded k hk
+    rw [ne_eq,BitVec.toNat_eq,slot_nat room.toRoom (by omega)]
+    omega
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1150000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def cutRange (j : ℕ) (q : Word) : Prop := q.toNat < 1890368 ∨ 1890368+24*j ≤ q.toNat
+
+def OpenKeep (fp : Word) (j : ℕ) (s u : MachineState) : Prop :=
+  ∀ q, WalkQuiet fp q → cutRange j q → u.getMem q = s.getMem q
+
+theorem moveNode {s u : MachineState} {p : Word} {x : Node}
+    (he : ∀ q, q=p ∨ q=p+8#64 ∨ q=p+16#64 → u.getMem q = s.getMem q) (h : NodeAt s p x) :
+    NodeAt u p x := by
+  rw [NodeAt,he _ (.inl rfl),he _ (.inr (.inl rfl)),he _ (.inr (.inr rfl))]
+  exact h
+
+theorem outside_cut {q : Word} {j : ℕ} (hj : j < 22)
+    (h : q.toNat < 1890368+24*j ∨ 1890368+24*(j+1) ≤ q.toNat) :
+    untouched q (cutSlot j) := by
+  obtain ⟨p0,p1,p2⟩ := cut_slot_limbs hj
+  refine ⟨?_,?_,?_⟩ <;> rw [ne_eq,BitVec.toNat_eq] <;> omega
+
+structure CutState (s u : MachineState) (fp : Word) (p : Pos) (j : ℕ) (cuts : List Node) : Prop where
+  pc : u.pc = if j=22 then 0x62b8 else 0x6238
+  cursor : Cursor u fp p j
+  seen : ∀ k < j, NodeAt u (cutSlot k) (cuts.getD k 0)
+  regs : keepCallee s u
+  mem : OpenKeep fp j s u
+
+theorem cut_initial {s : MachineState} {fp : Word} {p : Pos} (pc : s.pc = 0x6238) (h : Cursor s fp p 0) :
+    CutState s s fp p 0 [] := ⟨pc,h,fun _ impossible => (Nat.not_lt_zero _ impossible).elim,fun _ _ => rfl,
+      fun _ _ _ => rfl⟩
+
+theorem cut_state_step {s u v : MachineState} {fp : Word} {p : Pos} {j : ℕ} {xs : List Node} {x : Node}
+    (room : Room fp) (hj : j < 22) (len : xs.length = j) (h : CutState s u fp p j xs)
+    (ran : CutProduced u v fp p j x) : CutState s v fp p (j+1) (xs++[x]) := by
+  have low := room.heapLow
+  refine ⟨ran.pc,ran.cursor,?_,fun rr hr => (ran.regs rr hr).trans (h.regs rr hr),?_⟩
+  · intro k hk
+    by_cases e : k=j
+    · subst k
+      have add : (xs++[x]).getD xs.length 0 = x := by simpa only [Nat.add_zero,show [x].getD 0 0 = x from rfl] using LeafBuild.append_at xs [x] 0 0
+      rw [len] at add
+      simpa only [add] using ran.data
+    · have before : k < j := by omega
+      have known : (xs++[x]).getD k 0 = xs.getD k 0 := by
+        simp only [List.getD_eq_getElem?_getD,List.getElem?_append_left (by omega : k < xs.length)]
+      rw [known]
+      apply moveNode _ (h.seen k before)
+      intro q hq
+      obtain ⟨a,b,c⟩ := cut_slot_limbs (by omega : k<22)
+      have n : q.toNat < 1890368+24*j := by rcases hq with e|e|e <;> rw [e] <;> omega
+      exact ran.mem q (.inl (by omega)) (outside_cut hj (.inl n))
+  · intro q hq hr
+    unfold cutRange at hr
+    have outside : q.toNat < 1890368+24*j ∨ 1890368+24*(j+1) ≤ q.toNat := by omega
+    exact (ran.mem q hq (outside_cut hj outside)).trans (h.mem q hq (by unfold cutRange;omega))
+
+theorem kept_prec {s u : MachineState} {seed : Seed} {t : Top} {fp : Word} {j : ℕ} (room : Room fp)
+    (hj : j ≤ 22) (prec : Init.Precomputed seed t s) (h : OpenKeep fp j s u) : Init.Precomputed seed t u := by
+  have low := room.heapLow
+  have high := room.high
+  refine prec.keep (fun q _ range => h q (by unfold WalkQuiet;omega) (by unfold cutRange;omega))
+
+theorem kept_digits {s u : MachineState} {ds : List ℕ} {fp : Word} {j : ℕ} (room : Room fp)
+    (bound : j ≤ 22) (old : LowerLeaf.Digits s 3 ds) (h : OpenKeep fp j s u) : LowerLeaf.Digits u 3 ds := by
+  have low := room.heapLow
+  have high := room.high
+  refine ⟨old.size,old.bound,?_,?_⟩
+  · intro k hk
+    have small : k < 22 := hk
+    have e := digit_slot_nat small.le
+    exact (h (LowerLeaf.digitsAt k) (.inl (by omega)) (.inl (by omega))).trans (old.data k hk)
+  · have loc : (BitVec.ofNat 64 (8*3)+16773560#64).toNat = 16773584 := rfl
+    exact (h (BitVec.ofNat 64 (8*3)+16773560#64) (.inr (by omega)) (.inr (by omega))).trans old.offset
+
+theorem kept_meta {s u : MachineState} {p : Pos} {fp : Word} {j : ℕ} (room : Room fp)
+    (hj : j ≤ 22) (old : Chains.Meta .signer s p 3) (h : OpenKeep fp j s u) : Chains.Meta .signer u p 3 := by
+  have low := room.heapLow
+  have high := room.high
+  have len : u.getMem (BitVec.ofNat 64 (8*3)+Chains.lenBase .signer) = s.getMem (BitVec.ofNat 64 (8*3)+Chains.lenBase .signer) :=
+    h _ (.inr (by change fp.toNat-528 ≤ 16773328;omega)) (.inr (by change 1890368+24*j ≤ 16773328;omega))
+  have width : u.getMem (BitVec.ofNat 64 (8*3)+Chains.widthBase .signer) = s.getMem (BitVec.ofNat 64 (8*3)+Chains.widthBase .signer) :=
+    h _ (.inr (by change fp.toNat-528 ≤ 16773488;omega)) (.inr (by change 1890368+24*j ≤ 16773488;omega))
+  have tree : u.getMem (BitVec.ofNat 64 (8*3)+Chains.trBase .signer) = s.getMem (BitVec.ofNat 64 (8*3)+Chains.trBase .signer) :=
+    h _ (.inl (by change 364552 < fp.toNat-848;omega)) (.inl (by decide))
+  exact ⟨len.trans old.len,width.trans old.width,(congrArg BitVec.toNat tree).trans old.tree⟩
+
+theorem kept_ends {s u : MachineState} {fp : Word} {j : ℕ} {es : List Node} (room : Room fp)
+    (hj : j ≤ 22) (old : Ends s fp es) (h : OpenKeep fp j s u) : Ends u fp es := by
+  intro k hk
+  have low := room.heapLow
+  have keep (d : ℕ) (hd : d < 3) :
+      u.getMem (endAddr (endsBase fp) k+BitVec.ofNat 64 (8*d)) =
+        s.getMem (endAddr (endsBase fp) k+BitVec.ofNat 64 (8*d)) := by
+    rw [end_limb hk hd]
+    have addr := slot_nat room.toRoom (d:=528-24*k-8*d) (by omega)
+    exact h _ (.inr (by omega)) (.inr (by omega))
+  have zero := keep 0 (by decide)
+  rw [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] at zero
+  rw [NodeAt,zero,keep 1 (by decide),keep 2 (by decide)]
+  exact old k hk
+
+theorem cut_table {s : MachineState} {fp : Word} {seed : Seed} {t : Top} {p : Pos} {ds : List ℕ}
+    (room : Room fp) (pc : s.pc = 0x6238) (c : Cursor s fp p 0) (prec : Init.Precomputed seed t s)
+    (digits : LowerLeaf.Digits s 3 ds) (tabView : Chains.Meta .signer s p 3) (es : Ends s fp (endpointList t p)) :
+    Within signImage s (S2795.Scheme.seqM (topCut t p ds) 22 0) (22*1685)
+      (fun u xs => xs.length = 22 ∧ CutState s u fp p 22 xs) := by
+  refine Within.series (d:=1685) (fun j xs u => CutState s u fp p j xs) ?_ (cut_initial pc c)
+  intro j xs u hj len h
+  exact (cut_run room hj (h.pc.trans (if_neg (by omega))) h.cursor
+    (kept_prec room (by omega) prec h.mem) (kept_digits room (by omega) digits h.mem) (kept_meta room (by omega) tabView h.mem)
+    (kept_ends room (by omega) es h.mem)).weaken le_rfl (fun _ _ step => cut_state_step room hj len h step)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+structure Prepared (s u : MachineState) (fp : Word) (seed : Seed) (t : Top) (p : Pos) (ds : List ℕ) : Prop where
+  pc : u.pc = 0x6238
+  cursor : Cursor u fp p 0
+  endpoints : Ends u fp (endpointList t p)
+  saved : Saved s u fp
+  callee : keepCallee s u
+  prec : Init.Precomputed seed t u
+  digits : LowerLeaf.Digits u 3 ds
+  table : Chains.Meta .signer u p 3
+  sibling : Init.nodeAt u siblingSlot (t.leaves.getD (HT.leaf p 3 ^^^ 1) default).node
+  path : ∀ j < (topPath p 3 t.pair).1.length, Init.nodeAt u (pathSlot j) ((topPath p 3 t.pair).1.getD j 0)
+  salt : (u.getMem saltSlot).toNat = (topPath p 3 t.pair).2
+  mem : ∀ q, Stable fp q → (q.toNat < 12712240 ∨ 12712368 ≤ q.toNat) →
+    q ≠ saltSlot → u.getMem q = s.getMem q
+
+theorem prepare {s : MachineState} {fp : Word} {seed : Seed} {t : Top} {p : Pos} {ds : List ℕ}
+    (h : Input s fp seed t p ds) :
+    ∃ u, Steps signImage s 188 194 u ∧ Prepared s u fp seed t p ds := by
+  let i := HT.leaf p 3
+  have hi : i<412 := leaf_lt p
+  have high := h.room.high
+  have far := h.room.heapLow
+  obtain ⟨u,hu,a⟩ := push h.room h.pc h.sp
+  have idx : u.getMem leafIndex = BitVec.ofNat 64 i := (a.mem _ (.inl (by change 362040 < _;omega))).trans h.index
+  obtain ⟨v,hv,b⟩ := trail_head a.pc a.frame a.sp idx
+  obtain ⟨z,zsem,zmem⟩ := h.path i hi
+  have savedPath : Init.Saved u i z := by
+    refine ⟨?_,?_⟩
+    · intro j hj
+      obtain ⟨lo,mid⟩ := Init.slot_nat hi hj
+      have cap := (Init.height_bd i).2
+      rw [Init.nodeAt,a.mem _ (.inl (by omega)),a.mem _ (.inl (by omega))]
+      exact zmem.path j hj
+    · have off := Init.off_nat hi
+      rw [a.mem _ (.inl (by omega))]
+      exact zmem.offset
+  obtain ⟨w,hw,c⟩ := trail_copy b savedPath
+  have keepTrail (q : Word) (hg : q.toNat < fp.toNat-72 ∨ fp.toNat ≤ q.toNat)
+      (hpath : q.toNat < 12712240 ∨ 12712368 ≤ q.toNat) (hsalt : q ≠ saltSlot) : w.getMem q = s.getMem q :=
+    (c.mem q hpath hsalt).trans ((congrFun b.mem q).trans (a.mem q hg))
+  have trailPrec : Init.Precomputed seed t w := by
+    apply h.prec.keep
+    intro q _ e
+    exact keepTrail q (by omega) (by omega) (by rw [ne_eq,BitVec.toNat_eq];change q.toNat ≠ 12712408;omega)
+  obtain ⟨y,hy,d⟩ := cached_ends h.room c trailPrec
+  have keep (q : Word) (hg : Stable fp q) (hpath : q.toNat < 12712240 ∨ 12712368 ≤ q.toNat)
+      (hsalt : q ≠ saltSlot) : y.getMem q = s.getMem q :=
+    (d.mem q (by unfold Stable at hg;omega)).trans (keepTrail q (by unfold Stable at hg;omega) hpath hsalt)
+  have callee : keepCallee s y := fun q hq => (d.keep q hq).trans ((c.keep q hq).trans ((b.keep q hq).trans (a.keep q hq)))
+  refine ⟨y,((hu.trans hv).trans hw).trans hy,d.pc,d.cursor,d.ends,?_,callee,?_,?_,?_,?_,?_,?_,keep⟩
+  · intro r hr
+    have bound : 8 ≤ savedAt r ∧ savedAt r ≤ 72 := by cases r <;> first | contradiction | decide
+    have n := slot_nat h.room.toRoom (d:=savedAt r) (by omega)
+    have m : y.getMem (back fp (savedAt r)) = u.getMem (back fp (savedAt r)) :=
+      (d.mem _ (.inr (by omega))).trans ((c.mem _ (.inr (by omega))
+        (by rw [ne_eq,BitVec.toNat_eq,n];change _ ≠ 12712408;omega)).trans (congrFun b.mem _))
+    exact m.trans (a.saved r hr)
+  · apply trailPrec.keep
+    intro q _ e
+    exact d.mem q (by omega)
+  · refine ⟨h.digits.size,h.digits.bound,?_,?_⟩
+    · intro j hj
+      have jm : j<22 := hj
+      have ds := digit_slot_nat jm.le
+      exact (keep _ (.inl (by omega)) (.inl (by omega))
+        (by rw [ne_eq,BitVec.toNat_eq,ds];change _ ≠ 12712408;omega)).trans (h.digits.data j hj)
+    · have loc : (BitVec.ofNat 64 (8*3)+16773560#64).toNat = 16773584 := rfl
+      exact (keep _ (.inr (by omega)) (.inr (by omega)) (by rw [ne_eq,BitVec.toNat_eq,loc];decide)).trans h.digits.offset
+  · have l : y.getMem (BitVec.ofNat 64 (8*3)+Chains.lenBase .signer) = s.getMem (BitVec.ofNat 64 (8*3)+Chains.lenBase .signer) :=
+      keep _ (.inr (by change fp.toNat ≤ 16773328;omega)) (.inr (by decide)) (by decide)
+    have w' : y.getMem (BitVec.ofNat 64 (8*3)+Chains.widthBase .signer) = s.getMem (BitVec.ofNat 64 (8*3)+Chains.widthBase .signer) :=
+      keep _ (.inr (by change fp.toNat ≤ 16773488;omega)) (.inr (by decide)) (by decide)
+    have tr : y.getMem (BitVec.ofNat 64 (8*3)+Chains.trBase .signer) = s.getMem (BitVec.ofNat 64 (8*3)+Chains.trBase .signer) :=
+      keep _ (.inl (by change 364552 < _;omega)) (.inl (by decide)) (by decide)
+    exact ⟨l.trans h.tables.len,w'.trans h.tables.width,(congrArg BitVec.toNat tr).trans h.tables.tree⟩
+  · rw [Init.nodeAt,keep _ (.inl (by change 364512 < _;omega)) (.inl (by decide)) (by decide),
+      keep _ (.inl (by change 364520 < _;omega)) (.inl (by decide)) (by decide)]
+    exact h.sibling
+  · intro j hj
+    rw [zsem p rfl] at hj ⊢
+    have cap : j < 8 := by
+      simp only [List.length_map,List.length_range] at hj
+      have := (Init.height_bd i).2
+      omega
+    have p0 : (pathSlot j).toNat = 12712240+16*j := by rw [pathSlot,BitVec.toNat_ofNat];omega
+    have p1 : (pathSlot j+8#64).toNat = 12712240+16*j+8 := by rw [BitVec.toNat_add,p0,show (8#64).toNat=8 from rfl];omega
+    rw [Init.nodeAt,d.mem _ (.inl (by omega)),d.mem _ (.inl (by omega))]
+    exact c.path j hj
+  · rw [zsem p rfl,d.mem _ (.inl (by change 12712408 < _;omega))]
+    exact c.salt
+
+def openTopCycles : ℕ := 194+22*1685+11
+
+theorem open_top_cycles : openTopCycles = 37275 := by decide
+
+theorem open_top {s : MachineState} {fp : Word} {seed : Seed} {t : Top} {p : Pos} {ds : List ℕ}
+    (h : Input s fp seed t p ds) :
+    Within signImage s (openTopM t p ds) openTopCycles (fun u out => Returned s u fp out) := by
+  obtain ⟨v,hv,pre⟩ := prepare h
+  have far := h.room.heapLow
+  have high := h.room.high
+  rw [open_program]
+  refine (Within.prefix_steps hv ((cut_table h.room pre.pc pre.cursor pre.prec pre.digits pre.table pre.endpoints).suffix_steps
+    (e:=11) (Q:=fun u xs => Returned s u fp (openResult t p xs)) ?_) (e:=194) (by decide) le_rfl).map
+    (openResult t p) (fun _ _ x => x)
+  intro u xs hx
+  have done := hx.2
+  have saved : Saved s u fp := by
+    intro q hq
+    have b : savedAt q ≤ 72 := by cases q <;> decide
+    have n := slot_nat h.room.toRoom (d:=savedAt q) (by omega)
+    exact (done.mem _ (.inr (by omega)) (.inr (by omega))).trans (pre.saved q hq)
+  have callee : keepCallee s u := fun q hq => (done.regs q hq).trans (pre.callee q hq)
+  obtain ⟨w,hw,ret,sp,regs,mem⟩ := pop h.room (done.pc.trans (if_pos rfl)) done.cursor.sp h.sp saved callee
+  have move (q : Word) (hq : WalkQuiet fp q) (hr : cutRange 22 q) : w.getMem q = v.getMem q :=
+    (congrFun mem q).trans (done.mem q hq hr)
+  refine ⟨w,11,11,hw,le_rfl,le_rfl,ret,sp,regs,?_,?_,?_,?_,?_⟩
+  · rw [Init.nodeAt,move _ (.inl (by change 364512 < _;omega)) (.inl (by decide)),
+      move _ (.inl (by change 364520 < _;omega)) (.inl (by decide))]
+    exact pre.sibling
+  · intro j hj
+    have n : (topPath p 3 t.pair).1.length ≤ 8 := by
+      obtain ⟨z,e,_⟩ := h.path _ (leaf_lt p)
+      rw [e p rfl,List.length_map,List.length_range]
+      exact (Init.height_bd _).2
+    have jm : j < 8 := by change j<(topPath p 3 t.pair).1.length at hj;omega
+    have p0 : (pathSlot j).toNat = 12712240+16*j := by rw [pathSlot,BitVec.toNat_ofNat];omega
+    have p1 : (pathSlot j+8#64).toNat = 12712240+16*j+8 := by rw [BitVec.toNat_add,p0,show (8#64).toNat=8 from rfl];omega
+    rw [Init.nodeAt,move _ (.inl (by omega)) (.inr (by omega)),move _ (.inl (by omega)) (.inr (by omega))]
+    exact pre.path j hj
+  · rw [move _ (.inl (by change 12712408 < _;omega)) (.inr (by decide))]
+    exact pre.salt
+  · intro j hj
+    exact moveNode (fun q _ => congrFun mem q) (done.seen j hj)
+  · intro q hq
+    obtain ⟨frame,paths,salt,cuts⟩ := hq
+    have farQ : WalkQuiet fp q := by unfold Stable at frame;unfold WalkQuiet;omega
+    exact (move q farQ cuts).trans (pre.mem q frame paths salt)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1350000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def attemptOpenCallCode : List (BitVec 32) := [
+  0x00004097#32, 0xbc4080e7#32]
+
+shrincs_block attemptOpenCallRun := symRun {noAlias := true} attemptOpenCallCode 0x2384#64 2
+
+theorem attemptOpenCall_at : CodeAt signImage 0x2384#64 attemptOpenCallCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def attemptOpenState (s : MachineState) := attemptOpenCallRun.res.toState s
+
+theorem attempt_enter {s : MachineState} (pc : s.pc = 0x2384) :
+    Steps signImage s 2 2 (attemptOpenState s) ∧ (attemptOpenState s).pc = 0x5f48 ∧
+      (attemptOpenState s).getReg .x1 = 0x238c ∧ (attemptOpenState s).mem = s.mem :=
+  ⟨symRun_sound attemptOpenCallRun attemptOpenCall_at s pc (by trivial),rfl,rfl,rfl⟩
+
+theorem attempt_open {s : MachineState} {fp : Word} {seed : Seed} {t : Top} {p : Pos} {ds : List ℕ}
+    (pc : s.pc = 0x2384) (h : Input (attemptOpenState s) fp seed t p ds) :
+    Within signImage s (openTopM t p ds) (2+openTopCycles)
+      (fun u x => u.pc = 0x238c ∧ Returned (attemptOpenState s) u fp x) := by
+  obtain ⟨hcall,_,link,_⟩ := attempt_enter pc
+  refine Within.prefix_steps hcall ((open_top h).weaken le_rfl ?_) (e:=2) le_rfl le_rfl
+  intro u x p
+  refine ⟨?_,p⟩
+  rw [p.pc,link]
+  rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.OpenTop
