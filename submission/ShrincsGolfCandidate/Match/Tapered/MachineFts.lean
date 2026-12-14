@@ -2567,3 +2567,421 @@ theorem word_hash {s : MachineState} {z : HTFields} {l k : ℕ} {p : Pos} {pair 
 
 end Levels
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Levels
+open Routing Limbs Contest RingWalk FtsVerify
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def testHighCode : List (BitVec 32) := [
+  0xf6843603#32, 0xf5843503#32, 0x000c3683#32, 0xf6043583#32, 0x03061613#32,
+  0x03065713#32, 0x00d71a63#32]
+
+shrincs_block testHighRun := symRun {noAlias := true} testHighCode 0x1000#64 7
+
+theorem testHigh_at : CodeAt verifyImage 0x166c#64 testHighCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def testMiddleCode : List (BitVec 32) := [
+  0xff8c3683#32, 0x00d58a63#32]
+
+shrincs_block testMiddleRun := symRun {noAlias := true} testMiddleCode 0x1000#64 2
+
+theorem testMiddle_at : CodeAt verifyImage 0x1688#64 testMiddleCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def middleLtCode : List (BitVec 32) := [
+  0x00d5b6b3#32, 0x0140006f#32]
+
+shrincs_block middleLtRun := symRun {noAlias := true} middleLtCode 0x1000#64 2
+
+theorem middleLt_at : CodeAt verifyImage 0x1690#64 middleLtCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def highLtCode : List (BitVec 32) := [
+  0x00d76a63#32]
+
+shrincs_block highLtRun := symRun {noAlias := true} highLtCode 0x1000#64 1
+
+theorem highLt_at : CodeAt verifyImage 0x1698#64 highLtCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def highFailCode : List (BitVec 32) := [
+  0x1e80006f#32]
+
+shrincs_block highFailRun := symRun {noAlias := true} highFailCode 0x1000#64 1
+
+theorem highFail_at : CodeAt verifyImage 0x169c#64 highFailCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def lowLtCode : List (BitVec 32) := [
+  0xff0c3683#32, 0x00d536b3#32]
+
+shrincs_block lowLtRun := symRun {noAlias := true} lowLtCode 0x1000#64 2
+
+theorem lowLt_at : CodeAt verifyImage 0x16a0#64 lowLtCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def toCarryCode : List (BitVec 32) := [
+  0x1c068e63#32]
+
+shrincs_block toCarryRun := symRun {noAlias := true} toCarryCode 0x1000#64 1
+
+theorem toCarry_at : CodeAt verifyImage 0x16a8#64 toCarryCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def limit (l : ℕ) := KH * CT l * NX l
+def boundPtr (l : ℕ) := BitVec.ofNat 64 (16324296 + 24*l)
+def upper (l : ℕ) := BitVec.ofNat 64 (limit l / 2^128)
+def medium (l : ℕ) := BitVec.ofNat 64 (limit l / 2^64)
+def lower (l : ℕ) := BitVec.ofNat 64 (limit l)
+
+structure Bounds (s : MachineState) (l : ℕ) : Prop where
+  hi : s.getMem (boundPtr l) = upper l
+  mid : s.getMem (boundPtr l + 18446744073709551608#64) = medium l
+  low : s.getMem (boundPtr l + 18446744073709551600#64) = lower l
+
+/-- Read one aligned literal directly from the corresponding eight image
+bytes. This avoids normalizing a full sequence of data-segment stores. -/
+theorem image_word (k : Caller) (j : ℕ) (a v : Word)
+    (ha : a = k.addr + BitVec.ofNat 64 (8*j)) (hj : 8*j+8 ≤ k.img.data.length)
+    (hv : bytesToWordLE ((k.img.data.drop (8*j)).take 8) = v) :
+    k.loaded.getMem a = v := by
+  rw [ha,← hv]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  let x := i/8
+  have hx : x < 8 := by unfold x;omega
+  have he := k.data_bounds
+  have hz := getByte_aligned_eq k.loaded k.addr he.1 j x hx (by omega)
+  have had : BitVec.ofNat 64 (k.addr.toNat + (8*j+x)) =
+      k.addr + BitVec.ofNat 64 (8*j+x) := by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
+  have ht := getByte_writeBytesAsWords_eq initialMachine k.addr k.img.data he.1 he.2
+    (8*j+x) (by omega)
+  rw [had] at hz
+  have hu : extractByte (k.loaded.getMem (k.addr + BitVec.ofNat 64 (8*j))) x =
+      extractByte (bytesToWordLE ((k.img.data.drop (8*j)).take 8)) x := by
+    rw [← hz,extractByte_bytesToWordLE _ _ hx,List.getElem?_take_of_lt hx,List.getElem?_drop,
+      List.getElem?_eq_getElem (by omega)]
+    exact ht
+  have hb := congrArg (fun w : Byte => w.getLsbD (i%8)) hu
+  have hr : i%8 < 8 := Nat.mod_lt _ (by decide)
+  simp only [extractByte_getLsbD,hr,decide_true,Bool.true_and,
+    show x*8+i%8 = i by unfold x;omega] at hb
+  exact hb
+
+theorem loaded_bounds (l : ℕ) (hl : l < 4) : Bounds Caller.verifier.loaded l := by
+  constructor
+  · apply image_word .verifier (435+3*l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+  · apply image_word .verifier (434+3*l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+  · apply image_word .verifier (433+3*l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+
+theorem loaded_nonce (l : ℕ) (hl : l < 4) :
+    (Caller.verifier.loaded.getMem (nonceRad l)).toNat = R_nonce l := by
+  have e : Caller.verifier.loaded.getMem (nonceRad l) = BitVec.ofNat 64 (R_nonce l) := by
+    apply image_word .verifier (18+l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+  rw [e];interval_cases l <;> decide
+
+theorem Bounds.keep {s u : MachineState} {l : ℕ} (h : Bounds s l) (hl : l < 4)
+    (hm : ∀ a : Word, 16320816 ≤ a.toNat → u.getMem a = s.getMem a) :
+    Bounds u l := by
+  constructor
+  · rw [hm _ (by interval_cases l <;> decide),h.hi]
+  · rw [hm _ (by interval_cases l <;> decide),h.mid]
+  · rw [hm _ (by interval_cases l <;> decide),h.low]
+
+theorem initial_bounds (i : Input candidate.sizes .verify) (l : ℕ) (hl : l < 4) :
+    Bounds (setup .verify (bodyStart .verify i)) l ∧
+    ((setup .verify (bodyStart .verify i)).getMem (nonceRad l)).toNat = R_nonce l := by
+  refine ⟨(loaded_bounds l hl).keep hl (setup_data .verifier i),?_⟩
+  have e := setup_data .verifier i (nonceRad l) (by interval_cases l <;> decide)
+  exact (congrArg BitVec.toNat e).trans (loaded_nonce l hl)
+
+def lowWord (x : Answer) := x.extractLsb' 0 64
+def highWord (x : Answer) := ((c x <<< 48) >>> 48)
+
+theorem input_value (x : Answer) : x.toNat % 2^144 = (lowWord x).toNat +
+    (b x).toNat * 2^64 + (highWord x).toNat * 2^128 := by
+  rw [highWord,bv_shl_shr_toNat _ _ (by decide)]
+  simp only [lowWord,b,c,BitVec.extractLsb'_toNat,Nat.shiftRight_eq_div_pow]
+  omega
+
+theorem limit_value (l : ℕ) (hl : l < 4) :
+    limit l = (lower l).toNat + (medium l).toNat * 2^64 + (upper l).toNat * 2^128 := by
+  interval_cases l <;> decide
+
+def testTemps : List Reg := [.x10,.x11,.x12,.x13,.x14]
+def checkPC (v : Bool) : Word := if v then 0x16ac else 0x1884
+
+structure Testing (s u : MachineState) (x : Answer) : Prop where
+  lo : u.getReg .x10 = lowWord x
+  mid : u.getReg .x11 = b x
+  sh : u.getReg .x12 = c x <<< 48
+  regs : RegsPreserved testTemps s u
+  mem : u.mem = s.mem
+
+theorem Testing.keep {s u v : MachineState} {x : Answer}
+    (h : Testing s u x) (hr : RegsPreserved [.x13] u v) (hm : v.mem = u.mem) :
+    Testing s v x :=
+  ⟨(hr _ (by decide)).trans h.lo,(hr _ (by decide)).trans h.mid,(hr _ (by decide)).trans h.sh,
+    h.regs.trans hr (fun _ a => a) (by simp [testTemps]),hm.trans h.mem⟩
+
+theorem high_steps {s u : MachineState} {l : ℕ} {x : Answer} {z : HTFields}
+    (h : AtCheck s u z l x) (hl : l < 4) (hb : Bounds u l) :
+    ∃ v, Steps verifyImage u 7 7 v ∧ Testing u v x ∧
+      v.pc = (if highWord x = upper l then 0x1688 else 0x1698) ∧
+      v.getReg .x14 = highWord x ∧ v.getReg .x13 = upper l := by
+  have hr : u.getReg .x24 = boundPtr l := h.regs.bound
+  have ho : testHighRun.res.obligs u := by
+    simp only [Result.obligs,testHighRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.regs.fp,
+      hr,show 0#64 = (0 : Word) by rfl,add_zero]
+    interval_cases l <;> decide
+  have hh := symRun_reloc testHighRun rfl testHigh_at u h.pc ho
+  refine ⟨_,hh,⟨?_,?_,?_,SymState.regsPreserved rfl u _,rfl⟩,?_,?_,?_⟩
+  all_goals simp only [SymState.toState_getReg,SymState.toState_pc,testHighRun.res,
+    RegFile.get,E.eval,BinOp.eval,CmpOp.eval,h.regs.fp,hr,show 0#64 = (0 : Word) by rfl,
+    show (16320800 : Word)+18446744073709551448#64 = 16320632 by rfl,
+    show (16320800 : Word)+18446744073709551456#64 = 16320640 by rfl,
+    show (16320800 : Word)+18446744073709551464#64 = 16320648 by rfl,
+    h.first,h.second,h.third,hb.hi,show (48#64).toNat % 64 = 48 by rfl]
+  all_goals try rfl
+  simp only [bne_iff_ne,ne_eq,highWord]
+  split_ifs <;> first | contradiction | rfl
+
+theorem high_branch {s : MachineState} {x y : Word} (hp : s.pc = 0x1698)
+    (hx : s.getReg .x14 = x) (hy : s.getReg .x13 = y) :
+    ∃ v n, Steps verifyImage s n n v ∧ n ≤ 2 ∧
+      v.pc = checkPC (decide (x.toNat < y.toNat)) ∧ RegsPreserved [.x13] s v ∧ v.mem = s.mem := by
+  obtain ⟨u,hu,pu,ru,mu⟩ : ∃ u, Steps verifyImage s 1 1 u ∧
+      u.pc = (if x.toNat < y.toNat then 0x16ac else 0x169c) ∧
+      RegsPreserved [.x13] s u ∧ u.mem = s.mem := by
+    have h := symRun_reloc highLtRun rfl highLt_at s hp (by trivial)
+    refine ⟨_,h,?_,SymState.regsPreserved rfl s _,rfl⟩
+    simp only [SymState.toState_pc,highLtRun.res,E.eval,CmpOp.eval,hx,hy,BitVec.ult_iff_toNat_lt]
+    split <;> rfl
+  by_cases he : x.toNat < y.toNat
+  · rw [if_pos he] at pu
+    exact ⟨u,1,hu,by decide,by simp [checkPC,he,pu],ru,mu⟩
+  · rw [if_neg he] at pu
+    have hv := symRun_reloc highFailRun rfl highFail_at u pu (by trivial)
+    refine ⟨_,_,hu.trans hv,by decide,?_,?_,?_⟩
+    · rw [checkPC,decide_eq_false he];rfl
+    · exact ru.trans (SymState.regsPreserved rfl u _ : RegsPreserved [.x13] _ _)
+        (fun _ a => a) (fun _ a => a)
+    · exact mu
+
+
+theorem middle_steps {s : MachineState} {l : ℕ} {x : Word} (hp : s.pc = 0x1688)
+    (hx : s.getReg .x11 = x) (ha : s.getReg .x24 = boundPtr l)
+    (hl : l < 4) (hb : Bounds s l) :
+    ∃ u, Steps verifyImage s 2 2 u ∧
+      u.pc = (if x = medium l then 0x16a0 else 0x1690) ∧ u.getReg .x13 = medium l ∧
+      RegsPreserved [.x13] s u ∧ u.mem = s.mem := by
+  have ho : testMiddleRun.res.obligs s := by
+    simp only [Result.obligs,testMiddleRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,ha]
+    interval_cases l <;> decide
+  have hh := symRun_reloc testMiddleRun rfl testMiddle_at s hp ho
+  refine ⟨_,hh,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · simp only [SymState.toState_pc,testMiddleRun.res,E.eval,BinOp.eval,CmpOp.eval,hx,ha,hb.mid,beq_iff_eq]
+    split <;> rfl
+  · simp only [SymState.toState_getReg,testMiddleRun.res,RegFile.get,E.eval,BinOp.eval,ha,hb.mid]
+
+theorem lt_steps {s : MachineState} {l : ℕ} {x : Answer} (hl : l < 4) (hb : Bounds s l)
+    (ha : s.getReg .x24 = boundPtr l) (hx : s.getReg .x10 = lowWord x)
+    (hy : s.getReg .x11 = b x) (hm : s.getReg .x13 = medium l)
+    (hp : s.pc = (if b x = medium l then 0x16a0 else 0x1690)) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ u.pc = 0x16a8 ∧
+      u.getReg .x13 = (if (if b x = medium l then (lowWord x).toNat < (lower l).toNat
+        else (b x).toNat < (medium l).toNat) then 1 else 0) ∧
+      RegsPreserved [.x13] s u ∧ u.mem = s.mem := by
+  split at hp
+  · rename_i he
+    have ho : lowLtRun.res.obligs s := by
+      simp only [Result.obligs,lowLtRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,ha]
+      interval_cases l <;> decide
+    have hh := symRun_reloc lowLtRun rfl lowLt_at s hp ho
+    refine ⟨_,hh,rfl,?_,SymState.regsPreserved rfl s _,rfl⟩
+    simp only [SymState.toState_getReg,lowLtRun.res,RegFile.get,E.eval,BinOp.eval,
+      hx,ha,hb.low,BitVec.ult_iff_toNat_lt,if_pos he]
+  · rename_i he
+    have hh := symRun_reloc middleLtRun rfl middleLt_at s hp (by trivial)
+    refine ⟨_,hh,rfl,?_,SymState.regsPreserved rfl s _,rfl⟩
+    simp only [SymState.toState_getReg,middleLtRun.res,RegFile.get,E.eval,BinOp.eval,
+      hy,hm,BitVec.ult_iff_toNat_lt,if_neg he]
+
+
+def tailLess (x : Answer) (l : ℕ) : Bool :=
+  decide (if b x = medium l then (lowWord x).toNat < (lower l).toNat
+    else (b x).toNat < (medium l).toNat)
+
+theorem to_carry {s : MachineState} {flag : Bool} (hp : s.pc = 0x16a8)
+    (h : s.getReg .x13 = if flag then 1 else 0) :
+    ∃ u, Steps verifyImage s 1 1 u ∧ u.pc = checkPC flag ∧
+      RegsPreserved [.x13] s u ∧ u.mem = s.mem := by
+  have hh := symRun_reloc toCarryRun rfl toCarry_at s hp (by trivial)
+  refine ⟨_,hh,?_,SymState.regsPreserved rfl s _,rfl⟩
+  simp only [SymState.toState_pc,toCarryRun.res,E.eval,CmpOp.eval,h]
+  cases flag <;> rfl
+
+theorem Bounds.same {s u : MachineState} {l : ℕ} (h : Bounds s l)
+    (hm : u.mem = s.mem) : Bounds u l :=
+  ⟨(congrFun hm _).trans h.hi,(congrFun hm _).trans h.mid,(congrFun hm _).trans h.low⟩
+
+theorem tail_steps {s t : MachineState} {l : ℕ} {x : Answer} (hl : l < 4)
+    (h : Testing s t x) (hp : t.pc = 0x1688) (ha : s.getReg .x24 = boundPtr l)
+    (hb : Bounds s l) :
+    ∃ u, Steps verifyImage t 5 5 u ∧ Testing s u x ∧ u.pc = checkPC (tailLess x l) := by
+  have ht := (h.regs .x24 (by decide)).trans ha
+  obtain ⟨v,hv,pv,vm,rv,mv⟩ := middle_steps hp h.mid ht hl (hb.same h.mem)
+  have cv := h.keep rv mv
+  obtain ⟨w,hw,pw,ww,rw',mw⟩ := lt_steps hl (hb.same cv.mem)
+    ((rv .x24 (by decide)).trans ht) cv.lo cv.mid vm pv
+  have he : w.getReg .x13 = if tailLess x l then 1 else 0 := by
+    simp only [tailLess,decide_eq_true_eq,ww]
+  obtain ⟨u,hu,pu,ru,mu⟩ := to_carry pw he
+  exact ⟨_,(hv.trans hw).trans hu,(cv.keep rw' mw).keep ru mu,pu⟩
+
+def inRange (x : Answer) (l : ℕ) := decide (x.toNat % 2^144 < limit l)
+
+theorem inRange_eq (x : Answer) (l : ℕ) (hl : l < 4) :
+    inRange x l = if highWord x = upper l then tailLess x l
+      else decide ((highWord x).toNat < (upper l).toNat) := by
+  unfold inRange
+  have lo := (lowWord x).isLt
+  have lm := (b x).isLt
+  have bl := (lower l).isLt
+  have bm := (medium l).isLt
+  rw [input_value,limit_value l hl]
+  split
+  · rename_i he
+    rw [he,tailLess]
+    apply decide_eq_decide.mpr
+    split
+    · rename_i hm
+      rw [hm]
+      omega
+    · rename_i hm
+      rw [BitVec.toNat_eq] at hm
+      omega
+  · rename_i he
+    rw [BitVec.toNat_eq] at he
+    apply decide_eq_decide.mpr
+    omega
+
+
+theorem test_range {s u : MachineState} {l : ℕ} {x : Answer} {z : HTFields}
+    (h : AtCheck s u z l x) (hl : l < 4) (hb : Bounds u l) :
+    ∃ v n, Steps verifyImage u n n v ∧ n ≤ 12 ∧ Testing u v x ∧
+      v.pc = checkPC (inRange x l) := by
+  obtain ⟨t,ht,ct,pt,th,tu⟩ := high_steps h hl hb
+  rw [inRange_eq _ _ hl]
+  by_cases he : highWord x = upper l
+  · rw [if_pos he] at pt ⊢
+    obtain ⟨v,hv,cv,pv⟩ := tail_steps hl ct pt h.regs.bound hb
+    exact ⟨_,_,ht.trans hv,by decide,cv,pv⟩
+  · rw [if_neg he] at pt ⊢
+    obtain ⟨v,n,hv,hn,pv,rv,mv⟩ := high_branch pt th tu
+    exact ⟨_,_,ht.trans hv,by omega,ct.keep rv mv,pv⟩
+
+theorem checked_frame {s u v : MachineState} {l : ℕ} {x : Answer} {z : HTFields}
+    (hf : Frame .verify s) (h : AtCheck s u z l x) (hl : l < 4) (hv : Testing u v x) :
+    Frame .verify v := by
+  constructor
+  · rw [hv.regs _ (by decide)]
+    exact h.regs.sp
+  · have he : stack .verify - 24 ≠ nonceAddr l := by
+      have hh := (nonce_addr hl).2
+      intro e
+      rw [← e,show (stack .verify - 24).toNat = 16320792 by rfl] at hh
+      omega
+    exact (congrFun hv.mem _).trans ((h.mem _ (by unfold outsideWord;decide) he).trans hf.2)
+
+theorem bounds_after {s u : MachineState} {l : ℕ} {x : Answer} {z : HTFields}
+    (hb : Bounds s l) (h : AtCheck s u z l x) (hl : l < 4) : Bounds u l := by
+  apply hb.keep hl
+  intro a ha
+  apply h.mem a (by unfold outsideWord;omega)
+  intro e
+  rw [e] at ha
+  have := (nonce_addr hl).2
+  omega
+
+theorem reject_word {s u : MachineState} {l : ℕ} {x : Answer} {z : HTFields}
+    (hf : Frame .verify s) (h : AtCheck s u z l x) (hl : l < 4) (hb : Bounds s l)
+    (he : ¬ x.toNat % 2^144 < KH * CT l * NX l) :
+    ∃ v n, Steps verifyImage u n n v ∧ n ≤ 13 ∧ Finished v false := by
+  obtain ⟨t,n,ht,hn,ct,pt⟩ := test_range h hl (bounds_after hb h hl)
+  simp only [inRange,limit,decide_eq_false he,checkPC,Bool.false_eq_true,if_false] at pt
+  obtain ⟨v,hv,cv⟩ := reject_steps pt (checked_frame hf h hl ct)
+  exact ⟨_,_,ht.trans hv,by omega,cv⟩
+
+
+def screen (l : ℕ) (x : Answer) : Option Answer :=
+  if x.toNat % 2^144 < limit l then some x else none
+
+theorem screen_decode (l : ℕ) (x : Answer) :
+    (screen l x).bind (HT.decodeWord l) = HT.decodeWord l x := by
+  unfold screen limit
+  split
+  · rfl
+  · rename_i h
+    rw [HT.decodeWord]
+    simp only [if_neg h,Option.bind_none]
+
+def Screened (s v : MachineState) (z : HTFields) (l : ℕ) : Option Answer → Prop
+  | none => Finished v false
+  | some x => x.toNat % 2^144 < limit l ∧ v.pc = 0x16ac ∧
+      ∃ u, AtCheck s u z l x ∧ Testing u v x
+
+/-- All three comparison paths, including equality at the 144-bit cutoff. -/
+theorem screen_word {s : MachineState} {z : HTFields} {l k : ℕ} {p : Pos} {pair : Node × Node}
+    (h : AtLevel s z l pair) (hl : l < 4) (hk : k < 2^24) (hc : Coordinates s p l)
+    (hr : (s.getMem (nonceRad l)).toNat = R_nonce l) (hc₀ : (s.getMem 70288).toNat = k)
+    (hf : Frame .verify s) (hb : Bounds s l) :
+    SimRun verifyImage s (screen l <$> ask (HT.wordBlock p l k pair)) 76
+      (fun u result c => Screened s u z l result ∧ c.calls = 1 ∧
+        c.blocks = 1 ∧ c.cycles ≤ 208) := by
+  have hh := (word_hash h hl hk hc hr hc₀).then_steps_var (M := 13)
+    (Q := fun v x c => Screened s v z l (screen l x) ∧
+      c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles ≤ 208) (by
+      rintro u x fee ⟨hu,h₁,h₂,h₃⟩ _
+      unfold screen
+      split
+      · rename_i he
+        obtain ⟨v,n,hv,hn,cv,pv⟩ := test_range hu hl (bounds_after hb hu hl)
+        simp only [inRange,decide_eq_true he,checkPC,if_true] at pv
+        refine ⟨n,n,v,by omega,hv,⟨he,pv,u,hu,cv⟩,?_,?_,?_⟩ <;>
+          simp [ExecCost.add,h₁,h₂,h₃]
+        omega
+      · rename_i he
+        obtain ⟨v,n,hv,hn,cv⟩ := reject_word hf hu hl hb he
+        refine ⟨n,n,v,hn,hv,cv,?_,?_,?_⟩ <;> simp [ExecCost.add,h₁,h₂,h₃]
+        omega)
+  refine (hh.map (screen l)).conseq le_rfl ?_
+  rintro _ _ _ ⟨_,hu,rfl⟩ _
+  exact hu
+
+end Levels
+end ShrincsGolfCandidate.Match.Tapered.Native
