@@ -2700,9 +2700,15 @@ def AfterLevel (s u : MachineState) (p : Pos) (z : HTFields) (l : ℕ) :
   | none => Finished u false
   | some a => LevelAt u p z (l+1) a ∧ Fixed s u
 
+/-- A shortened path can save one hash per layer. Account for that missing
+block when bounding ordinary cycles on a trace that ends in rejection. -/
+def pathOverhead (l : ℕ) := pathTime l+138-130*(V l+ht l)
+def levelOverhead (l : ℕ) := 2936+pathOverhead l
+
 def EndPost (s : MachineState) (p : Pos) (z : HTFields) (l : ℕ) (u : MachineState)
     (a : Option (Node × Node)) (c : ExecCost) : Prop :=
-  AfterLevel s u p z l a ∧ c.calls = c.blocks ∧ c.blocks ≤ V l+ht l ∧ c.cycles ≤ pathTime l+8
+  AfterLevel s u p z l a ∧ c.calls = c.blocks ∧ c.blocks ≤ V l+ht l ∧ c.cycles ≤ pathTime l+8 ∧
+    c.cycles ≤ 130*c.blocks+pathOverhead l
 
 theorem run_tail {s u : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields} {l k top : ℕ}
     {pair : Node × Node} {a : Option (List ℕ × Node)}
@@ -2714,7 +2720,7 @@ theorem run_tail {s u : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields}
     rw [finishLayer]
     refine (SimRun.of_steps_val none (Steps.refl _)).conseq (by omega) ?_
     rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨hu,rfl,Nat.zero_le _,Nat.zero_le _⟩
+    exact ⟨hu,rfl,Nat.zero_le _,Nat.zero_le _,Nat.zero_le _⟩
   | some a =>
     rcases a with ⟨ds,sib⟩
     change AtPath s u z l top ds sib at hu
@@ -2730,8 +2736,9 @@ theorem run_tail {s u : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields}
     have hp := hh.then_steps_var (M:=8) (Q:=fun v b c => EndPost s p z l v (some b) c) (by
       rintro t a c ⟨ht,ca,ba,ta⟩ _
       obtain ⟨hv,cv,mv⟩ := next_level hl ht
-      refine ⟨_,_,_,le_rfl,hv,⟨cv,hm.trans mv⟩,?_,?_,?_⟩ <;>
-        simp only [ExecCost.add,HT.pathLen] at ba ca ⊢ <;> omega)
+      have hsh : HT.shallow p l ≤ 1 := by unfold HT.shallow;split <;> decide
+      refine ⟨_,_,_,le_rfl,hv,⟨cv,hm.trans mv⟩,?_,?_,?_,?_⟩ <;>
+        simp only [ExecCost.add,HT.pathLen,pathOverhead] at ba ca ⊢ <;> omega)
     have hv := hp.map some
     rw [map_eq_bind_pure_comp] at hv
     refine hv.conseq le_rfl ?_
@@ -2750,7 +2757,7 @@ theorem layer {s : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields} {l k
     (hk : k < 2^24) (hb : top*2^19 < merkleRadix) :
     SimRun verifyImage s (HT.layerM ask p z k top l pair) (levelFuel l) (fun u a c =>
       AfterLevel s u p z l a ∧ c.calls = c.blocks ∧ c.blocks ≤ levelCalls l ∧
-        c.cycles ≤ levelTime l) := by
+        c.cycles ≤ levelTime l ∧ c.cycles ≤ 130*c.blocks+levelOverhead l) := by
   have start : AtLevel s z l pair :=
     ⟨h.pc.trans (if_neg hl.ne),h.regs,h.rest,h.roots⟩
   have d := hd.layer l hl
@@ -2761,8 +2768,8 @@ theorem layer {s : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields} {l k
     ?_).conseq (by unfold levelFuel;omega) ?_
   · rintro u a c ⟨⟨hu,_⟩,ha⟩ _
     exact run_tail h hl hd hb hu ha
-  · rintro v a c ⟨u,b,c₁,c₂,⟨⟨_,ca,ba,ta⟩,_⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
-    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add,levelTime,levelCalls] <;> omega
+  · rintro v a c ⟨u,b,c₁,c₂,⟨⟨_,ca,ba,ta⟩,_⟩,_,⟨hv,cb,bb,tb,wb⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add,levelTime,levelCalls,levelOverhead] <;> omega
 
 def sequenceFrom (l : ℕ) : List ℕ → Prop
   | [] => l = 4
@@ -2770,7 +2777,8 @@ def sequenceFrom (l : ℕ) : List ℕ → Prop
 
 def AllDone (ls : List ℕ) (s : MachineState) (ok : Bool) (c : ExecCost) :=
   Finished s ok ∧ c.calls = c.blocks ∧ c.blocks ≤ (ls.map levelCalls).sum + 1 ∧
-    c.cycles ≤ (ls.map levelTime).sum + 180
+    c.cycles ≤ (ls.map levelTime).sum + 180 ∧
+    c.cycles ≤ 130*c.blocks + (ls.map levelOverhead).sum + 50
 
 theorem run_levels {pk : BitVec 128} {p : Pos} {z : HTFields} {k top : ℕ}
     (hk : k < 2^24) (hb : top*2^19 < merkleRadix) (ls : List ℕ) (l : ℕ)
@@ -2790,7 +2798,7 @@ theorem run_levels {pk : BitVec 128} {p : Pos} {z : HTFields} {k top : ℕ}
       ⟨h.pc,h.frame,h.regs.fp,hz,hd.key,h.roots.left,h.roots.right⟩
     refine (last_level hf p z k top).conseq le_rfl ?_
     rintro u ok c ⟨hu,ca,ba,ta⟩ _
-    exact ⟨hu,ca.trans ba.symm,ba.le,ta.le⟩
+    exact ⟨hu,ca.trans ba.symm,ba.le,ta.le,by rw [ba,ta];decide⟩
   | cons i ls ih =>
     obtain ⟨rfl,hl,hls⟩ := hseq
     have hh := layer h hl hd hk hb
@@ -2801,16 +2809,17 @@ theorem run_levels {pk : BitVec 128} {p : Pos} {z : HTFields} {k top : ℕ}
     · rintro u (_|a) c ⟨hu,_⟩ _
       · refine (SimRun.of_steps_val false (Steps.refl _)).conseq (by omega) ?_
         rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-        exact ⟨hu,rfl,Nat.zero_le _,Nat.zero_le _⟩
+        exact ⟨hu,rfl,Nat.zero_le _,Nat.zero_le _,Nat.zero_le _⟩
       · exact ih _ _ a hls (hd.keep hu.2) hu.1
-    · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
-      refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add,List.map_cons,List.sum_cons] <;> omega
+    · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta,wa⟩,_,⟨hv,cb,bb,tb,wb⟩,_,rfl⟩ _
+      refine ⟨hv,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add,List.map_cons,List.sum_cons] <;> omega
 
 theorem four_levels {s : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields} {k top : ℕ}
     {pair : Node × Node} (h : LevelAt s p z 0 pair) (hd : LevelData s pk p z k top)
     (hk : k < 2^24) (hb : top*2^19 < merkleRadix) :
     SimRun verifyImage s (HT.levelsM ask pk p z k top [0,1,2,3] pair) 179366 (fun u ok c =>
-      Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 1789 ∧ c.cycles ≤ 363418) := by
+      Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 1789 ∧ c.cycles ≤ 363418 ∧
+        c.cycles ≤ 130*c.blocks+131368) := by
   have hh := run_levels hk hb [0,1,2,3] 0 s pair (by simp [sequenceFrom]) hd h
   exact hh
 
@@ -2881,21 +2890,23 @@ theorem enter_layers {s u : MachineState} {pk : BitVec 128} {x : ParsedSig} {q :
 theorem verify_path {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
     (h : Decoded s pk x q top) :
     SimRun verifyImage s (HT.verifyPath ask pk x q.1 q.route top) 212692
-      (fun u ok c => Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 2253 ∧ c.cycles ≤ 461517) := by
+      (fun u ok c => Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 2253 ∧ c.cycles ≤ 461517 ∧
+        c.cycles ≤ 130*c.blocks+169147) := by
   have hh := route_and_verify h.fts h.pc h.frame.1 h.fp
   unfold HT.verifyPath
   refine (SimRun.bind (m₂:=179375) (P₂:=fun _ _ _ u ok c =>
-    Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 1789 ∧ c.cycles ≤ 363427) hh ?_).conseq
+    Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 1789 ∧ c.cycles ≤ 363427 ∧
+        c.cycles ≤ 130*c.blocks+131377) hh ?_).conseq
       le_rfl ?_
   · rintro u a c ⟨hu,_⟩ _
     obtain ⟨v,hv,cv,dv⟩ := enter_layers h hu (fun b hb =>
       route_clear hu b (by unfold fixedCell at hb;omega))
     have hs := four_levels cv dv x.1.2.2.isLt h.bound
     refine (SimRun.steps_then hv hs).conseq le_rfl ?_
-    rintro w ok c ⟨fee,⟨hw,ca,ba,ta⟩,_,rfl⟩ _
-    refine ⟨hw,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
-  · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
-    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+    rintro w ok c ⟨fee,⟨hw,ca,ba,ta,wa⟩,_,rfl⟩ _
+    refine ⟨hw,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb,wb⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native

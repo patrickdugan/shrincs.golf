@@ -396,7 +396,8 @@ def afterTop (pk : BitVec 128) (x : ParsedSig) (q : Digest) (top : ℕ) :=
   if HT.padOK q.1 x.2.2 then HT.verifyPath ask pk x q.1 q.route top else pure false
 
 def Verdict (maxBlocks maxCycles : ℕ) (u : MachineState) (ok : Bool) (c : ExecCost) :=
-  Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ maxBlocks ∧ c.cycles ≤ maxCycles
+  Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ maxBlocks ∧ c.cycles ≤ maxCycles ∧
+    c.cycles ≤ 130*c.blocks+(maxCycles+520-130*maxBlocks)
 
 theorem after_top {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
     (h : BeforePad s pk x q top) :
@@ -406,12 +407,12 @@ theorem after_top {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Dige
   · rw [afterTop,if_pos hz]
     have hh := verify_path (h.ready mu pu)
     refine (SimRun.steps_then hu hh).conseq (by omega) ?_
-    rintro v ok fee ⟨a,⟨hv,ha,ba,ta⟩,_,rfl⟩ _
-    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+    rintro v ok fee ⟨a,⟨hv,ha,ba,ta,wa⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
   · rw [afterTop,if_neg hz]
     refine (SimRun.of_steps_val false hu).conseq (by omega) ?_
     rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨bu.done (mu.frame h.frame),rfl,Nat.zero_le _,by change c ≤ _;omega⟩
+    exact ⟨bu.done (mu.frame h.frame),rfl,Nat.zero_le _,by change c ≤ _;omega,by change c ≤ 169239;omega⟩
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
@@ -693,8 +694,8 @@ theorem after_map {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Dige
     SimRun verifyImage s (afterTop pk x q top) 212834 (Verdict 2253 461665) := by
   obtain ⟨hs,hp⟩ := enter_pad h
   refine (SimRun.steps_then hs (after_top hp)).conseq le_rfl ?_
-  rintro v ok c ⟨a,⟨hv,ha,ba,ta⟩,_,rfl⟩ _
-  refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  rintro v ok c ⟨a,⟨hv,ha,ba,ta,wa⟩,_,rfl⟩ _
+  refine ⟨hv,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
@@ -988,8 +989,8 @@ theorem after_position {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q :
     SimRun verifyImage s (afterTop pk x q top) 213065 (Verdict 2253 462112) := by
   obtain ⟨u,hu,cu⟩ := to_map h hd
   refine (SimRun.steps_then hu (after_map cu)).conseq le_rfl ?_
-  rintro v ok c ⟨b,⟨hv,ha,ba,ta⟩,_,rfl⟩ _
-  refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  rintro v ok c ⟨b,⟨hv,ha,ba,ta,wa⟩,_,rfl⟩ _
+  refine ⟨hv,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
@@ -1277,14 +1278,14 @@ theorem after_range {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : An
   · rw [if_pos ht]
     obtain ⟨hv,cv⟩ := to_position cu ht
     refine (SimRun.steps_then (hu.trans hv) (after_position cv hd)).conseq le_rfl ?_
-    rintro v ok c ⟨b,⟨hw,ha,ba,ta⟩,_,rfl⟩ _
-    refine ⟨hw,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+    rintro v ok c ⟨b,⟨hw,ha,ba,ta,wa⟩,_,rfl⟩ _
+    refine ⟨hw,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
   · rw [if_neg ht]
     have hp := cu.pc
     rw [topPC,if_neg ht] at hp
     refine (SimRun.of_steps_val false hu).conseq (by decide) ?_
     rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨BadPad.done ⟨hp,cu.bad⟩ cu.frame,rfl,Nat.zero_le _,by decide⟩
+    exact ⟨BadPad.done ⟨hp,cu.bad⟩ cu.frame,rfl,Nat.zero_le _,by decide,by decide⟩
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
@@ -1535,12 +1536,12 @@ theorem after_hmsg {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {a : Ans
     obtain ⟨⟨k,q⟩,hd⟩ := Option.ne_none_iff_exists'.mp (show decodeHMsg a ≠ none from
       fun e => (digest_bad a).mp e hr)
     refine (SimRun.steps_then hu (after_range ho hd)).conseq (by omega) ?_
-    rintro v ok c ⟨b,⟨hw,ha,ba,ta⟩,_,rfl⟩ _
-    refine ⟨hw,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+    rintro v ok c ⟨b,⟨hw,ha,ba,ta,wa⟩,_,rfl⟩ _
+    refine ⟨hw,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
   · rw [HT.verifyDigest,(digest_bad a).mpr hr,HT.withDigest]
     refine (SimRun.of_steps_val false hu).conseq (by omega) ?_
     rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨hb.done (mu.frame h.frame),rfl,Nat.zero_le _,by change m ≤ _;omega⟩
+    exact ⟨hb.done (mu.frame h.frame),rfl,Nat.zero_le _,by change m ≤ _;omega,by change m ≤ 169886;omega⟩
 
 /-- 20 instructions, 20 ordinary cycles. -/
 def hmsgSendCode : List (BitVec 32) := [
@@ -1659,8 +1660,8 @@ theorem verify_parsed {s : MachineState} {pk : BitVec 128} {msg : Answer} {x : P
     ?_).conseq le_rfl ?_
   · rintro u a c ⟨hu,_⟩ _
     exact after_hmsg hu
-  · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
-    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb,wb⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
