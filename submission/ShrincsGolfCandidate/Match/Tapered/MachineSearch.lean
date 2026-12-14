@@ -1517,3 +1517,524 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 10 instructions, 10 ordinary cycles. -/
+def iAddrCode : List (BitVec 32) := [
+  0x00050493#32, 0x00451513#32, 0x00749793#32, 0x40a787b3#32, 0x00130bb7#32,
+  0x498b8b93#32, 0x00100813#32, 0x00fb8bb3#32, 0x00058513#32, 0x05058263#32]
+
+shrincs_block iAddrRun := symRun {noAlias := true} iAddrCode 0x1e74#64 10
+
+theorem iAddr_at : CodeAt keygenImage 0x1e74#64 iAddrCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def iSmallCode : List (BitVec 32) := [
+  0x00200513#32, 0x02a59c63#32]
+
+shrincs_block iSmallRun := symRun {noAlias := true} iSmallCode 0x1e9c#64 2
+
+theorem iSmall_at : CodeAt keygenImage 0x1e9c#64 iSmallCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 13 instructions, 13 ordinary cycles. -/
+def iShallowCode : List (BitVec 32) := [
+  0x00014537#32, 0x08054503#32, 0x40a0053b#32, 0x01857513#32, 0x010007b7#32,
+  0xea078793#32, 0x00a78533#32, 0x00053503#32, 0x00155513#32, 0x00161793#32,
+  0x00a7b533#32, 0x00154513#32, 0x0080006f#32]
+
+shrincs_block iShallowRun := symRun {noAlias := true} iShallowCode 0x1ea4#64 13
+
+theorem iShallow_at : CodeAt keygenImage 0x1ea4#64 iShallowCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def iLargeCode : List (BitVec 32) := [
+  0x00000513#32]
+
+shrincs_block iLargeRun := symRun {noAlias := true} iLargeCode 0x1ed8#64 1
+
+theorem iLarge_at : CodeAt keygenImage 0x1ed8#64 iLargeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 18 instructions, 18 ordinary cycles. -/
+def iHeaderCode : List (BitVec 32) := [
+  0x000147b7#32, 0x0907b803#32, 0x000bb423#32, 0x00bbb823#32, 0x00cbbc23#32,
+  0x02abb023#32, 0x020bb423#32, 0x020bb823#32, 0x020bbc23#32, 0x040bb023#32,
+  0x040bb423#32, 0x040bb823#32, 0x040bbc23#32, 0x070bb023#32, 0x06ebb423#32,
+  0x00e80733#32, 0x08e7b823#32, 0x06050c63#32]
+
+shrincs_block iHeaderRun := symRun {noAlias := true} iHeaderCode 0x1edc#64 18
+
+theorem iHeader_at : CodeAt keygenImage 0x1edc#64 iHeaderCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def iTerminalCode : List (BitVec 32) := [
+  0x00014537#32, 0x08054503#32, 0x40a0053b#32, 0x01857513#32, 0x010005b7#32,
+  0xec058593#32, 0x00a58533#32, 0x00053503#32, 0x00abb023#32, 0x00100513#32,
+  0x02a48063#32]
+
+shrincs_block iTerminalRun := symRun {noAlias := true} iTerminalCode 0x1f24#64 11
+
+theorem iTerminal_at : CodeAt keygenImage 0x1f24#64 iTerminalCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def iCountCode : List (BitVec 32) := [
+  0x00014537#32, 0x08853583#32, 0x000bb603#32, 0x02bbb423#32, 0x00161613#32,
+  0x00b605b3#32, 0x08b53423#32]
+
+shrincs_block iCountRun := symRun {noAlias := true} iCountCode 0x1f50#64 7
+
+theorem iCount_at : CodeAt keygenImage 0x1f50#64 iCountCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+theorem Args.depth {a : Args} (h : a.ok = true) : a.d ≤ 8 := by
+  have := ok_iff.mp h;omega
+
+theorem Args.tree {a : Args} (h : a.ok = true) : a.t < 1024 :=
+  (ok_iff.mp h).2.1
+
+theorem address_math {t : ℕ} (h : t < 1024) :
+    (1246360:Word) + ((word t <<< 7) - (word t <<< 4)) = rowAddr t 0 := by
+  rw [BitVec.toNat_eq,row_nat h (by decide)]
+  simp only [word,BitVec.toNat_add,BitVec.toNat_sub,BitVec.toNat_shiftLeft,BitVec.toNat_ofNat,
+    Nat.shiftLeft_eq,show (1246360:Word).toNat = 1246360 by rfl]
+  omega
+
+theorem height_is {a : Args} (h : a.ok = true) (n : ℕ) (hn : n ≤ 9) :
+    word a.k = word n ↔ a.k = n := by
+  have := ok_iff.mp h
+  rw [BitVec.toNat_eq,word,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+structure PreHeader (s : MachineState) (a : Args) : Prop extends Common s a where
+  t : s.getReg .x9 = word a.t
+  row : s.getReg .x23 = rowAddr a.t 0
+  k : s.getReg .x11 = word a.k
+  i : s.getReg .x12 = word a.i
+  d : s.getReg .x13 = word a.d
+  slots : s.getReg .x14 = word a.slots
+  tid : s.getMem 82056 = word a.tid
+  bid : s.getMem 82064 = word a.bid
+
+def tipWord (a : Args) : Word := if tip a then 1 else 0
+structure Tested (s : MachineState) (a : Args) : Prop extends PreHeader s a where
+  pc : s.pc = 0x1edc
+  flag : s.getReg .x10 = tipWord a
+
+
+theorem read_level {s : MachineState} (h : s.getByte 82048 = 1) :
+    (UnOp.ld LoadKind.bu 0).eval (s.getMem 82048#64) = 1#64 := by
+  change BitVec.zeroExtend 64 (s.getByte 82048) = _
+  rw [h];rfl
+
+theorem deep_addr :
+    ((BinOp.w WordOp.sub).eval 0#64 1#64 &&& 24#64) + 16776864#64 = 16776888 := rfl
+
+theorem small_math {a : Args} (ok : a.ok = true) (h : a.k = 2) :
+    ((if BitVec.ult (word a.i <<< 1) (156:Word) then 1 else 0) ^^^ 1#64) = tipWord a := by
+  have ha := ok_iff.mp ok
+  have he : BitVec.ult (word a.i <<< 1) (156:Word) = true ↔ 2*a.i < 156 := by
+    rw [BitVec.ult_iff_toNat_lt,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,word,
+      BitVec.toNat_ofNat,show (156:Word).toNat = 156 by rfl]
+    omega
+  by_cases hi : 2*a.i < 156
+  · rw [if_pos (he.mpr hi),tipWord,if_neg (by simp [tip,h,hi])]
+    rfl
+  · rw [if_neg (mt he.mp hi),tipWord,if_pos (by simp [tip,h,not_lt.mp hi])]
+    rfl
+
+def onShallow (s : MachineState) := iShallowRun.res.toState s
+
+theorem shallow {s : MachineState} {a : Args} (ok : a.ok = true) (h : PreHeader s a)
+    (hp : s.pc = 0x1ea4) (hk : a.k = 2) :
+    Steps keygenImage s 13 13 (onShallow s) ∧ Tested (onShallow s) a := by
+  have ho : iShallowRun.res.obligs s := by
+    simp only [Result.obligs,iShallowRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      read_level h.level]
+    decide
+  refine ⟨symRun_sound iShallowRun iShallow_at _ hp ho,
+    ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.slots,h.tid,h.bid⟩,rfl,?_⟩
+  simp only [onShallow,Result.toState,SymState.toState_getReg,iShallowRun.res,RegFile.get,
+    E.eval,read_level h.level,h.i]
+  change ((if BitVec.ult (word a.i <<< 1)
+    (s.getMem (((BinOp.w WordOp.sub).eval 0#64 1#64 &&& 24#64)+16776864#64) >>> 1)
+    then 1 else 0) ^^^ 1#64) = _
+  rw [deep_addr,key_deep h.tables]
+  exact small_math ok hk
+
+def onSmall (s : MachineState) := iSmallRun.res.toState s
+
+theorem nonunit {s : MachineState} {a : Args} (ok : a.ok = true) (h : PreHeader s a)
+    (hp : s.pc = 0x1e9c) (hk : a.k ≠ 1) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 15 ∧ Tested u a ∧
+      ∀ p, u.getMem p = s.getMem p := by
+  have st := symRun_sound iSmallRun iSmall_at s hp (by trivial)
+  have he : s.getReg .x11 = 2#64 ↔ a.k = 2 := by
+    rw [h.k];exact height_is ok 2 (by decide)
+  have hc : PreHeader (onSmall s) a :=
+    ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.slots,h.tid,h.bid⟩
+  by_cases hh : a.k = 2
+  · have pc : (onSmall s).pc = 0x1ea4 := by
+      simp only [onSmall,Result.toState,SymState.toState_pc,iSmallRun.res,E.eval,CmpOp.eval,
+        bne_iff_ne,ne_eq,he,hh,not_true_eq_false,if_false]
+      rfl
+    obtain ⟨ss,hs⟩ := shallow ok hc pc hh
+    exact ⟨_,_,st.trans ss,by decide,hs,fun _ => rfl⟩
+  · have pc : (onSmall s).pc = 0x1ed8 := by
+      simp only [onSmall,Result.toState,SymState.toState_pc,iSmallRun.res,E.eval,CmpOp.eval,
+        bne_iff_ne,ne_eq,he,if_pos hh]
+      rfl
+    have ss := symRun_sound iLargeRun iLarge_at _ pc (by trivial)
+    refine ⟨_,_,st.trans ss,by decide,⟨⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,
+      h.slots,h.tid,h.bid⟩,rfl,?_⟩,fun _ => rfl⟩
+    rw [tipWord,if_neg (by simp [tip,hk,hh])]
+    rfl
+
+def addressed (s : MachineState) := iAddrRun.res.toState s
+
+theorem test {s : MachineState} {a : Args} (ok : a.ok = true) (h : CoreStart s a) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 25 ∧ Tested u a ∧
+      ∀ p, u.getMem p = s.getMem p := by
+  have st := symRun_sound iAddrRun iAddr_at s h.pc (by trivial)
+  have he : s.getReg .x11 = 1#64 ↔ a.k = 1 := by
+    rw [h.height];exact height_is ok 1 (by decide)
+  have hc : PreHeader (addressed s) a := by
+    refine ⟨⟨h.sp,h.level,h.tables⟩,h.tree,?_,h.height,h.index,h.depth,h.slots,h.tid,h.bid⟩
+    simp only [addressed,Result.toState,SymState.toState_getReg,iAddrRun.res,
+      RegFile.get,E.eval,BinOp.eval,h.tree]
+    rw [add_comm]
+    exact address_math (Args.tree ok)
+  by_cases hh : a.k = 1
+  · refine ⟨_,_,st,by decide,⟨hc,?_,?_⟩,fun _ => rfl⟩
+    · simp only [Result.toState,SymState.toState_pc,iAddrRun.res,E.eval,CmpOp.eval,
+        beq_iff_eq,he,if_pos hh]
+      rfl
+    · rw [tipWord,if_pos (by simp [tip,hh])]
+      exact he.mpr hh
+  · have pc : (addressed s).pc = 0x1e9c := by
+      simp only [addressed,Result.toState,SymState.toState_pc,iAddrRun.res,E.eval,CmpOp.eval,
+        beq_iff_eq,he,if_neg hh]
+      rfl
+    obtain ⟨u,k,ss,hm,hu,hs⟩ := nonunit ok hc pc hh
+    exact ⟨_,_,st.trans ss,Nat.add_le_add_left hm 10,hu,hs⟩
+
+end Init
+end Search
+
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+def Alone (s u : MachineState) (t : ℕ) : Prop :=
+  ∀ p : Word, p ≠ 82056 → p ≠ 82064 → (∀ j, j < 14 → p ≠ rowAddr t j) →
+    u.getMem p = s.getMem p
+
+theorem Alone.trans {s u v : MachineState} {t : ℕ} (h : Alone s u t)
+    (g : Alone u v t) : Alone s v t :=
+  fun p ha hb hj => (g p ha hb hj).trans (h p ha hb hj)
+
+theorem Alone.keep {s u : MachineState} {a : Args} (ok : a.ok = true)
+    (h : Alone s u a.t) : Keeps s u (a.d+1) := by
+  intro p hp
+  have hd := Args.depth ok
+  unfold stackAt at hp
+  apply h
+  · intro e;rw [e,show (82056:Word).toNat = 82056 by rfl] at hp;omega
+  · intro e;rw [e,show (82064:Word).toNat = 82064 by rfl] at hp;omega
+  · intro j hj e;rw [e,row_nat (Args.tree ok) hj] at hp
+    have ht := Args.tree ok
+    omega
+
+theorem row_above {t j : ℕ} (ht : t < 1024) (hj : j < 14) :
+    rowAddr t j ≠ 82056 ∧ rowAddr t j ≠ 82064 := by
+  rw [ne_eq,ne_eq,BitVec.toNat_eq,BitVec.toNat_eq,row_nat ht hj,
+    show (82056:Word).toNat = 82056 by rfl,show (82064:Word).toNat = 82064 by rfl]
+  omega
+
+theorem Alone.rows {s u : MachineState} {t v : ℕ} (h : Alone s u t)
+    (ht : t < 1024) (hv : v < 1024) (hn : v ≠ t) : RowsSame s u v := by
+  intro j hj
+  exact h _ (row_above hv hj).1 (row_above hv hj).2
+    fun k hk => row_distinct hv ht hj hk (Or.inl hn)
+
+theorem Alone.rest {s u : MachineState} {t : ℕ} (h : Alone s u t) (ht : t < 1024) :
+    RowsExcept s u t := by
+  intro v hv hn
+  exact h.rows ht hv (by intro e;subst v;exact hn (Below.self _))
+
+def installed (s : MachineState) := iHeaderRun.res.toState s
+
+def initialField (a : Args) : ℕ → ℕ
+  | 2 => a.k
+  | 3 => a.i
+  | 4 => if tip a then 1 else 0
+  | 12 => a.bid
+  | 13 => a.slots
+  | _ => 0
+
+def fieldsMem (s : MachineState) (a : Args) (p : Word) :=
+  if p = 82064 then word (a.bid+a.slots) else
+  if p = rowAddr a.t 13 then word (initialField a 13) else
+  if p = rowAddr a.t 12 then word (initialField a 12) else
+  if p = rowAddr a.t 11 then word (initialField a 11) else
+  if p = rowAddr a.t 10 then word (initialField a 10) else
+  if p = rowAddr a.t 9 then word (initialField a 9) else
+  if p = rowAddr a.t 8 then word (initialField a 8) else
+  if p = rowAddr a.t 7 then word (initialField a 7) else
+  if p = rowAddr a.t 6 then word (initialField a 6) else
+  if p = rowAddr a.t 5 then word (initialField a 5) else
+  if p = rowAddr a.t 4 then word (initialField a 4) else
+  if p = rowAddr a.t 3 then word (initialField a 3) else
+  if p = rowAddr a.t 2 then word (initialField a 2) else
+  if p = rowAddr a.t 1 then word (initialField a 1) else s.getMem p
+
+theorem fields_mem {s : MachineState} {a : Args} (h : Tested s a) (p : Word) :
+    (installed s).getMem p = fieldsMem s a p := by
+  have hb : s.getMem 82064#64 = word a.bid := h.bid
+  simp only [installed,Result.toState,SymState.toState_getMem,iHeaderRun.res,
+    memEval,Addr.eval,E.eval,BinOp.eval,h.row,h.slots,h.flag,h.k,h.i,hb]
+  rw [fieldsMem,word,word,word,bv_ofNat_add]
+  rw [← row_offset a.t 13,
+    ← row_offset a.t 12,
+    ← row_offset a.t 11,
+    ← row_offset a.t 10,
+    ← row_offset a.t 9,
+    ← row_offset a.t 8,
+    ← row_offset a.t 7,
+    ← row_offset a.t 6,
+    ← row_offset a.t 5,
+    ← row_offset a.t 4,
+    ← row_offset a.t 3,
+    ← row_offset a.t 2,
+    ← row_offset a.t 1]
+  have ht : tipWord a = word (initialField a 4) := by
+    rw [tipWord,initialField];split <;> rfl
+  rw [ht]
+  rfl
+
+theorem fields_alone {s : MachineState} {a : Args} (h : Tested s a) :
+    Alone s (installed s) a.t := by
+  intro p _ hb hj
+  rw [fields_mem h,fieldsMem,if_neg hb]
+  repeat' rw [if_neg (hj _ (by decide))]
+
+theorem fields_row {s : MachineState} {a : Args} (ok : a.ok = true) (h : Tested s a)
+    (j : ℕ) (hj : 1 ≤ j) (hk : j < 14) :
+    (installed s).getMem (rowAddr a.t j) = word (initialField a j) := by
+  have ht := Args.tree ok
+  have he (k : ℕ) (hl : k < 14) : rowAddr a.t j = rowAddr a.t k ↔ j = k := by
+    refine ⟨fun e => ?_,fun e => by rw [e]⟩
+    by_contra ne
+    exact row_distinct ht ht hk hl (Or.inr ne) e
+  rw [fields_mem h,fieldsMem,if_neg (row_above ht hk).2]
+  simp only [he 13 (by decide),
+    he 12 (by decide),
+    he 11 (by decide),
+    he 10 (by decide),
+    he 9 (by decide),
+    he 8 (by decide),
+    he 7 (by decide),
+    he 6 (by decide),
+    he 5 (by decide),
+    he 4 (by decide),
+    he 3 (by decide),
+    he 2 (by decide),
+    he 1 (by decide)]
+  interval_cases j <;> simp
+
+
+theorem offset_valid {t : ℕ} (ht : t < 1024) (j : ℕ) (hj : j < 14) :
+    accessValid (rowAddr t 0 + word (8*j)) 8 = true := by
+  rw [row_offset]
+  exact row_valid ht hj
+
+structure Initial (s : MachineState) (a : Args) : Prop extends Common s a where
+  pc : s.pc = if tip a then 0x1f24 else 0x1f98
+  t : s.getReg .x9 = word a.t
+  row : s.getReg .x23 = rowAddr a.t 0
+  k : s.getReg .x11 = word a.k
+  i : s.getReg .x12 = word a.i
+  d : s.getReg .x13 = word a.d
+  tid : s.getMem 82056 = word a.tid
+  bid : s.getMem 82064 = word (a.bid+a.slots)
+  fields : ∀ j, 1 ≤ j → j < 14 → s.getMem (rowAddr a.t j) = word (initialField a j)
+
+theorem install {s : MachineState} {a : Args} (ok : a.ok = true) (h : Tested s a) :
+    Steps keygenImage s 18 18 (installed s) ∧ Initial (installed s) a := by
+  have ht := Args.tree ok
+  have hv := offset_valid ht
+  have ho : iHeaderRun.res.obligs s := by
+    simp only [Result.obligs,iHeaderRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.row]
+    exact ⟨hv 13 (by decide),
+      hv 12 (by decide),
+      hv 11 (by decide),
+      hv 10 (by decide),
+      hv 9 (by decide),
+      hv 8 (by decide),
+      hv 7 (by decide),
+      hv 6 (by decide),
+      hv 5 (by decide),
+      hv 4 (by decide),
+      hv 3 (by decide),
+      hv 2 (by decide),
+      hv 1 (by decide)⟩
+  have hk := (fields_alone h).keep ok
+  refine ⟨symRun_sound iHeaderRun iHeader_at s h.pc ho,
+    ⟨h.sp,hk.level.trans h.level,hk.tables h.tables⟩,?_,h.t,h.row,h.k,h.i,h.d,?_,?_,
+    fields_row ok h⟩
+  · simp only [installed,Result.toState,SymState.toState_pc,iHeaderRun.res,E.eval,
+      CmpOp.eval,h.flag,tipWord]
+    cases tip a <;> decide
+  · rw [fields_mem h,fieldsMem,if_neg (by decide)]
+    have hn (j : ℕ) (hj : j < 14) : (82056:Word) ≠ rowAddr a.t j := (row_above ht hj).1.symm
+    repeat' rw [if_neg (hn _ (by decide))]
+    exact h.tid
+  · rw [fields_mem h,fieldsMem,if_pos rfl]
+
+theorem header_start {s : MachineState} {a : Args} (ok : a.ok = true) (h : CoreStart s a) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 43 ∧ Initial u a ∧ Alone s u a.t := by
+  obtain ⟨v,k,st,hk,hv,he⟩ := test ok h
+  obtain ⟨ss,hu⟩ := install ok hv
+  exact ⟨_,_,st.trans ss,by omega,hu,fun p ha hb hj =>
+    (fields_alone hv p ha hb hj).trans (he _)⟩
+
+end Init
+end Search
+
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+/-- At the postorder allocation point the child records already occupy
+their ranges. Only the value base in field 5 remains to be written. -/
+structure PreCount (s : MachineState) (tr : Tr) (a : Args) : Prop where
+  pc : s.pc = 0x1f50
+  sp : s.getReg .x2 = spAt (a.d+1)
+  row : s.getReg .x23 = rowAddr a.t 0
+  tid : s.getMem 82056 = word (before tr a)
+  bid : s.getMem 82064 = word (nextBucket tr a)
+  fields : ∀ j, j < 14 → j ≠ 5 → s.getMem (rowAddr a.t j) = word (header tr a j)
+
+theorem count_math {tr : Tr} {a : Args} (hn : a.t ≠ 1) :
+    (word tr.cap <<< 1) + word (before tr a) = word (nextId tr a) := by
+  have hh : (word tr.cap <<< 1) = word (2*tr.cap) := by
+    rw [word,word,BitVec.toNat_eq,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,
+      BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  rw [hh,nextId,if_neg hn,word,word,word,bv_ofNat_add]
+  have hv : 2*tr.cap ≤ values tr := by
+    cases tr <;> simp [values,Tr.cap]
+  unfold before
+  congr 1
+  omega
+
+def countedRow (s : MachineState) := iCountRun.res.toState s
+
+theorem count_mem {s : MachineState} {tr : Tr} {a : Args} (h : PreCount s tr a)
+    (hn : a.t ≠ 1) (p : Word) : (countedRow s).getMem p =
+      if p = 82056 then word (nextId tr a) else
+      if p = rowAddr a.t 5 then word (before tr a) else s.getMem p := by
+  have hc : s.getMem (rowAddr a.t 0) = word tr.cap := h.fields 0 (by decide) (by decide)
+  have ht : s.getMem 82056#64 = word (before tr a) := h.tid
+  simp only [countedRow,Result.toState,SymState.toState_getMem,iCountRun.res,memEval,
+    Addr.eval,E.eval,BinOp.eval,h.row,hc,ht]
+  rw [← row_offset a.t 5,← count_math hn]
+  rfl
+
+theorem count_row {s : MachineState} {tr : Tr} {a : Args} (h : PreCount s tr a)
+    (ok : a.ok = true) (hn : a.t ≠ 1) :
+    Steps keygenImage s 7 7 (countedRow s) ∧ (countedRow s).pc = 0x1f6c ∧
+    (countedRow s).getReg .x2 = spAt (a.d+1) ∧
+    (countedRow s).getMem 82056 = word (nextId tr a) ∧
+    (countedRow s).getMem 82064 = word (nextBucket tr a) ∧ Row (countedRow s) tr a ∧
+    Alone s (countedRow s) a.t := by
+  have ht := Args.tree ok
+  have ho : iCountRun.res.obligs s := by
+    simp only [Result.obligs,iCountRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.row]
+    exact ⟨offset_valid ht 5 (by decide),offset_valid ht 0 (by decide)⟩
+  refine ⟨symRun_sound iCountRun iCount_at _ h.pc ho,rfl,h.sp,?_,?_,?_,?_⟩
+  · rw [count_mem h hn,if_pos rfl]
+  · rw [count_mem h hn,if_neg (by decide),if_neg (row_above ht (j:=5) (by decide)).2.symm,h.bid]
+  · intro j hj
+    rw [count_mem h hn,if_neg (row_above ht hj).1]
+    by_cases he : j = 5
+    · subst j;rw [if_pos rfl,header,base,if_neg hn]
+    · rw [if_neg (row_distinct ht ht hj (by decide) (Or.inr he)),h.fields _ hj he]
+  · intro p ha _ hj
+    rw [count_mem h hn,if_neg ha,if_neg (hj 5 (by decide))]
+
+def terminal (s : MachineState) := iTerminalRun.res.toState s
+
+theorem terminal_mem {s : MachineState} {a : Args} (h : Initial s a) (p : Word) :
+    (terminal s).getMem p = if p = rowAddr a.t 0 then 12 else s.getMem p := by
+  simp only [terminal,Result.toState,SymState.toState_getMem,iTerminalRun.res,memEval,
+    Addr.eval,E.eval,h.row,read_level h.level]
+  change (if p = rowAddr a.t 0 + 0#64 then s.getMem 16776920 else s.getMem p) = _
+  rw [key_nonce h.tables,show 0#64 = (0:Word) by rfl,add_zero]
+
+theorem terminal_steps {s : MachineState} {a : Args} (h : Initial s a) (ok : a.ok = true)
+    (htip : tip a = true) (hn : a.t ≠ 1) :
+    Steps keygenImage s 11 11 (terminal s) ∧ PreCount (terminal s) (.tip 12) a ∧
+    Alone s (terminal s) a.t := by
+  have ht := Args.tree ok
+  have hp := h.pc.trans (if_pos htip)
+  have ho : iTerminalRun.res.obligs s := by
+    simp only [Result.obligs,iTerminalRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      read_level h.level,h.row]
+    exact ⟨offset_valid ht 0 (by decide),by decide⟩
+  refine ⟨symRun_sound iTerminalRun iTerminal_at _ hp ho,⟨?_,h.sp,h.row,?_,?_,?_⟩,?_⟩
+  · have ne : s.getReg .x9 ≠ 1#64 := by
+      rw [h.t,word,ne_eq,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+      omega
+    simp only [terminal,Result.toState,SymState.toState_pc,iTerminalRun.res,E.eval,
+      CmpOp.eval,beq_iff_eq,ne,if_false]
+    rfl
+  · rw [terminal_mem h,if_neg (row_above ht (j:=0) (by decide)).1.symm,h.tid]
+    simp [before,values,Tr.cap]
+  · rw [terminal_mem h,if_neg (row_above ht (j:=0) (by decide)).2.symm,h.bid]
+    rfl
+  · intro j hj hn
+    rw [terminal_mem h]
+    by_cases he : j = 0
+    · subst j;rw [if_pos rfl];rfl
+    · rw [if_neg (row_distinct ht ht hj (by decide) (Or.inr he)),
+        h.fields j (by omega) hj]
+      interval_cases j <;> first | rfl | omega
+  · intro p _ _ hj
+    rw [terminal_mem h,if_neg (hj 0 (by decide))]
+
+theorem run_tip {a : Args} {n : ℕ} (hl : layout (.tip n) a = true) : Run (.tip n) a := by
+  obtain ⟨ok,htip,rfl,hn⟩ := layout_tip.mp hl
+  apply run_of_core ok
+  intro s hs
+  obtain ⟨u,k,st,hk,hu,h1⟩ := header_start ok hs
+  obtain ⟨ss,hv,h2⟩ := terminal_steps hu ok htip hn
+  obtain ⟨se,hp,hsp,ht,hb,hr,h3⟩ := count_row hv ok hn
+  have hm := (h1.trans h2).trans h3
+  refine ⟨_,_,st.trans (ss.trans se),?_,hp,hsp,ht,hb,?_,hm.rest (Args.tree ok),hm.keep ok⟩
+  · rw [rows];omega
+  · rw [Forest];exact hr
+
+end Init
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
