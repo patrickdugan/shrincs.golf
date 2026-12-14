@@ -8547,6 +8547,23 @@ theorem tip_installed (out : SignerInsert.Inserted s sp ix base n x y t f node)
 
 abbrev tipBase (a : Search.Init.Args) (cap : ℕ) := Search.Init.base (.tip cap) a
 
+open Unwind (childrenAt valueAt valueValid dirtyFlag) in
+open Memory (tree_valid) in
+theorem tip_children {i g : ℕ} (h : SignerInsert.Sparse ix g s f) (hi : ix < 1024) (id : i < 160000)
+    (ne : i ≠ g) : f.getMem (addr (childrenAt i)) = s.getMem (addr (childrenAt i)) := by
+  obtain ⟨_,_,a,lo,up,offset⟩ := valueValid id
+  have j := tree_valid hi (f:=7) (by decide)
+  apply h
+  constructor
+  all_goals try rw [a.nat]
+  · omega
+  · rw [ne_eq,BitVec.toNat_eq,a.nat,j.1.nat];omega
+  · unfold dirtyFlag;omega
+  · omega
+  · unfold valueAt at *;omega
+  · omega
+  · omega
+
 structure TipOutput (s : MachineState) (sp : ℕ) (pos : Pos) (l : ℕ) (xs : List Node)
     (a : Search.Init.Args) (cap : ℕ) (vs : List Node) (f : MachineState) (node : Node) : Prop where
   pc : f.pc = 0x4154
@@ -8556,6 +8573,8 @@ structure TipOutput (s : MachineState) (sp : ℕ) (pos : Pos) (l : ℕ) (xs : Li
   buffer : Buffer f l xs
   data : Data f pos l (.tip cap) a (.tip (vs++[node]))
   record : Record f a.t (tipBase a cap+vs.length) (.low node vs.length)
+  links : ∀ i, i < 160000 → (i < tipBase a cap ∨ tipBase a cap+cap ≤ i) →
+    f.getMem (addr (Unwind.childrenAt i)) = s.getMem (addr (Unwind.childrenAt i))
   flag : SignerFill.Model.dirty f =
     if node ∈ vs then 1 else SignerFill.Model.dirty s
 
@@ -8583,7 +8602,8 @@ theorem TipInsert.output (call : TipInsert s a.t) (room : SignerInsert.Space sp)
     unfold SignerInsert.depthSlot;omega))
   refine ⟨by rw [out.returned.pc,call.link];rfl,out.returned.result,frame,
     ins.writes site ne yes,fixed,row.after (st':=.tip (vs++[node])) site ne yes ins history
-      ((row.examined ne).tip ins.same.archive fresh) ledger rfl,fresh,?_⟩
+      ((row.examined ne).tip ins.same.archive fresh) ledger rfl,fresh,
+    fun _ hi away => tip_children (out.sparse room) site.high hi (by omega),?_⟩
   rw [SignerFill.Model.dirty,raw.dirty,idx node]
   by_cases m : node ∈ vs <;> simp [m,SignerFill.Model.dirty]
 
@@ -8641,10 +8661,12 @@ structure TipProgress (s : MachineState) (sp : ℕ) (pos : Pos) (l : ℕ) (xs : 
   writes : Writes s f (.tip cap) a
   buffer : Buffer f l xs
   data : Data f pos l (.tip cap) a (.tip vs)
+  links : ∀ i, i < 160000 → (i < tipBase a cap ∨ tipBase a cap+cap ≤ i) →
+    f.getMem (addr (Unwind.childrenAt i)) = s.getMem (addr (Unwind.childrenAt i))
 
 theorem TipProgress.start (sp : ℕ) (buf : Buffer s l xs) (row : Data s pos l (.tip cap) a (.tip vs)) :
     TipProgress s sp pos l xs a cap vs s :=
-  ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ _ => rfl,Same.ofMem rfl,buf,row⟩
+  ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ _ => rfl,Same.ofMem rfl,buf,row,fun _ _ _ => rfl⟩
 
 theorem TipProgress.advance (prev : TipProgress s sp pos l xs a cap vs u)
     (site : SignerFill.Model.Site l (.tip cap) a) (bound : vs.length ≤ cap)
@@ -8655,14 +8677,16 @@ theorem TipProgress.advance (prev : TipProgress s sp pos l xs a cap vs u)
     fun _ lo => (eq _).trans (prev.stack _ lo),
     fun _ lo up => (eq _).trans (prev.lists _ lo up),prev.writes.trans (.ofMem m),
     prev.buffer.move site.layer (Same.ofMem (z:=SignerFill.Model.zone (.tip cap) a) m) (eq _),
-    prev.data.copy site bound (.ofMem m)⟩
+    prev.data.copy site bound (.ofMem m),
+    fun _ hi off => (eq _).trans (prev.links _ hi off)⟩
 
 theorem TipProgress.extend (prev : TipProgress s sp pos l xs a cap vs u)
     (out : TipOutput u sp pos l xs a cap vs f node) :
     TipProgress s sp pos l xs a cap (vs++[node]) f := by
   refine ⟨?_,fun _ lo => (out.frame.stack _ lo).trans (prev.stack _ lo),
     fun _ lo up => (out.frame.lists _ lo up).trans (prev.lists _ lo up),
-    prev.writes.trans out.writes,out.buffer,out.data⟩
+    prev.writes.trans out.writes,out.buffer,out.data,
+    fun _ hi off => (out.links _ hi off).trans (prev.links _ hi off)⟩
   intro r no
   exact (out.frame.regs _ (fun mem => no (List.mem_cons_of_mem _ mem))).trans (prev.regs _ no)
 
@@ -11290,6 +11314,7 @@ structure TipDone (s : MachineState) (sp : ℕ) (pos : Pos) (l : ℕ) (xs : List
   pc : f.pc = 0x477c
   status : f.getReg .x10 = 0
   stack : f.getReg .x2 = s.getReg .x2
+  formula : z = tipResult n z.1
   length : z.1.length = n
   rows : RowResult f a.t (tipBase a n) n z.1 z
   trace : ∃ u, TipProgress s sp pos l xs a n z.1 u ∧ ArrayFrame u f a.t (tipBase a n/2)
@@ -11312,7 +11337,7 @@ theorem ReadyLists.finish (h : ReadyLists s sp pos l xs a n vs u ys)
   have d := h.saved.data
   have out := listed_rows z site.high range room.limit h.rowLength base clean (d.book ne)
     (d.stored ne) (d.examined ne)
-  exact ⟨v,c,uv,bnd,z.pc,z.result,z.stack.trans (h.saved.regs _ (by decide)),h.rowLength,out,
+  exact ⟨v,c,uv,bnd,z.pc,z.result,z.stack.trans (h.saved.regs _ (by decide)),rfl,h.rowLength,out,
     u,h.saved,z.frame site.high range room.limit clean⟩
 
 theorem run_tip (start : TipAt s a.t vs.length n) (room : SignerInsert.Space sp)
@@ -11486,6 +11511,7 @@ structure TipPost (s : MachineState) (sp : ℕ) (pos : Pos) (l : ℕ) (xs : List
     (a : KeyRoot.Search.Init.Args) (n : ℕ) (f : MachineState) (z : Lists) : Prop where
   returned : Returned s f
   status : f.getReg .x10 = 0
+  formula : z = tipResult n z.1
   length : z.1.length = n
   rows : RowResult f a.t (tipBase a n) n z.1 z
   effects : ∃ u w, Stable s u (sp+312) (sp+416) ∧ TipProgress u sp pos l xs a n z.1 w ∧
@@ -11503,7 +11529,7 @@ theorem tip_pop (h : EnterTip s u sp pos l xs a n vs)
     have low := hr.insert.below.extra
     exact (ar.below out.rows.high q (.inr (by omega)) (.inr (by omega))).trans (p.stack q (by omega))
   obtain ⟨st,r,reg,mem⟩ := pop_steps out.pc (out.stack.trans h.stack) (batch_room hr) saved ret stk
-  exact ⟨_,st,r,reg.trans out.status,out.length,out.rows.same mem,u,w,h.mem,p,
+  exact ⟨_,st,r,reg.trans out.status,out.formula,out.length,out.rows.same mem,u,w,h.mem,p,
     ar.trans (.ofMem mem)⟩
 
 def tipCost (n used : ℕ) := 26+((n-used)*1680+3+(21+18*n))+15
