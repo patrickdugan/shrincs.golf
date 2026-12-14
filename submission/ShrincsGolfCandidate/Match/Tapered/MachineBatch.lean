@@ -1448,3 +1448,571 @@ end Batch
 end Search
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace Batch
+open Init (word rowAddr row_valid row_offset row_nat address_math)
+open Search.Insert
+
+theorem single_position {vs : List Node} {i j : ℕ} (hi : i < vs.length)
+    (hj : j < vs.length) (h : vs[i] = vs[j]) (hc : vs.count vs[i] = 1) : i = j := by
+  induction vs generalizing i j with
+  | nil => simp at hi
+  | cons x vs ih =>
+    rw [List.count_cons] at hc
+    cases i <;> cases j
+    · rfl
+    · rename_i j
+      simp only [List.getElem_cons_zero,List.getElem_cons_succ] at h hc
+      rw [h] at hc
+      have hn := List.count_pos_iff.mpr (List.getElem_mem (l:=vs) (n:=j) (Nat.lt_of_succ_lt_succ hj))
+      simp only [beq_self_eq_true,if_true] at hc
+      omega
+    · rename_i i
+      simp only [List.getElem_cons_zero,List.getElem_cons_succ] at h hc
+      rw [← h] at hc
+      simp only [beq_self_eq_true,if_true] at hc
+      have hm := List.getElem_mem (l:=vs) (n:=i) (Nat.lt_of_succ_lt_succ hi)
+      have hn := List.count_pos_iff.mpr hm
+      omega
+    · rename_i i j
+      simp only [List.getElem_cons_succ] at h hc
+      have hi' : i < vs.length := by simpa using hi
+      have hj' : j < vs.length := by simpa using hj
+      have hn := List.count_pos_iff.mpr (List.getElem_mem (l:=vs) hi')
+      exact congrArg Nat.succ (ih hi' hj' h (by omega))
+
+structure Ledger (s : MachineState) (t lo : ℕ) (vs : List Node) : Prop where
+  slot : ∀ j (hj : j < vs.length), value s (lo+j) = vs[j]
+  keep : ∀ j (hj : j < vs.length), keepId s (lo+j) ↔ vs.count vs[j] = 1
+  cover : ∀ z, z < 65536 → ∃ is,
+    s.getWord32 (ptr32 984216 z) = BitVec.ofNat 32 (headId is) ∧ Links s 6641064 is ∧
+    ∀ j, lo ≤ j → j < lo+vs.length → Seen.hash (s.getMem (valPtr j)) t = z → j ∈ is
+
+theorem Ledger.history {s : MachineState} {t lo : ℕ} {vs : List Node}
+    (h : Ledger s t lo vs) : History s t lo (lo+vs.length) vs := by
+  refine ⟨?_,h.cover⟩
+  intro x
+  rw [List.mem_iff_getElem]
+  constructor
+  · rintro ⟨i,hi,rfl⟩
+    exact ⟨lo+i,by omega,by omega,h.slot i hi⟩
+  · rintro ⟨j,hl,hj,rfl⟩
+    have he := (h.slot (j-lo) (by omega)).symm
+    rw [Nat.add_sub_of_le hl] at he
+    exact ⟨_,_,he⟩
+
+theorem hit_info {s : MachineState} {a : Seen.Params} {is : List ℕ} {j : ℕ}
+    (h : is.find? (Seen.twin s a) = some j) :
+    (a.lo ≤ j ∧ j < a.hi) ∧ value s j = registers a.x a.y 0 := by
+  have ht := List.find?_some h
+  simp only [Seen.twin,Seen.localId,Seen.equalAt,Bool.and_eq_true,decide_eq_true_eq] at ht
+  exact ⟨ht.1,(Pairs.word_pair_eq _ _ _ _).mpr ht.2⟩
+
+theorem published_range {s : MachineState} {t i z : ℕ}
+    (ht : t < 1024) (hi : i < 160000) (hz : z < 65536) (j : ℕ) (q : Word)
+    (h1 : 1361064 ≤ q.toNat) (h2 : q.toNat < 6001064) :
+    (Seen.publish s t i z j).getMem q = s.getMem q := by
+  have hn : q ≠ rowAddr t 7 := by
+    rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide : 7 < 14)];omega
+  have he : q ≠ alignToDword (ptr32 984216 z) := by
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Seen.roomHead hz.le];omega
+  have hw : q ≠ alignToDword (ptr32 6641064 i) := by
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Seen.roomNext hi.le];omega
+  rw [Seen.publish,MachineState.getMem_setMem_ne hn,prepend,MachineState.setWord32,
+    MachineState.getMem_setMem_ne he,MachineState.setWord32,MachineState.getMem_setMem_ne hw]
+
+theorem previous_byte {s u : MachineState} {a : Seen.Params} {t j : ℕ} {is : List ℕ}
+    (ht : t < 1024) (hi : a.hi < 160000) (hj : j < a.hi)
+    (hm : u.mem = (Seen.install s a t is).mem) :
+    keepId u j ↔ keepId s j ∧ is.find? (Seen.twin s a) ≠ some j := by
+  have hq := Seen.hash_lt a.x t
+  have hold (q : Word) (hl : 5841064 ≤ q.toNat) (hu : q.toNat < 6001064) :
+      u.getMem q = (flaggedState s a is).getMem q :=
+    (congrFun hm _).trans (published_range ht hi hq _ q (by omega) hu)
+  let v := Seen.save s a (s.getReg .x15) (s.getReg .x14)
+  have hv : Stable s v (1361064+24*a.hi) (1361064+24*(a.hi+1)) :=
+    Seen.save_stable (a:=a) hi rfl
+  have hc : (checkedState s a).getByte (Seen.flag j) = s.getByte (Seen.flag j) := by
+    have hd : Seen.flag j ≠ Seen.flag a.hi := by
+      rw [ne_eq,BitVec.toNat_eq,Seen.flag_nat (hj.trans hi),Seen.flag_nat hi];omega
+    change (v.setByte (Seen.flag a.hi) 0).getByte (Seen.flag j) = _
+    rw [getByte_setByte_ne _ _ _ _ hd]
+    exact byte_unchanged (hj.trans hi) (fun q hl _ => hv q (by omega))
+  unfold keepId
+  rw [byte_unchanged (hj.trans hi) hold,flaggedState]
+  rw [twin_before hi]
+  cases he : is.find? (Seen.twin s a) with
+  | none => simp only [Seen.marked,hc,ne_eq,not_false_eq_true,reduceCtorEq,and_true]
+  | some i =>
+    have hb := (hit_info he).1.2
+    rw [Seen.marked,Seen.mark_byte _ hi (hb.trans hi) (hj.trans hi),hc]
+    by_cases eq : j = i
+    · subst j
+      simp
+    · simp [eq,Ne.symm eq,ne_of_lt hj]
+
+theorem previous_count {vs : List Node} {x : Node} {i : ℕ} (hi : i < vs.length) :
+    (vs++[x]).count vs[i] = 1 ↔ vs.count vs[i] = 1 ∧ vs[i] ≠ x := by
+  have hn := List.count_pos_iff.mpr (List.getElem_mem hi)
+  by_cases eq : vs[i] = x
+  · subst x
+    simp;omega
+  · simp [eq,Ne.symm eq]
+
+theorem Ledger.kept_before {s u : MachineState} {vs : List Node} {a : Seen.Params}
+    {t i : ℕ} {is : List ℕ} (h : Ledger s t a.lo vs)
+    (hi : i < vs.length) (ht : t < 1024) (hb : a.hi < 160000)
+    (he : a.hi = a.lo+vs.length)
+    (hh : s.getWord32 (ptr32 984216 (Seen.hash a.x t)) = BitVec.ofNat 32 (headId is))
+    (hl : Links s 6641064 is) (hm : u.mem = (Seen.install s a t is).mem) :
+    keepId u (a.lo+i) ↔ (vs++[registers a.x a.y 0]).count vs[i] = 1 := by
+  rw [previous_byte ht hb (by omega) hm,h.keep i hi,previous_count hi]
+  refine and_congr_right fun hc => ?_
+  constructor
+  · intro hn hx
+    have hist : History s t a.lo a.hi vs := by rw [he];exact h.history
+    have hs := (hist.found hh hl).mpr (hx ▸ List.getElem_mem hi)
+    cases hp : is.find? (Seen.twin s a) with
+    | none => rw [hp] at hs;contradiction
+    | some j =>
+      obtain ⟨⟨hlo,hhi⟩,hv⟩ := hit_info hp
+      have hj : j-a.lo < vs.length := by omega
+      have eq := h.slot _ hj
+      rw [Nat.add_sub_of_le hlo] at eq
+      have heq := single_position hi hj (hx.trans (hv.symm.trans eq)) hc
+      exact hn (hp.trans (congrArg some (by omega)))
+  · intro hx hp
+    exact hx ((h.slot i hi).symm.trans (hit_info hp).2)
+
+theorem install_values {s u : MachineState} {a : Seen.Params} {t : ℕ} {is : List ℕ}
+    (ht : t < 1024) (hi : a.hi < 160000) (hm : u.mem = (Seen.install s a t is).mem) :
+    (∀ j, j < a.hi → u.getMem (valPtr j) = s.getMem (valPtr j) ∧ value u j = value s j) ∧
+    u.getMem (valPtr a.hi) = a.x ∧ value u a.hi = registers a.x a.y 0 := by
+  let v := Seen.save s a (s.getReg .x15) (s.getReg .x14)
+  have hv : Stable s v (1361064+24*a.hi) (1361064+24*(a.hi+1)) :=
+    Seen.save_stable (a:=a) hi rfl
+  have hc : Stable v (checkedState s a) 5841064 6001064 := Seen.clear_stable hi rfl
+  have hf : Stable v (flaggedState s a is) 5841064 6001064 := by
+    change Stable v (Seen.marked (checkedState s a) a.hi
+      (is.find? (Seen.twin (checkedState s a) a))) _ _
+    cases he : is.find? (Seen.twin (checkedState s a) a) with
+    | none => exact hc
+    | some j => exact hc.trans (Seen.mark_stable _ hi ((hit_info he).1.2.trans hi))
+  have hr (q : Word) (hl : 1361064 ≤ q.toNat) (hu : q.toNat < 5841064) :
+      u.getMem q = v.getMem q :=
+    (congrFun hm _).trans ((published_range ht hi (Seen.hash_lt a.x t) _ q hl
+      (by omega)).trans (hf q (Or.inl hu)))
+  have h1 (j : ℕ) (hj : j < 160000) := hr (valPtr j) (by rw [value_nat hj];omega)
+    (by rw [value_nat hj];omega)
+  have h2 (j : ℕ) (hj : j < 160000) := hr (valPtr j+8#64) (by rw [second_nat hj];omega)
+    (by rw [second_nat hj];omega)
+  constructor
+  · intro j hj
+    have hb := hj.trans hi
+    have he := (h1 j hb).trans (hv _ (Or.inl (by rw [value_nat hb];omega)))
+    refine ⟨he,?_⟩
+    rw [value,he,h2 j hb,hv _ (Or.inl (by rw [second_nat hb];omega))]
+    rfl
+  · have hs : Seen.equalAt v a a.hi = true := Seen.save_value hi _ _ _
+    have hq := of_decide_eq_true hs
+    refine ⟨(h1 _ hi).trans hq.1,?_⟩
+    rw [value,h1 _ hi,h2 _ hi,hq.1,hq.2]
+
+theorem publish_chain {s u : MachineState} {a : Seen.Params} {t z : ℕ}
+    {is ids : List ℕ} (ht : t < 1024) (hn : 0 < a.hi) (hi : a.hi < 160000)
+    (hz : z < 65536) (fresh : a.hi ∉ is)
+    (head : s.getWord32 (ptr32 984216 z) = BitVec.ofNat 32 (headId is))
+    (links : Links s 6641064 is)
+    (hd : s.getWord32 (ptr32 984216 (Seen.hash a.x t)) = BitVec.ofNat 32 (headId ids))
+    (hm : u.mem = (Seen.install s a t ids).mem) :
+    ∃ js, u.getWord32 (ptr32 984216 z) = BitVec.ofNat 32 (headId js) ∧
+      Links u 6641064 js ∧ (∀ j ∈ is, j ∈ js) ∧ (Seen.hash a.x t = z → a.hi ∈ js) := by
+  let v := flaggedState s a ids
+  let k := Seen.hash a.x t
+  let w := v.setWord32 (ptr32 6641064 a.hi) (BitVec.ofNat 32 (headId ids))
+  let e := Search.prepend v 6641064 984216 a.hi k (headId ids)
+  have hk : k < 65536 := Seen.hash_lt _ _
+  have hf : Stable s v 1361064 6001064 := flags_range _ hi _
+  have h1 : Stable v w 6641064 7281064 := write32_range Seen.roomNext hi _
+  have h2 : Stable w e 984216 1246360 := write32_range Seen.roomHead hk _
+  have h3 : Stable e u 1246360 1361064 := by
+    intro q hq
+    exact (congrFun hm _).trans (MachineState.getMem_setMem_ne (by
+      rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide : 7 < 14)];omega))
+  have hchain : Links w 6641064 is :=
+    link_away (hf.links Seen.roomNext (by decide) links) hi fresh _
+  have carry (js : List ℕ) (h : Links w 6641064 js) :=
+    h3.links Seen.roomNext (by decide) (h2.links Seen.roomNext (by decide) h)
+  rw [h3.read32 Seen.roomHead hz (by decide)]
+  by_cases eq : z = k
+  · subst z
+    have hnew : Links w 6641064 (a.hi::is) := by
+      rw [Links]
+      exact ⟨hn,hi,(store32_same _ _ _).trans (hd.symm.trans head),hchain⟩
+    exact ⟨a.hi::is,store32_same _ _ _,carry _ hnew,fun _ hj => List.mem_cons_of_mem _ hj,
+      fun _ => List.mem_cons_self⟩
+  · refine ⟨is,?_,carry _ hchain,fun _ hj => hj,fun he => False.elim (eq he.symm)⟩
+    rw [show e = w.setWord32 (ptr32 984216 k) (BitVec.ofNat 32 a.hi) from rfl,
+      word_away Seen.roomHead hk hz eq,h1.read32 Seen.roomHead hz (by decide),
+      hf.read32 Seen.roomHead hz (by decide),head]
+
+theorem Ledger.insert {s u : MachineState} {vs : List Node} {a : Seen.Params}
+    {t stop fee : ℕ} {is : List ℕ} (h : Ledger s t a.lo vs)
+    (hs : Spare s a.lo a.hi stop fee) (ht : t < 1024) (hn : 0 < a.hi)
+    (hb : a.hi < 160000) (hu : a.hi < stop) (he : a.hi = a.lo+vs.length)
+    (hh : s.getWord32 (ptr32 984216 (Seen.hash a.x t)) = BitVec.ofNat 32 (headId is))
+    (hl : Links s 6641064 is) (hm : u.mem = (Seen.install s a t is).mem) :
+    Ledger u t a.lo (vs++[registers a.x a.y 0]) := by
+  obtain ⟨old,new,nx⟩ := install_values ht hb hm
+  constructor
+  · intro j hj
+    by_cases ij : j < vs.length
+    · rw [List.getElem_append_left ij,(old _ (by omega)).2,h.slot j ij]
+    · simp only [List.length_append,List.length_cons,List.length_nil] at hj
+      have eq : j = vs.length := by omega
+      subst j
+      rw [← he,List.getElem_append_right (by omega)]
+      simpa using nx
+  · intro j hj
+    by_cases ij : j < vs.length
+    · rw [List.getElem_append_left ij]
+      exact h.kept_before ij ht hb he hh hl hm
+    · simp only [List.length_append,List.length_cons,List.length_nil] at hj
+      have eq : j = vs.length := by omega
+      subst j
+      have hist : History s t a.lo a.hi vs := by rw [he];exact h.history
+      have hz : u.getByte (Seen.flag a.hi) =
+          (Seen.install s a t is).getByte (Seen.flag a.hi) := by
+        simp only [MachineState.getByte,MachineState.getMem,hm]
+      rw [← he,List.getElem_append_right (by omega),keepId,hz,install_byte ht hb]
+      simp [hist.found hh hl,List.count_eq_zero]
+  · intro z hz
+    obtain ⟨ids,hd,links,cov⟩ := h.cover z hz
+    obtain ⟨is',hd',links',fresh,_⟩ := hs z hz
+    have eq := chains_unique links links' (hd.symm.trans hd')
+    subst is'
+    have nf : a.hi ∉ ids := by intro hi;have := fresh _ hi;omega
+    obtain ⟨js,hj,hj',incl,ins⟩ := publish_chain ht hn hb hz nf hd links hh hm
+    refine ⟨js,hj,hj',?_⟩
+    intro i hi hi' hx
+    simp only [List.length_append,List.length_cons,List.length_nil] at hi'
+    by_cases ie : i = a.hi
+    · subst i
+      rw [new] at hx
+      exact ins hx
+    · rw [(old i (by omega)).1] at hx
+      exact incl _ (cov _ hi (by omega) hx)
+
+theorem Ledger.move {s u : MachineState} {t lo l r : ℕ} {vs : List Node}
+    (h : Ledger s t lo vs) (hi : lo+vs.length < 160000)
+    (hm : Stable s u l r) (hl : 7281064 ≤ l) : Ledger u t lo vs := by
+  refine ⟨?_,?_,(h.history.keep hi hm (by omega) (by omega) (by omega)).cover⟩
+  · intro i he
+    have hn : lo+i < 160000 := by omega
+    rw [value,hm _ (Or.inl (by rw [value_nat hn];omega)),
+      hm _ (Or.inl (by rw [second_nat hn];omega))]
+    exact h.slot i he
+  · intro i he
+    rw [keepId,byte_unchanged (i:=lo+i) (s:=s) (by omega) (fun q _ hq => hm q (by omega))]
+    exact h.keep i he
+
+theorem Ledger.next_tip {s w : MachineState} {t : Init.Args} {p : Word}
+    {lo n stop fee : ℕ} {vs : List Node} {x : Node}
+    (h : Ledger s t.t lo vs) (hlen : vs.length = n)
+    (hs : Spare s lo (lo+n) stop fee) (hp : 7281064 ≤ p.toNat)
+    (hn : 0 < lo) (hi : lo+n < 160000) (he : lo+n < stop) (ht : t.t < 1024)
+    (hw : TipResult s p t lo n w x) :
+    Ledger w t.t lo (vs++[x]) := by
+  obtain ⟨v,hv,_,_,u,hu,hw⟩ := hw
+  have mm : Stable s u (p.toNat+8) (p.toNat+160) :=
+    fun q hq => (hu.mem q (by omega)).trans (hv q (by omega))
+  have hs' := hs.move mm (by omega) (by omega)
+  have h' := h.move (by omega) mm (by omega)
+  obtain ⟨z,is,hlo,hhi,hx,hd,hlinks,hm⟩ := hw.effect
+  rw [← hlo] at h' ⊢
+  rw [← hx]
+  have hc : Spare u z.lo z.hi stop fee := by rw [hlo,hhi];exact hs'
+  exact h'.insert hc ht (by omega) (by omega) (by omega) (by omega) hd hlinks hm
+
+theorem ledger_trace {s u : MachineState} {p : Word} {a : Init.Args}
+    {xs : List Leaf} {lo n j fee : ℕ} {vs ys : List Node}
+    (h : TipInput s p a xs lo n fee) (hfull : lo+12 < 160000)
+    (hv : Ledger s a.t lo vs) (he : vs.length = n)
+    (tr : Installs s p a lo n j ys u) (hj : n+j ≤ 12) :
+    ys.length = j ∧ Spare u lo (lo+(n+j)) (lo+12) fee ∧ Ledger u a.t lo (vs++ys) := by
+  have hp := h.lower
+  have ht := Init.Args.tree h.ok
+  have ha := cell_nat h.insertRoom le_rfl
+  induction tr with
+  | start hm =>
+    rw [List.append_nil]
+    exact ⟨rfl,h.spare.move hm (by omega) (by omega),hv.move (by omega) hm (by omega)⟩
+  | @next j zs v u w x _ mem _ call ih =>
+    obtain ⟨hlen,sp,old⟩ := ih (by omega)
+    have move : Stable v u 7281064 7281064 := fun q _ => congrFun mem _
+    have m := old.move (by simp only [List.length_append,he,hlen];omega) move le_rfl
+    have sp' := sp.move move (by decide) (by omega)
+    have inst := (tip_installed call sp' (by omega) h.nonzero (by omega) (by omega) ht).1
+    rw [← List.append_assoc]
+    exact ⟨by simp [hlen],inst.spare,
+      m.next_tip (by simp [he,hlen]) sp' (by omega) h.nonzero (by omega) (by omega) ht call⟩
+
+/-- Representation of a segment of the two 32-bit output arrays. -/
+def Segment (s : MachineState) (b m : ℕ) (ids : List ℕ) :=
+  ∀ j (hj : j < ids.length),
+    s.getWord32 (ptr32 b (m+j)) = BitVec.ofNat 32 ids[j]
+
+theorem Segment.extend {s : MachineState} {b m i : ℕ} {ids : List ℕ}
+    (h : Segment s b m ids) (hr : room32 b 86000) (hc : m+ids.length < 86000) :
+    Segment (s.setWord32 (ptr32 b (m+ids.length)) (BitVec.ofNat 32 i)) b m (ids++[i]) := by
+  intro j hj
+  by_cases eq : j < ids.length
+  · rw [List.getElem_append_left eq,word_away hr hc (by omega) (by omega)]
+    exact h j eq
+  · simp only [List.length_append,List.length_cons,List.length_nil] at hj
+    have : j = ids.length := by omega
+    subst j
+    rw [store32_same,List.getElem_append_right (by omega)]
+    simp
+
+theorem Segment.stable {s u : MachineState} {b m l r : ℕ} {ids : List ℕ}
+    (h : Segment s b m ids) (hr : room32 b 86000) (hc : m+ids.length ≤ 86000)
+    (hm : Stable s u l r) (hd : b+4*86000 ≤ l ∨ r ≤ b) :
+    Segment u b m ids := by
+  intro j hj
+  rw [hm.read32 hr (by omega) hd]
+  exact h j hj
+
+structure Arrays (s : MachineState) (t m : ℕ) (xs ys : List ℕ) : Prop where
+  count : s.getMem (rowAddr t 11) = word ys.length
+  first : Segment s firstBase m xs
+  clean : Segment s cleanBase m ys
+
+def usable (s : MachineState) (i : ℕ) := decide (keepId s i)
+
+theorem row_store {s : MachineState} {t k : ℕ} (ht : t < 1024) (hk : k < 14)
+    (w : Word) : Stable s (s.setMem (rowAddr t k) w) 1246360 1361064 := by
+  intro q hq
+  apply MachineState.getMem_setMem_ne
+  rw [ne_eq,BitVec.toNat_eq,row_nat ht hk]
+  omega
+
+theorem Arrays.item {s : MachineState} {t m i : ℕ} {xs ys : List ℕ}
+    (h : Arrays s t m xs ys) (ht : t < 1024)
+    (hx : m+xs.length < 86000) (hy : m+ys.length < 86000) :
+    Arrays (listItem s t m xs.length i) t m (xs++[i])
+      (ys++(if usable s i then [i] else [])) := by
+  have he : cleanCount s t = ys.length := by
+    rw [cleanCount,h.count,word,BitVec.toNat_ofNat];omega
+  let v := writeFirst s m xs.length i
+  have hv : Stable s v 7921064 8265064 := write32_range firstRoom hx _
+  have first : Segment v firstBase m (xs++[i]) := h.first.extend firstRoom hx
+  have clean := h.clean.stable cleanRoom hy.le hv (by decide)
+  by_cases keep : keepId s i
+  · rw [listItem,if_pos keep,he,if_pos (show usable s i = true from decide_eq_true keep)]
+    let w := v.setMem (rowAddr t 11) (word (ys.length+1))
+    have hw : Stable v w 1246360 1361064 := row_store ht (by decide) _
+    have hu : Stable w (writeClean v t m ys.length i) 8265064 8609064 :=
+      write32_range cleanRoom hy _
+    refine ⟨?_,(first.stable firstRoom (by simp;omega) hw (by decide)).stable firstRoom
+      (by simp;omega) hu (by decide),(clean.stable cleanRoom hy.le hw (by decide)).extend cleanRoom hy⟩
+    exact (hu _ (by rw [row_nat ht (by decide : 11 < 14)];omega)).trans
+      (MachineState.getMem_setMem_eq.trans (by simp))
+  · rw [listItem,if_neg keep,if_neg (show ¬ usable s i = true from
+      fun e => keep (of_decide_eq_true e)),List.append_nil]
+    refine ⟨?_,first,clean⟩
+    exact (hv _ (by rw [row_nat ht (by decide : 11 < 14)];omega)).trans h.count
+
+theorem item_preserves {s : MachineState} {t m k i : ℕ} (ht : t < 1024) (hk : m+k < 86000)
+    (hc : m+cleanCount s t < 86000) (q : Word) (hl : 1361064 ≤ q.toNat)
+    (hr : q.toNat < 7921064) :
+    (listItem s t m k i).getMem q = s.getMem q := by
+  let v := writeFirst s m k i
+  have hv : Stable s v 7921064 8265064 := write32_range firstRoom hk _
+  have hw := row_store (s:=v) (k:=11) ht (by decide) (word (cleanCount s t+1))
+  have hu := write32_range (s:=v.setMem (rowAddr t 11) (word (cleanCount s t+1)))
+    cleanRoom hc (BitVec.ofNat 32 i)
+  unfold listItem
+  split
+  · exact (hu _ (Or.inl (by unfold cleanBase;omega))).trans
+      ((hw _ (Or.inr hl)).trans (hv _ (Or.inl hr)))
+  · exact hv _ (Or.inl hr)
+
+theorem Arrays.build {s : MachineState} {t m i n : ℕ} {xs ys : List ℕ}
+    (h : Arrays s t m xs ys) (ht : t < 1024) (hi : i+n ≤ 160000)
+    (hx : m+xs.length+n ≤ 86000) (hy : m+ys.length+n ≤ 86000) :
+    let w := listItems t m n xs.length i s
+    Arrays w t m (xs++List.range' i n) (ys++(List.range' i n).filter (usable s)) ∧
+    ∀ q : Word, 1361064 ≤ q.toNat → q.toNat < 7921064 → w.getMem q = s.getMem q := by
+  induction n generalizing s i xs ys with
+  | zero =>
+    simp only [listItems,List.range'_zero,List.filter_nil,List.append_nil]
+    exact ⟨h,fun _ _ _ => trivial⟩
+  | succ n ih =>
+    let w := listItem s t m xs.length i
+    let zs := ys++(if usable s i then [i] else [])
+    have he : cleanCount s t = ys.length := by
+      rw [cleanCount,h.count,word,BitVec.toNat_ofNat];omega
+    have hp (q : Word) (hl : 1361064 ≤ q.toNat) (hr : q.toNat < 7921064) :
+        w.getMem q = s.getMem q := item_preserves ht (by omega) (by omega) q hl hr
+    have hz : zs.length ≤ ys.length+1 := by
+      unfold zs
+      split <;> simp
+    have hw : Arrays w t m (xs++[i]) zs := h.item ht (by omega) (by omega)
+    obtain ⟨res,hold⟩ := ih (i:=i+1) hw (by omega) (by simp;omega) (by omega)
+    have filt : (List.range' (i+1) n).filter (usable w) =
+        (List.range' (i+1) n).filter (usable s) := by
+      apply List.filter_congr
+      intro j hj
+      have hb : j < 160000 := by
+        have := List.mem_range'.mp hj
+        omega
+      simp only [usable,keepId,byte_unchanged hb (s:=s) (u:=w)
+        (fun q hl hr => hp q (by omega) (by omega))]
+    rw [filt] at res
+    simp only [List.length_append,List.length_singleton] at res hold
+    dsimp only
+    rw [listItems,List.range'_succ]
+    refine ⟨?_,fun q hl hr => (hold q hl hr).trans (hp q hl hr)⟩
+    by_cases keep : usable s i = true
+    · simpa only [zs,if_pos keep,List.append_assoc,List.singleton_append,
+        List.filter_cons] using res
+    · simpa only [zs,if_neg keep,List.append_nil,List.append_assoc,List.singleton_append,
+        List.filter_cons] using res
+
+def Ids (lo : ℕ) := List.range' lo 12
+
+theorem tip_segments {s : MachineState} {t lo : ℕ} (ht : t < 1024) (hi : lo+12 ≤ 160000)
+    (hc : s.getMem (rowAddr t 11) = 0) :
+    let u := tipState s t lo
+    let live := (Ids lo).filter (usable s)
+    u.getMem (rowAddr t 10) = word 12 ∧ Arrays u t (lo/2) (Ids lo) live ∧
+      ∀ q : Word, 1361064 ≤ q.toNat → q.toNat < 7921064 → u.getMem q = s.getMem q := by
+  have hx : Arrays s t (lo/2) [] [] := ⟨hc,by simp [Segment],by simp [Segment]⟩
+  obtain ⟨out,rest⟩ := hx.build ht hi (by simp;omega) (by simp;omega)
+  simp only [List.nil_append,List.length_nil] at out rest
+  let v := listItems t (lo/2) 12 0 lo s
+  have hw : Stable v (tipState s t lo) 1246360 1361064 :=
+    row_store ht (by decide) _
+  have len : (Ids lo).length = 12 := by simp [Ids]
+  have ln := List.length_filter_le (usable s) (Ids lo)
+  refine ⟨MachineState.getMem_setMem_eq,⟨?_,out.first.stable firstRoom (by simp;omega)
+    hw (by decide),out.clean.stable cleanRoom ?_ hw (by decide)⟩,?_⟩
+  · rw [tipState,MachineState.getMem_setMem_ne _]
+    · exact out.count
+    · rw [ne_eq,BitVec.toNat_eq,row_nat ht (by decide : 11 < 14),
+        row_nat ht (by decide : 10 < 14)];omega
+  · unfold Ids at *
+    omega
+  · intro q hl hr
+    exact (hw q (Or.inr hl)).trans (rest q hl hr)
+
+def readTip (u : MachineState) (lo i : ℕ) :=
+  S2769.VT.low (value u i) (i-lo)
+
+theorem ledger_reads {s u : MachineState} {t lo : ℕ} {vs : List Node}
+    (h : Ledger s t lo vs) (hl : vs.length = 12)
+    (hv : ∀ i, i ∈ Ids lo → value u i = value s i) :
+    ((Ids lo).map (value u), ((Ids lo).filter (usable s)).map (readTip u lo)) = tipList vs := by
+  have hh (i : ℕ) (hi : i ∈ List.range 12) : value u (lo+i) = vs.getD i 0 := by
+    have hb := List.mem_range.mp hi
+    have he : i < vs.length := by omega
+    have hm : lo+i ∈ Ids lo := by
+      rw [Ids,List.range'_eq_map_range]
+      exact List.mem_map_of_mem hi
+    rw [hv _ hm,h.slot i he,List.getD_eq_getElem?_getD,List.getElem?_eq_getElem he]
+    rfl
+  have heq : (Ids lo).map (value u) = vs := by
+    apply List.ext_getElem
+    · simp [Ids,hl]
+    · intro j hj hj'
+      simp only [Ids,List.getElem_map,List.getElem_range',Nat.one_mul]
+      rw [hh _ (List.mem_range.mpr (by omega)),List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem hj']
+      rfl
+  rw [heq,tipList,Ids,List.range'_eq_map_range,List.filter_map,List.map_map,
+    S2769.lone,List.filter_map]
+  apply congrArg (fun zs => (vs,zs))
+  have filt : (List.range 12).filter (usable s ∘ (lo+·)) =
+      (List.range 12).filter ((fun x : S2769.VT => vs.count x.val == 1) ∘
+        (fun i => S2769.VT.low (vs.getD i 0) i)) := by
+    apply List.filter_congr
+    intro i hi
+    have hb : i < vs.length := by have := List.mem_range.mp hi;omega
+    simp only [Function.comp_apply,usable,List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem hb,Option.getD_some,S2769.VT.val]
+    exact Bool.eq_iff_iff.mpr (by simp [h.keep i hb])
+  rw [filt]
+  apply List.map_congr_left
+  intro i hi
+  simp only [Function.comp_apply,readTip,hh _ (List.mem_filter.mp hi).1,Nat.add_sub_cancel_left]
+
+/-- Exact output arrays at return. Every clean identifier refers to the
+corresponding value and salt, in encounter order. -/
+def TipLists (s u : MachineState) (t lo : ℕ) (z : List Node × List S2769.VT) :=
+  Returned s u ∧ u.getReg .x10 = 0 ∧ u.getMem (rowAddr t 10) = word 12 ∧
+  ∃ live : List ℕ, Arrays u t (lo/2) (Ids lo) live ∧
+    (∀ i ∈ live, i ∈ Ids lo) ∧
+    ((Ids lo).map (value u),live.map (readTip u lo)) = z
+
+theorem tip_exact {s u : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf}
+    {vs ys : List Node} {lo fee : ℕ}
+    (h : TipInput s p a xs lo vs.length fee) (hl : lo+12 < 160000)
+    (hv : Ledger s a.t lo vs) (hu : TipDone s p a lo vs.length fee u ys) :
+    TipLists s u a.t lo (tipList (vs++ys)) := by
+  obtain ⟨ret,hz,v,fill,mem⟩ := hu
+  obtain ⟨w,_,loop,_,hmem⟩ := fill.ready
+  have ht := Init.Args.tree h.ok
+  have hn := h.count
+  have hlen : (vs++ys).length = 12 := by rw [List.length_append,fill.length];omega
+  have hw := (ledger_trace h hl hv rfl loop.trace (by omega)).2.2
+  have same : Stable w v 7281064 7281064 := fun q _ => congrFun hmem q
+  have hd := hw.move (by omega) same le_rfl
+  have hc : v.getMem (rowAddr a.t 11) = 0 :=
+    (congrFun hmem _).trans ((loop.rows _ (by decide) (by decide)).trans h.clean)
+  obtain ⟨first,arrays,out⟩ := tip_segments ht h.limit hc
+  have hm : Stable (tipState v a.t lo) u 0 0 := fun q _ => congrFun mem q
+  have h1 : (Ids lo).length = 12 := by simp [Ids]
+  have h2 := List.length_filter_le (usable v) (Ids lo)
+  refine ⟨ret,hz,(congrFun mem _).trans first,(Ids lo).filter (usable v),
+    ⟨(congrFun mem _).trans arrays.count,
+      arrays.first.stable firstRoom (by omega) hm (by decide),
+      arrays.clean.stable cleanRoom (by omega) hm (by decide)⟩,
+    fun _ hi => (List.mem_filter.mp hi).1, ledger_reads hd hlen ?_⟩
+  intro i hi
+  have hb : i < 160000 := by
+    unfold Ids at hi
+    have := List.mem_range'.mp hi
+    omega
+  have read (q : Word) (h1 : 1361064 ≤ q.toNat) (h2 : q.toNat < 7921064) :
+      u.getMem q = v.getMem q := (congrFun mem q).trans (out q h1 h2)
+  rw [value,read _ (by rw [value_nat hb];omega) (by rw [value_nat hb];omega),
+    read _ (by rw [second_nat hb];omega) (by rw [second_nat hb];omega)]
+  rfl
+
+theorem batch_tip_exact {s : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf}
+    {vs : List Node} {lo fee : ℕ}
+    (h : TipInput s p a xs lo vs.length fee) (hl : lo+12 < 160000)
+    (hv : Ledger s a.t lo vs) :
+    Within keygenImage s (S2769.batchM (ctx xs) (.tip 12) a.k a.i (.tip vs))
+      ((12-vs.length)*(fee+294)+290) (fun u z => TipLists s u a.t lo z) := by
+  refine (batch_tip h).weaken le_rfl ?_
+  rintro u z ⟨ys,hu,rfl⟩
+  exact tip_exact h hl hv hu
+
+end Batch
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
