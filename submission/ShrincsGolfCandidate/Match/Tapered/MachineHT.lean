@@ -2427,3 +2427,473 @@ theorem unrank_run {s : MachineState} {l r : ℕ} (h : AtUnrank s l r) (hl : l <
 
 end CarryWord
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace CarryWord
+open Routing Limbs Contest RingWalk FtsVerify Levels
+
+/-- 14 instructions, 26 ordinary cycles. -/
+def joinLimitCode : List (BitVec 32) := [
+  0x000bb503#32, 0xff8bb583#32, 0x01b484b3#32, 0x0324f633#32, 0x03250533#32,
+  0x0325b6b3#32, 0x00a68533#32, 0x032585b3#32, 0x00c586b3#32, 0x00b6b5b3#32,
+  0x00b50533#32, 0x03855513#32, 0x08600593#32, 0x10a5e663#32]
+
+shrincs_block joinLimitRun := symRun {noAlias := true} joinLimitCode 0x1000#64 14
+
+theorem joinLimit_at : CodeAt verifyImage 0x1744#64 joinLimitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 8 ordinary cycles. -/
+def toPathCode : List (BitVec 32) := [
+  0x034cdcb3#32, 0xea840513#32, 0x00098593#32, 0xe4043683#32, 0xe3843703#32]
+
+shrincs_block toPathRun := symRun {noAlias := true} toPathCode 0x1000#64 5
+
+theorem toPath_at : CodeAt verifyImage 0x177c#64 toPathCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+structure Books (s : MachineState) (l : ℕ) : Prop where
+  params : Parameters s l
+  rows : HasRows s l
+
+theorem loaded_books {l : ℕ} (hl : l < 4) : Books Caller.verifier.loaded l :=
+  ⟨loaded_params hl,fun _ hn => loaded_row hl hn⟩
+
+theorem Books.keep {s u : MachineState} {l : ℕ} (h : Books s l) (hl : l < 4)
+    (hm : ∀ a : Word, 16320816 ≤ a.toNat → u.getMem a = s.getMem a) : Books u l := by
+  refine ⟨⟨?_,?_,?_⟩,fun n hn =>
+    (h.rows n hn).keep hl hn (fun a ha => hm a (by omega))⟩
+  · rw [hm _ (by interval_cases l <;> decide)];exact h.params.len
+  · rw [hm _ (by interval_cases l <;> decide)];exact h.params.width
+  · rw [hm _ (by interval_cases l <;> decide)];exact h.params.sum
+
+def away (a : Word) : Prop :=
+  outsideStack a ∧ (a.toNat < 74792 ∨ 74968 ≤ a.toNat)
+
+def leavesWord (l : ℕ) (a : Word) : Prop :=
+  outsideWord a ∧ a ≠ nonceAddr l ∧ away a
+
+structure AfterWord (s u : MachineState) (z : HTFields) (l : ℕ) (ds : List ℕ) (q : ℕ) : Prop where
+  pc : u.pc = 0x1744
+  frame : Frame .verify u
+  regs : LayerRegs u l
+  rest : (u.getReg .x25).toNat = salts z l
+  rad : (u.getReg .x20).toNat = R_nonce l
+  ct : u.getReg .x18 = BitVec.ofNat 64 (CT l)
+  carry : (rv64_remu (u.getReg .x9 + u.getReg .x27) (u.getReg .x18)).toNat = q
+  nonce : (u.getMem (nonceAddr l)).toNat = HT.nonce z l
+  read : ∀ k < L l, (u.getMem (digs k)).toNat = ds.getD k 0 ∧ ds.getD k 0 < w l
+  mem : ∀ a, leavesWord l a → u.getMem a = s.getMem a
+
+def Decoded (s v : MachineState) (z : HTFields) (l : ℕ) :
+    Option (List ℕ × ℕ) → Prop
+  | none => Finished v false
+  | some (ds,q) => AfterWord s v z l ds q
+
+def goodPC (b : Bool) : Word := if b then 0x1744 else 0x1884
+
+theorem check_digit {u : MachineState} {b : Bool} (hp : u.pc = 0x1740)
+    (ho : u.getReg .x10 = resultWord b) :
+    Steps verifyImage u 1 1 (u.setPC (goodPC b)) := by
+  have he := branch_only u 0x1740 (.BEQ .x10 .x0 324) rfl rfl rfl
+  simp only [execInstrBr,MachineState.getReg_setPC,ho] at he
+  have hh : Steps verifyImage (u.setPC 0x1740) 1 1 (u.setPC (goodPC b)) := by
+    cases b <;> exact he
+  rw [show u.setPC 0x1740 = u by rw [← hp];rfl] at hh
+  exact hh
+
+theorem decoded_steps {s v : MachineState} {z : HTFields} {l : ℕ} {x : Answer}
+    (h : Dispatched s v z l (some x)) (hf : Frame .verify s)
+    (hl : l < 4) (hb : Books s l) :
+    ∃ y n m, Steps verifyImage v n m y ∧ n ≤ 2771 ∧ m ≤ 2774 ∧
+      Decoded s y z l (HT.decodeWord l x) := by
+  obtain ⟨hv,a,t,⟨he,_,u,hu,cu⟩,ht,gv,mv⟩ := h
+  have mvu := (mv.trans ht.mem).trans cu.mem
+  have sp : v.getReg .x2 = 16320336 := by
+    rw [gv _ (by decide),ht.regs _ (by decide),cu.regs _ (by decide),hu.regs.sp]
+  have books : Books v l := by
+    apply hb.keep hl
+    intro p hp
+    refine (congrFun mvu p).trans (hu.mem p (by unfold outsideWord;omega) ?_)
+    intro e
+    rw [e] at hp
+    have := nonce_addr hl
+    omega
+  obtain ⟨w,n,k,hw,hn,hk,cw⟩ := unrank_run hv hl books.params sp
+    (Nat.mod_lt _ (nx_bounds l hl).1) books.rows
+  have hw₁ := check_digit cw.pc cw.ok
+  let ds := wordDigits l (input x % NX l)
+  let y := w.setPC (goodPC (HT.validDigits l ds))
+  have hy : Steps verifyImage v (n+1) (k+1) y := hw.trans hw₁
+  have hgy (p : Reg) (hp : p ∈ preserved) (hne : p ∉ [.x1]) : y.getReg p = t.getReg p :=
+    (cw.regs p hp).trans (gv _ hne)
+  have hgu (p : Reg) (hp : p ∈ preserved) (hne : p ∉ [.x1]) (hd : p ∉ divTemps)
+      (hc : p ∉ testTemps) : y.getReg p = u.getReg p :=
+    (hgy p hp hne).trans ((ht.regs p hd).trans (cu.regs p hc))
+  have hyu (p : Word) (hp : away p) : y.getMem p = u.getMem p :=
+    (cw.mem p hp.1 hp.2).trans (congrFun mvu p)
+  have fr : Frame .verify y := by
+    constructor
+    · rw [hgu _ (by decide) (by decide) (by decide) (by decide)]; exact hu.regs.sp
+    · exact (cw.mem _ (by unfold outsideStack;decide) (by decide)).trans
+        ((congrFun (mv.trans ht.mem) _).trans (checked_frame hf hu hl cu).2)
+  change x.toNat % 2^144 < KH * CT l * NX l at he
+  rw [HT.decodeWord,if_pos he]
+  change ∃ y n m, Steps verifyImage v n m y ∧ n ≤ 2771 ∧ m ≤ 2774 ∧
+    Decoded s y z l (if HT.validDigits l ds then some (ds,input x / NX l % CT l) else none)
+  have py : y.pc = goodPC (HT.validDigits l ds) := rfl
+  unfold goodPC at py
+  split at py
+  · rename_i ok
+    rw [if_pos ok]
+    refine ⟨y,_,_,hy,by omega,by omega,py,fr,?_,?_,?_,?_,?_,?_,cw.read,?_⟩
+    · have reg := hu.regs
+      constructor <;> rw [hgu _ (by decide) (by decide) (by decide) (by decide)]
+      · exact reg.sp
+      · exact reg.fp
+      · exact reg.layer
+      · exact reg.tag
+      · exact reg.off
+      · exact reg.auth
+      · exact reg.bound
+      · exact reg.mul
+    · rw [hgu _ (by decide) (by decide) (by decide) (by decide),hu.rest]
+    · rw [hgu _ (by decide) (by decide) (by decide) (by decide),hu.rad]
+    · rw [hgy _ (by decide) (by decide),ht.ct]
+    · rw [hgy _ (by decide) (by decide),hgy _ (by decide) (by decide),hgy _ (by decide) (by decide)]
+      exact ht.carry hl
+    · have := nonce_addr hl
+      rw [hyu _ (by unfold away outsideStack;omega),hu.nonce]
+    · intro p hp
+      exact (hyu _ hp.2.2).trans (hu.mem _ hp.1 hp.2.1)
+  · rename_i bad
+    rw [if_neg bad]
+    obtain ⟨p,hp,cp⟩ := reject_steps py fr
+    exact ⟨_,_,_,hy.trans hp,by omega,by omega,cp⟩
+
+/-- One hash, the 144-bit cutoff, exact carry division, unranking,
+and both forms of rejection before the sibling join. -/
+theorem decode_word {s : MachineState} {z : HTFields} {l k : ℕ} {p : Pos} {pair : Node × Node}
+    (h : AtLevel s z l pair) (hl : l < 4) (hk : k < 2^24) (hc : Coordinates s p l)
+    (hr : (s.getMem (nonceRad l)).toNat = R_nonce l) (hc₀ : (s.getMem 70288).toNat = k)
+    (hf : Frame .verify s) (hb : Bounds s l) (ht : Constants s l) (hs : Books s l) :
+    SimRun verifyImage s (HT.decodeWord l <$> ask (HT.wordBlock p l k pair)) 2883
+      (fun u result c => Decoded s u z l result ∧ c.calls = 1 ∧
+        c.blocks = 1 ∧ c.cycles ≤ 3030) := by
+  let f := fun a : Option Answer => a.bind (HT.decodeWord l)
+  have hh := (to_unrank h hl hk hc hr hc₀ hf hb ht).then_steps_var (M := 2771)
+    (Q := fun v x c => Decoded s v z l (f x) ∧
+      c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles ≤ 3030) (by
+      rintro u (_|x) fee ⟨hu,h₁,h₂,h₃⟩ _
+      · refine ⟨0,0,u,by decide,.refl _,hu,?_,?_,?_⟩ <;> simp [ExecCost.add,h₁,h₂]
+        omega
+      · obtain ⟨v,n,m,hv,hn,hm,cv⟩ := decoded_steps hu hf hl hs
+        refine ⟨n,m,v,hn,hv,cv,?_,?_,?_⟩ <;> simp [ExecCost.add,h₁,h₂]
+        omega)
+  have he : (fun a => f (screen l a)) = HT.decodeWord l := funext (screen_decode l)
+  have hv := hh.map f
+  rw [Functor.map_map,he] at hv
+  refine hv.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,hu,rfl⟩ _
+  exact hu
+
+theorem auth_bound (z : HTFields) (l : ℕ) (hl : l < 4) : HT.rem0 z l < authRadix l := by
+  interval_cases l
+  · exact z.2.1.1.isLt
+  · exact z.2.1.2.1.isLt
+  · exact z.2.1.2.2.1.isLt
+  · exact z.2.1.2.2.2.isLt
+
+theorem join_bound (z : HTFields) (l : ℕ) (hl : l < 4) {q : ℕ} (hq : q < CT l) :
+    HT.rem0 z l < 2^128 ∧ HT.rem0 z l * CT l + q < 2^128 := by
+  have := auth_bound z l hl
+  interval_cases l <;> norm_num [authRadix,CHI,CT] at * <;> omega
+
+theorem AfterWord.carry_lt {s u : MachineState} {z : HTFields} {l q : ℕ} {ds : List ℕ}
+    (h : AfterWord s u z l ds q) (hl : l < 4) : q < CT l := by
+  obtain ⟨hp,ht⟩ := (nx_bounds l hl).2.2.2
+  have hn : u.getReg .x18 ≠ 0#64 := by
+    rw [Ne,BitVec.toNat_eq,h.ct,bv_ofNat_toNat_of_lt ht,show (0#64).toNat = 0 by rfl]
+    omega
+  rw [← h.carry,rv64_remu_toNat _ _ hn,h.ct,bv_ofNat_toNat_of_lt ht]
+  exact Nat.mod_lt _ hp
+
+theorem add_carry (x : ℕ) (q : Word) :
+    hi64 x + borrow (lo64 x + q) (lo64 x) = hi64 (x + q.toNat) := by
+  have := q.isLt
+  rw [BitVec.toNat_eq,BitVec.toNat_add,hi_nat,hi_nat]
+  simp only [borrow,BitVec.ult_iff_toNat_lt,BitVec.toNat_add,lo_nat]
+  split
+  · rw [show (1 : Word).toNat = 1 by rfl];omega
+  · rw [show (0 : Word).toNat = 0 by rfl];omega
+
+theorem mulhu_symm (a b : Word) : rv64_mulhu a b = rv64_mulhu b a := by
+  rw [BitVec.toNat_eq,mulhu_toNat,mulhu_toNat,Nat.mul_comm]
+
+def joinHi (x : ℕ) (w q : Word) : Word :=
+  rv64_mulhu (lo64 x) w + hi64 x * w + borrow (lo64 x * w + q) (lo64 x * w)
+
+theorem join_hi {x : ℕ} (hx : x < 2^128) (w q : Word) :
+    joinHi x w q = hi64 (x*w.toNat+q.toNat) := by
+  obtain ⟨lo,hi⟩ := mul128 w x hx
+  rw [joinHi,mulhu_symm,mul_comm (hi64 x),hi,mul_comm (lo64 x),lo,add_carry,Nat.mul_comm x]
+
+theorem limit_shift {x : ℕ} (hx : x < 2^128) :
+    (134#64).ult (hi64 x >>> 56) = true ↔ ¬ x < merkleRadix := by
+  rw [BitVec.ult_iff_toNat_lt]
+  rw [BitVec.toNat_ushiftRight,hi_nat,Nat.shiftRight_eq_div_pow]
+  rw [Nat.mod_eq_of_lt (show x / 2^64 < 2^64 by omega), Nat.div_div_eq_div_mul,← pow_add]
+  change 134 < x / 2^120 ↔ ¬x < 135 * 2^120
+  omega
+
+def remData (s : MachineState) (z : HTFields) (l : ℕ) : Prop :=
+  s.getMem (digit (52+l)) = lo64 (HT.rem0 z l) ∧
+    s.getMem (digit (52+l) + 8#64) = hi64 (HT.rem0 z l)
+
+theorem AfterWord.rem {s u : MachineState} {z : HTFields} {l q : ℕ} {ds : List ℕ}
+    (h : AfterWord s u z l ds q) (hl : l < 4) (hr : remData s z l) :
+    remData u z l := by
+  unfold remData
+  rw [h.mem _ (by interval_cases l <;> unfold leavesWord outsideWord away outsideStack <;> decide),
+      h.mem _ (by interval_cases l <;> unfold leavesWord outsideWord away outsideStack <;> decide)]
+  exact hr
+
+def joinPC (x : ℕ) : Word := if x < merkleRadix then 0x177c else 0x1884
+
+def joinRegs : List Reg := [.x9,.x10,.x11,.x12,.x13]
+
+structure Joined (u v : MachineState) (z : HTFields) (l q : ℕ) : Prop where
+  pc : v.pc = joinPC (HT.rem0 z l * CT l + q)
+  q : (v.getReg .x12).toNat = q
+  regs : RegsPreserved joinRegs u v
+  mem : v.mem = u.mem
+
+def remCarry (s : MachineState) := rv64_remu (s.getReg .x9 + s.getReg .x27) (s.getReg .x18)
+
+theorem value_check {s u : MachineState} {z : HTFields} {l q : ℕ} {ds : List ℕ}
+    (h : AfterWord s u z l ds q) (hl : l < 4) :
+    (134#64).ult (joinHi (HT.rem0 z l) (u.getReg .x18) (remCarry u) >>> 56) = true ↔
+      ¬ HT.rem0 z l * CT l + q < merkleRadix := by
+  obtain ⟨hx,hy⟩ := join_bound z l hl (h.carry_lt hl)
+  have he : (remCarry u).toNat = q := h.carry
+  rw [join_hi hx,he,h.ct,bv_ofNat_toNat_of_lt (nx_bounds l hl).2.2.2.2]
+  exact limit_shift hy
+
+theorem join_steps {s u : MachineState} {z : HTFields} {l q : ℕ} {ds : List ℕ}
+    (h : AfterWord s u z l ds q) (hl : l < 4) (hd : remData s z l) :
+    ∃ v, Steps verifyImage u 14 26 v ∧ Joined u v z l q := by
+  have ha := h.regs.auth
+  have ho : joinLimitRun.res.obligs u := by
+    simp only [Result.obligs,joinLimitRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,ha]
+    interval_cases l <;> decide
+  have hh := symRun_reloc joinLimitRun rfl joinLimit_at u h.pc ho
+  have hb : u.getReg .x23 + 18446744073709551608#64 = digit (52+l) := by
+    rw [ha,add_assoc,show 8#64 + 18446744073709551608#64 = (0:Word) by rfl,add_zero]
+  have he := value_check h hl
+  obtain ⟨lo,hi⟩ := h.rem hl hd
+  have hi' : u.getMem (u.getReg .x23) = hi64 (HT.rem0 z l) := by rw [ha,hi]
+  unfold joinHi borrow remCarry at he
+  refine ⟨_,hh,?_,?_,SymState.regsPreserved rfl u _,rfl⟩
+  · simp only [SymState.toState_pc,joinLimitRun.res,E.eval,BinOp.eval,CmpOp.eval,
+      hb,lo,hi',show (56#64).toNat % 64 = 56 by rfl,he,joinPC]
+    split_ifs <;> rfl
+  · simp only [SymState.toState_getReg,joinLimitRun.res,RegFile.get,E.eval,BinOp.eval]
+    exact h.carry
+
+theorem path_jump (s : MachineState) (hp : s.pc = 0x1790) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ u.pc = 0x2704 ∧
+      u.getReg .x1 &&& ~~~1#64 = 0x1798 ∧ RegsPreserved [.x1] s u ∧ u.mem = s.mem := by
+  let v := execInstrBr s (.AUIPC .x1 1)
+  have hf : fetch verifyImage s = some (.base (.AUIPC .x1 1)) := by unfold fetch;rw [hp];rfl
+  have h : Steps verifyImage s 1 1 v := Steps.step hf rfl (.refl _)
+  have pv : v.pc = 0x1794 := by change s.pc + 4 = _; rw [hp]; rfl
+  have hv : fetch verifyImage v = some (.base (.JALR .x1 .x1 0xf74)) := by unfold fetch;rw [pv];rfl
+  have h2 : Steps verifyImage v 1 1 (execInstrBr v (.JALR .x1 .x1 0xf74)) :=
+    Steps.step hv rfl (.refl _)
+  refine ⟨_,h.trans h2,?_,?_,?_,rfl⟩
+  · simp only [v,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_eq (by decide : Reg.x1 ≠ .x0),hp]
+    rfl
+  · change (v.pc + 4) &&& ~~~1#64 = _
+    rw [pv]; rfl
+  · intro r hr
+    have ne : r ≠ .x1 := by simpa using hr
+    simp only [v,execInstrBr,MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ (Ne.symm ne)]
+
+
+structure TopData (s : MachineState) (x : ℕ) : Prop where
+  lo : s.getMem 16320352 = lo64 x
+  hi : s.getMem 16320344 = hi64 x
+
+theorem AfterWord.topData {s u : MachineState} {z : HTFields} {l q x : ℕ} {ds : List ℕ}
+    (h : AfterWord s u z l ds q) (hl : l < 4) (hd : TopData s x) :
+    TopData u x := by
+  constructor
+  · rw [h.mem _ (by interval_cases l <;> unfold leavesWord outsideWord away outsideStack <;> decide)]
+    exact hd.lo
+  · rw [h.mem _ (by interval_cases l <;> unfold leavesWord outsideWord away outsideStack <;> decide)]
+    exact hd.hi
+
+def passRegs : List Reg := [.x10,.x11,.x13,.x14,.x25]
+
+structure Passing (u v : MachineState) (z : HTFields) (l x : ℕ) : Prop where
+  pc : v.pc = 0x1790
+  out : v.getReg .x10 = firstOut
+  layer : (v.getReg .x11).toNat = l
+  low : v.getReg .x13 = lo64 x
+  high : v.getReg .x14 = hi64 x
+  saltsNext : (v.getReg .x25).toNat = salts z (l+1)
+  regs : RegsPreserved passRegs u v
+  mem : v.mem = u.mem
+
+theorem pass_steps {s u v : MachineState} {z : HTFields} {l q x : ℕ} {ds : List ℕ}
+    (h : AfterWord s u z l ds q) (hl : l < 4) (hd : TopData s x)
+    (hv : Joined u v z l q) (hp : v.pc = 0x177c) :
+    ∃ t, Steps verifyImage v 5 8 t ∧ Passing v t z l x := by
+  have ht := h.topData hl hd
+  have fp := (hv.regs _ (by decide : Reg.x8 ∉ joinRegs)).trans h.regs.fp
+  have ho : toPathRun.res.obligs v := by
+    simp only [Result.obligs,toPathRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,fp]
+    decide
+  have hh := symRun_reloc toPathRun rfl toPath_at v hp ho
+  have hr : (v.getReg .x20).toNat = R_nonce l := by rw [hv.regs _ (by decide),h.rad]
+  have hn : v.getReg .x20 ≠ 0#64 := by
+    rw [Ne,BitVec.toNat_eq,hr];interval_cases l <;> decide
+  refine ⟨_,hh,rfl,?_,?_,?_,?_,?_,SymState.regsPreserved rfl v _,rfl⟩
+  all_goals simp only [SymState.toState_getReg,toPathRun.res,RegFile.get,E.eval,BinOp.eval,fp]
+  · rfl
+  · rw [hv.regs _ (by decide),h.regs.layer]
+  · exact (congrFun hv.mem _).trans ht.lo
+  · exact (congrFun hv.mem _).trans ht.hi
+  · rw [rv64_divu_toNat _ _ hn,hr,hv.regs _ (by decide),h.rest,(split_salts z l hl).2]
+
+structure AtPath (s u : MachineState) (z : HTFields) (l x : ℕ) (ds : List ℕ) (sib : Node) : Prop where
+  pc : u.pc = 0x2704
+  ret : u.getReg .x1 &&& ~~~1#64 = 0x1798
+  frame : Frame .verify u
+  regs : LayerRegs u l
+  out : u.getReg .x10 = firstOut
+  layer : (u.getReg .x11).toNat = l
+  low : u.getReg .x13 = lo64 x
+  high : u.getReg .x14 = hi64 x
+  join : HT.joinLeaf z l (u.getReg .x12).toNat = some sib
+  bound : (u.getReg .x12).toNat < CT l
+  auth : remData u z l
+  rest : (u.getReg .x25).toNat = salts z (l+1)
+  nonce : (u.getMem (nonceAddr l)).toNat = HT.nonce z l
+  read : ∀ k < L l, (u.getMem (digs k)).toNat = ds.getD k 0 ∧ ds.getD k 0 < w l
+  mem : ∀ a, leavesWord l a → u.getMem a = s.getMem a
+
+def PathStart (s u : MachineState) (z : HTFields) (l x : ℕ) : Option (List ℕ × Node) → Prop
+  | none => Finished u false
+  | some (ds,sib) => AtPath s u z l x ds sib
+
+def connect (z : HTFields) (l : ℕ) : Option (List ℕ × ℕ) → Option (List ℕ × Node)
+  | none => none
+  | some (ds,q) => (HT.joinLeaf z l q).map (fun sib => (ds,sib))
+
+theorem call_path {s u : MachineState} {z : HTFields} {l q x : ℕ} {ds : List ℕ}
+    (h : AfterWord s u z l ds q) (hl : l < 4) (hd : remData s z l) (hx : TopData s x) :
+    ∃ v n m, Steps verifyImage u n m v ∧ n ≤ 21 ∧ m ≤ 36 ∧
+      PathStart s v z l x (connect z l (some (ds,q))) := by
+  obtain ⟨v,hv,cv⟩ := join_steps h hl hd
+  have hp := cv.pc
+  rw [joinPC] at hp
+  rw [connect,HT.joinLeaf]
+  split at hp
+  · rename_i he
+    simp only [if_pos he,Option.map_some,PathStart]
+    obtain ⟨t,ht,ct⟩ := pass_steps h hl hx cv hp
+    obtain ⟨w,hw,pw,rw',gw,mw⟩ := path_jump t ct.pc
+    have mem := mw.trans (ct.mem.trans cv.mem)
+    have hm (a : Word) : w.getMem a = u.getMem a := congrFun mem a
+    have hg (r : Reg) (ha : r ∉ [.x1]) (hb : r ∉ passRegs) (hc : r ∉ joinRegs) :
+        w.getReg r = u.getReg r := (gw r ha).trans ((ct.regs r hb).trans (cv.regs r hc))
+    have hc : (w.getReg .x12).toNat = q := by
+      rw [gw _ (by decide),ct.regs _ (by decide),cv.q]
+    refine ⟨_,_,_,(hv.trans ht).trans hw,by decide,by decide,pw,rw',?_,?_,
+      (gw _ (by decide)).trans ct.out,?_,(gw _ (by decide)).trans ct.low,
+      (gw _ (by decide)).trans ct.high,?_,?_,?_,?_,?_,?_,?_⟩
+    · exact ⟨(hg _ (by decide) (by decide) (by decide)).trans h.frame.1,
+        (hm _).trans h.frame.2⟩
+    · constructor <;> rw [hg _ (by decide) (by decide) (by decide)]
+      · exact h.regs.sp
+      · exact h.regs.fp
+      · exact h.regs.layer
+      · exact h.regs.tag
+      · exact h.regs.off
+      · exact h.regs.auth
+      · exact h.regs.bound
+      · exact h.regs.mul
+    · rw [gw _ (by decide),ct.layer]
+    · rw [hc,HT.joinLeaf,if_pos he]
+    · rw [hc];exact h.carry_lt hl
+    · rw [remData,hm,hm];exact h.rem hl hd
+    · rw [gw _ (by decide),ct.saltsNext]
+    · rw [hm,h.nonce]
+    · intro i hi;rw [hm];exact h.read i hi
+    · intro a ha;exact (hm a).trans (h.mem _ ha)
+  · rename_i he
+    rw [if_neg he]
+    have hf : Frame .verify v :=
+      ⟨(cv.regs _ (by decide)).trans h.frame.1,(congrFun cv.mem _).trans h.frame.2⟩
+    obtain ⟨t,ht,ct⟩ := reject_steps hp hf
+    exact ⟨_,_,_,hv.trans ht,by decide,by decide,ct⟩
+
+def readLayer (p : Pos) (z : HTFields) (l k : ℕ) (pair : Node × Node) :=
+  (fun x => connect z l (HT.decodeWord l x)) <$> ask (HT.wordBlock p l k pair)
+
+def finishLayer (p : Pos) (z : HTFields) (l x : ℕ) :
+    Option (List ℕ × Node) → OracleComp HashSpec (Option (Node × Node))
+  | none => pure none
+  | some (ds,sib) => do
+    let pair ← HT.pathM ask p z l x ds sib
+    pure (some pair)
+
+theorem layer_split (p : Pos) (z : HTFields) (l x k : ℕ) (pair : Node × Node) :
+    HT.layerM ask p z k x l pair =
+      (readLayer p z l k pair >>= finishLayer p z l x) := by
+  rw [HT.layerM,readLayer,map_eq_bind_pure_comp,bind_assoc]
+  simp only [Function.comp_apply,pure_bind]
+  congr 1
+  funext a
+  cases HT.decodeWord l a with
+  | none => rfl
+  | some val =>
+    rcases val with ⟨ds,q⟩
+    simp only [connect]
+    cases HT.joinLeaf z l q <;> rfl
+
+/-- From the layer header through the call to path, or the common
+rejection return. Includes the word oracle, rank and sibling checks. -/
+theorem read_layer {s : MachineState} {z : HTFields} {l k x : ℕ} {p : Pos} {pair : Node × Node}
+    (h : AtLevel s z l pair) (hl : l < 4) (hk : k < 2^24) (hc : Coordinates s p l)
+    (hr : (s.getMem (nonceRad l)).toNat = R_nonce l) (hc₀ : (s.getMem 70288).toNat = k)
+    (hf : Frame .verify s) (hb : Bounds s l) (ht : Constants s l) (hs : Books s l)
+    (hd : remData s z l) (hx : TopData s x) :
+    SimRun verifyImage s (readLayer p z l k pair) 2904
+      (fun u a c => PathStart s u z l x a ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles ≤ 3066) := by
+  have hh := (decode_word h hl hk hc hr hc₀ hf hb ht hs).then_steps_var (M := 21)
+    (Q := fun v a c => PathStart s v z l x (connect z l a) ∧
+      c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles ≤ 3066) (by
+      rintro u (_|⟨ds,q⟩) fee ⟨hu,h₁,h₂,h₃⟩ _
+      · refine ⟨0,0,u,by decide,.refl _,hu,?_,?_,?_⟩ <;> simp [ExecCost.add,h₁,h₂]
+        omega
+      · obtain ⟨v,n,m,hv,hn,hm,cv⟩ := call_path hu hl hd hx
+        refine ⟨n,m,v,hn,hv,cv,?_,?_,?_⟩ <;> simp [ExecCost.add,h₁,h₂]
+        omega)
+  have hv := hh.map (connect z l)
+  rw [Functor.map_map] at hv
+  refine hv.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,hu,rfl⟩ _
+  exact hu
+
+end CarryWord
+end ShrincsGolfCandidate.Match.Tapered.Native
