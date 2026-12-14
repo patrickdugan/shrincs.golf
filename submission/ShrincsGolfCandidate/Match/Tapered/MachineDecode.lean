@@ -415,3 +415,286 @@ theorem after_top {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Dige
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 56 instructions, 56 ordinary cycles. -/
+def mapPosCode : List (BitVec 32) := [
+  0xee643823#32, 0xeef43423#32, 0xeec43023#32, 0xecb43c23#32, 0x00012537#32,
+  0xd9050593#32, 0x0185b603#32, 0x000126b7#32, 0xdb068713#32, 0x00073c23#32,
+  0x13863793#32, 0x0017c813#32, 0x000118b7#32, 0x06088293#32, 0x0102bc23#32,
+  0xfff78793#32, 0xf647f793#32, 0x00c787b3#32, 0x00012337#32, 0xdd030393#32,
+  0x0105be03#32, 0x00f3bc23#32, 0x00c73823#32, 0x00961613#32, 0x01c60633#32,
+  0x200e3793#32, 0x0017ce93#32, 0x01d2b823#32, 0xfff78793#32, 0xf007f793#32,
+  0x01c787b3#32, 0x00f3b823#32, 0x00c73423#32, 0x0085b583#32, 0x00561713#32,
+  0x00a61613#32, 0x40e60633#32, 0x00b60633#32, 0x3c05b713#32, 0x00174793#32,
+  0x00f2b423#32, 0xfff70713#32, 0xe2077713#32, 0xd9053503#32, 0x00b705b3#32,
+  0x00b3b423#32, 0xdac6b823#32, 0x20053593#32, 0x0015c613#32, 0x06c8b023#32,
+  0xfff58593#32, 0xf005f593#32, 0x00a58533#32, 0x010785b3#32, 0xdca33823#32,
+  0x0a058c63#32]
+
+shrincs_block mapPosRun := symRun {noAlias := true} mapPosCode 0x1000#64 56
+
+theorem mapPos_at : CodeAt verifyImage 0x13a0#64 mapPosCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- Map the verifier leaf array into the address convention of the shared
+index and tree arithmetic lemmas. No change to the machine under execution. -/
+def leafView (s : MachineState) : MachineState :=
+  {s with mem := fun a => if a = 362016 then s.getMem 73104 else
+    if a = 362024 then s.getMem 73112 else if a = 362032 then s.getMem 73120 else s.getMem 73128}
+
+def leafCell (i : ℕ) := cell 73104 i
+def treeCell (i : ℕ) := cell 73136 i
+
+theorem view_word (s : MachineState) {i : ℕ} (hi : i < 4) :
+    Digits.leafWord (leafView s) i = s.getMem (leafCell i) := by
+  interval_cases i <;> rfl
+
+def positionsMem (s : MachineState) (a : Word) :=
+  let v := leafView s
+  if a = idxPtr 0 then Digits.idx v 0 else
+  if a = shPtr 0 then Digits.light v 0 else
+  if a = treeCell 0 then Digits.t0 v else
+  if a = idxPtr 1 then Digits.idx v 1 else
+  if a = shPtr 1 then Digits.light v 1 else
+  if a = treeCell 1 then Digits.t1 v else
+  if a = idxPtr 2 then Digits.idx v 2 else
+  if a = shPtr 2 then Digits.light v 2 else
+  if a = treeCell 2 then Digits.leafWord v 3 else
+  if a = idxPtr 3 then Digits.idx v 3 else
+  if a = shPtr 3 then Digits.light v 3 else
+  if a = treeCell 3 then (0 : Word) else
+  if a = 16320504 then s.getReg .x11 else
+  if a = 16320512 then s.getReg .x12 else
+  if a = 16320520 then s.getReg .x15 else
+  if a = 16320528 then s.getReg .x6 else s.getMem a
+
+def mapped (s : MachineState) (p : Pos) := mapPosRun.res.st.toState s (padEntry p)
+
+theorem mapped_mem (s : MachineState) (p : Pos) (hf : s.getReg .x8 = 16320800) (a : Word) :
+    (mapped s p).getMem a = positionsMem s a := by
+  simp only [mapped,SymState.toState_getMem,mapPosRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf]
+  rfl
+
+def Leaves (s : MachineState) (p : Pos) :=
+  ∀ i, i < 4 → (s.getMem (leafCell i)).toNat = HT.leaf p i
+
+theorem Leaves.view {s : MachineState} {p : Pos} (h : Leaves s p) :
+    ∀ i, i < 4 → (Digits.leafWord (leafView s) i).toNat = HT.leaf p i :=
+  fun i hi => by rw [view_word s hi,h i hi]
+
+theorem light_value {s : MachineState} {p : Pos} {i : ℕ} (h : Leaves s p) (hi : i < 4) :
+    Digits.light (leafView s) i = BitVec.ofNat 64 (HT.shallow p i) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [(Digits.index_math _ p _ hi (h.view i hi)).2,bv_ofNat_toNat_of_lt
+    (by unfold HT.shallow;split <;> decide)]
+
+
+theorem count_light {s : MachineState} {p : Pos} (h : Leaves s p) :
+    Digits.light (leafView s) 1 + Digits.light (leafView s) 3 =
+      BitVec.ofNat 64 (omissions p) := by
+  rw [light_value h (by decide : 1 < 4),light_value h (by decide : 3 < 4),
+    bv_ofNat_add,omissions]
+
+theorem map_steps {s : MachineState} {p : Pos} (hp : s.pc = 0x13a0)
+    (hf : s.getReg .x8 = 16320800) (h : Leaves s p) :
+    Steps verifyImage s 56 56 (mapped s p) ∧ (mapped s p).pc = padEntry p ∧
+      (mapped s p).getReg .x11 = BitVec.ofNat 64 (omissions p) := by
+  have ho : mapPosRun.res.obligs s := by
+    simp only [Result.obligs,mapPosRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc mapPosRun rfl mapPos_at s hp ho
+  have hc := count_light h
+  have he : BitVec.ofNat 64 (omissions p) = 0#64 ↔ omissions p = 0 := by
+    rw [BitVec.toNat_eq,bv_ofNat_toNat_of_lt (by have := omission_bound p;omega)]
+    rfl
+  have hs : mapPosRun.res.pc.eval s + (0x13a0#64 - 0x1000#64) = padEntry p := by
+    simp only [mapPosRun.res,E.eval,CmpOp.eval,beq_iff_eq]
+    change (if Digits.light (leafView s) 1 + Digits.light (leafView s) 3 = 0#64
+      then _ else _) + _ = _
+    simp only [hc,he,padEntry]
+    split <;> rfl
+  rw [hs] at hh
+  exact ⟨hh,rfl,hc⟩
+
+def rankRegs (s : MachineState) : Digits.Quad :=
+  ⟨s.getReg .x11,s.getReg .x12,s.getReg .x15,s.getReg .x6⟩
+
+def savedCell (a : Word) := a.toNat < 69728 ∨ (69760 ≤ a.toNat ∧ a.toNat < 73096) ∨
+  (74968 ≤ a.toNat ∧ a.toNat < 74984) ∨ 16320792 ≤ a.toNat
+
+def SavedInput (s u : MachineState) :=
+  ∀ a, savedCell a → u.getMem a = s.getMem a
+
+theorem SavedInput.trans {s u v : MachineState} (h : SavedInput s u) (g : SavedInput u v) :
+    SavedInput s v := fun a ha => (g a ha).trans (h a ha)
+
+theorem mapped_keep {s : MachineState} (p : Pos) (hf : s.getReg .x8 = 16320800)
+    (a : Word) (ha : savedCell a ∨ a = 16320352 ∨ a = 16320344 ∨ (73096 ≤ a.toNat ∧ a.toNat < 73136)) :
+    (mapped s p).getMem a = s.getMem a := by
+  rw [mapped_mem s p hf,positionsMem]
+  repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold savedCell;decide))]
+
+theorem mapped_rank {s : MachineState} (p : Pos) (hf : s.getReg .x8 = 16320800) :
+    Caller.verifier.input (mapped s p) = rankRegs s := by
+  simp only [Caller.input,mapped_mem s p hf]
+  rfl
+
+theorem stored_trees (s : MachineState) :
+    positionsMem s (cell 73136 0) = Digits.t0 (leafView s) ∧
+    positionsMem s (cell 73136 1) = Digits.t1 (leafView s) ∧
+    positionsMem s (cell 73136 2) = Digits.leafWord (leafView s) 3 ∧
+    positionsMem s (cell 73136 3) = 0 := by
+  refine ⟨?_,?_,?_,?_⟩
+  all_goals rw [positionsMem]
+  all_goals repeat' first | rw [if_neg (by decide)] | rw [if_pos (by decide)]
+
+theorem mapped_coordinates {s : MachineState} {p : Pos} (hf : s.getReg .x8 = 16320800)
+    (h : Leaves s p) (l : ℕ) (hl : l < 4) : Coordinates (mapped s p) p l := by
+  obtain ⟨a,b,c,d⟩ := Digits.tree_math _ p h.view
+  constructor
+  · rw [mapped_mem s p hf]
+    interval_cases l
+    rw [(stored_trees s).1,a]
+    rw [(stored_trees s).2.1,b]
+    rw [(stored_trees s).2.2.1,c]
+    rw [(stored_trees s).2.2.2];exact d
+  · rw [mapped_keep p hf _ (Or.inr (Or.inr (Or.inr (by interval_cases l <;> decide))))]
+    exact h l hl
+
+theorem mapped_shape {s : MachineState} {p : Pos} (hf : s.getReg .x8 = 16320800)
+    (h : Leaves s p) (l : ℕ) (hl : l < 4) :
+    (mapped s p).getMem (shPtr l) = BitVec.ofNat 64 (HT.shallow p l) ∧
+    (mapped s p).getMem (idxPtr l) = BitVec.ofNat 64 (HT.index p l) := by
+  have hi : Digits.idx (leafView s) l = BitVec.ofNat 64 (HT.index p l) := by
+    rw [BitVec.toNat_eq,(Digits.index_math _ p _ hl (h.view l hl)).1,
+      bv_ofNat_toNat_of_lt (by have := PathVerify.index_bound p hl;omega)]
+  have hs := light_value h hl
+  rw [mapped_mem s p hf,mapped_mem s p hf]
+  interval_cases l <;> exact ⟨hs,hi⟩
+
+/-- Fields carried unchanged past HMSG, position decoding and the padding checks. -/
+structure Payload (s : MachineState) (pk : BitVec 128) (x : ParsedSig) : Prop where
+  key : PublicKeyAt s pk
+  ctr : (s.getMem 70288).toNat = x.1.2.2.val
+  peer : NodeAt s (FtsVerify.digit 0) x.2.1.other
+  cut : NodeAt s (FtsVerify.digit 1) x.2.1.opening.privateCut
+  edge : ∀ j, j < 49 → NodeAt s (FtsVerify.digit (j+2)) (x.2.1.opening.edge j)
+  salts0 : (s.getMem (FtsVerify.digit 51)).toNat = salts x.2.2 0
+  auth : ∀ l, l < 4 → remData s x.2.2 l
+  nodes : ∀ l, l < 4 → ∀ j, j < L l → NodeAt s (cutAddr l j) (HT.cut x.2.2 l j)
+  data : PackedPath s x.2.2
+  slot : s.getMem slotPtr = 0
+  off : s.getMem offPtr = 0
+  tables : ∀ a : Word, 16320816 ≤ a.toNat → s.getMem a = Caller.verifier.loaded.getMem a
+
+theorem SavedInput.node {s u : MachineState} {a : Word} {x : Node} (h : SavedInput s u)
+    (ha : a.toNat < 69712) (hx : NodeAt s a x) : NodeAt u a x := by
+  refine copy_node hx ⟨h _ (Or.inl (by omega)),h _ (Or.inl ?_),h _ (Or.inl ?_)⟩
+  · rw [BitVec.toNat_add,show (8#64).toNat = 8 by rfl];omega
+  · rw [BitVec.toNat_add,show (16#64).toNat = 16 by rfl];omega
+
+theorem Payload.keep {s u : MachineState} {pk : BitVec 128} {x : ParsedSig}
+    (h : Payload s pk x) (hm : SavedInput s u) : Payload u pk x := by
+  refine ⟨⟨?_,?_⟩,?_,hm.node (by decide) h.peer,hm.node (by decide) h.cut,?_,?_,?_,?_,
+    ⟨?_,?_⟩,?_,?_,?_⟩
+  · rw [hm _ (Or.inl (by decide)),h.key.low]
+  · rw [hm _ (Or.inl (by decide)),h.key.high]
+  · rw [hm _ (by unfold savedCell;decide),h.ctr]
+  · intro j hj
+    refine hm.node ?_ (h.edge j hj)
+    rw [FtsVerify.digit,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];omega
+  · rw [hm _ (Or.inl (by decide)),h.salts0]
+  · intro l hl
+    unfold remData
+    rw [hm _ (Or.inl (by interval_cases l <;> decide)),
+      hm _ (Or.inl (by interval_cases l <;> decide))]
+    exact h.auth l hl
+  · intro l hl j hj
+    refine hm.node ?_ (h.nodes l hl j hj)
+    rw [cut_addr hl hj];have := chain_bound hl hj;omega
+  · intro i hi
+    rw [hm _ (Or.inr (Or.inl ?_)),h.data.src _ hi]
+    rw [cell_nat (by unfold room;decide : room streamBase 62) hi.le,
+      show streamBase.toNat = 69760 from rfl];omega
+  · intro i hi
+    rw [hm _ (Or.inl ?_),h.data.high _ hi]
+    rw [(high_bounds hi).1];omega
+  · rw [hm _ (by unfold savedCell;decide),h.slot]
+  · rw [hm _ (by unfold savedCell;decide),h.off]
+  · intro a ha
+    rw [hm _ (by unfold savedCell;omega),h.tables a ha]
+
+
+theorem Payload.layers {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {p : Pos} {t : ℕ}
+    (h : Payload s pk x) (ht : TopData s t)
+    (hc : ∀ l, l < 4 → Coordinates s p l)
+    (hg : ∀ l, l < 4 → s.getMem (shPtr l) = BitVec.ofNat 64 (HT.shallow p l) ∧
+      s.getMem (idxPtr l) = BitVec.ofNat 64 (HT.index p l)) :
+    LevelData s pk p x.2.2 x.1.2.2.val t := by
+  refine ⟨h.key,h.ctr,ht,h.data,?_⟩
+  intro l hl
+  refine ⟨?_,(loaded_bounds l hl).keep hl h.tables,(CarryWord.constants l hl).keep hl h.tables,
+    (loaded_books hl).keep hl h.tables,h.auth l hl,⟨?_,(hg l hl).1,(hg l hl).2⟩,hc l hl,?_,h.nodes l hl⟩
+  · rw [h.tables _ (by interval_cases l <;> decide),loaded_nonce l hl]
+  · rw [h.tables _ (by interval_cases l <;> decide),loaded_heights hl]
+  · unfold PathVerify.Table
+    rw [h.tables _ (by interval_cases l <;> decide)]
+    exact loaded_table hl
+
+structure AtMap (s : MachineState) (pk : BitVec 128) (x : ParsedSig) (q : Digest) (top : ℕ) :
+    Prop where
+  pc : s.pc = 0x13a0
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  fields : s.getReg .x20 = 65552
+  payload : Payload s pk x
+  topWord : TopData s top
+  bound : top*2^19 < merkleRadix
+  pos : (s.getMem 73096).toNat = q.1.val
+  leaves : Leaves s q.1
+  fit : (rankRegs s).num < 2^242
+  rank : (rankRegs s).num % routes = q.2.val
+
+theorem enter_pad {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
+    (h : AtMap s pk x q top) :
+    Steps verifyImage s 56 56 (mapped s q.1) ∧ BeforePad (mapped s q.1) pk x q top := by
+  obtain ⟨hs,hp,hc⟩ := map_steps h.pc h.fp h.leaves
+  have hm := mapped_keep q.1 h.fp
+  have d := h.payload.keep (u:=mapped s q.1) (fun a ha => hm a (Or.inl ha))
+  have ht : TopData (mapped s q.1) top := by
+    constructor <;> rw [hm _ (by unfold savedCell;decide)]
+    exacts [h.topWord.lo,h.topWord.hi]
+  have hd := d.layers ht (mapped_coordinates h.fp h.leaves) (mapped_shape h.fp h.leaves)
+  have hp₀ : ((mapped s q.1).getMem 0x11d88).toNat = q.1.val := by
+    rw [hm _ (by unfold savedCell;decide)];exact h.pos
+  refine ⟨hs,hp,hc,⟨h.frame.1,?_⟩,h.fp,h.fields,
+    ⟨hp₀,d.cut,d.edge,d.peer,?_,?_,(loaded_tables .verifier).preserve d.tables⟩,
+    hd,d.salts0,⟨d.slot,?_⟩,h.bound⟩
+  · rw [hm _ (by unfold savedCell;decide)];exact h.frame.2
+  · rw [mapped_rank _ h.fp];exact h.fit
+  · rw [mapped_rank _ h.fp,h.rank]
+  · rw [d.off];rfl
+
+
+theorem after_map {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
+    (h : AtMap s pk x q top) :
+    SimRun verifyImage s (afterTop pk x q top) 212834 (Verdict 2253 461665) := by
+  obtain ⟨hs,hp⟩ := enter_pad h
+  refine (SimRun.steps_then hs (after_top hp)).conseq le_rfl ?_
+  rintro v ok c ⟨a,⟨hv,ha,ba,ta⟩,_,rfl⟩ _
+  refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
