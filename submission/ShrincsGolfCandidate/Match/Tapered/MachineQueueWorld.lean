@@ -447,7 +447,7 @@ theorem tip_publication {s u : MachineState} {p : Word} {a : Init.Args} {vs : Li
   exact ⟨x,(hc.after huw).before ht (fun q _ hq =>
     (hvm q (Or.inl (by omega))).trans (hsv q (Or.inl (by omega)))),hz,hr⟩
 
-private theorem bind_region {s u : MachineState} {i z j : ℕ}
+theorem bind_region {s u : MachineState} {i z j : ℕ}
     (hi : i < 160000) (hz : z < 65536)
     (h : u.mem = (prepend s 6001064 722072 i z j).mem)
     (q : Word) (hlo : 1246360 ≤ q.toNat) (hhi : q.toNat < 5841064) :
@@ -1437,7 +1437,7 @@ theorem PairMemory.of_indices {s : MachineState} {a : Init.Args} {b n : ℕ} {l 
     exact ⟨ids,hh,hl,fun i hi _ _ => hpair.valid i (hp i hi)⟩
 
 
-private theorem prepend_pair_head {s : MachineState} {i z j k : ℕ}
+theorem prepend_pair_head {s : MachineState} {i z j k : ℕ}
     (hi : i < 160000) (hz : z < 65536) (hk : k < 65536) :
     (prepend s 6001064 722072 i z j).getWord32 (ptr32 722072 k) =
       if k = z then BitVec.ofNat 32 i else s.getWord32 (ptr32 722072 k) := by
@@ -1455,7 +1455,7 @@ private theorem prepend_pair_head {s : MachineState} {i z j k : ℕ}
       (seen_ptr_align Pairs.roomHead hk.le) hh,store32_other _ _ _ _
       (seen_ptr_align Pairs.roomNext hi.le) (seen_ptr_align Pairs.roomHead hk.le) hn]
 
-private theorem prepend_pair_next {s : MachineState} {i z j k : ℕ}
+theorem prepend_pair_next {s : MachineState} {i z j k : ℕ}
     (hi : i < 160000) (hz : z < 65536) (hk : k < 160000) :
     (prepend s 6001064 722072 i z j).getWord32 (ptr32 6001064 k) =
       if k = i then BitVec.ofNat 32 j else s.getWord32 (ptr32 6001064 k) := by
@@ -1474,7 +1474,7 @@ private theorem prepend_pair_next {s : MachineState} {i z j k : ℕ}
     rw [if_neg he,store32_other _ _ _ _ (seen_ptr_align Pairs.roomNext hi.le)
       (seen_ptr_align Pairs.roomNext hk.le) hn]
 
-private theorem created_pair_reads {s v u : MachineState} {p : Word}
+theorem created_pair_reads {s v u : MachineState} {p : Word}
     {t lo id : ℕ} {x : Node} (hc : Insert.Created s v u p t lo id x)
     (ht : t < 1024) (hi : id < 160000) {base n k : ℕ} (hr : room32 base n) (hk : k < n)
     (hpre : base+4*n ≤ 1246360 ∨ 6001064 ≤ base)
@@ -1511,7 +1511,7 @@ private theorem created_pair_reads {s v u : MachineState} {p : Word}
     store32_other _ _ _ _ (seen_ptr_align Seen.roomNext hi'.le) (seen_ptr_align hr hk.le) hnext',
     hs.read32 hr hk hpre]
 
-private theorem created_pair_child {s v u : MachineState} {p : Word}
+theorem created_pair_child {s v u : MachineState} {p : Word}
     {t lo id : ℕ} {x : Node} (hc : Insert.Created s v u p t lo id x)
     (ht : t < 1024) (hi : id < 160000) (side : Bool) :
     u.getWord32 (childPtr id side) = (if side then v.getReg .x14 else v.getReg .x15).truncate 32 := by
@@ -1530,7 +1530,7 @@ private theorem created_pair_child {s v u : MachineState} {p : Word}
   change w.getWord32 (childPtr id side) = _
   simpa only [w,Seen.save,ha] using (read_children hi' (Seen.setValue v a) (v.getReg .x15) (v.getReg .x14) side)
 
-private theorem publication_old_child {s u : MachineState} {t id i : ℕ} {x : Node}
+theorem publication_old_child {s u : MachineState} {t id i : ℕ} {x : Node}
     (hp : Publication s u t id x) (ht : t < 1024) (hh : i < 160000) (hne : i ≠ id) :
     ∀ side, Pairs.child u i side = Pairs.child s i side := by
   intro side

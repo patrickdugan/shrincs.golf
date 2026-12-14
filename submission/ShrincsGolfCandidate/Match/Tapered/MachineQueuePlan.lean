@@ -766,6 +766,7 @@ structure LoopPolicy (W : Type) (entry : MachineState) (p : Word) (t b lcap rcap
   found : ∀ w n h s u y ys hd tl, state w n h s → h.q = hd :: tl →
     Fill.firstMatch s t w.off w.ids = some (y,ys) →
     Returned entry u (packFill (contiguousPick lo ro) (true,h)) →
+    Fill.CursorStable s u t →
     CursorMemory u t w.off ys {h with q := tl} (contiguousPick lo ro) →
     final w (true,h) u
       (comparisonReserve lcap rcap h.xs.length h.ys.length ys.length+(w.remaining-21))
@@ -818,7 +819,7 @@ def LoopPolicy.driver {W : Type} {entry : MachineState} {p : Word}
     | cons hd tl =>
       have ht : t < 1024 := by have := D.tree;omega
       have hmem := CursorMemory.found_tail ht hb hv.memory.count hq hf hm hcur
-      have hfin := D.found w n h s u y ys hd tl hs hq hf hret hmem
+      have hfin := D.found w n h s u y ys hd tl hs hq hf hret hm hmem
       have hfee := found_residual (lcap:=lcap) (rcap:=rcap) (h:=h) hf
         (show 21 ≤ w.remaining by have := hv.overhead;omega)
       rw [Fill.visited_some hf] at hfee
@@ -2153,6 +2154,313 @@ theorem keygen_from_post
     (model : ∀ s xs, FillStart s → Init.Ready s xs → Nonempty (RootPostModel BatchReserve s xs))
     (sk : SecretKey) : Body .keygen sk :=
   keygen_shared (shared_lazy_from_post model) batch_reserve_shared Budget.fits sk
+
+/-- A successful request consumes one unit of fuel and delivers one record. -/
+def FuelLedger (l r : Tr) (n : ℕ) (h : Half) : Prop :=
+  l.cap+r.cap ≤ n+h.xs.length+h.ys.length
+
+theorem FuelLedger.initial (l r : Tr) (h : Half) : FuelLedger l r (l.cap+r.cap) h := by
+  unfold FuelLedger
+  omega
+
+theorem FuelLedger.accept {b n : ℕ} {l r : Tr} {h : Half} {a : St} {x : VT}
+    (hf : FuelLedger l r (n+1) h) : FuelLedger l r n (Queue.accept b h x a) := by
+  unfold FuelLedger at *
+  by_cases he : h.xs.length = h.ys.length <;> simp [Queue.accept,he] <;> omega
+
+theorem unavailable_of_capacity {s : MachineState} {a : Init.Args} {tr : Tr}
+    (h : NodeRows s tr a tr.cap) : ¬ More.available s a.t := by
+  unfold More.available
+  rw [h.countWord,h.header 0 (by decide) (Or.inl (by decide))]
+  exact Nat.lt_irrefl _
+
+/-- On fuel exhaustion the live cursor has delivered both child capacities.
+The memory effect of dispatch leaves both capacity checks unchanged. -/
+theorem no_child_at_zero {s u : MachineState} {t b : ℕ} {l r : Tr}
+    {al ar : Init.Args} {es : List Replay.Entry} {h : Half}
+    (ht : t < 512) (hal : al.t = 2*t) (har : ar.t = 2*t+1)
+    (hl : NodeRows s l al (Replay.seen h.l).length)
+    (hr : NodeRows s r ar (Replay.seen h.r).length)
+    (hc : Replay.Cursor b l r es true h) (hf : FuelLedger l r 0 h)
+    (hm : Fill.CursorStable s u t) : ¬ More.available u (selected t h) := by
+  have hxl : h.xs.length = (Replay.seen h.l).length := by
+    simpa only [Replay.values,List.length_map] using congrArg List.length (hc.x.all rfl)
+  have hyl : h.ys.length = (Replay.seen h.r).length := by
+    simpa only [Replay.values,List.length_map] using congrArg List.length (hc.y.all rfl)
+  have hcl := seen_capacity hc.left
+  have hcr := seen_capacity hc.right
+  unfold FuelLedger at hf
+  have hlcap : (Replay.seen h.l).length = l.cap := by omega
+  have hrcap : (Replay.seen h.r).length = r.cap := by omega
+  have hsL := NodeRows.cursor hl (by omega : t < 1024) (by omega : al.t < 1024) hm
+  have hsR := NodeRows.cursor hr (by omega : t < 1024) (by omega : ar.t < 1024) hm
+  rw [hlcap] at hsL
+  rw [hrcap] at hsR
+  by_cases he : h.xs.length = h.ys.length
+  · rw [selected,if_pos he,Nat.add_zero,← hal]
+    exact unavailable_of_capacity hsL
+  · rw [selected,if_neg he,← har]
+    exact unavailable_of_capacity hsR
+
+/-- The selected request alone determines the order and delivered prefixes
+in the live or stalled successor. -/
+theorem request_cursor {b : ℕ} {l r : Tr} {es : List Replay.Entry} {h : Half}
+    {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (hl : Replay.Advance l nl) (hr : Replay.Advance r nr)
+    (hc : Replay.Cursor b l r es true h) (he : h.q = []) :
+    PathInv (fun a => match a.1 with
+      | none => Replay.Cursor b l r es false (reject h a.2)
+      | some x => Replay.Cursor b l r es true (accept b h x a.2)) (request nl nr h) := by
+  have ho := hc.order
+  rw [he] at ho
+  by_cases hb : h.xs.length = h.ys.length
+  · rw [request,if_pos hb]
+    refine PathInv.mono (hl _ hc.left) ?_
+    rintro ⟨_ | x,u⟩ hu
+    · change Replay.Well l false u ∧ Replay.seen h.l <+: Replay.seen u at hu
+      simpa only [reject,if_pos hb] using
+        (show Replay.Cursor b l r es false {h with l := u} from
+          ⟨hc.order,⟨hc.x.incl.trans hu.2,by simp⟩,hc.stop.y,hu.1,hc.stop.right⟩)
+    · change Replay.Well l true u ∧ Replay.seen u = Replay.seen h.l ++ [x.val] ∧
+        x.val ∉ Replay.seen h.l at hu
+      have hx : Replay.values (h.xs++[x]) = Replay.seen u := by
+        rw [hu.2.1,← hc.x.all rfl]
+        simp [Replay.values]
+      change Replay.Cursor b l r es true (accept b h x u)
+      rw [accept,if_pos hb]
+      exact ⟨ho.extendX hb (by rw [hc.x.all rfl];exact hu.2.2),
+        ⟨hx ▸ List.prefix_rfl,fun _ => hx⟩,hc.y,hu.1,hc.right⟩
+  · rw [request,if_neg hb]
+    refine PathInv.mono (hr _ hc.right) ?_
+    rintro ⟨_ | x,u⟩ hu
+    · change Replay.Well r false u ∧ Replay.seen h.r <+: Replay.seen u at hu
+      simpa only [reject,if_neg hb] using
+        (show Replay.Cursor b l r es false {h with r := u} from
+          ⟨hc.order,hc.stop.x,⟨hc.y.incl.trans hu.2,by simp⟩,hc.stop.left,hu.1⟩)
+    · change Replay.Well r true u ∧ Replay.seen u = Replay.seen h.r ++ [x.val] ∧
+        x.val ∉ Replay.seen h.r at hu
+      have hy : Replay.values (h.ys++[x]) = Replay.seen u := by
+        rw [hu.2.1,← hc.y.all rfl]
+        simp [Replay.values]
+      change Replay.Cursor b l r es true (accept b h x u)
+      rw [accept,if_neg hb]
+      exact ⟨ho.extendY (ho.balance.resolve_left hb) (by rw [hc.y.all rfl];exact hu.2.2),
+        hc.x,⟨hy ▸ List.prefix_rfl,fun _ => hy⟩,hc.left,hu.1⟩
+
+/-- Bucket and record geometry for the actual pair of child rows. -/
+def loopGeometry (a : Init.Args) (b : ℕ) (l r : Tr) : BucketGeometry :=
+  ⟨(Init.left a b).bid,(Init.right a b l).bid,min b 10,min b 10,
+    Init.base l (Init.left a b),Init.base r (Init.right a b l),l.cap,r.cap⟩
+
+/-- A local storage contract for recursive queue execution. The recursive
+call, its comparison credit, and the append mechanics are composed by
+`RecursiveLoop.policy`. -/
+structure RecursiveLoop (M : RecursiveState) (xs : List Leaf) (owner : ℕ → ℕ)
+    (entry : MachineState) (p : Word) (a : Init.Args) (b : ℕ) (l r : Tr)
+    (es : List Replay.Entry) where
+  tree : 0 < a.t ∧ a.t < 512
+  stack : ChildStack p
+  above : 7313504 ≤ p.toNat+8
+  storage : M.W → Bool → Half → MachineState → Prop
+  arrived : M.W → Half → (Option VT × St) → MachineState → Prop
+  rows : ∀ w h s, storage w true h s →
+    NodeRows s l (Init.left a b) (Replay.seen h.l).length ∧
+      NodeRows s r (Init.right a b l) (Replay.seen h.r).length
+  stable : ∀ w live h s u, storage w live h s → Fill.CursorStable s u a.t → storage w live h u
+  stop : ∀ w h s, storage w true h s → storage w false h s
+  split : ∀ w n h s u, storage w.world true h s → PhysicalLoop entry s p a.t l.cap r.cap h
+      (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords) w →
+    Replay.Cursor b l r es true h → FuelLedger l r (n+1) h → h.q = [] →
+    Called entry u p a.t h → Fill.CursorStable s u a.t →
+    ∃ child rest marks, child+57+rest = w.remaining ∧ 32 ≤ rest ∧
+      ChildPre M l r a b w.world h u child ∧ Tables u owner marks
+  lift : ∀ w' (w : LoopData M.W) h s u v z d marks now id,
+    storage w.world true h s → Called entry u p a.t h → Fill.CursorStable s u a.t →
+    h.q = [] → ChildPost M l r a b w.world w' h u v z d →
+    Tables v owner now → TableDelta owner (Queue.selected a.t h) marks now → Delivery entry v p a.t id h z →
+    arrived w' h z v
+  inputs : ∀ w h x st v id, arrived w h (some x,st) v → Delivery entry v p a.t id h (some x,st) →
+    AppendInputs v a.t b (loopGeometry a b l r) h st x id
+  appendStorage : ∀ w h x st v u id, arrived w h (some x,st) v →
+    Delivery entry v p a.t id h (some x,st) → u.mem = (enqueueChild v a.t id h).mem →
+    LocalBuckets u a.t (loopGeometry a b l r) (accept b h x st) →
+    storage w true (accept b h x st) u
+  rejectStorage : ∀ w h st v u, arrived w h (none,st) v → u.mem = v.mem →
+    storage w false (reject h st) u ∧ ∃ off, CursorMemory u a.t off [] (reject h st)
+      (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords)
+
+structure RecursiveLoop.State {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+    {entry : MachineState} {p : Word} {a : Init.Args} {b : ℕ} {l r : Tr} {es : List Replay.Entry}
+    (L : RecursiveLoop M xs owner entry p a b l r es) (w : LoopData M.W) (n : ℕ) (h : Half)
+    (s : MachineState) : Prop where
+  storage : L.storage w.world true h s
+  physical : PhysicalLoop entry s p a.t l.cap r.cap h
+    (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords) w
+  order : Replay.Cursor b l r es true h
+  fuel : FuelLedger l r n h
+
+private def loopReplyOrder (b : ℕ) (l r : Tr) (es : List Replay.Entry) (h : Half)
+    (z : Option VT × St) : Prop :=
+  match z.1 with
+  | none => Replay.Cursor b l r es false (reject h z.2)
+  | some x => Replay.Cursor b l r es true (accept b h x z.2)
+
+structure RecursiveLoop.Reply {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+    {entry : MachineState} {p : Word} {a : Init.Args} {b : ℕ} {l r : Tr} {es : List Replay.Entry}
+    (L : RecursiveLoop M xs owner entry p a b l r es) (w : LoopData M.W) (n : ℕ) (h : Half)
+    (z : Option VT × St) (s : MachineState) (d : ℕ) : Prop where
+  storage : L.arrived w.world h z s
+  order : loopReplyOrder b l r es h z
+  fuel : FuelLedger l r (n+1) h
+  balanced : Balanced h
+  budget : d = comparisonReserve l.cap r.cap h.xs.length h.ys.length 0+50+w.remaining
+  appendRoom : 32 ≤ w.remaining
+  cursor : ∀ x, z.1 = some x → ∃ id, Delivery entry s p a.t id h z ∧ w.off = id ∧
+    CursorMemory (enqueueChild s a.t id h) a.t id w.ids (accept b h x z.2)
+      (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords) ∧
+    w.ids.length ≤ (if h.xs.length = h.ys.length then h.ys.length else h.xs.length)
+
+/-- The buffer advances beyond a returned pair while the pure caller still
+receives the pair as the head of its queue. -/
+def afterReturn (z : Bool × Half) : Half :=
+  if z.1 then {z.2 with q := z.2.q.tail} else z.2
+
+structure RecursiveLoop.Final {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+    {entry : MachineState} {p : Word} {a : Init.Args} {b : ℕ} {l r : Tr} {es : List Replay.Entry}
+    (L : RecursiveLoop M xs owner entry p a b l r es) (w : LoopData M.W)
+    (z : Bool × Half) (s : MachineState) : Prop where
+  storage : L.storage w.world z.1 z.2 s
+  order : Replay.Cursor b l r es z.1 z.2
+  cursor : ∃ off ids, CursorMemory s a.t off ids (afterReturn z)
+    (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords)
+
+private theorem delivered_id {entry s : MachineState} {p : Word} {t i j : ℕ}
+    {h : Half} {z : Option VT × St} (hi : Delivery entry s p t i h z)
+    (hj : Delivery entry s p t j h z) : i = j := by
+  have hs := hi.reg.symm.trans hj.reg
+  have hb := hi.limit
+  have hc := hj.limit
+  rw [word,word,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega),Nat.mod_eq_of_lt (by omega)] at hs
+  exact hs
+
+/-- Only the storage world and two descendant simulations are supplied.
+The queue selects the correct child, reserves continuation credit, derives
+order at each reply, follows the native return path and updates the cursor. -/
+def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+    {entry : MachineState} {p : Word} {a : Init.Args} {b : ℕ} {l r : Tr} {es : List Replay.Entry}
+    (L : RecursiveLoop M xs owner entry p a b l r es)
+    (hl : RecursiveNext M xs owner l (Init.left a b))
+    (hr : RecursiveNext M xs owner r (Init.right a b l)) :
+    LoopPolicy M.W entry p a.t b l.cap r.cap (loopGeometry a b l r).leftRecords
+      (loopGeometry a b l r).rightRecords
+      (nextM (ctx xs) l (a.k-1) (2*a.i)) (nextM (ctx xs) r (a.k-1) (2*a.i+1)) where
+  tree := L.tree.2
+  state := L.State
+  reply := L.Reply
+  final w z s _ := L.Final w z s
+  physical _ _ _ _ h := h.physical
+  child := by
+    intro w n h s u d hs he hc hm hd
+    obtain ⟨child,rest,marks,hbudget,hrest,hpre,htables⟩ := L.split w n h s u
+      hs.storage hs.physical hs.order hs.fuel he hc hm
+    have hrun := recursive_loop_request (rest:=rest) hl hr hc L.stack L.tree.2 hpre htables
+      (show comparisonReserve l.cap r.cap h.xs.length h.ys.length 0 +
+          ((7+child+50+rest)-7) ≤ d by omega)
+    have ho := request_cursor (Replay.advance (ctx xs) l (a.k-1) (2*a.i))
+      (Replay.advance (ctx xs) r (a.k-1) (2*a.i+1)) hs.order he
+    have hinv := SimRun.inv (image:=keygenImage) hrun ho
+    refine SimRun.conseq (image:=keygenImage) hinv le_rfl ?_
+    rintro v ⟨_ | x,st⟩ _ ⟨⟨d',⟨q,w',now,hcredit,hpost,htab,hdelta,id,hdel⟩,hv,hcost⟩,hord⟩ _
+    · let wd : LoopData M.W := ⟨w',0,[],rest+q⟩
+      have ha := L.lift w' w h s u v (none,st) q marks now id hs.storage hc hm he hpost htab hdelta hdel
+      refine ⟨d',⟨wd,⟨ha,hord,hs.fuel,hs.physical.balance,?_,by dsimp [wd];omega,?_⟩,id,hdel⟩,hv,hcost⟩
+      · dsimp only [wd];omega
+      · intro x hx;cases hx
+    · have ha := L.lift w' w h s u v (some x,st) q marks now id hs.storage hc hm he hpost htab hdelta hdel
+      have hinputs := L.inputs w' h x st v id ha hdel
+      obtain ⟨_,ids,hcur,hw⟩ := hinputs.memory L.tree hdel.limit hs.physical.balance rfl
+      let wd : LoopData M.W := ⟨w',id,ids,rest+q⟩
+      refine ⟨d',⟨wd,⟨ha,hord,hs.fuel,hs.physical.balance,?_,by dsimp [wd];omega,?_⟩,id,hdel⟩,hv,hcost⟩
+      · dsimp only [wd];omega
+      · intro y hy
+        cases hy
+        exact ⟨id,hdel,rfl,hcur,hw⟩
+  noChild := by
+    intro w h s u hs _ _ hm
+    obtain ⟨hL,hR⟩ := L.rows w.world h s hs.storage
+    exact no_child_at_zero L.tree.2 rfl rfl hL hR hs.order hs.fuel hm
+  found := by
+    intro w n h s u y ys hd tl hs hq _ _ hm hmem
+    exact ⟨L.stable _ _ _ _ _ hs.storage hm,hs.order,w.off,ys,by simpa [afterReturn,hq] using hmem⟩
+  zero := by
+    intro w h s u hs _ _ hm hmem
+    exact ⟨L.stable _ _ _ _ _ (L.stop _ _ _ hs.storage) hm,hs.order.stop,w.off,[],by simpa [afterReturn] using hmem⟩
+  rejected := by
+    intro w n h st s u d hs _ _ hm
+    obtain ⟨hstore,off,hcur⟩ := L.rejectStorage w.world h st s u hs.storage hm
+    exact ⟨by have := hs.budget;omega,⟨hstore,hs.order,off,[],by simpa [afterReturn] using hcur⟩⟩
+  appended := by
+    intro w n h x st s u id d hs hdel hpc hpos hctl hkeep hm
+    obtain ⟨id',hdel',hoff,hcur,hw⟩ := hs.cursor x rfl
+    rw [delivered_id hdel' hdel] at hoff hcur
+    have ha := L.inputs w.world h x st s id hs.storage hdel
+    obtain ⟨hb,_,_,_⟩ := ha.memory L.tree hdel.limit hs.balanced hm
+    have hcur' := hcur.memEq hm
+    have hn : (accept b h x st).xs.length+(accept b h x st).ys.length < 2^64 := by
+      have hlim := ha.countBound
+      unfold accept
+      split <;> simp only [List.length_append,List.length_singleton] <;> omega
+    have hf := physical_after_append (w:=w) (by have := L.tree.2;omega) L.above hdel hpc hpos hctl
+      hkeep hm (hoff.symm ▸ hcur') hs.balanced hn ha.left ha.right hs.appendRoom
+    exact ⟨⟨L.appendStorage _ _ _ _ _ _ _ hs.storage hdel hm hb,hf,hs.order,hs.fuel.accept⟩,hw,
+      by have := hs.budget;omega⟩
+
+/-- Supply the global storage at the checked root entry and project it at
+return. The policy wires both actual descendant calls. -/
+def RootPostModel.of_recursive_loop {M : RecursiveState} {R : Search.Reserve} {s : MachineState}
+    {xs : List Leaf}
+    (L : RecursiveLoop M xs (recordOwner (treeShape 3) Init.root) s rootFrame Init.root 19
+      (subTree 0) (subTree 1) []) (w : M.W)
+    (hl : RecursiveNext M xs (recordOwner (treeShape 3) Init.root) (subTree 0) rootLeftArgs)
+    (hr : RecursiveNext M xs (recordOwner (treeShape 3) Init.root) (subTree 1) rootRightArgs)
+    (boot : ∀ u, RuntimeForest u (fun _ => 0) (treeShape 3) Init.root →
+      World.Tables u (recordOwner (treeShape 3) Init.root)
+        ⟨RecordsUsed (treeShape 3) Init.root (fun _ => 0),fun _ => False⟩ →
+      KeyEnvironment u xs → BucketTable u 2 rootLeftArgs.bid 10 rootLeftRecord 0 →
+      BucketTable u 3 rootRightArgs.bid 10 rootRightRecord 0 → L.storage w true rootHalf u)
+    (finish : ∀ u z w' r, L.Final w' z u → RootPost R s u xs z r) : RootPostModel R s xs where
+  W := M.W
+  w := w
+  policy := L.policy hl hr
+  boot u hp hf ht he hL hR := ⟨boot u hf ht he hL hR,hp,
+    Replay.cursor_init _ _ _,FuelLedger.initial _ _ _⟩
+  ready := finish
+
+/-- The same policy handles non-root resumptions. A fresh invocation has
+a full allotment of fuel even when the two delivered prefixes are nonempty. -/
+def measured_join_fill_of_recursive_loop {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+    {entry : MachineState} {p : Word} {a : Init.Args} {j : Insert.Join}
+    {lo d cur : ℕ} {F : Insert.FillEffect}
+    (L : RecursiveLoop M xs owner entry (fillStack p) a j.b j.tl j.tr j.es)
+    (hl : RecursiveNext M xs owner j.tl (Init.left a j.b))
+    (hr : RecursiveNext M xs owner j.tr (Init.right a j.b j.tl))
+    (w : LoopData M.W)
+    (hcur : entry.getMem (rowAddr a.t 8) = word cur) (hbound : cur < 160000)
+    (horder : Replay.Cursor j.b j.tl j.tr j.es true j.h)
+    (hboot : ∀ u, Entered entry u (fillStack p) a.t cur →
+      L.storage w.world true j.h u ∧ PhysicalLoop entry u (fillStack p) a.t j.tl.cap j.tr.cap j.h
+        (contiguousPick (loopGeometry a j.b j.tl j.tr).leftRecords (loopGeometry a j.b j.tl j.tr).rightRecords) w)
+    (hfinish : ∀ u z w' r, L.Final w' z u → KeepsAbove (p.toNat+8) entry u ∧ F u z r ∧
+      PrimingMemory u a j lo (loopGeometry a j.b j.tl j.tr).leftRecords
+        (loopGeometry a j.b j.tl j.tr).rightRecords z r)
+    (hfee : 33+w.budget j.tl.cap j.tr.cap j.h ≤ d) :
+    MeasuredJoinFill entry p a j lo d xs
+      (contiguousPick (loopGeometry a j.b j.tl j.tr).leftRecords (loopGeometry a j.b j.tl j.tr).rightRecords) F :=
+  measured_join_fill_from_loop (L.policy hl hr) w hcur hbound
+    (fun u he => by
+      obtain ⟨hs,hp⟩ := hboot u he
+      exact ⟨hs,hp,horder,FuelLedger.initial _ _ _⟩) hfinish hfee
 
 end Plan
 end Queue
