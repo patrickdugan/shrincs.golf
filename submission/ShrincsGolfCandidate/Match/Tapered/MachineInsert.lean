@@ -696,3 +696,244 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! Internal-node insertion on a table hit or a fresh parent query. -/
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+theorem chain_writes {u v : MachineState} {t lo idx fee z j : ℕ}
+    (h : Buckets u t lo idx fee) (hi : idx < 160000) (hz : z < 65536)
+    (hm : v.mem = (prepend u 6001064 722072 idx z j).mem) : Buckets v t lo idx fee := by
+  let w := u.setWord32 (ptr32 6001064 idx) (BitVec.ofNat 32 j)
+  have hs : Search.Stable u w 6001064 6641064 := by
+    intro q hq
+    apply MachineState.getMem_setMem_ne
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Pairs.roomNext hi.le];omega
+  have hv : Search.Stable w v 722072 984216 := by
+    intro q hq
+    rw [show v.getMem q = (prepend u 6001064 722072 idx z j).getMem q from congrFun hm q]
+    apply MachineState.getMem_setMem_ne
+    rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Pairs.roomHead hz.le];omega
+  exact (h.keep hs (by decide) (by decide)).keep hv (by decide) (by decide)
+
+theorem chain_row {u v : MachineState} {idx z j t : ℕ} (hi : idx < 160000)
+    (hz : z < 65536) (ht : t < 1024)
+    (hm : v.mem = (prepend u 6001064 722072 idx z j).mem) :
+    v.getMem (rowAddr t 5) = u.getMem (rowAddr t 5) := by
+  rw [show v.getMem (rowAddr t 5) = (prepend u 6001064 722072 idx z j).getMem (rowAddr t 5)
+    from congrFun hm _,prepend,MachineState.setWord32,MachineState.getMem_setMem_ne _,
+    MachineState.setWord32,MachineState.getMem_setMem_ne _]
+  · rw [ne_eq,BitVec.toNat_eq,Init.row_nat ht (by decide : 5 < 14),alignToDword_toNat,
+      ptr32_nat Pairs.roomNext hi.le];omega
+  · rw [ne_eq,BitVec.toNat_eq,Init.row_nat ht (by decide : 5 < 14),alignToDword_toNat,
+      ptr32_nat Pairs.roomHead hz.le];omega
+
+theorem Started.after_dispatch {s u v : MachineState} {p : Word} {a : Init.Args}
+    {lo n fee : ℕ} (h : Started s u p a lo n fee false)
+    (hr : RegsPreserved Pairs.allRegs u v) (hm : tableWrite u v) :
+    FrameAt s v p := by
+  refine h.frame.move hr (by decide) ?_ ?_
+  · intro r e
+    simp only [protectedRegs,List.mem_cons,List.not_mem_nil,or_false] at e
+    rcases e with rfl|rfl|rfl|rfl|rfl|rfl <;> decide
+  · intro q hq
+    exact hm q (Or.inr (by have := h.frame.above;omega))
+
+
+theorem join_pending {s u v : MachineState} {p : Word} {a : Init.Args} {lo n fee : ℕ}
+    {q : Pairs.Params} {is : List ℕ} (h : Started s u p a lo n fee false)
+    (idx : q.hi = lo+n) (hr : RegsPreserved Pairs.allRegs u v)
+    (hv : Pairs.Outcome u v q a.t is none) :
+    Pending s v p a.t lo (lo+n) fee ∧
+    Parent.Input v p a.k a.i 0 (Pairs.key q).1 (Pairs.key q).2 := by
+  rw [Pairs.Outcome,idx] at hv
+  obtain ⟨hp,hj,hi,hk,hn,hx,hidx,hm⟩ := hv
+  have hh := Pairs.hash_lt q a.t
+  have he := Init.ok_iff.mp h.source.ok
+  have ht := h.source.limit
+  have hw : tableWrite u v := stable_move (bindings (s:=u) ht hh (headId is)) hm
+  have hf := h.after_dispatch hr hw
+  refine ⟨⟨hf,(hr _ (by decide)).trans h.data.tree,(hr _ (by decide)).trans h.data.tag,
+    (hr _ (by decide)).trans h.data.mask,(hr _ (by decide)).trans h.data.val,
+    hj,?_,(chain_row ht hh h.source.tok hm).trans h.base,
+    chain_writes h.chains ht hh hm,h.source.tok,by omega,ht⟩,
+    ⟨hp,hf.sp,(hr _ (by decide)).trans h.fp,hf.room,?_,?_,?_,?_,?_,?_⟩⟩
+  · exact hidx
+  · rw [MachineState.getByte,hw _ (Or.inl (by decide))];exact h.level
+  · rw [hk,h.height,word_nat (by omega)]
+  · rw [hi,h.index,word_nat (by omega)]
+  · rw [hn];rfl
+  · rw [Parent.leftRegs,hx.x,hx.y];exact ⟨rfl,by change (0:Word).toNat < 2;decide⟩
+  · rw [Parent.rightRegs,hx.z,hx.w];exact ⟨rfl,by change (0:Word).toNat < 2;decide⟩
+
+end Insert
+end Search
+
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+structure PairTable (s : MachineState) (a : Init.Args) (q : Pairs.Params)
+    (b : Bool) (is : List ℕ) : Prop where
+  batch : s.getReg .x13 = if b then 1#64 else 0#64
+  left : firstId (s.getReg .x11) < 160000
+  right : firstId (s.getReg .x12) < 160000
+  x : s.getMem (valPtr (firstId (s.getReg .x11))) = q.x
+  y : s.getMem (valPtr (firstId (s.getReg .x11))+8#64) = q.y
+  z : s.getMem (valPtr (firstId (s.getReg .x12))) = q.z
+  w : s.getMem (valPtr (firstId (s.getReg .x12))+8#64) = q.w
+  head : s.getWord32 (ptr32 722072 (Pairs.hash q a.t)) = BitVec.ofNat 32 (headId is)
+  links : Links s 6001064 is
+  children : Pairs.children s q is
+
+def Below (s u : MachineState) := ∀ p : Word, p.toNat < 7281064 → u.getMem p = s.getMem p
+
+theorem Below.value {s u : MachineState} (h : Below s u) {i : ℕ} (hi : i < 160000) :
+    u.getMem (valPtr i) = s.getMem (valPtr i) ∧
+    u.getMem (valPtr i+8#64) = s.getMem (valPtr i+8#64) :=
+  ⟨h _ (by rw [value_nat hi];omega),h _ (by rw [second_nat hi];omega)⟩
+
+theorem Below.child {s u : MachineState} (h : Below s u) {i : ℕ} (hi : i < 160000)
+    (b : Bool) : Pairs.child u i b = Pairs.child s i b := by
+  rw [Pairs.child,MachineState.getWord32,h _ (by rw [child_align hi];omega)];rfl
+
+theorem Below.pair_eq {s u : MachineState} (h : Below s u) {i : ℕ} (hi : i < 160000)
+    (hv : Pairs.valid s i) (a : Pairs.Params) : Pairs.matchesPair u a i = Pairs.matchesPair s a i := by
+  have hl := h.value (hv false)
+  have hr := h.value (hv true)
+  simp only [Pairs.matchesPair,h.child hi,Pairs.equalAt,hl.1,hl.2,hr.1,hr.2]
+
+theorem Below.view {s u : MachineState} (h : Below s u) {a : Pairs.Params} {is : List ℕ}
+    (hl : Links s 6001064 is) (hc : Pairs.children s a is) :
+    Pairs.children u a is ∧ is.find? (Pairs.twin u a) = is.find? (Pairs.twin s a) ∧
+      Pairs.charge u a is = Pairs.charge s a is := by
+  induction is with
+  | nil => exact ⟨by simp [Pairs.children],rfl,rfl⟩
+  | cons i is ih =>
+    rw [Links] at hl
+    obtain ⟨c,e,q⟩ := ih hl.2.2.2 (fun z hz => hc z (List.mem_cons_of_mem _ hz))
+    have hv := hc i (by simp)
+    have ht : Pairs.twin u a i = Pairs.twin s a i := by
+      by_cases hloc : Pairs.localId a i = true
+      · rw [Pairs.twin,Pairs.twin,h.pair_eq hl.2.1 (hv hloc)]
+      · simp [Pairs.twin,hloc]
+    refine ⟨?_,by rw [List.find?_cons,List.find?_cons,ht,e],by rw [Pairs.charge,Pairs.charge,ht,q]⟩
+    intro z hz hloc b
+    rcases List.mem_cons.mp hz with rfl|e
+    · rw [h.child hl.2.1];exact hv hloc b
+    · exact c z e hloc b
+
+
+theorem Started.dispatch {s u : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {fee : ℕ} {b : Bool} {is : List ℕ} (h : Started s u p a q.lo (q.hi-q.lo) fee false)
+    (hl : q.lo ≤ q.hi) (ht : PairTable s a q b is) :
+    ∃ v n k, Steps keygenImage u n k v ∧ n ≤ k ∧ k ≤ Pairs.cost s q b is + 47 ∧
+      RegsPreserved Pairs.allRegs u v ∧ Pairs.Outcome u v q a.t is (Pairs.lookup s q b is) := by
+  have he := Nat.add_sub_of_le hl
+  have ha := h.frame.above
+  have hu : Below s u := fun r hr => h.mem r (Or.inl (by omega))
+  have hv := hu.value ht.left
+  have hw := hu.value ht.right
+  have hi := h.source.limit
+  have hp : Pairs.inputs u q.lo q.hi = q := by
+    simp only [Pairs.inputs,h.left,h.right,hv.1,hv.2,hw.1,hw.2,ht.x,ht.y,ht.z,ht.w]
+  have arg : Pairs.Input u q a.t b is :=
+    ⟨h.data.pc,h.data.tree,h.data.tag,h.data.mask,h.data.val,by rw [h.data.high,he],
+      h.data.loReg,by rw [h.data.idx,he],h.batch.trans ht.batch,
+      by rw [h.left];exact ht.left,by rw [h.right];exact ht.right,hp,
+      (h.mem.read32 Pairs.roomHead (Pairs.hash_lt q a.t) (by omega)).trans ht.head,
+      h.mem.links Pairs.roomNext (by omega) ht.links,h.source.tok,hl,by omega⟩
+  obtain ⟨hc,hf,hm⟩ := hu.view ht.links ht.children
+  have hd := Pairs.dispatch arg hc
+  simpa only [Pairs.cost,Pairs.lookup,hf,hm] using hd
+
+theorem hit_local {s : MachineState} {q : Pairs.Params} {b : Bool} {is : List ℕ} {i : ℕ}
+    (h : Pairs.lookup s q b is = some i) :
+    q.lo ≤ i ∧ i < q.hi ∧ Pairs.pairAt s i = Pairs.key q := by
+  rw [Pairs.lookup] at h
+  split at h
+  · have he := List.find?_some h
+    simp only [Pairs.twin,Bool.and_eq_true,Pairs.localId,decide_eq_true_eq,Pairs.match_spec] at he
+    exact ⟨he.1.1,he.1.2,he.2⟩
+  · contradiction
+
+end Insert
+end Search
+
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+structure HitResult (s w : MachineState) (p : Word) (i : ℕ) : Prop where
+  result : Returned s w p i
+  effect : ∃ u, Search.Stable s u (p.toNat+104) (p.toNat+160) ∧
+    w.mem = (setChildren u i (s.getReg .x11) (s.getReg .x12)).mem
+
+/-- The saved entry supplies both values. A hit changes the two child indices
+and returns to the caller with no hash instruction on the path. -/
+theorem hit_insert {s : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {fee i : ℕ} {b : Bool} {is : List ℕ}
+    (h : Source s p a q.lo (q.hi-q.lo) fee false)
+    (hl : q.lo ≤ q.hi) (ht : PairTable s a q b is)
+    (hit : Pairs.lookup s q b is = some i) :
+    ∃ w n k, Steps keygenImage s n k w ∧ n ≤ k ∧
+      k ≤ Pairs.cost s q b is + 86 ∧ HitResult s w p i := by
+  obtain ⟨u,su,hu⟩ := start h
+  obtain ⟨v,n,k,sv,hn,hk,hr,hv⟩ := hu.dispatch hl ht
+  rw [hit,Pairs.Outcome] at hv
+  obtain ⟨pv,jv,mv⟩ := hv
+  have hi : i < 160000 := by
+    have := (hit_local hit).2.1
+    have := h.limit
+    omega
+  have hf := hu.after_dispatch hr (stable_move (rebound (s:=u) hi _ _) mv)
+  obtain ⟨sw,hw,mw⟩ := return_step hf pv hi jv
+  rw [hu.left,hu.right] at mv
+  exact ⟨_,_,_,su.trans (sv.trans sw),by omega,by omega,hw,⟨u,hu.mem,mw.trans mv⟩⟩
+
+
+def MissResult (s : MachineState) (p : Word) (a : Init.Args) (q : Pairs.Params)
+    (is : List ℕ) (w : MachineState) (x : Node) :=
+  ∃ u v, Search.Stable s u (p.toNat+104) (p.toNat+160) ∧
+    v.mem = (prepend u 6001064 722072 q.hi (Pairs.hash q a.t) (headId is)).mem ∧
+    v.getReg .x15 = s.getReg .x11 ∧ v.getReg .x14 = s.getReg .x12 ∧
+    Completed s v p a.t q.lo q.hi w x
+
+theorem miss_insert {s : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {fee : ℕ} {b : Bool} {is : List ℕ}
+    (h : Source s p a q.lo (q.hi-q.lo) fee false)
+    (hl : q.lo ≤ q.hi) (ht : PairTable s a q b is)
+    (miss : Pairs.lookup s q b is = none) (xs : List Leaf) :
+    Within keygenImage s (fresh xs a.k a.i 0 (Pairs.key q).1 (Pairs.key q).2)
+      (Pairs.cost s q b is + fee + 308) (MissResult s p a q is) := by
+  obtain ⟨u,su,hu⟩ := start h
+  obtain ⟨v,n,k,sv,hn,hk,hr,hv⟩ := hu.dispatch hl ht
+  rw [miss] at hv
+  obtain ⟨pending,hash⟩ := join_pending hu (Nat.add_sub_of_le hl).symm hr hv
+  have he := Init.ok_iff.mp h.ok
+  have hf := finish pending hash (by omega) (by omega) (by omega) (by decide) xs
+  have hw := Within.prefix_steps (e:=Pairs.cost s q b is+76) (su.trans sv) hf (by omega) (by omega)
+  refine hw.weaken (by omega) ?_
+  intro w x hdone
+  rw [Nat.add_sub_of_le hl] at hdone
+  rw [Pairs.Outcome] at hv
+  exact ⟨u,v,hu.mem,hv.2.2.2.2.2.2.2,(hr _ (by decide)).trans hu.left,
+    (hr _ (by decide)).trans hu.right,hdone⟩
+
+end Insert
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
