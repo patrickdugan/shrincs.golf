@@ -2476,3 +2476,241 @@ theorem from_source {s : MachineState} {sig : Sig} (hp : s.pc = 0x18c4)
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+set_option exponentiation.threshold 24000
+
+theorem loaded_limb {n : ℕ} (v : Bytes n) (i : ℕ) :
+    v.extractLsb' (64*i) 64 = limbAt v.toNat i := by
+  rw [BitVec.toNat_eq,BitVec.extractLsb',BitVec.toNat_ofNat,limbAt,lo_nat,chunk,Nat.shiftRight_eq_div_pow]
+
+theorem last_limb (s : MachineState) (sig : Sig) :
+    lastWord (s.writeBytesAsWords 80 (bytes sig)) = limbAt sig.toNat 343 := by
+  rw [← loaded_limb (n:=SZ) sig]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [lastWord,extractWord32,BitVec.zeroExtend_eq_setWidth,
+    BitVec.getLsbD_setWidth,BitVec.getLsbD_ushiftRight,BitVec.getLsbD_extractLsb',hi,decide_true,
+    Bool.true_and,Nat.zero_mul,Nat.zero_add]
+  by_cases h : i < 32
+  · have hb : i / 8 < 8 := by omega
+    have hp := getByte_aligned_eq (s.writeBytesAsWords 80 (bytes sig)) 80 (by decide)
+      343 (i/8) hb (by change 80 + 8*343 + i/8 < 2^64;omega)
+    have e (j : ℕ) : BitVec.ofNat 64 ((80:Word).toNat + j) = 80 + BitVec.ofNat 64 j :=
+      (bv_ofNat_add 80 j).symm
+    rw [e,getByte_writeBytesAsWords_bytes (n:=SZ) s 80 sig (by decide) (by decide)
+      _ (by unfold SZ;omega)] at hp
+    have hb' := congrArg (fun w : BitVec 8 => w.getLsbD (i%8)) hp
+    rw [extractByte_getLsbD] at hb'
+    simp only [BitVec.getLsbD_extractLsb',show i%8 < 8 by omega,decide_true,Bool.true_and,
+      show i/8*8+i%8=i by omega,show 8*(8*343+i/8)+i%8=64*343+i by omega] at hb'
+    simp only [h,decide_true,Bool.true_and]
+    exact hb'.symm
+  · rw [BitVec.getLsbD_of_ge sig _ (by unfold SZ;omega)]
+    simp [h]
+
+theorem bytes_except {n : ℕ} (s : MachineState) (b : ℕ) (v : Bytes n) (a : Word)
+    (hb : b + n + 8 < 2^64) (ha : a.toNat < b ∨ b + n ≤ a.toNat) :
+    (s.writeBytesAsWords (BitVec.ofNat 64 b) (bytes v)).getMem a = s.getMem a := by
+  refine getMem_writeBytesAsWords_ne _ _ _ _ ?_
+  intro i hi e
+  have hk : (bytes v).length = n := by simp [bytes]
+  rw [e,bv_ofNat_add,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)] at ha
+  omega
+
+theorem read_input {n : ℕ} (s : MachineState) (b : Word) (v : Bytes n)
+    (ha : b.toNat % 8 = 0) (hb : b.toNat + n + 8 < 2^64) (i : ℕ) (hi : 8*i+8 ≤ n) :
+    (s.writeBytesAsWords b (bytes v)).getMem (cell b i) = v.extractLsb' (64*i) 64 :=
+  getMem_of_getByte _ _ v ha (by omega) (getByte_writeBytesAsWords_bytes _ _ v ha hb) i hi
+
+def withMessage (msg : Answer) := Caller.verifier.loaded.writeBytesAsWords (BitVec.ofNat 64 48) (bytes (n:=32) msg)
+def withKey (msg : Answer) (pk : PublicKey) := (withMessage msg).writeBytesAsWords (BitVec.ofNat 64 32) (bytes pk)
+def withWire (msg : Answer) (pk : PublicKey) (sig : Sig) :=
+  (withKey msg pk).writeBytesAsWords (BitVec.ofNat 64 80) (bytes (n:=SZ) sig)
+
+
+def loadAt (b : ℕ) (data : List Byte) (xs : List (ℕ × List Byte)) :=
+  (xs.foldl (fun state (off,bs) => state.writeBytesAsWords (BitVec.ofNat 64 off) bs)
+    (initialMachine.writeBytesAsWords (BitVec.ofNat 64 b) data)).setReg .x2 (BitVec.ofNat 64 b)
+
+theorem load_base (c : Submission) (p : Program) (i : Input c.sizes p) (b : ℕ)
+    (h : dataBase (c.image p) = b) :
+    initialState c p i = loadAt b (c.image p).data (inputBuffers c.sizes c.layout p i) := by
+  subst b
+  rfl
+
+theorem load_three (data msg pk sig : List Byte) :
+    loadAt 16320816 data [(48,msg),(32,pk),(80,sig)] =
+      ((((initialMachine.writeBytesAsWords (BitVec.ofNat 64 16320816) data).writeBytesAsWords
+        (BitVec.ofNat 64 48) msg).writeBytesAsWords (BitVec.ofNat 64 32) pk).writeBytesAsWords
+        (BitVec.ofNat 64 80) sig).setReg .x2 16320816 := rfl
+
+theorem verify_init (msg : Answer) (pk : PublicKey) (sig : Sig) :
+    initialState candidate .verify (msg,pk,sig) =
+      (withWire msg pk sig).setReg .x2 16320816 := by
+  exact (load_base candidate .verify (msg,pk,sig) 16320816 verify_base).trans
+    (load_three verifyData (bytes (n:=32) msg) (bytes pk) (bytes (n:=SZ) sig))
+
+theorem after_input (msg : Answer) (pk : PublicKey) (sig : Sig) (a : Word)
+    (ha : 2828 ≤ a.toNat) :
+    (withWire msg pk sig).getMem a = Caller.verifier.loaded.getMem a := by
+  unfold withWire withKey withMessage
+  rw [bytes_except (n:=SZ) _ 80 sig a (by decide) (Or.inr (by unfold SZ;omega)),
+    bytes_except _ 32 pk a (by decide) (Or.inr (by omega)),
+    bytes_except (n:=32) _ 48 msg a (by decide) (Or.inr (by omega))]
+
+theorem input_zero (msg : Answer) (pk : PublicKey) (sig : Sig) (a : Word)
+    (ha : 2828 ≤ a.toNat) (hb : a.toNat < 16320816) :
+    (withWire msg pk sig).getMem a = 0 := by
+  rw [after_input msg pk sig _ ha]
+  change (initialMachine.writeBytesAsWords (BitVec.ofNat 64 16320816) verifyData).getMem a = _
+  rw [getMem_writeBytesAsWords_ne]
+  · rfl
+  · intro i hi e
+    rw [verifyData_length] at hi
+    rw [e,bv_ofNat_add,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)] at hb
+    omega
+
+theorem input_key (msg : Answer) (pk : PublicKey) (sig : Sig) :
+    PublicKeyAt (withWire msg pk sig) pk := by
+  have h (i : ℕ) (hi : i < 2) :
+      (withWire msg pk sig).getMem (cell 32 i) = pk.extractLsb' (64*i) 64 := by
+    unfold withWire withKey
+    rw [bytes_except (n:=SZ) _ 80 sig (cell 32 i) (by decide) (Or.inl (by
+      rw [cell_nat (show room 32 2 by unfold room;decide) hi.le]
+      change 32+8*i < 80;omega))]
+    exact read_input _ 32 pk (by decide) (by decide) i (by omega)
+  exact ⟨h 0 (by decide),h 1 (by decide)⟩
+
+theorem input_word (msg : Answer) (pk : PublicKey) (sig : Sig) (i : ℕ) (hi : i < 4) :
+    (withWire msg pk sig).getMem (cell 48 i) = limbAt msg.toNat i := by
+  have he : (cell 48 i).toNat = 48+8*i :=
+    cell_nat (show room 48 4 by unfold room;decide) hi.le
+  unfold withWire withKey withMessage
+  rw [bytes_except (n:=SZ) _ 80 sig (cell 48 i) (by decide) (Or.inl (by omega)),
+    bytes_except _ 32 pk (cell 48 i) (by decide) (Or.inr (by omega)),← loaded_limb (n:=32) msg]
+  exact read_input (n:=32) Caller.verifier.loaded 48 msg (by decide) (by decide) i (by omega)
+
+theorem input_message (msg : Answer) (pk : PublicKey) (sig : Sig) :
+    Scan.message (withWire msg pk sig) msg := by
+  have h := input_word msg pk sig
+  let s := withWire msg pk sig
+  change (s.getMem (cell 48 0)).toNat + (s.getMem (cell 48 1)).toNat * 2^64 +
+    (s.getMem (cell 48 2)).toNat * 2^128 + (s.getMem (cell 48 3)).toNat * 2^192 = _
+  unfold s
+  rw [h 0 (by decide),h 1 (by decide),h 2 (by decide),h 3 (by decide)]
+  simp only [limbAt,lo_nat,chunk]
+  have hl := msg.isLt
+  omega
+
+
+def outsideSetup (a : Word) := a.toNat < 16320336 ∨ 16320816 ≤ a.toNat
+
+def spare (ops : List Instr) (sp : Word) :=
+  ∀ (s : MachineState), s.getReg .x2 = sp → ∀ a, outsideSetup a →
+    (ops.foldl execInstrBr s).getMem a = s.getMem a
+
+theorem spare_store {ops : List Instr} {sp : Word} {r : Reg} {off : BitVec 12}
+    (ha : ¬ outsideSetup (sp + signExtend12 off)) (h : spare ops sp) :
+    spare (.SD .x2 r off :: ops) sp := by
+  intro s hs a h1
+  rw [List.foldl_cons,h (execInstrBr s (.SD .x2 r off)) hs a h1]
+  change (if (a == s.getReg .x2 + signExtend12 off) then s.getReg r else s.getMem a) = _
+  rw [hs,if_neg (by intro e;exact ha ((beq_iff_eq.mp e) ▸ h1))]
+
+theorem spare_dec {ops : List Instr} {sp : Word} {off : BitVec 12}
+    (h : spare ops (sp + signExtend12 off)) :
+    spare (.ADDI .x2 .x2 off :: ops) sp := by
+  intro s hs a h1
+  rw [List.foldl_cons,h (execInstrBr s (.ADDI .x2 .x2 off)) (congrArg (· + signExtend12 off) hs) _ h1]
+  rfl
+
+theorem setup_untouched (s : MachineState) (a : Word) (ha : outsideSetup a) :
+    (setup .verify s).getMem a = s.getMem a := by
+  have h : spare (setupOps .verify) (stack .verify - 16) := by
+    rw [setupOps]
+    refine spare_dec ?_
+    repeat refine spare_store (by unfold outsideSetup;decide) ?_
+    intro u hu b hb
+    rfl
+  exact h (station (bodyPC .verify) (stack .verify - 16) s) rfl a ha
+
+theorem enter_untouched (s : MachineState) (hs : s.getReg .x2 = stack .verify)
+    (a : Word) (ha : outsideSetup a) :
+    (enter .verify s).getMem a = s.getMem a := by
+  have h : spare [.ADDI .x2 .x2 4080,.SD .x2 .x1 8,.SD .x2 .x8 0,
+      .ADDI .x8 .x2 16,.AUIPC .x1 0,.JALR .x1 .x1 (callOffset .verify)] (stack .verify) := by
+    refine spare_dec ?_
+    repeat refine spare_store (by unfold outsideSetup;decide) ?_
+    intro u hu b hb
+    rfl
+  exact h s hs a ha
+
+theorem keep_init {s u : MachineState} (he : s = u.setReg .x2 16320816) (a : Word) :
+    s.getMem a = u.getMem a := by subst s;rfl
+
+theorem inner_mem (msg : Answer) (pk : PublicKey) (sig : Sig) (a : Word)
+    (ha : outsideSetup a) :
+    (innerStart .verify (msg,pk,sig)).getMem a = (withWire msg pk sig).getMem a := by
+  rw [innerStart,setup_untouched _ a ha,bodyStart,
+    enter_untouched _ (initial_regs .verify _).2 a ha]
+  exact keep_init (verify_init msg pk sig) a
+
+
+
+theorem source_of_mem {s : MachineState} {msg : Answer} {pk : PublicKey} {sig : Sig}
+    (h : ∀ a, outsideSetup a → s.getMem a = (withWire msg pk sig).getMem a) :
+    Source s sig := by
+  refine ⟨⟨?_,?_,?_⟩,?_⟩
+  · rw [lastWord,h _ (Or.inl (by decide))]
+    exact last_limb (withKey msg pk) sig
+  · intro i hi hk
+    have he := stream_addr hk.le
+    rw [h _ (Or.inl (by omega)),input_zero _ _ _ _ (by omega) (by omega)]
+  · intro a ha
+    rw [h _ (Or.inr ha),after_input _ _ _ _ (by omega)]
+  · intro i hi
+    rw [h _ (Or.inl (by rw [sig_addr (by omega)];omega)),← loaded_limb (n:=SZ) sig]
+    exact read_input (n:=SZ) (withKey msg pk) 80 sig (by decide) (by decide) i (by unfold SZ;omega)
+
+structure ReadyWire (s : MachineState) (msg : Answer) (pk : PublicKey) (sig : Sig) :
+    Prop extends RawWire s sig where
+  key : PublicKeyAt s pk
+  message : Scan.message s msg
+  slot : s.getMem slotPtr = 0
+  off : s.getMem offPtr = 0
+
+theorem ready_of_mem {s : MachineState} {msg : Answer} {pk : PublicKey} {sig : Sig}
+    (hw : RawWire s sig)
+    (h : ∀ a, awayScratch a → s.getMem a = (withWire msg pk sig).getMem a) :
+    ReadyWire s msg pk sig := by
+  have hk := input_key msg pk sig
+  refine ⟨hw,⟨(h _ (Or.inl (by decide))).trans hk.low,(h _ (Or.inl (by decide))).trans hk.high⟩,?_,?_,?_⟩
+  · rw [Scan.message,h 48 (Or.inl (by decide)),h 56 (Or.inl (by decide)),
+      h 64 (Or.inl (by decide)),h 72 (Or.inl (by decide))]
+    exact input_message msg pk sig
+  · rw [h _ (Or.inr (by decide)),input_zero _ _ _ _ (by decide) (by decide)]
+  · rw [h _ (Or.inr (by decide)),input_zero _ _ _ _ (by decide) (by decide)]
+
+theorem unpack_native (msg : Message) (pk : PublicKey) (sig : Sig) :
+    ∃ u k c, Steps verifyImage (innerStart .verify (msg,pk,sig)) k c u ∧
+      k ≤ 34108 ∧ c ≤ 48172 ∧ ReadyWire u msg pk sig := by
+  obtain ⟨_,hp,hr,hf,fr⟩ := setup_steps .verify (msg,pk,sig)
+  have hm := inner_mem msg pk sig
+  obtain ⟨u,k,c,hu,hk,hc,cu,mu⟩ := from_source hp hr hf fr (source_of_mem hm)
+  refine ⟨_,_,_,hu,hk,hc,ready_of_mem cu ?_⟩
+  intro a ha
+  exact (mu a ha).trans (hm a (Or.inl (by unfold awayScratch at ha;omega)))
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
