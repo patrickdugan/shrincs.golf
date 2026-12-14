@@ -1931,3 +1931,305 @@ theorem route_and_verify {s : MachineState} {q : Digest} {o : Opening} {y : Node
 
 end FtsVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Levels
+open Routing Limbs Contest RingWalk FtsVerify
+
+/-- Paired hypertree queries use a 104-bit header before their 129-bit nodes. -/
+def mix40 (a b : Word) := (b <<< 40) ||| (a >>> 24)
+def mix41 (a b : Word) := (b <<< 41) ||| (a >>> 23)
+
+theorem mix40_spec (a b : Word) :
+    (mix40 a b).toNat = a.toNat / 2^24 + b.toNat % 2^24 * 2^40 := by
+  have h : (a >>> 24).toNat < 2^40 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow];have := a.isLt;omega
+  rw [mix40,BitVec.or_comm,concatenate _ _ 40 24 rfl h,BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow]
+
+theorem mix41_spec (a b : Word) :
+    (mix41 a b).toNat = a.toNat / 2^23 + b.toNat % 2^23 * 2^41 := by
+  have h : (a >>> 23).toNat < 2^41 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow];have := a.isLt;omega
+  rw [mix41,BitVec.or_comm,concatenate _ _ 41 23 rfl h,BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow]
+
+def words (head extra : Word) (a b : Triple) : ℕ → Word
+  | 0 => head
+  | 1 => (a.low <<< 40) ||| extra
+  | 2 => mix40 a.low a.middle
+  | 3 => (b.low <<< 41) ||| mix40 a.middle a.high
+  | 4 => mix41 b.low b.middle
+  | 5 => mix41 b.middle b.high
+  | _ => 0
+
+theorem words_value {head extra : Word} {a b : Triple} {x y : Node}
+    (ha : a.Holds x) (hb : b.Holds y) (he : extra.toNat < 2^40) :
+    (S2795.Wire.packWords 8 (words head extra a b)).toNat =
+      head.toNat + extra.toNat * 2^64 + 2^104*(x.toNat + 2^129*y.toNat) := by
+  have hw : (S2795.Wire.packWords 8 (words head extra a b)).toNat =
+      head.toNat + ((a.low <<< 40) ||| extra).toNat * 2^64 +
+      (mix40 a.low a.middle).toNat * 2^128 +
+      ((b.low <<< 41) ||| mix40 a.middle a.high).toNat * 2^192 +
+      (mix41 b.low b.middle).toNat * 2^256 + (mix41 b.middle b.high).toNat * 2^320 := by
+    simp only [S2795.Wire.packWords_toNat,Finset.sum_range_succ,Finset.sum_range_zero]
+    norm_num [words,show (0 : Word).toNat = 0 from rfl]
+  have hh := ha.2
+  have hh' := hb.2
+  have hm : (mix40 a.middle a.high).toNat < 2^41 := by
+    rw [mix40_spec];have := a.middle.isLt;omega
+  rw [hw,BitVec.or_comm _ extra,concatenate _ _ 40 24 rfl he,mix40_spec,
+    BitVec.or_comm _ (mix40 a.middle a.high),concatenate _ _ 41 23 rfl hm,mix40_spec,
+    mix41_spec,mix41_spec,Triple.value ha,Triple.value hb]
+  omega
+
+theorem pair_block {head extra : Word} {a b : Triple} {x y : Node}
+    (ha : a.Holds x) (hb : b.Holds y) (he : extra.toNat < 2^40)
+    (tag l tr i c st ctr : ℕ)
+    (ht : head.toNat + extra.toNat * 2^64 =
+      tag + 256 * (l + 4 * (tr + 2^37 * (i + 1024 * (c + 32 * (st + 128 * ctr)))))) :
+    S2795.Wire.packWords 8 (words head extra a b) = HT.block tag l tr i c st ctr x y 0 := by
+  have hw := words_value (head := head) ha hb he
+  rw [ht] at hw
+  apply BitVec.eq_of_toNat_eq
+  rw [HT.block,BitVec.toNat_ofNat,show (0 : Node).toNat = 0 from rfl]
+  have := (S2795.Wire.packWords 8 (words head extra a b)).isLt
+  rw [Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem public_block {a b : Triple} {x y : Node} (ha : a.Holds x) (hb : b.Holds y) :
+    S2795.Wire.packWords 8 (words 0x1000000000000307 0 a b) =
+      HT.parent 3 0 0 8 0 (x,y) :=
+  pair_block ha hb (by decide) _ _ _ _ _ _ _ (by decide)
+
+/-- 41 instructions, 41 ordinary cycles. -/
+def publicQCode : List (BitVec 32) := [
+  0xea843503#32, 0xeb043583#32, 0xeb843603#32, 0x000126b7#32, 0xdb068693#32,
+  0x0186b683#32, 0xec043703#32, 0xec843783#32, 0xed043803#32, 0x00a69693#32,
+  0x00100893#32, 0x03c89893#32, 0x30788893#32, 0x0116e6b3#32, 0xf4d43c23#32,
+  0x02851693#32, 0xf6d43023#32, 0x01855513#32, 0x02859693#32, 0x00a6e533#32,
+  0xf6a43423#32, 0x0185d593#32, 0x02861613#32, 0x00b665b3#32, 0x02971513#32,
+  0x00b56533#32, 0xf6a43823#32, 0x01775713#32, 0x02979513#32, 0x00e56533#32,
+  0xf6a43c23#32, 0x0177d793#32, 0x02981813#32, 0x00f86533#32, 0xf8a43023#32,
+  0xf8043423#32, 0xf8043823#32, 0xf5840513#32, 0x04000593#32, 0xe4840613#32,
+  0x00000293#32]
+
+shrincs_block publicQRun := symRun {noAlias := true} publicQCode 0x1000#64 41
+
+theorem publicQ_at : CodeAt verifyImage 0x17b8#64 publicQCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def storeBlock (s : MachineState) (p : Word) (f : ℕ → Word) (a : Word) : Word :=
+  if a = p + 56#64 then f 7 else
+  if a = p + 48#64 then f 6 else
+  if a = p + 40#64 then f 5 else
+  if a = p + 32#64 then f 4 else
+  if a = p + 24#64 then f 3 else
+  if a = p + 16#64 then f 2 else
+  if a = p + 8#64 then f 1 else
+  if a = p + 0#64 then f 0 else
+  s.getMem a
+
+theorem load_block {s u : MachineState} {p : Word} {f : ℕ → Word}
+    (h : ∀ a, u.getMem a = storeBlock s p f a) (j : ℕ) (hj : j < 8) :
+    u.getMem (p + BitVec.ofNat 64 (8*j)) = f j := by
+  rw [h]
+  interval_cases j <;> simp [storeBlock]
+
+theorem read_block {s u : MachineState} {p : Word} {f : ℕ → Word}
+    (h : ∀ a, u.getMem a = storeBlock s p f a)
+    (hp : p.toNat % 8 = 0) (hb : p.toNat + 8*8 < 2^64)
+    (h₁ : u.getReg .x10 = p) (h₂ : u.getReg .x11 = 64) :
+    hashInput u = asQuery (S2795.Wire.packWords 8 f) := by
+  unfold hashInput
+  rw [h₂,h₁]
+  apply congrArg (fun block : Block => asQuery block)
+  apply BitVec.eq_of_toNat_eq
+  change (readBuffer _ _ (8*8)).toNat = _
+  rw [readBuffer_eq_packWords u p 8 hp hb,BitVec.toNat_cast,
+    S2795.Wire.packWords_toNat,S2795.Wire.packWords_toNat]
+  apply Finset.sum_congr rfl
+  intro j hj
+  rw [load_block h j (Finset.mem_range.mp hj)]
+
+structure PublicKeyAt (s : MachineState) (pk : BitVec 128) : Prop where
+  low : s.getMem 32 = pk.extractLsb' 0 64
+  high : s.getMem 40 = pk.extractLsb' 64 64
+
+structure FinalPair (s : MachineState) (pk : BitVec 128) (pair : Node × Node) : Prop where
+  pc : s.pc = 0x17b8
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  tree : s.getMem 0x11dc8 = 0
+  key : PublicKeyAt s pk
+  left : NodeAt s firstOut pair.1
+  right : NodeAt s nextOut pair.2
+
+def publicSent (s : MachineState) := publicQRun.res.st.toState s 0x185c
+def publicWords (s : MachineState) :=
+  words 0x1000000000000307 0 (loadNode s firstOut) (loadNode s nextOut)
+
+theorem public_mem {s : MachineState} {pk : BitVec 128} {pair : Node × Node}
+    (h : FinalPair s pk pair) (a : Word) :
+    (publicSent s).getMem a = storeBlock s 16320632 (publicWords s) a := by
+  rw [publicSent,SymState.toState_getMem]
+  simp only [publicQRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.fp,
+    show 73160#64 = (0x11dc8 : Word) from rfl,h.tree]
+  unfold storeBlock publicWords
+  simp only [words,show (0 : Word) = 0#64 from rfl,BitVec.or_zero]
+  rfl
+
+
+theorem public_steps {s : MachineState} {pk : BitVec 128} {pair : Node × Node}
+    (h : FinalPair s pk pair) :
+    Steps verifyImage s 41 41 (publicSent s) ∧ hashArgumentsValid (publicSent s) = true ∧
+    hashInput (publicSent s) = asQuery (HT.parent 3 0 0 8 0 pair) ∧
+    (publicSent s).getReg .x12 = 16320360 ∧ (publicSent s).getReg .x5 = 0 ∧
+    (publicSent s).getReg .x8 = 16320800 := by
+  have ho : publicQRun.res.obligs s := by
+    simp only [Result.obligs,publicQRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc publicQRun rfl publicQ_at s h.pc ho
+  have h₁ : (publicSent s).getReg .x10 = 16320632 := by
+    simp only [publicSent,SymState.toState_getReg,publicQRun.res,RegFile.get,E.eval,BinOp.eval,h.fp]
+    rfl
+  have h₂ : (publicSent s).getReg .x11 = 64 := rfl
+  have h₃ : (publicSent s).getReg .x12 = 16320360 := by
+    simp only [publicSent,SymState.toState_getReg,publicQRun.res,RegFile.get,E.eval,BinOp.eval,h.fp]
+    rfl
+  refine ⟨hh,hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) (by decide) (by decide)
+    (by decide) (by decide),?_,h₃,rfl,h.fp⟩
+  rw [read_block (public_mem h) (by decide) (by decide) h₁ h₂]
+  exact congrArg asQuery (public_block (a := loadNode s firstOut) (b := loadNode s nextOut)
+    h.left h.right)
+
+structure Compare (u : MachineState) (pk : BitVec 128) (ans : Answer) : Prop where
+  pc : u.pc = 0x1860
+  frame : Frame .verify u
+  fp : u.getReg .x8 = 16320800
+  key : PublicKeyAt u pk
+  low : u.getMem 16320360 = ans.extractLsb' 0 64
+  high : u.getMem 16320368 = ans.extractLsb' 64 64
+
+theorem public_hash {s : MachineState} {pk : BitVec 128} {pair : Node × Node}
+    (h : FinalPair s pk pair) :
+    SimRun verifyImage s (ask (HT.parent 3 0 0 8 0 pair)) 42
+      (fun u ans c => Compare u pk ans ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 171) := by
+  obtain ⟨st,hv,hq,h₃,h₅,h₈⟩ := public_steps h
+  have hf : fetch verifyImage (publicSent s) = some (.base .ECALL) := by
+    unfold fetch;rw [show (publicSent s).pc = 0x185c from rfl];rfl
+  refine (SimRun.steps_then st (SimRun.of_hash hf h₅ hv hq)).conseq le_rfl ?_
+  rintro u ans cost ⟨fee,⟨rfl,rfl⟩,_,rfl⟩ _
+  have hw := writeHash_getMem_words (publicSent s) ans
+  rw [h₃] at hw
+  have keep (a : Word) (ha : a.toNat ≤ 40 ∨ 16320792 ≤ a.toNat) :
+      (writeHash (publicSent s) ans).getMem a = s.getMem a := by
+    rw [writeHash_getMem_ne,public_mem h,storeBlock]
+    · repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by decide))]
+    all_goals rw [h₃];intro he;subst a;exact absurd ha (by decide)
+  refine ⟨⟨(writeHash_pc _ _).trans (by rfl),⟨?_,?_⟩,(writeHash_getReg _ _ _).trans h₈,
+    ⟨?_,?_⟩,hw.1,hw.2.1⟩,rfl,rfl,rfl⟩
+  · rw [writeHash_getReg];exact h.frame.1
+  · rw [keep _ (by decide)];exact h.frame.2
+  · rw [keep _ (by decide)];exact h.key.low
+  · rw [keep _ (by decide)];exact h.key.high
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def compareKeyCode : List (BitVec 32) := [
+  0xe4843503#32, 0x02003583#32, 0xe5043603#32, 0x02803683#32, 0x00b54533#32,
+  0x00d64633#32, 0x00c56533#32, 0x00a03533#32, 0x0080006f#32]
+
+shrincs_block compareKeyRun := symRun {noAlias := true} compareKeyCode 0x1000#64 9
+
+theorem compareKey_at : CodeAt verifyImage 0x1860#64 compareKeyCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def rejectCode : List (BitVec 32) := [
+  0x00100513#32]
+
+shrincs_block rejectRun := symRun {noAlias := true} rejectCode 0x1000#64 1
+
+theorem reject_at : CodeAt verifyImage 0x1884#64 rejectCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem low_eq (ans : Answer) (pk : BitVec 128) :
+    ((ans.extractLsb' 0 64 ^^^ pk.extractLsb' 0 64) |||
+      (ans.extractLsb' 64 64 ^^^ pk.extractLsb' 64 64)) = 0#64 ↔ ans.extractLsb' 0 128 = pk := by
+  rw [BitVec.or_eq_zero_iff,BitVec.xor_eq_zero_iff,BitVec.xor_eq_zero_iff]
+  constructor
+  · rintro ⟨hl,hh⟩
+    have h := congrArg₂ (fun hi lo : Word => hi ++ lo) hh hl
+    change ans.extractLsb' 64 64 ++ ans.extractLsb' 0 64 =
+      pk.extractLsb' 64 64 ++ pk.extractLsb' 0 64 at h
+    rw [BitVec.extractLsb'_append_extractLsb'_eq_extractLsb' (by decide),
+      BitVec.extractLsb'_append_extractLsb'] at h
+    exact h
+  · intro e
+    rw [← e,BitVec.extractLsb'_extractLsb'_of_le (by decide),
+      BitVec.extractLsb'_extractLsb'_of_le (by decide)]
+    exact ⟨rfl,rfl⟩
+
+def Finished (s : MachineState) (ok : Bool) : Prop :=
+  s.pc = finalPC .verify ∧ Frame .verify s ∧ (s.getReg .x10 = 0 ↔ ok = true)
+
+theorem Finished.result {s : MachineState} {ok : Bool} (h : Finished s ok) :
+    returned .verify s = if ok then some () else none := by
+  simp only [verify_return,h.2.2]
+
+theorem reject_steps {s : MachineState} (hp : s.pc = 0x1884) (hf : Frame .verify s) :
+    ∃ u, Steps verifyImage s 1 1 u ∧ Finished u false := by
+  have h := symRun_reloc rejectRun rfl reject_at s hp (by trivial)
+  refine ⟨_,h,rfl,hf,?_⟩
+  simp only [SymState.toState_getReg,rejectRun.res,RegFile.get,E.eval]
+  decide
+
+theorem compare_steps {s : MachineState} {pk : BitVec 128} {ans : Answer}
+    (h : Compare s pk ans) :
+    ∃ u, Steps verifyImage s 9 9 u ∧ Finished u (ans.extractLsb' 0 128 == pk) := by
+  have ho : compareKeyRun.res.obligs s := by
+    simp only [Result.obligs,compareKeyRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp]
+    decide
+  have hh := symRun_reloc compareKeyRun rfl compareKey_at s h.pc ho
+  refine ⟨_,hh,rfl,h.frame,?_⟩
+  simp only [SymState.toState_getReg,compareKeyRun.res,RegFile.get,E.eval,BinOp.eval,h.fp,
+    show (16320800 : Word)+18446744073709551176#64 = 16320360 by rfl,
+    show (16320800 : Word)+18446744073709551184#64 = 16320368 by rfl,
+    show 32#64 = (32 : Word) by rfl,show 40#64 = (40 : Word) by rfl,
+    h.low,h.high,h.key.low,h.key.high,beq_iff_eq]
+  have snez (w : Word) : (if (0#64).ult w then (1 : Word) else 0) = 0 ↔ w = 0#64 := by
+    simp only [BitVec.ult_iff_toNat_lt,BitVec.toNat_eq (x := w),show (0#64).toNat = 0 from rfl]
+    split
+    · exact iff_of_false (by decide) (by omega)
+    · exact iff_of_true rfl (by omega)
+  rw [snez,low_eq]
+
+
+theorem last_level {s : MachineState} {pk : BitVec 128} {pair : Node × Node}
+    (h : FinalPair s pk pair) (p : Pos) (data : HTFields) (ctr top : ℕ) :
+    SimRun verifyImage s (HT.levelsM ask pk p data ctr top [] pair) 51
+      (fun u ok c => Finished u ok ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 180) := by
+  have hh := (public_hash h).then_steps_var (M := 9)
+    (Q := fun v x c => Finished v (x.extractLsb' 0 128 == pk) ∧
+      c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 180) (by
+      rintro u x fee ⟨hu,hc,hb,hy⟩ _
+      obtain ⟨v,hv,cv⟩ := compare_steps hu
+      refine ⟨9,9,v,le_rfl,hv,cv,?_,?_,?_⟩ <;> simp [ExecCost.add,hc,hb,hy])
+  have hr := hh.map (fun x => x.extractLsb' 0 128 == pk)
+  rw [map_eq_bind_pure_comp] at hr
+  rw [HT.levelsM,HT.rootM,bind_assoc]
+  simp only [pure_bind]
+  refine hr.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,hu,rfl⟩ _
+  exact hu
+
+end Levels
+end ShrincsGolfCandidate.Match.Tapered.Native
