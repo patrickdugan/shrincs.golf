@@ -2301,3 +2301,220 @@ theorem climb {p : Pos} {z : HTFields} {l top : ℕ}
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathVerify
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
+
+def awayPair (a : Word) := a.toNat < 16320456 ∨ 16320504 ≤ a.toNat
+def putPair (s : MachineState) := savePairRun.res.st.toState s 0x2db4
+def resultWord (s : MachineState) (a : Word) :=
+  if a = firstOut then s.getReg .x23 else
+  if a = nextOut + 16#64 then 0 else
+  if a = nextOut + 8#64 then s.getReg .x12 else
+  if a = nextOut then s.getReg .x5 else
+  if a = firstOut + 16#64 then 0 else
+  if a = firstOut + 8#64 then s.getReg .x9 else
+  s.getMem a
+
+theorem save_results {s u : MachineState} {p : Pos} {l : ℕ} {a : Node × Node}
+    (h : AtReturn s u p l a) (hd : u.getMem 16319536 = firstOut) :
+    Steps verifyImage u 7 7 (putPair u) ∧ (putPair u).getReg .x2 = PathChains.stack ∧
+      CurrentPair (putPair u) a ∧ (∀ b, awayPair b → (putPair u).getMem b = u.getMem b) := by
+  have ho : savePairRun.res.obligs u := by
+    simp only [Result.obligs,savePairRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,h.fp,
+      show (16320336 : Word)+18446744073709550816#64 = 16319536 by rfl,hd]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc savePairRun rfl savePair_at u h.pc ho
+  have hm (b : Word) : (putPair u).getMem b = resultWord u b := by
+    rw [putPair,SymState.toState_getMem]
+    simp only [savePairRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.fp,
+      show (16320336 : Word)+18446744073709550816#64 = 16319536 by rfl,hd]
+    rfl
+  refine ⟨hh,h.sp,⟨?_,?_⟩,?_⟩
+  · simp only [NodeAt,hm]
+    exact h.left
+  · simp only [NodeAt,hm]
+    exact h.right
+  · intro b hb
+    rw [hm,resultWord]
+    repeat' rw [if_neg (by intro he;subst b;exact absurd hb (by unfold awayPair;decide))]
+
+theorem path_ret : CodeAt verifyImage 0x2dec [0x00008067#32] :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pathRestored (s : MachineState) := restorePathRun.res.st.toState s 0x2dec
+
+theorem restore_path {s u : MachineState} (hp : u.pc = 0x2db4)
+    (hs : u.getReg .x2 = PathChains.stack) (ho : Original s u) :
+    Steps verifyImage u 14 14 (pathRestored u) ∧ (pathRestored u).getReg .x2 = 16320336 ∧
+      ∀ r ∈ pathRegs, (pathRestored u).getReg r = s.getReg r := by
+  have hc : restorePathRun.res.obligs u := by
+    simp only [Result.obligs,restorePathRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc restorePathRun rfl restorePath_at u hp hc
+  refine ⟨hh,?_,?_⟩
+  · simp only [pathRestored,SymState.toState_getReg,restorePathRun.res,RegFile.get,E.eval,BinOp.eval,hs]
+    rfl
+  · intro r hr
+    rw [← ho r hr]
+    simp only [pathRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+    all_goals simp only [pathRestored,SymState.toState_getReg,restorePathRun.res,RegFile.get,E.eval,hs]
+    all_goals rfl
+
+def outsidePath (a : Word) := constantAddr a ∧ awayPair a ∧ a ≠ offPtr ∧ a ≠ slotPtr
+
+structure Returned (s u : MachineState) (p : Pos) (z : HTFields) (l : ℕ) (a : Node × Node) : Prop where
+  pc : u.pc = 0x1798
+  frame : Frame .verify u
+  regs : LayerRegs u l
+  rest : (u.getReg .x25).toNat = salts z (l+1)
+  roots : CurrentPair u a
+  cursor : Cursor u p (HT.startSlot p (l+1))
+  mem : ∀ b, outsidePath b → u.getMem b = s.getMem b
+
+theorem exit_path {s u : MachineState} (hp : u.pc = 0x2db4)
+    (hs : u.getReg .x2 = PathChains.stack) (ho : Original s u)
+    (hr : s.getReg .x1 &&& ~~~1#64 = 0x1798) :
+    ∃ v, Steps verifyImage u 15 15 v ∧ v.pc = 0x1798 ∧ v.getReg .x2 = 16320336 ∧
+      (∀ r ∈ pathRegs, v.getReg r = s.getReg r) ∧ v.mem = u.mem := by
+  obtain ⟨ht,st,gt⟩ := restore_path hp hs ho
+  have hv := Steps.of_ret path_ret 0 rfl (pathRestored u) rfl
+  refine ⟨_,ht.trans hv,?_,st,?_,rfl⟩
+  · change (pathRestored u).getReg .x1 &&& ~~~1#64 = _
+    rw [gt _ (by decide),hr]
+  · intro r hr
+    rw [MachineState.getReg_setPC,gt _ hr]
+
+theorem finish_path {r s t u : MachineState} {z : HTFields} {p : Pos} {l top : ℕ}
+    {ds : List ℕ} {sib : Node} {a : Node × Node} (h : AtPath r s z l top ds sib)
+    (ht : StackInfo s t p l top) (hu : AtReturn t u p l a) :
+    ∃ v, Steps verifyImage u 22 22 v ∧ Returned s v p z l a := by
+  have hd : u.getMem 16319536 = firstOut := by
+    rw [hu.mem _ (by unfold keepCell invariantAddr;decide),ht.fields.args.dest]
+  obtain ⟨hw,sw,cw,mw⟩ := save_results hu hd
+  have ho : Original s (putPair u) := by
+    intro r hr
+    refine (mw _ ?_).trans ((hu.mem _ ?_).trans (ht.saved r hr))
+    all_goals simp only [pathRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+    all_goals rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+    all_goals first | (unfold awayPair;decide) | (unfold keepCell invariantAddr;decide)
+  obtain ⟨v,hv,pv,sv,gv,mv⟩ := exit_path rfl sw ho h.ret
+  have he (b : Word) : v.getMem b = (putPair u).getMem b := congrFun mv b
+  have hm (b : Word) (hb : outsidePath b) : v.getMem b = s.getMem b := by
+    have hk : keepCell b := by
+      refine ⟨Or.inl ?_,hb.2.2⟩
+      have := hb.1
+      unfold invariantAddr;unfold constantAddr at this;omega
+    rw [he,mw _ hb.2.1,hu.mem _ hk,ht.mem _ hb.1]
+  refine ⟨v,hw.trans hv,pv,⟨sv,?_⟩,?_,?_,?_,?_,hm⟩
+  · rw [hm _ (by unfold outsidePath constantAddr awayPair;decide)]
+    exact h.frame.2
+  · refine ⟨sv,?_,?_,?_,?_,?_,?_,?_⟩
+    all_goals rw [gv _ (by decide)]
+    exacts [h.regs.fp,h.regs.layer,h.regs.tag,h.regs.off,h.regs.auth,h.regs.bound,h.regs.mul]
+  · rw [gv _ (by decide),h.rest]
+  · constructor <;> simp only [NodeAt,he]
+    exact cw.left
+    exact cw.right
+  · constructor <;> rw [he,mw _ (by unfold awayPair;decide)]
+    exact hu.cursor.slot
+    exact hu.cursor.off
+
+def lookupAddr (a : Word) := a.toNat < 74000 ∨ (16321088 ≤ a.toNat ∧ a.toNat < 16321120)
+
+theorem PathTables.retain {s u : MachineState} {p : Pos} {z : HTFields} {l : ℕ}
+    (h : PathTables s p z l) (hl : l < 4)
+    (hm : ∀ a, lookupAddr a → u.getMem a = s.getMem a) : PathTables u p z l := by
+  refine ⟨⟨?_,?_⟩,?_,?_,?_⟩
+  · intro i hi
+    rw [hm _ (Or.inl ?_),h.data.src _ hi]
+    rw [cell_nat (by unfold room;decide : room streamBase 62) hi.le,
+      show streamBase.toNat = 69760 from rfl];omega
+  · intro i hi
+    rw [hm _ (Or.inl ?_),h.data.high _ hi]
+    rw [(high_bounds hi).1];omega
+  · unfold Table
+    rw [hm _ (by interval_cases l <;> unfold lookupAddr <;> decide)]
+    exact h.table
+  · rw [hm _ (Or.inl (by interval_cases l <;> decide)),h.tree]
+  · rw [hm _ (Or.inl (by interval_cases l <;> decide)),h.sh]
+
+def PathPost (s : MachineState) (p : Pos) (z : HTFields) (l calls time : ℕ)
+    (u : MachineState) (a : Node × Node) (c : ExecCost) :=
+  Returned s u p z l a ∧ c.calls = calls ∧ c.blocks = calls ∧ c.cycles ≤ time
+
+theorem climb_and_return {r s u : MachineState} {p : Pos} {z : HTFields} {l top : ℕ}
+    {ds : List ℕ} {sib : Node} {ans : Answer} (h : AtPath r s z l top ds sib)
+    (hl : l < 4) (hb : top*2^19 < merkleRadix) (ht : PathTables s p z l)
+    (hc : Cursor s p (HT.startSlot p l)) (hu : ReplyAt u l (HT.index p l/2) ans)
+    (hs : StackInfo s u p l top) :
+    SimRun verifyImage u
+      (HT.climbM ask p z l top (heightLeft p l) 0 (HT.index p l/2) (HT.parentNode ans))
+      (121+114*heightLeft p l) (PathPost s p z l (heightLeft p l) (124+246*heightLeft p l)) := by
+  obtain ⟨v,hv,cv,mv⟩ := start_climb hl hu hs
+  have hm : PathChains.constants s v := fun a ha => (congrFun mv a).trans (hs.mem a ha)
+  have hv' := ht.retain (u:=v) hl (fun a ha => hm a (by
+    unfold constantAddr;unfold lookupAddr at ha;omega))
+  have hv₀ : Cursor v p (atSlot p l 0) := by
+    constructor <;> rw [hm _ (by unfold constantAddr;decide)]
+    exact hc.slot
+    exact hc.off
+  have hi := index_bound p hl
+  have hh := climb hl hb (heightLeft p l) 0 (HT.index p l/2) v _ (by omega)
+    (by omega) hv' cv hv₀
+  have hv₁ : Stable u v := fun a _ => congrFun mv a
+  have ht' := hv₁.stack hs
+  refine (SimRun.then_steps_var (M:=22) (Q:=PathPost s p z l (heightLeft p l)
+    (124+246*heightLeft p l)) (SimRun.steps_then hv hh) ?_).conseq (by omega)
+      (fun _ _ _ h _ => h)
+  rintro t a fee ⟨c,⟨ct,ha,ha',ta⟩,_,rfl⟩ _
+  obtain ⟨w,hw,cw⟩ := finish_path h ht' ct
+  refine ⟨_,_,_,le_rfl,hw,cw,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+
+def pathTime (l : ℕ) := chainTime l + 619 + 246*(ht l-2)
+def pathFuel (l : ℕ) := chainFuel l + 340 + 114*(ht l-2)
+
+/-- Native verifier path subroutine, from the call target through RET.
+Each call charges a single block, including the leaf and the salted parent. -/
+theorem path {r s : MachineState} {p : Pos} {z : HTFields} {l top : ℕ}
+    {ds : List ℕ} {sib : Node} (h : AtPath r s z l top ds sib)
+    (hl : l < 4) (hn : ds.length = L l) (hs : ds.sum = V l)
+    (hi : PathChains.Inputs s p z l) (hg : Geometry s p l) (hk : CarryWord.Constants s l)
+    (hb : top*2^19 < merkleRadix) (tables : PathTables s p z l)
+    (hc : Cursor s p (HT.startSlot p l)) :
+    SimRun verifyImage s (HT.pathM ask p z l top ds sib) (pathFuel l)
+      (PathPost s p z l (V l+HT.pathLen p l) (pathTime l)) := by
+  have hm := pathLen_bounds p hl
+  have hb' : heightLeft p l ≤ ht l-2 := by unfold heightLeft HT.pathLen;omega
+  have hh := to_parent h hl hn hs hi hg hk
+  unfold HT.pathM
+  refine (SimRun.bind (m₂:=184+114*heightLeft p l)
+    (P₂:=fun _ _ _ => PathPost s p z l (heightLeft p l+1) (325+246*heightLeft p l)) hh
+    ?_).conseq (by unfold pathFuel;omega) ?_
+  · rintro u x c ⟨hu,_⟩ _
+    have ha := first_parent hl hg hi.coord h hu
+    refine (SimRun.bind (m₂:=121+114*heightLeft p l)
+      (P₂:=fun _ _ _ => PathPost s p z l (heightLeft p l) (124+246*heightLeft p l)) ha
+      ?_).conseq (by omega) ?_
+    · rintro v ans c ⟨hv,hv',_⟩ _
+      exact climb_and_return h hl hb tables hc hv hv'
+    · rintro v a c ⟨w,ans,c₁,c₂,⟨_,_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
+      refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  · rintro v a c ⟨w,x,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
+    unfold heightLeft at cb bb
+    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add,pathTime] <;> omega
+
+end PathVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
