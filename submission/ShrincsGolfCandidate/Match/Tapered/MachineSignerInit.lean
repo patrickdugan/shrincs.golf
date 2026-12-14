@@ -3445,3 +3445,151 @@ theorem copy_to_search {s : MachineState} (hp : s.pc = 0x17d8) (hsp : s.getReg .
 
 end TopLeaves
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.BuildFrame
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1000000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def fp : Word := 16769312
+def sp : Word := 16768528
+
+def saved : List Reg := [.x1,.x8,.x9,.x18,.x19,.x20,.x21,.x22,.x23,.x24,.x25,.x26,.x27]
+
+def saveOffset : Reg → ℕ
+  | .x1 => 8
+  | .x8 => 16
+  | .x9 => 24
+  | .x18 => 32
+  | .x19 => 40
+  | .x20 => 48
+  | .x21 => 56
+  | .x22 => 64
+  | .x23 => 72
+  | .x24 => 80
+  | .x25 => 88
+  | .x26 => 96
+  | .x27 => 104
+  | _ => 0
+
+def Saved (s u : MachineState) : Prop :=
+  ∀ r ∈ saved, u.getMem (back fp (saveOffset r)) = s.getReg r
+
+/-- 15 instructions, 15 ordinary cycles. -/
+def buildPushCode : List (BitVec 32) := [
+  0xcf010113#32, 0x30113423#32, 0x30813023#32, 0x2e913c23#32, 0x2f213823#32,
+  0x2f313423#32, 0x2f413023#32, 0x2d513c23#32, 0x2d613823#32, 0x2d713423#32,
+  0x2d813023#32, 0x2b913c23#32, 0x2ba13823#32, 0x2bb13423#32, 0x31010413#32]
+
+shrincs_block buildPushRun := symRun {noAlias := true} buildPushCode 0x3010#64 15
+
+theorem buildPush_at : CodeAt signImage 0x3010#64 buildPushCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 15 instructions, 15 ordinary cycles. -/
+def buildTailCode : List (BitVec 32) := [
+  0x30813083#32, 0x30013403#32, 0x2f813483#32, 0x2f013903#32, 0x2e813983#32,
+  0x2e013a03#32, 0x2d813a83#32, 0x2d013b03#32, 0x2c813b83#32, 0x2c013c03#32,
+  0x2b813c83#32, 0x2b013d03#32, 0x2a813d83#32, 0x31010113#32, 0x00008067#32]
+
+shrincs_block buildTailRun := symRun {noAlias := true} buildTailCode 0x3658#64 15
+
+theorem buildTail_at : CodeAt signImage 0x3658#64 buildTailCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+structure Pushed (s u : MachineState) : Prop where
+  pc : u.pc = 0x304c
+  frame : u.getReg .x8 = fp
+  stack : u.getReg .x2 = sp
+  saved : Saved s u
+  regs : RegsPreserved [.x2,.x8] s u
+  outside : ∀ q : Word, q.toNat < 16769208 ∨ 16769312 ≤ q.toNat → u.getMem q = s.getMem q
+
+def pushedState (s : MachineState) := buildPushRun.res.toState s
+
+theorem pushed_stack {s : MachineState} (hsp : s.getReg .x2 = fp) :
+    (pushedState s).getReg .x2 = sp := by
+  simp only [pushedState,Result.toState,SymState.toState_getReg,buildPushRun.res,RegFile.get,E.eval,BinOp.eval,hsp]
+  rfl
+
+theorem pushed_frame {s : MachineState} (hsp : s.getReg .x2 = fp) :
+    (pushedState s).getReg .x8 = fp := by
+  simp only [pushedState,Result.toState,SymState.toState_getReg,buildPushRun.res,RegFile.get,E.eval,hsp]
+
+theorem pushed_memory {s : MachineState} (hsp : s.getReg .x2 = fp) (q : Word) :
+    (pushedState s).getMem q =
+      if q = 16769208 then s.getReg .x27 else if q = 16769216 then s.getReg .x26
+      else if q = 16769224 then s.getReg .x25 else if q = 16769232 then s.getReg .x24
+      else if q = 16769240 then s.getReg .x23 else if q = 16769248 then s.getReg .x22
+      else if q = 16769256 then s.getReg .x21 else if q = 16769264 then s.getReg .x20
+      else if q = 16769272 then s.getReg .x19 else if q = 16769280 then s.getReg .x18
+      else if q = 16769288 then s.getReg .x9 else if q = 16769296 then s.getReg .x8
+      else if q = 16769304 then s.getReg .x1 else s.getMem q := by
+  simp only [pushedState,Result.toState,SymState.toState_getMem,buildPushRun.res,memEval,Addr.eval,E.eval,hsp]
+  rfl
+
+theorem pushed_saved {s : MachineState} (hsp : s.getReg .x2 = fp) : Saved s (pushedState s) := by
+  intro r hr
+  rw [pushed_memory hsp]
+  cases r <;> simp [saved] at hr <;> dsimp [saveOffset] <;>
+    (repeat' first | rw [if_pos (by decide)] | rw [if_neg (by decide)]; rfl)
+
+theorem pushed_regs (s : MachineState) : RegsPreserved [.x2,.x8] s (pushedState s) := by
+  intro r hr
+  cases r <;> simp at hr <;> rfl
+
+theorem pushed_outside {s : MachineState} (hsp : s.getReg .x2 = fp) :
+    ∀ q : Word, q.toNat < 16769208 ∨ 16769312 ≤ q.toNat → (pushedState s).getMem q = s.getMem q := by
+  intro q hq
+  rw [pushed_memory hsp]
+  repeat' rw [if_neg (by intro eq;subst q;exact absurd hq (by decide))]
+
+theorem push {s : MachineState} (hpc : s.pc = 0x3010) (hsp : s.getReg .x2 = fp) :
+    ∃ u, Steps signImage s 15 15 u ∧ Pushed s u := by
+  have ob : buildPushRun.res.obligs s := by
+    simp only [Result.obligs,buildPushRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hsp,fp]
+    decide
+  exact ⟨pushedState s,symRun_sound buildPushRun buildPush_at s hpc ob,rfl,pushed_frame hsp,pushed_stack hsp,
+    pushed_saved hsp,pushed_regs s,pushed_outside hsp⟩
+
+structure Returned (s u : MachineState) (x : Node) : Prop where
+  pc : u.pc = s.getReg .x1 &&& ~~~1#64
+  stack : u.getReg .x2 = fp
+  regs : ∀ r ∈ saved, u.getReg r = s.getReg r
+  node : (⟨u.getReg .x10,u.getReg .x11,0⟩ : Triple).Holds x
+
+theorem pop {s u : MachineState} {x : Node} (hpc : u.pc = 0x3658)
+    (hsp : u.getReg .x2 = sp) (h : Saved s u)
+    (node : (⟨u.getReg .x10,u.getReg .x11,0⟩ : Triple).Holds x) :
+    ∃ v, Steps signImage u 15 15 v ∧ Returned s v x ∧ v.mem = u.mem := by
+  let v := buildTailRun.res.toState u
+  have ob : buildTailRun.res.obligs u := by
+    simp only [Result.obligs,buildTailRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hsp,sp]
+    decide
+  have step : Steps signImage u 15 15 v := symRun_sound buildTailRun buildTail_at u hpc ob
+  have regs : ∀ r ∈ saved, v.getReg r = s.getReg r := by
+    intro r hr
+    have hs := h r hr
+    cases r <;> simp [saved] at hr <;>
+      simp only [v,Result.toState,SymState.toState_getReg,buildTailRun.res,RegFile.get,E.eval,BinOp.eval,hsp] <;>
+      exact hs
+  refine ⟨v,step,⟨?_,?_,regs,node⟩,rfl⟩
+  · change v.getReg .x1 &&& ~~~1#64 = _
+    rw [regs _ (by decide)]
+  · simp only [v,Result.toState,SymState.toState_getReg,buildTailRun.res,RegFile.get,E.eval,BinOp.eval,hsp]
+    rfl
+
+theorem Saved.move {s u v : MachineState} (h : Saved s u)
+    (hm : ∀ q : Word, 16769208 ≤ q.toNat → q.toNat < 16769312 → v.getMem q = u.getMem q) :
+    Saved s v := by
+  intro r hr
+  have bound : 16769208 ≤ (back fp (saveOffset r)).toNat ∧
+      (back fp (saveOffset r)).toNat < 16769312 := by
+    cases r <;> first | decide | contradiction
+  exact (hm _ bound.1 bound.2).trans (h _ hr)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.BuildFrame
