@@ -898,3 +898,616 @@ theorem walk_loop (k : Caller) (d : Site) (hd : d.Valid) (last : ℕ) (hl : last
 
 end RingWalk
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace RingWalk
+open Routing Limbs Contest
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def signOutCode : List (BitVec 32) := [
+  0x01083503#32, 0x00883583#32, 0x00083603#32, 0x00a8b823#32, 0x00b8b423#32,
+  0x00c8b023#32]
+
+shrincs_block signOutRun := symRun {noAlias := true} signOutCode 0x1000#64 6
+
+theorem signOut_at : CodeAt signImage 0x6da8#64 signOutCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def cleanupCode : List (BitVec 32) := [
+  0x08813083#32, 0x08013403#32, 0x07813483#32, 0x07013903#32, 0x06813983#32,
+  0x09010113#32]
+
+shrincs_block cleanupRun := symRun {noAlias := true} cleanupCode 0x1000#64 6
+
+theorem cleanup_at : CodeAt signImage 0x6d90#64 cleanupCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def verifyOutCode : List (BitVec 32) := [
+  0x0107b503#32, 0x0087b583#32, 0x0007b603#32, 0x00a83823#32, 0x00b83423#32,
+  0x00c83023#32]
+
+shrincs_block verifyOutRun := symRun {noAlias := true} verifyOutCode 0x1000#64 6
+
+theorem verifyOut_at : CodeAt verifyImage 0x2f70#64 verifyOutCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def outReg : Caller → Reg
+  | .signer => .x17
+  | .verifier => .x16
+
+def outPC (k : Caller) := chainPC k + 264
+
+theorem cleanup_verify : CodeAt verifyImage 0x2f58#64 cleanupCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem ret_code (k : Caller) : CodeAt k.img (outPC k + 24) [0x00008067#32] := by
+  cases k <;> exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def NodeAt (s : MachineState) (p : Word) (x : Node) : Prop :=
+  registers (s.getMem p) (s.getMem (p+8#64)) (s.getMem (p+16#64)) = x ∧
+    (s.getMem (p+16#64)).toNat < 2
+
+def copiedTo (s : MachineState) (src dst p : Word) : Word :=
+  if p = dst then s.getMem src else
+  if p = dst+8#64 then s.getMem (src+8#64) else
+  if p = dst+16#64 then s.getMem (src+16#64) else s.getMem p
+
+def untouched (a p : Word) : Prop := a ≠ p ∧ a ≠ p + 8#64 ∧ a ≠ p + 16#64
+
+theorem copy_steps (k : Caller) (s : MachineState) (hp : s.pc = outPC k)
+    (hs : accessible (s.getReg (nodeReg k))) (hd : accessible (s.getReg (outReg k))) :
+    ∃ u, Steps k.img s 6 6 u ∧ u.pc = outPC k + 24 ∧ RegsPreserved [.x10,.x11,.x12] s u ∧
+      ∀ a, u.getMem a = copiedTo s (s.getReg (nodeReg k)) (s.getReg (outReg k)) a := by
+  cases k with
+  | signer =>
+    have ho : signOutRun.res.obligs s := by
+      simp only [Result.obligs,signOutRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+        show 0#64 = (0 : Word) from rfl,add_zero]
+      exact ⟨hd.1,hd.2.1,hd.2.2,hs.1,hs.2.1,hs.2.2⟩
+    have h := symRun_reloc signOutRun rfl signOut_at s hp ho
+    refine ⟨_,h,rfl,SymState.regsPreserved rfl s _,?_⟩
+    intro a
+    simp only [SymState.toState_getMem,signOutRun.res,memEval,Addr.eval,E.eval,
+      show 0#64 = (0 : Word) from rfl,add_zero]
+    rfl
+  | verifier =>
+    have ho : verifyOutRun.res.obligs s := by
+      simp only [Result.obligs,verifyOutRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+        show 0#64 = (0 : Word) from rfl,add_zero]
+      exact ⟨hd.1,hd.2.1,hd.2.2,hs.1,hs.2.1,hs.2.2⟩
+    have h := symRun_reloc verifyOutRun rfl verifyOut_at s hp ho
+    refine ⟨_,h,rfl,SymState.regsPreserved rfl s _,?_⟩
+    intro a
+    simp only [SymState.toState_getMem,verifyOutRun.res,memEval,Addr.eval,E.eval,
+      show 0#64 = (0 : Word) from rfl,add_zero]
+    rfl
+
+theorem copy_return (k : Caller) (s : MachineState) (x : Node) (hp : s.pc = outPC k)
+    (hs : accessible (s.getReg (nodeReg k))) (hd : accessible (s.getReg (outReg k)))
+    (h : NodeAt s (s.getReg (nodeReg k)) x) :
+    ∃ u, Steps k.img s 7 7 u ∧ u.pc = s.getReg .x1 &&& ~~~1#64 ∧
+      RegsPreserved [.x10,.x11,.x12] s u ∧ NodeAt u (s.getReg (outReg k)) x ∧
+      ∀ a, untouched a (s.getReg (outReg k)) → u.getMem a = s.getMem a := by
+  obtain ⟨v,hv,pv,rv,mv⟩ := copy_steps k s hp hs hd
+  have hu := Steps.of_ret (ret_code k) 0 rfl v (by simpa using pv)
+  refine ⟨_,hv.trans hu,?_,?_,?_,?_⟩
+  · change v.getReg .x1 &&& ~~~1#64 = _
+    rw [rv .x1 (by decide)]
+  · intro a ha
+    rw [MachineState.getReg_setPC];exact rv a ha
+  · unfold NodeAt
+    simp only [MachineState.getMem_setPC,mv,copiedTo]
+    simpa [NodeAt] using h
+  · intro a ha
+    rw [MachineState.getMem_setPC,mv,copiedTo,if_neg ha.1,if_neg ha.2.1,if_neg ha.2.2]
+
+
+def savedRegs : List Reg := [.x1,.x8,.x9,.x18,.x19]
+
+def savedSlot (fp : Word) : Reg → Word
+  | .x1 => back fp 8
+  | .x8 => back fp 16
+  | .x9 => back fp 24
+  | .x18 => back fp 32
+  | _ => back fp 40
+
+def savedAt (s u : MachineState) (fp : Word) :=
+  ∀ r ∈ savedRegs, u.getMem (savedSlot fp r) = s.getReg r
+
+theorem reload (k : Caller) (s v : MachineState) (fp : Word) (hf : FrameOK fp)
+    (hp : v.pc = chainPC k + 240) (hsp : v.getReg .x2 = back fp 144)
+    (hs : savedAt s v fp) :
+    ∃ u, Steps k.img v 6 6 u ∧ u.pc = outPC k ∧ u.getReg .x2 = fp ∧
+      (∀ r ∈ savedRegs, u.getReg r = s.getReg r) ∧
+      RegsPreserved (.x2 :: savedRegs) v u ∧ u.mem = v.mem := by
+  have code : CodeAt k.img (chainPC k + 240) cleanupCode := by
+    cases k
+    · exact cleanup_at
+    · exact cleanup_verify
+  have e8 := back_add fp 144 136 (by decide) le_rfl
+  have e16 := back_add fp 144 128 (by decide) le_rfl
+  have e24 := back_add fp 144 120 (by decide) le_rfl
+  have e32 := back_add fp 144 112 (by decide) le_rfl
+  have e40 := back_add fp 144 104 (by decide) le_rfl
+  have ho : cleanupRun.res.obligs v := by
+    simp only [Result.obligs,cleanupRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hsp]
+    exact ⟨e40.symm ▸ address_valid hf 40 (by decide) (by decide) rfl,
+      e32.symm ▸ address_valid hf 32 (by decide) (by decide) rfl,
+      e24.symm ▸ address_valid hf 24 (by decide) (by decide) rfl,
+      e16.symm ▸ address_valid hf 16 (by decide) (by decide) rfl,
+      e8.symm ▸ address_valid hf 8 (by decide) (by decide) rfl⟩
+  have h := symRun_reloc cleanupRun rfl code v hp ho
+  refine ⟨_,h,?_,?_,?_,SymState.regsPreserved rfl v _,rfl⟩
+  · simp only [SymState.toState_pc,cleanupRun.res,E.eval]
+    exact bv_reloc_off (chainPC k) 240 _ 264 rfl
+  · simp only [SymState.toState_getReg,cleanupRun.res,RegFile.get,E.eval,BinOp.eval,hsp,
+      back,add_assoc]
+    change fp + (0 : Word) = fp
+    exact add_zero _
+  · have facts (r : Reg) (hr : r ∈ savedRegs) (z : Word) (hz : z = savedSlot fp r) :
+        v.getMem z = s.getReg r := (congrArg v.getMem hz).trans (hs r hr)
+    intro r hr
+    simp only [savedRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl|rfl
+    · change v.getMem (v.getReg .x2 + BitVec.ofNat 64 136) = _
+      rw [hsp]
+      exact facts .x1 (by decide) _ e8
+    · change v.getMem (v.getReg .x2 + BitVec.ofNat 64 128) = _
+      rw [hsp]
+      exact facts .x8 (by decide) _ e16
+    · change v.getMem (v.getReg .x2 + BitVec.ofNat 64 120) = _
+      rw [hsp]
+      exact facts .x9 (by decide) _ e24
+    · change v.getMem (v.getReg .x2 + BitVec.ofNat 64 112) = _
+      rw [hsp]
+      exact facts .x18 (by decide) _ e32
+    · change v.getMem (v.getReg .x2 + BitVec.ofNat 64 104) = _
+      rw [hsp]
+      exact facts .x19 (by decide) _ e40
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def checkSignCode : List (BitVec 32) := [
+  0x00050893#32, 0x16f77a63#32]
+
+shrincs_block checkSignRun := symRun {noAlias := true} checkSignCode 0x1000#64 2
+
+theorem checkSign_at : CodeAt signImage 0x6c30#64 checkSignCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def spillCode : List (BitVec 32) := [
+  0xf7010113#32, 0x08113423#32, 0x08813023#32, 0x06913c23#32, 0x07213823#32,
+  0x07313423#32, 0x09010413#32]
+
+shrincs_block spillRun := symRun {noAlias := true} spillCode 0x1000#64 7
+
+theorem spill_at : CodeAt signImage 0x6c38#64 spillCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 19 instructions, 19 ordinary cycles. -/
+def headSignCode : List (BitVec 32) := [
+  0x00c1f337#32, 0x0f033503#32, 0x02051513#32, 0x01a69293#32, 0x00e61613#32,
+  0x00859593#32, 0x00c5e5b3#32, 0x0055e5b3#32, 0x00a5e3b3#32, 0x00083583#32,
+  0x00883503#32, 0x01083603#32, 0x01d71e13#32, 0x00200e93#32, 0x08700f13#32,
+  0x20000fb7#32, 0x08f00493#32, 0x02e00913#32, 0x05c0006f#32]
+
+shrincs_block headSignRun := symRun {noAlias := true} headSignCode 0x1000#64 19
+
+theorem headSign_at : CodeAt signImage 0x6c54#64 headSignCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def checkVerifyCode : List (BitVec 32) := [
+  0x00500893#32, 0x00050813#32, 0x16e8ec63#32]
+
+shrincs_block checkVerifyRun := symRun {noAlias := true} checkVerifyCode 0x1000#64 3
+
+theorem checkVerify_at : CodeAt verifyImage 0x2df0#64 checkVerifyCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 20 instructions, 20 ordinary cycles. -/
+def headVerifyCode : List (BitVec 32) := [
+  0x000128b7#32, 0xd888b503#32, 0x02051513#32, 0x01a69293#32, 0x00e61613#32,
+  0x00859593#32, 0x00c5e5b3#32, 0x0055e5b3#32, 0x00a5e333#32, 0x0007b583#32,
+  0x0087b503#32, 0x0107b603#32, 0x01d71393#32, 0x00200e13#32, 0x08700e93#32,
+  0x20000f37#32, 0x00600f93#32, 0x08f00493#32, 0x02e00913#32, 0x05c0006f#32]
+
+shrincs_block headVerifyRun := symRun {noAlias := true} headVerifyCode 0x1000#64 20
+
+theorem headVerify_at : CodeAt verifyImage 0x2e18#64 headVerifyCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem spill_verify : CodeAt verifyImage 0x2dfc#64 spillCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def startPC : Caller → Word
+  | .signer => 0x6c30
+  | .verifier => 0x2df0
+
+def spillPC : Caller → Word
+  | .signer => 0x6c38
+  | .verifier => 0x2dfc
+
+def endStep (k : Caller) (s : MachineState) : ℕ :=
+  match k with
+  | .signer => (s.getReg .x15).toNat
+  | .verifier => 6
+
+def checkTemps : Caller → List Reg
+  | .signer => [.x17]
+  | .verifier => [.x16,.x17]
+
+theorem dispatch (k : Caller) (s : MachineState) (hp : s.pc = startPC k) :
+    ∃ u n, Steps k.img s n n u ∧ n ≤ 3 ∧
+      u.pc = (if (s.getReg .x14).toNat < endStep k s then spillPC k else outPC k) ∧
+      u.getReg (outReg k) = s.getReg .x10 ∧ RegsPreserved (checkTemps k) s u ∧ u.mem = s.mem := by
+  cases k with
+  | signer =>
+    have h := symRun_reloc checkSignRun rfl checkSign_at s hp (by trivial)
+    refine ⟨_,2,h,by decide,?_,rfl,SymState.regsPreserved rfl s _,rfl⟩
+    simp only [SymState.toState_pc,checkSignRun.res,E.eval,CmpOp.eval,show ∀ b : Bool, ((!b) = true) ↔ ¬b = true by decide,
+      BitVec.ult_iff_toNat_lt,endStep]
+    split_ifs <;> first | contradiction | rfl
+  | verifier =>
+    have h := symRun_reloc checkVerifyRun rfl checkVerify_at s hp (by trivial)
+    refine ⟨_,3,h,by decide,?_,rfl,SymState.regsPreserved rfl s _,rfl⟩
+    simp only [SymState.toState_pc,checkVerifyRun.res,E.eval,CmpOp.eval,
+      BitVec.ult_iff_toNat_lt,endStep,show (5#64).toNat = 5 from rfl]
+    split_ifs <;> first | omega | rfl
+
+def spillMem (s : MachineState) (fp a : Word) : Word :=
+  if a = back fp 40 then s.getReg .x19 else if a = back fp 32 then s.getReg .x18 else
+  if a = back fp 24 then s.getReg .x9 else if a = back fp 16 then s.getReg .x8 else
+  if a = back fp 8 then s.getReg .x1 else s.getMem a
+
+theorem back_ne (fp : Word) {i j : ℕ} (hi : i ≤ 144) (hj : j ≤ 144) (hne : i ≠ j) :
+    back fp i ≠ back fp j := by
+  rw [back,back,ne_eq,BitVec.add_right_inj,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+theorem spill_saved (s v : MachineState) (fp : Word)
+    (hm : ∀ a, v.getMem a = spillMem s fp a) : savedAt s v fp := by
+  intro r hr
+  refine (hm _).trans ?_
+  simp only [savedRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl|rfl|rfl|rfl|rfl
+  · change spillMem s fp (back fp 8) = _
+    rw [spillMem,if_neg (back_ne fp (i := 8) (j := 40) (by decide) (by decide) (by decide)),
+      if_neg (back_ne fp (i := 8) (j := 32) (by decide) (by decide) (by decide)),
+      if_neg (back_ne fp (i := 8) (j := 24) (by decide) (by decide) (by decide)),
+      if_neg (back_ne fp (i := 8) (j := 16) (by decide) (by decide) (by decide)),
+      if_pos rfl]
+  · change spillMem s fp (back fp 16) = _
+    rw [spillMem,if_neg (back_ne fp (i := 16) (j := 40) (by decide) (by decide) (by decide)),
+      if_neg (back_ne fp (i := 16) (j := 32) (by decide) (by decide) (by decide)),
+      if_neg (back_ne fp (i := 16) (j := 24) (by decide) (by decide) (by decide)),
+      if_pos rfl]
+  · change spillMem s fp (back fp 24) = _
+    rw [spillMem,if_neg (back_ne fp (i := 24) (j := 40) (by decide) (by decide) (by decide)),
+      if_neg (back_ne fp (i := 24) (j := 32) (by decide) (by decide) (by decide)),
+      if_pos rfl]
+  · change spillMem s fp (back fp 32) = _
+    rw [spillMem,if_neg (back_ne fp (i := 32) (j := 40) (by decide) (by decide) (by decide)),
+      if_pos rfl]
+  · change spillMem s fp (back fp 40) = _
+    rw [spillMem,if_pos rfl]
+
+theorem spill_steps (k : Caller) (s : MachineState) (fp : Word)
+    (hp : s.pc = spillPC k) (hs : s.getReg .x2 = fp) (hf : FrameOK fp) :
+    ∃ u, Steps k.img s 7 7 u ∧ u.pc = spillPC k + 28 ∧
+      u.getReg .x2 = back fp 144 ∧ u.getReg .x8 = fp ∧
+      RegsPreserved [.x2,.x8] s u ∧ ∀ a, u.getMem a = spillMem s fp a := by
+  have code : CodeAt k.img (spillPC k) spillCode := by
+    cases k
+    · exact spill_at
+    · exact spill_verify
+  have ho : spillRun.res.obligs s := by
+    simp only [Result.obligs,spillRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    exact ⟨address_valid hf 40 (by decide) (by decide) rfl,
+      address_valid hf 32 (by decide) (by decide) rfl,
+      address_valid hf 24 (by decide) (by decide) rfl,
+      address_valid hf 16 (by decide) (by decide) rfl,
+      address_valid hf 8 (by decide) (by decide) rfl⟩
+  have h := symRun_reloc spillRun rfl code s hp ho
+  refine ⟨_,h,?_,?_,?_,SymState.regsPreserved rfl s _,?_⟩
+  · simp only [SymState.toState_pc,spillRun.res,E.eval]
+    exact bv_reloc_eq (spillPC k) _ 28 rfl
+  · simp only [SymState.toState_getReg,spillRun.res,RegFile.get,E.eval,BinOp.eval,hs];rfl
+  · simp only [SymState.toState_getReg,spillRun.res,RegFile.get,E.eval,hs]
+  · intro a
+    simp only [SymState.toState_getMem,spillRun.res,memEval,Addr.eval,E.eval,hs]
+    rfl
+
+def baseBits (s : MachineState) :=
+  ((s.getReg .x11 <<< 8) ||| (s.getReg .x12 <<< 14)) ||| (s.getReg .x13 <<< 26)
+
+def combined (k : Caller) (s : MachineState) := baseBits s ||| (s.getMem (posAddr k) <<< 32)
+
+def headTemps : List Reg := [.x5,.x6,.x7,.x9,.x10,.x11,.x12,.x18,.x28,.x29,.x30,.x31]
+def altered (k : Caller) := globalReg k :: headTemps
+
+structure Arguments (k : Caller) (s : MachineState) (d : Site) (i last : ℕ) (x : Node) : Prop where
+  level : (s.getReg .x11).toNat = d.layer
+  idx : (s.getReg .x12).toNat = d.idx
+  op : (s.getReg .x13).toNat = d.op
+  ctr : (s.getReg .x14).toNat = i
+  stop : endStep k s = last
+  pos : (s.getMem (posAddr k)).toNat = d.pos.val
+  src : accessible (s.getReg (nodeReg k))
+  input : NodeAt s (s.getReg (nodeReg k)) x
+
+theorem argument_header {k : Caller} {s : MachineState} {d : Site} {i last : ℕ} {x : Node}
+    (h : Arguments k s d i last x) (hd : d.Valid) : combined k s = header d := by
+  have a : (s.getReg .x11 <<< 8).toNat = 256 * d.layer := by
+    rw [BitVec.toNat_shiftLeft,h.level,Nat.shiftLeft_eq]
+    unfold Site.Valid at hd;omega
+  have b : ((s.getReg .x11 <<< 8) ||| (s.getReg .x12 <<< 14)).toNat =
+      256*d.layer + 16384*d.idx := by
+    unfold Site.Valid RING_M at hd
+    rw [concatenate _ _ 14 50 rfl (by omega),a,h.idx,Nat.mod_eq_of_lt (by omega)]
+    omega
+  have e : baseBits s = BitVec.ofNat 64 (siteTag d) := by
+    unfold Site.Valid RING_M at hd
+    rw [BitVec.toNat_eq,baseBits,concatenate _ _ 26 38 rfl (by omega),b,h.op,
+      Nat.mod_eq_of_lt (by omega),BitVec.toNat_ofNat,siteTag]
+    omega
+  have he : s.getMem (posAddr k) = BitVec.ofNat 64 d.pos.val := by
+    have ht : d.pos.val < 2^64 := lt_trans d.pos.isLt (by decide)
+    rw [BitVec.toNat_eq,h.pos,BitVec.toNat_ofNat,Nat.mod_eq_of_lt ht]
+  rw [combined,e,he,header]
+
+structure Prepared (k : Caller) (s u : MachineState) : Prop where
+  pc : u.pc = currentPC k
+  high : u.getReg .x12 = s.getMem (s.getReg (nodeReg k)+16#64)
+  mid : u.getReg .x10 = s.getMem (s.getReg (nodeReg k)+8#64)
+  low : u.getReg .x11 = s.getMem (s.getReg (nodeReg k))
+  global : u.getReg (globalReg k) = globalBase k
+  acc : u.getReg (headerReg k) = combined k s
+  off : u.getReg (indexReg k) = s.getReg .x14 <<< 29
+  step : u.getReg (delta k) = 0x20000000
+  last : (u.getReg (stopReg k)).toNat = endStep k s
+  config : Constants k u
+  regs : RegsPreserved (altered k) s u
+  mem : u.mem = s.mem
+
+theorem head_steps (k : Caller) (s : MachineState) (hp : s.pc = spillPC k + 28)
+    (hn : accessible (s.getReg (nodeReg k))) :
+    ∃ u n, Steps k.img s n n u ∧ n ≤ 20 ∧ Prepared k s u := by
+  cases k with
+  | signer =>
+    have ho : headSignRun.res.obligs s := by
+      simp only [Result.obligs,headSignRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+        show 0#64 = (0 : Word) from rfl,add_zero]
+      exact ⟨hn.2.2,hn.2.1,hn.1⟩
+    have h := symRun_reloc headSignRun rfl headSign_at s hp ho
+    exact ⟨_,19,h,by decide,⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,⟨rfl,rfl,rfl,rfl,hn⟩,
+      SymState.regsPreserved rfl s _,rfl⟩⟩
+  | verifier =>
+    have ho : headVerifyRun.res.obligs s := by
+      simp only [Result.obligs,headVerifyRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+        show 0#64 = (0 : Word) from rfl,add_zero]
+      exact ⟨hn.2.2,hn.2.1,hn.1⟩
+    have h := symRun_reloc headVerifyRun rfl headVerify_at s hp ho
+    exact ⟨_,20,h,by decide,⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,⟨rfl,rfl,rfl,rfl,hn⟩,
+      SymState.regsPreserved rfl s _,rfl⟩⟩
+
+theorem as_active {k : Caller} {s u : MachineState} {d : Site} {i last : ℕ} {x : Node}
+    (hp : Prepared k s u) (h : Arguments k s d i last x) (hd : d.Valid) (hi : i < last)
+    (hf : FrameOK (s.getReg .x8))
+    (ha : clear (s.getReg .x8) (s.getReg (nodeReg k)) (posAddr k)) :
+    Active k u d i last x ∧ copied k u := by
+  have mm : u.getMem = s.getMem := by unfold MachineState.getMem;rw [hp.mem]
+  have hn := hp.regs (nodeReg k) (by cases k <;> decide)
+  have h8 := hp.regs .x8 (by cases k <;> decide)
+  have h14 := hp.regs .x14 (by cases k <;> decide)
+  refine ⟨⟨⟨by rw [mm,h.pos],hp.acc.trans (argument_header h hd),?_,
+    by rw [hp.high];exact h.input.2,?_⟩,hp.config,?_,?_,hp.last.trans h.stop,
+    by rw [hp.regs .x13 (by cases k <;> decide),h.op],hp.step,hp.global,
+    by rw [h8];exact hf,by rw [h8,hn];exact ha⟩,?_⟩
+  · rw [hp.off,stepWord,← h.ctr,BitVec.ofNat_toNat];rfl
+  · rw [assembled,hp.low,hp.mid,hp.high];exact h.input.1
+  · rw [if_neg hi.ne,hp.pc]
+  · rw [h14,h.ctr]
+  · unfold copied
+    rw [hn,mm]
+    exact ⟨hp.low.symm,hp.mid.symm,hp.high.symm⟩
+
+def outsideFrame (fp a : Word) := ∀ n, 0 < n → n ≤ 144 → a ≠ back fp n
+def freeNode (fp p : Word) :=
+  outsideFrame fp p ∧ outsideFrame fp (p+8#64) ∧ outsideFrame fp (p+16#64)
+
+structure Call (k : Caller) (s : MachineState) (d : Site) (i last : ℕ) (x : Node)
+    extends Arguments k s d i last x where
+  pc : s.pc = startPC k
+  dst : accessible (s.getReg .x10)
+  stack : FrameOK (s.getReg .x2)
+  free : freeNode (s.getReg .x2) (s.getReg (nodeReg k))
+  data : outsideFrame (s.getReg .x2) (posAddr k)
+  clean : untouched (posAddr k) (s.getReg (nodeReg k))
+
+def clobbers : List Reg :=
+  [.x5,.x6,.x7,.x10,.x11,.x12,.x14,.x16,.x17,.x28,.x29,.x30,.x31]
+def during : List Reg := [.x1,.x2,.x8,.x9,.x18,.x19] ++ clobbers
+
+structure Started (k : Caller) (s u : MachineState) (d : Site) (i last : ℕ) (x : Node) : Prop where
+  state : Active k u d i last x
+  copy : copied k u
+  sp : u.getReg .x2 = back (s.getReg .x2) 144
+  fp : u.getReg .x8 = s.getReg .x2
+  src : u.getReg (nodeReg k) = s.getReg (nodeReg k)
+  dst : u.getReg (outReg k) = s.getReg .x10
+  regs : RegsPreserved during s u
+  save : savedAt s u (s.getReg .x2)
+  mem : ∀ p, outsideFrame (s.getReg .x2) p → u.getMem p = s.getMem p
+
+theorem spill_keeps (s : MachineState) (fp a : Word) (ha : outsideFrame fp a) :
+    spillMem s fp a = s.getMem a := by
+  rw [spillMem,if_neg (ha 40 (by decide) (by decide)),if_neg (ha 32 (by decide) (by decide)),
+    if_neg (ha 24 (by decide) (by decide)),if_neg (ha 16 (by decide) (by decide)),
+    if_neg (ha 8 (by decide) (by decide))]
+
+theorem intro_steps {k : Caller} {s : MachineState} {d : Site} {i last : ℕ} {x : Node}
+    (h : Call k s d i last x) (hd : d.Valid) (hi : i < last) :
+    ∃ u n, Steps k.img s n n u ∧ n ≤ 30 ∧ Started k s u d i last x := by
+  obtain ⟨v,n,hv,hn,pv,vd,rv,mv⟩ := dispatch k s h.pc
+  rw [h.ctr,h.stop,if_pos hi] at pv
+  obtain ⟨w,hw,pw,w2,w8,rw',mw⟩ :=
+    spill_steps k v _ pv (rv _ (by cases k <;> decide)) h.stack
+  have wp := (rw' (nodeReg k) (by cases k <;> decide)).trans
+    (rv _ (by cases k <;> decide))
+  have wm (a : Word) (ha : outsideFrame (s.getReg .x2) a) : w.getMem a = s.getMem a := by
+    rw [mw,spill_keeps _ _ _ ha];unfold MachineState.getMem;rw [mv]
+  have wa : Arguments k w d i last x := by
+    refine ⟨?_,?_,?_,?_,?_,?_,?_,?_⟩
+    · rw [rw' .x11 (by decide),rv _ (by cases k <;> decide),h.level]
+    · rw [rw' .x12 (by decide),rv _ (by cases k <;> decide),h.idx]
+    · rw [rw' .x13 (by decide),rv _ (by cases k <;> decide),h.op]
+    · rw [rw' .x14 (by decide),rv _ (by cases k <;> decide),h.ctr]
+    · rw [← h.stop]
+      cases k with
+      | signer => simp only [endStep,rw' .x15 (by decide),rv .x15 (by decide)]
+      | verifier => rfl
+    · rw [wm _ h.data,h.pos]
+    · rw [wp];exact h.src
+    · rw [wp,NodeAt,wm _ h.free.1,wm _ h.free.2.1,wm _ h.free.2.2];exact h.input
+  obtain ⟨u,m,hu,hm,cu⟩ := head_steps k w pw wa.src
+  have wc : clear (w.getReg .x8) (w.getReg (nodeReg k)) (posAddr k) := by
+    rw [w8,wp]
+    exact ⟨fun n hl hh => h.data n (by omega) (by omega),h.clean⟩
+  obtain ⟨act,copy⟩ := as_active cu wa hd hi (by rw [w8];exact h.stack) wc
+  have r1 : RegsPreserved during s w := rv.trans rw'
+    (by cases k <;> simp [checkTemps,during,clobbers]) (by simp [during,clobbers])
+  have um : u.getMem = w.getMem := by unfold MachineState.getMem;rw [cu.mem]
+  refine ⟨u,_,(hv.trans hw).trans hu,by omega,⟨act,copy,
+    (cu.regs _ (by cases k <;> decide)).trans w2,(cu.regs _ (by cases k <;> decide)).trans w8,
+    (cu.regs _ (by cases k <;> decide)).trans wp,?_,
+    r1.trans cu.regs (fun _ e => e) (by cases k <;> simp [during,clobbers,altered,globalReg,headTemps]),
+    ?_,fun p ha => by rw [um,wm p ha]⟩⟩
+  · rw [cu.regs (outReg k) (by cases k <;> decide),rw' (outReg k) (by cases k <;> decide),vd]
+  · intro r hr
+    rw [um,spill_saved v w _ mw r hr]
+    apply rv
+    simp only [savedRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl|rfl <;> cases k <;> decide
+
+
+theorem saved_clear {fp p : Word} (h : freeNode fp p) (r : Reg) (hr : r ∈ savedRegs) :
+    clear fp p (savedSlot fp r) := by
+  have hh (j : ℕ) (hj : 0 < j) (hj' : j ≤ 40) : clear fp p (back fp j) :=
+    ⟨fun n hn ht => back_ne fp (by omega) (by omega) (by omega),
+     (h.1 j hj (by omega)).symm,(h.2.1 j hj (by omega)).symm,(h.2.2 j hj (by omega)).symm⟩
+  simp only [savedRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl|rfl|rfl|rfl|rfl
+  · exact hh 8 (by decide) (by decide)
+  · exact hh 16 (by decide) (by decide)
+  · exact hh 24 (by decide) (by decide)
+  · exact hh 32 (by decide) (by decide)
+  · exact hh 40 (by decide) (by decide)
+
+structure Ended (k : Caller) (s u : MachineState) (x : Node) : Prop where
+  pc : u.pc = s.getReg .x1 &&& ~~~1#64
+  regs : RegsPreserved clobbers s u
+  output : NodeAt u (s.getReg .x10) x
+  mem : ∀ a, outsideFrame (s.getReg .x2) a → untouched a (s.getReg (nodeReg k)) →
+    untouched a (s.getReg .x10) → u.getMem a = s.getMem a
+
+theorem exit_steps {k : Caller} {s t v : MachineState} {d : Site} {i last n : ℕ}
+    {x y : Node} {cost : ExecCost} (h : Call k s d i last x)
+    (ht : Started k s t d i last x) (hv : Finished k t d last n v y cost) :
+    ∃ u, Steps k.img v 13 13 u ∧ Ended k s u y := by
+  have cv := hv.out
+  have vo := (hv.regs (outReg k) (by cases k <;> decide)).trans ht.dst
+  have save : savedAt s v (s.getReg .x2) := by
+    intro r hr
+    rw [hv.mem _ (by rw [ht.fp,ht.src];exact saved_clear h.free r hr),ht.save _ hr]
+  obtain ⟨w,hw,pw,w2,wr,rw',mw⟩ := reload k s v _ h.stack
+    (by rw [cv.pc,if_pos rfl]) ((hv.regs _ (by cases k <;> decide)).trans ht.sp) save
+  have wp := rw' (nodeReg k) (by cases k <;> decide)
+  have wo := (rw' (outReg k) (by cases k <;> decide)).trans vo
+  have mm : w.getMem = v.getMem := by unfold MachineState.getMem;rw [mw]
+  have wn : NodeAt w (w.getReg (nodeReg k)) y := by
+    obtain ⟨h0,h1,h2⟩ := hv.written
+    rw [NodeAt,mm,wp,h0,h1,h2]
+    exact ⟨cv.node,cv.high⟩
+  obtain ⟨u,hu,pu,ru,un,mu⟩ := copy_return k w y pw (by rw [wp];exact cv.config.ptr)
+    (by rw [wo];exact h.dst) wn
+  rw [wo] at un
+  refine ⟨u,hw.trans hu,⟨by rw [pu,wr _ (by decide)],?_,un,?_⟩⟩
+  · intro r hr
+    have hne : r ∉ [.x10,.x11,.x12] := fun e => hr (by simp [clobbers] at *;tauto)
+    rw [ru _ hne]
+    by_cases he : r = .x2
+    · subst r;exact w2
+    by_cases hs : r ∈ savedRegs
+    · exact wr r hs
+    have hn : r ∉ during := by
+      simp only [during,List.mem_append,List.mem_cons,List.not_mem_nil,or_false]
+      simp only [savedRegs,List.mem_cons,List.not_mem_nil,or_false] at hs
+      tauto
+    have sub : ∀ a ∈ temps k, a ∈ during := by
+      cases k <;> simp [temps,bumpTemps,readTemps,indexReg,during,clobbers]
+    rw [rw' r (by simp [he,hs]),hv.regs.mono sub r hn,ht.regs r hn]
+  · intro a ha hsrc hdst
+    have hc : clear (t.getReg .x8) (t.getReg (nodeReg k)) a := by
+      rw [ht.fp,ht.src]
+      exact ⟨fun j hj hj' => ha j (by omega) (by omega),hsrc⟩
+    rw [mu _ (by rw [wo];exact hdst),mm,hv.mem _ hc,ht.mem _ ha]
+
+
+theorem skip {k : Caller} {s : MachineState} {d : Site} {i last : ℕ} {x : Node}
+    (h : Call k s d i last x) (hi : i = last) :
+    ∃ u n, Steps k.img s n n u ∧ n ≤ 10 ∧ Ended k s u x := by
+  obtain ⟨v,n,hv,hn,pv,vd,rv,mv⟩ := dispatch k s h.pc
+  rw [h.ctr,h.stop,hi,if_neg (lt_irrefl _)] at pv
+  have vp := rv (nodeReg k) (by cases k <;> decide)
+  have mm : v.getMem = s.getMem := by unfold MachineState.getMem;rw [mv]
+  obtain ⟨u,hu,pu,ru,un,mu⟩ :=
+    copy_return k v x pv (by rw [vp];exact h.src) (by rw [vd];exact h.dst)
+      (by rw [vp,NodeAt,mm];exact h.input)
+  rw [vd] at un
+  exact ⟨u,_,hv.trans hu,by omega,⟨by rw [pu,rv .x1 (by cases k <;> decide)],
+    rv.trans ru (by cases k <;> simp [checkTemps,clobbers]) (by simp [clobbers]),un,
+    fun a _ _ ha => by rw [mu a (by rw [vd];exact ha),mm]⟩⟩
+
+/-- Complete ringWalk, including the zero-length copy, register saves,
+all hash queries, the guard case, and the final copy to the return buffer. -/
+theorem run (k : Caller) (s : MachineState) (d : Site) (i last n : ℕ) (x : Node)
+    (hd : d.Valid) (h : Call k s d i last x) (hl : last ≤ 6) (hi : i+n = last) :
+    SimRun k.img s (walk ask d n i x) (43 + 52*n)
+      (fun u y cost => Ended k s u y ∧ cost.calls = n ∧ cost.blocks = n ∧
+        cost.cycles ≤ (if n = 0 then 10 else 43 + 191*n)) := by
+  by_cases hz : n = 0
+  · subst n
+    obtain ⟨u,m,hu,hm,cu⟩ := skip h (by omega)
+    rw [walk]
+    refine (SimRun.of_steps_val x hu).conseq (by omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨cu,rfl,rfl,hm⟩
+  · obtain ⟨v,m,hv,hm,cv⟩ := intro_steps h hd (by omega)
+    have loop := walk_loop k d hd last hl n i v x hi cv.state cv.copy
+    have hh := loop.then_steps_var (M := 13)
+      (Q := fun u y c => Ended k s u y ∧ c.calls = n ∧ c.blocks = n ∧ c.cycles ≤ 191*n+13)
+      (by
+        intro t y c ct _
+        obtain ⟨u,hu,cu⟩ := exit_steps h cv ct
+        exact ⟨13,13,u,le_rfl,hu,cu,ct.calls,ct.blocks,Nat.add_le_add_right ct.cycles 13⟩)
+    refine (SimRun.steps_then hv hh).conseq (by omega) ?_
+    rintro u y c ⟨fee,⟨cu,hq,hb,hy⟩,_,rfl⟩ _
+    refine ⟨cu,?_,?_,?_⟩
+    · simp [ExecCost.add,hq]
+    · simp [ExecCost.add,hb]
+    · rw [if_neg hz]
+      change m + fee.cycles ≤ _
+      omega
+
+end RingWalk
+end ShrincsGolfCandidate.Match.Tapered.Native
