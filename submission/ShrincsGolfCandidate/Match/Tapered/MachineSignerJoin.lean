@@ -13265,3 +13265,794 @@ theorem counter_hash (h : Ready s p a b t i k) (ha : a.Holds roots.1) (hb : b.Ho
     fun q hq => hm q hq.1⟩,le_rfl⟩
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def incrementCode : List (BitVec 32) := [
+  0x770db583#32, 0x00158593#32, 0x76bdb823#32, 0x1525fc63#32]
+
+shrincs_block incrementRun := symRun {noAlias := true} incrementCode 0x1fa4#64 4
+
+theorem increment_at : CodeAt signImage 0x1fa4#64 incrementCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def checkOkCode : List (BitVec 32) := [
+  0x02051e63#32]
+
+shrincs_block checkOkRun := symRun {noAlias := true} checkOkCode 0x20c4#64 1
+
+theorem checkOk_at : CodeAt signImage 0x20c4#64 checkOkCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 13 instructions, 13 ordinary cycles. -/
+def rejectCode : List (BitVec 32) := [
+  0x0026a637#32, 0x17063503#32, 0xfff50593#32, 0x16b63823#32, 0x00098793#32,
+  0x000b0813#32, 0xe9043983#32, 0x00aff337#32, 0xe8843383#32, 0x000588b7#32,
+  0x00059e37#32, 0xe8043e83#32, 0xea0516e3#32]
+
+shrincs_block rejectRun := symRun {noAlias := true} rejectCode 0x20c8#64 13
+
+theorem reject_at : CodeAt signImage 0x20c8#64 rejectCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def giveUpCode : List (BitVec 32) := [
+  0x0180006f#32]
+
+shrincs_block giveUpRun := symRun {noAlias := true} giveUpCode 0x20fc#64 1
+
+theorem giveUp_at : CodeAt signImage 0x20fc#64 giveUpCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def readCtrCode : List (BitVec 32) := [
+  0x00c1f537#32, 0x77053583#32]
+
+shrincs_block readCtrRun := symRun {noAlias := true} readCtrCode 0x2100#64 2
+
+theorem readCtr_at : CodeAt signImage 0x2100#64 readCtrCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def lastCtrCode : List (BitVec 32) := [
+  0x000b8537#32, 0x00c5051b#32, 0x00a59663#32]
+
+shrincs_block lastCtrRun := symRun {noAlias := true} lastCtrCode 0x2108#64 3
+
+theorem lastCtr_at : CodeAt signImage 0x2108#64 lastCtrCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+def Out (s u : MachineState) (y : Option (ℕ × List ℕ)) : Prop :=
+  Frame s u ∧ u.getReg .x2 = 16769088 ∧ u.getReg .x8 = 16769472 ∧
+    match y with
+    | none => u.pc = 0x2114
+    | some (j,d) => u.pc = 0x211c ∧ j < CR 0 ∧ u.getMem 12711792 = BitVec.ofNat 64 j ∧
+        LowerLeaf.Digits u 0 d
+
+theorem Out.trans {y : Option (ℕ × List ℕ)} (h : Frame s u) (o : Out u v y) :
+    Out s v y := ⟨h.trans o.1,o.2⟩
+
+def Next (s : MachineState) (p : Pos) (a b : Triple) (t i k : ℕ) : Prop :=
+  if i < CR 0 then Ready s p a b t i k
+  else s.pc = 0x2108 ∧ s.getReg .x11 = BitVec.ofNat 64 (CR 0) ∧
+    s.getReg .x2 = 16769088 ∧ s.getReg .x8 = 16769472
+
+theorem next (h : Core s p a b t i k) (tr : Volatile s a) (pc : s.pc = 0x1fa4) :
+    ∃ u, Steps signImage s 4 4 u ∧ Frame s u ∧ Next u p a b t (i+1) k := by
+  have ho : incrementRun.res.obligs s := by
+    simp only [Result.obligs,incrementRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.const.ctr]
+    decide
+  let u := incrementRun.res.toState s
+  have hh : Steps signImage s 4 4 u := symRun_sound incrementRun increment_at s pc ho
+  have g : RegsPreserved [.x11] s u := SymState.regsPreserved rfl s _
+  have val : s.getMem ((0xc1f000:Word)+1904#64) = BitVec.ofNat 64 i := h.num
+  have inc : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i+1) := by
+    exact bv_ofNat_add i 1
+  have c : u.getReg .x11 = BitVec.ofNat 64 (i+1) := by
+    simp only [u,Result.toState,SymState.toState_getReg,incrementRun.res,RegFile.get,E.eval,
+      BinOp.eval,h.const.ctr,val,inc]
+  have m (q : Word) (hq : q ≠ 12711792) : u.getMem q = s.getMem q := by
+    have ne : q ≠ (0xc1f000:Word)+1904#64 := hq
+    simp only [u,Result.toState,SymState.toState_getMem,incrementRun.res,memEval,Addr.eval,E.eval,
+      h.const.ctr,if_neg ne]
+  have fr : Frame s u := fun q hq => m q hq.2.1
+  have lim := h.limit
+  have bnd : CR 0 < 2^63 := by decide
+  have p' : u.pc = if i+1 < CR 0 then 0x1fb4 else 0x2108 := by
+    simp only [u,Result.toState,SymState.toState_pc,incrementRun.res,E.eval,BinOp.eval,
+      CmpOp.eval,h.const.ctr,h.const.count,val,inc]
+    have e : ((BitVec.ofNat 64 (i+1)).ult (BitVec.ofNat 64 (CR 0)) = true) ↔ i+1 < CR 0 := by
+      rw [BitVec.ult_iff_toNat_lt,bv_ofNat_toNat_of_lt (by omega : i+1 < 2^64),
+        bv_ofNat_toNat_of_lt (by omega : CR 0 < 2^64)]
+    by_cases hlt : i+1 < CR 0
+    · rw [e.mpr hlt,if_pos hlt];rfl
+    · rw [Bool.eq_false_iff.mpr (mt e.mp hlt),if_neg hlt];rfl
+  have co := h.const.keep (g.mono (by simp [preservedCore]))
+  refine ⟨_,hh,fr,?_⟩
+  unfold Next
+  split
+  · rename_i lt
+    refine ⟨⟨h.mem.keep fr,co,?_,(m _ (by decide)).trans h.skip,h.kt,h.bound,lt⟩,
+      tr.keep (g.mono (by simp [tempRegs])),p'.trans (if_pos lt),c⟩
+    simp only [u,Result.toState,SymState.toState_getMem,incrementRun.res,memEval,Addr.eval,E.eval,
+      BinOp.eval,h.const.ctr,val,inc,if_pos (show (12711792 : Word) = 0xc1f000+1904#64 by decide)]
+  · rename_i nlt
+    exact ⟨p'.trans (if_neg nlt),c.trans (congrArg _ (by omega)),co.sp,co.fp⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+theorem finish_test {j : ℕ} (pc : s.pc = 0x2108) (ctr : s.getReg .x11 = BitVec.ofNat 64 j)
+    (hj : j ≤ CR 0) :
+    ∃ u, Steps signImage s 3 3 u ∧ u.pc = (if j < CR 0 then 0x211c else 0x2114) ∧
+      RegsPreserved [.x10] s u ∧ u.mem = s.mem := by
+  have hh := symRun_sound lastCtrRun lastCtr_at s pc (by trivial)
+  have lim : CR 0 < 2^64 := by decide
+  have eq : BitVec.ofNat 64 j ≠ 753676#64 ↔ j < CR 0 := by
+    rw [Ne,BitVec.toNat_eq,bv_ofNat_toNat_of_lt (hj.trans_lt lim),
+      show (753676#64).toNat = CR 0 by rfl]
+    omega
+  refine ⟨_,hh,?_,SymState.regsPreserved rfl s _,rfl⟩
+  simp only [Result.toState,SymState.toState_pc,lastCtrRun.res,E.eval,CmpOp.eval,ctr,
+    bne_iff_ne]
+  simp only [eq];split <;> rfl
+
+theorem exhausted (h : Next s p a b t (CR 0) k) : ∃ u, Steps signImage s 3 3 u ∧ Out s u none := by
+  rw [Next,if_neg (Nat.lt_irrefl _)] at h
+  obtain ⟨u,hu,pu,g,m⟩ := finish_test h.1 h.2.1 le_rfl
+  exact ⟨_,hu,fun q _ => congrFun m q,(g _ (by decide)).trans h.2.2.1,
+    (g _ (by decide)).trans h.2.2.2,pu.trans (if_neg (Nat.lt_irrefl _))⟩
+
+theorem return_branch (h : AtReturn s u x) :
+    ∃ v, Steps signImage u 1 1 v ∧
+      v.pc = (if HT.validDigits 0 (ds x) then 0x2100 else 0x20c8) ∧
+      RegsPreserved [] u v ∧ v.mem = u.mem := by
+  have hh := symRun_sound checkOkRun checkOk_at u h.pc (by trivial)
+  refine ⟨_,hh,?_,SymState.regsPreserved rfl u _,rfl⟩
+  simp only [Result.toState,SymState.toState_pc,checkOkRun.res,E.eval,CmpOp.eval,h.result,Rank.resultWord]
+  cases HT.validDigits 0 (ds x) <;> rfl
+
+theorem accept (h : Core s p a b t i k) (pc : s.pc = 0x2100)
+    (d : LowerLeaf.Digits s 0 (ds x)) :
+    ∃ u, Steps signImage s 5 5 u ∧ Out s u (some (i,ds x)) := by
+  have hh := symRun_sound readCtrRun readCtr_at s pc (by
+    simp only [Result.obligs,readCtrRun.res,Oblig.all])
+  let w := readCtrRun.res.toState s
+  have g : RegsPreserved [.x10,.x11] s w := SymState.regsPreserved rfl s _
+  have hw : w.getReg .x11 = BitVec.ofNat 64 i := h.num
+  obtain ⟨u,hu,pu,gu,m⟩ := finish_test (s:=w) rfl hw h.limit.le
+  have dg : LowerLeaf.Digits u 0 (ds x) :=
+    ⟨d.size,d.bound,fun c hc => (congrFun m _).trans (d.data c hc),(congrFun m _).trans d.offset⟩
+  exact ⟨_,hh.trans hu,fun q _ => congrFun m q,
+    (gu _ (by decide)).trans ((g _ (by decide)).trans h.const.sp),
+    (gu _ (by decide)).trans ((g _ (by decide)).trans h.const.fp),
+    pu.trans (if_pos h.limit),h.limit,(congrFun m _).trans h.num,dg⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+def skipped (s : MachineState) := rejectRun.res.toState s
+
+theorem skip (h : Core s p a b t i k) (pc : s.pc = 0x20c8)
+    (hi : s.getReg .x19 = hi64 negative) (lo : s.getReg .x22 = lo64 negative) :
+    Steps signImage s 13 13 (skipped s) ∧ Frame s (skipped s) ∧
+    (if k = 0 then (skipped s).pc = 0x20fc ∧ (skipped s).getReg .x2 = 16769088 ∧
+      (skipped s).getReg .x8 = 16769472 else
+      (skipped s).pc = 0x1fa4 ∧ Core (skipped s) p a b t i (k-1) ∧ Volatile (skipped s) a) := by
+  have fp := h.const.fp
+  have ho : rejectRun.res.obligs s := by
+    simp only [Result.obligs,rejectRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,fp]
+    decide
+  have g : RegsPreserved preservedCore s (skipped s) := SymState.regsPreserved rfl s _
+  have me (q : Word) (n : q ≠ 2531696) : (skipped s).getMem q = s.getMem q := by
+    have ne : q ≠ 2531696#64 := n
+    simp only [skipped,Result.toState,SymState.toState_getMem,rejectRun.res,memEval,
+      Addr.eval,E.eval,if_neg ne]
+  have fr : Frame s (skipped s) := fun q hq => me q hq.2.2
+  have co := h.const.keep g
+  have val : s.getMem 2531696#64 = BitVec.ofNat 64 k := h.skip
+  have kt := h.kt
+  have nz : BitVec.ofNat 64 k ≠ 0#64 ↔ k ≠ 0 := by
+    rw [Ne,BitVec.toNat_eq,bv_ofNat_toNat_of_lt (by omega : k < 2^64)]
+    rfl
+  have br : (skipped s).pc = if k = 0 then 0x20fc else 0x1fa4 := by
+    simp only [skipped,Result.toState,SymState.toState_pc,rejectRun.res,E.eval,CmpOp.eval,
+      val,bne_iff_ne,nz]
+    by_cases eq : k = 0
+    · subst k;rfl
+    · rw [if_neg eq,if_pos eq]
+      rfl
+  refine ⟨symRun_sound rejectRun reject_at s pc ho,fr,?_⟩
+  split
+  · rename_i he
+    exact ⟨br.trans (if_pos he),co.sp,co.fp⟩
+  · rename_i ne
+    refine ⟨br.trans (if_neg ne),⟨h.mem.keep fr,co,(me _ (by decide)).trans h.num,
+      ?_,by omega,h.bound,h.limit⟩,?_⟩
+    · have dec : BitVec.ofNat 64 k + 18446744073709551615#64 = BitVec.ofNat 64 (k-1) := by
+        rw [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+          BitVec.toNat_ofNat];omega
+      simp only [skipped,Result.toState,SymState.toState_getMem,rejectRun.res,memEval,Addr.eval,
+        E.eval,BinOp.eval,val,dec,if_pos (show (2531696:Word) = 2531696#64 by decide)]
+    · constructor
+      all_goals simp only [skipped,Result.toState,SymState.toState_getReg,rejectRun.res,RegFile.get,
+        E.eval,BinOp.eval,fp,lo,hi]
+      · rfl
+      · rfl
+      · exact h.mem.savedR
+      · rfl
+      · exact h.mem.savedCt
+      · exact h.mem.savedInv
+
+theorem give_up (pc : s.pc = 0x20fc) (sp : s.getReg .x2 = 16769088) (fp : s.getReg .x8 = 16769472) :
+    ∃ v, Steps signImage s 1 1 v ∧ Out s v none :=
+  ⟨_,symRun_sound giveUpRun giveUp_at s pc (by trivial),fun _ _ => rfl,sp,fp,rfl⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+theorem returnedCore (h : Core s p a b t i k) (r : AtReturn s u x) :
+    Core u p a b t i k := by
+  refine h.keep ?_ (fun q hq => r.mem q hq.1 hq.2.2)
+  intro w hw
+  have mem : w ∈ preserved ∨ w = .x0 := by
+    cases w <;> first | decide | exact (hw (by decide)).elim
+  rcases mem with hm|rfl
+  · exact r.regs w hm (by intro e;subst w;exact hw (by decide))
+      (by intro e;subst w;exact hw (by decide)) (by intro e;subst w;exact hw (by decide))
+  · rfl
+
+inductive Outcome (s v : MachineState) (p : Pos) (a b : Triple) (t i k : ℕ)
+    (x : Answer) (n : ℕ) : Prop where
+  | miss (he : hit 0 t x = none) (fr : Frame s v) (hv : Next v p a b t (i+1) k) (hc : n ≤ 48)
+  | ok (he : hit 0 t x = some (ds x)) (hv : HT.validDigits 0 (ds x) = true)
+      (o : Out s v (some (i,ds x))) (hc : n ≤ 2853)
+  | stop (he : hit 0 t x = some (ds x)) (hv : HT.validDigits 0 (ds x) = false)
+      (zero : k = 0) (o : Out s v none) (hc : n ≤ 2853)
+  | retry (he : hit 0 t x = some (ds x)) (hv : HT.validDigits 0 (ds x) = false)
+      (pos : k ≠ 0) (fr : Frame s v) (vnext : Next v p a b t (i+1) (k-1)) (hc : n ≤ 2853)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+theorem decide_hit (h : AfterHash s u p a b t i k x) :
+    ∃ v j c, Steps signImage u j c v ∧ Outcome s v p a b t i k x (max j c) := by
+  obtain ⟨w,j,c,sw,hw⟩ := classify h.received h.params
+  cases hw with
+  | miss he pc g m cost =>
+    have cw := h.core.keep (g.mono (by simp [scratch,preservedCore])) (fun q _ => congrFun m q)
+    have tr := h.temps.keep (g.mono (by simp [scratch,tempRegs]))
+    obtain ⟨v,sv,fr,nv⟩ := next cw tr pc
+    have fw : Frame u w := fun q _ => congrFun m q
+    exact ⟨_,_,_,sw.trans sv,.miss he (h.frame.trans (fw.trans fr)) nv (by omega)⟩
+  | matched he r cost =>
+    obtain ⟨z,sz,pz,gz,mz⟩ := return_branch r
+    have cz := (returnedCore h.core r).keep (gz.mono (by simp)) (fun q _ => congrFun mz q)
+    have fz : Frame s z := h.frame.trans
+      (fun q hq => (congrFun mz q).trans (r.mem q hq.1.1 hq.1.2.2))
+    have run := sw.trans sz
+    cases ok : HT.validDigits 0 (ds x) with
+    | true =>
+      rw [ok,if_pos rfl] at pz
+      have dg : LowerLeaf.Digits z 0 (ds x) := ⟨r.digits.size,r.digits.bound,
+        fun i hi => (congrFun mz _).trans (r.digits.data i hi),(congrFun mz _).trans r.digits.offset⟩
+      obtain ⟨y,sy,oy⟩ := accept cz pz dg
+      exact ⟨_,_,_,run.trans sy,.ok he ok (Out.trans fz oy) (by omega)⟩
+    | false =>
+      rw [ok,if_neg (by decide : ¬ false = true)] at pz
+      obtain ⟨sy,fy,py⟩ := skip cz pz ((gz _ (by decide)).trans r.high)
+        ((gz _ (by decide)).trans r.low)
+      have step := run.trans sy
+      split at py
+      · rename_i zero
+        obtain ⟨y,hy,oy⟩ := give_up py.1 py.2.1 py.2.2
+        exact ⟨_,_,_,step.trans hy,.stop he ok zero (Out.trans (fz.trans fy) oy) (by omega)⟩
+      · rename_i pos
+        obtain ⟨v,hv,fv,nv⟩ := next py.2.1 py.2.2 py.1
+        exact ⟨_,_,_,step.trans hv,.retry he ok pos ((fz.trans fy).trans fv) nv (by omega)⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+open KeyRoot (Within)
+open ShrincsGolfCandidate.S2795.Scheme (searchSkipM)
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+def allowance (f k : ℕ) := 198*f+2805*(k+1)+3
+
+def program (p : Pos) (roots : Node × Node) (t f i k : ℕ) :=
+  searchSkipM (fun j => asQuery (HT.wordBlock p 0 j roots))
+    (hit 0 t) (HT.validDigits 0) f i k
+
+/-- Each miss pays for one more hash and a counter increment.
+Only a matched carry can invoke unranking, so its additional cost is
+paid at most once for each remaining skip and the final trial. -/
+theorem loop (ha : a.Holds roots.1) (hb : b.Holds roots.2) (f : ℕ)
+    (h : Next s p a b t i k) (hi : i + f = CR 0) :
+    Within signImage s (program p roots t f i k) (allowance f k) (Out s) := by
+  induction f generalizing s i k with
+  | zero =>
+    rw [Nat.add_zero] at hi
+    subst i
+    obtain ⟨v,hv,ov⟩ := exhausted h
+    rw [program,searchSkipM]
+    exact (Within.prefix_steps hv (Within.ret none ov) (e:=3) le_rfl le_rfl).weaken
+      (by unfold allowance;omega) (fun _ _ => id)
+  | succ f ih =>
+    have hlt : i < CR 0 := by omega
+    rw [Next,if_pos hlt] at h
+    rw [program,searchSkipM.eq_def]
+    dsimp only
+    rw [show allowance (f+1) k = 150 + (48 + allowance f k) by unfold allowance;omega]
+    refine (counter_hash h ha hb).bind ?_
+    intro u x c
+    obtain ⟨v,j,r,run,y⟩ := decide_hit c
+    cases y with
+    | miss he fr nv hc =>
+      rw [he]
+      dsimp only
+      exact Within.prefix_steps run
+        ((ih nv (by omega)).weaken le_rfl (fun _ _ z => Out.trans fr z))
+        (e:=48) (by omega) (by omega)
+    | ok he hv o hc =>
+      rw [he]
+      dsimp only
+      rw [if_pos hv]
+      exact (Within.prefix_steps run (Within.ret _ o) (e:=2853) (by omega) (by omega)).weaken
+        (by unfold allowance;omega) (fun _ _ => id)
+    | stop he hv zero o hc =>
+      subst k
+      rw [he]
+      dsimp only
+      rw [if_neg (by rw [hv];decide)]
+      exact (Within.prefix_steps run (Within.ret _ o) (e:=2853) (by omega) (by omega)).weaken
+        (by unfold allowance;omega) (fun _ _ => id)
+    | retry he hv pos fr nv hc =>
+      rw [he]
+      dsimp only
+      rw [if_neg (by rw [hv];decide)]
+      cases k with
+      | zero => exact (pos rfl).elim
+      | succ k =>
+        have recRun := ih (k:=k) nv (by omega)
+        exact (Within.prefix_steps run recRun (e:=2853) (by omega) (by omega)).weaken
+          (by unfold allowance;omega) (fun _ _ z => Out.trans fr z)
+
+theorem counter (ha : a.Holds roots.1) (hb : b.Holds roots.2) (sib : Node)
+    (h : Ready s p a b (sib.toNat % CT 0) 0 13) :
+    Within signImage s (counterM p sib roots) (allowance (CR 0) 13) (Out s) :=
+  loop ha hb (CR 0) (i:=0) (by rw [Next,if_pos (by decide)];exact h) (by decide)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open Init (residueRun residue_at residue clobber)
+theorem residue_mask (x : Word) :
+    x <<< 32 >>> 32 = x &&& 0xffffffff := by
+  rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,BitVec.toNat_shiftLeft,
+    Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq,BitVec.toNat_and]
+  change _ = x.toNat &&& (2^32-1)
+  rw [Nat.and_two_pow_sub_one_eq_mod]
+  omega
+
+theorem remainder {link : Word} (s : MachineState) (hp : s.pc = 0x1bbc)
+    (hs : s.getReg .x2 = 16769088) (hr : s.getReg .x1 = link)
+    (ret : link = 0x1ec4 ∨ link = 0x2234) :
+    ∃ u, Steps signImage s 24 36 u ∧ u.pc = link ∧
+      u.getReg .x10 = residue (s.getReg .x10) (s.getReg .x11) (s.getReg .x12) ∧
+      RegsPreserved clobber s u ∧ (∀ q : Word, q.toNat < 16769072 ∨ 16769088 ≤ q.toNat → u.getMem q = s.getMem q) := by
+  have ho : residueRun.res.obligs s := by
+    simp only [Result.obligs,residueRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    decide
+  have h := symRun_sound residueRun residue_at s hp ho
+  refine ⟨_,h,?_,?_,?_,?_⟩
+  · simp only [Result.toState,SymState.toState_pc,residueRun.res,E.eval,BinOp.eval,hr]
+    rcases ret with rfl | rfl <;> rfl
+  · simp only [Result.toState,SymState.toState_getReg,residueRun.res,RegFile.get,E.eval,
+      BinOp.eval,residue,Digits.part,Digits.join,show (0:Word) <<< 32 = 0#64 from rfl,BitVec.zero_or,
+      show (32#64).toNat % 64 = 32 from rfl,residue_mask]
+  · intro a ha
+    by_cases hx : a = .x2
+    · subst a
+      simp only [Result.toState,SymState.toState_getReg,residueRun.res,RegFile.get,E.eval,
+        BinOp.eval,hs]
+    by_cases hy : a = .x8
+    · subst a
+      rfl
+    exact SymState.regsPreserved (st := residueRun.res.st) (clob := [.x1,.x2,.x8,.x10,.x11,.x13]) rfl s _ a
+      (by simp [clobber] at ha ⊢;tauto)
+  · intro p hw
+    simp only [Result.toState,SymState.toState_getMem,residueRun.res,memEval,
+      Addr.eval,E.eval,hs]
+    split_ifs <;> first | rfl | (exfalso;subst p;revert hw;decide)
+
+
+theorem remainder_value {l : ℕ} (hl : l < 4) {s : MachineState} {sib : Node}
+    (h : (⟨s.getReg .x10,s.getReg .x11,0⟩ : Triple).Holds sib)
+    (ct : s.getReg .x12 = BitVec.ofNat 64 (CT l)) :
+    residue (s.getReg .x10) (s.getReg .x11) (s.getReg .x12) =
+      BitVec.ofNat 64 (sib.toNat % CT l) := by
+  have low : 0 < (s.getReg .x12).toNat := by rw [ct];interval_cases l <;> decide
+  have small : (s.getReg .x12).toNat ≤ 2^32 := by rw [ct];interval_cases l <;> decide
+  obtain ⟨hp,ht⟩ := (nx_bounds l hl).2.2.2
+  have value : sib.toNat = (s.getReg .x10).toNat + (s.getReg .x11).toNat * 2^64 := by
+    simpa using Triple.value h
+  rw [BitVec.toNat_eq,Init.residue_val _ _ _ low small,ct,bv_ofNat_toNat_of_lt ht,
+    bv_ofNat_toNat_of_lt ((Nat.mod_lt _ hp).trans ht),value]
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-- 11 instructions, 11 ordinary cycles. -/
+def loadSibCode : List (BitVec 32) := [
+  0x00059537#32, 0xfb853583#32, 0xfb053503#32, 0x0026a6b7#32, 0x00d00613#32,
+  0x16c6b823#32, 0x0000e637#32, 0xe9f6099b#32, 0x00098613#32, 0x00000097#32,
+  0xd00080e7#32]
+
+shrincs_block loadSibRun := symRun {noAlias := true} loadSibCode 0x1e98#64 11
+
+theorem loadSib_at : CodeAt signImage 0x1e98#64 loadSibCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 53 instructions, 53 ordinary cycles. -/
+def loadArgsCode : List (BitVec 32) := [
+  0x00000593#32, 0x00aff337#32, 0xdaa33023#32, 0xf6843503#32, 0xf7043603#32,
+  0xf7843683#32, 0xf8043703#32, 0xf8843783#32, 0xf9043803#32, 0x02851393#32,
+  0x01855513#32, 0x02861893#32, 0x00a8ebb3#32, 0x01865613#32, 0x02869693#32,
+  0x00c6e633#32, 0x02971513#32, 0x00c56c33#32, 0x01775713#32, 0x02979513#32,
+  0x00e56cb3#32, 0x0177d793#32, 0x02981813#32, 0x00f86d33#32, 0x00090813#32,
+  0x00048793#32, 0x00c1fdb7#32, 0x760db823#32, 0x000588b7#32, 0x00059e37#32,
+  0x000104b7#32, 0xfff4849b#32, 0x00fff537#32, 0x04053e83#32, 0x4d9eb537#32,
+  0x5775051b#32, 0x00f51513#32, 0x60b50a93#32, 0x00fff537#32, 0x05853503#32,
+  0xeaa43023#32, 0x00fff537#32, 0x03053a03#32, 0x00fff537#32, 0x06053503#32,
+  0xe8a43c23#32, 0x002a9a93#32, 0x000b8937#32, 0x00c9091b#32, 0xe9343823#32,
+  0xe8743423#32, 0xe9d43023#32, 0x0200006f#32]
+
+shrincs_block loadArgsRun := symRun {noAlias := true} loadArgsCode 0x1ec4#64 53
+
+theorem loadArgs_at : CodeAt signImage 0x1ec4#64 loadArgsCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+variable {sib : Node}
+theorem mediumReg_data (h : ConstantData s) : s.getMem 16773168 = medium 0 := by
+  rw [h _ (by decide)]
+  exact image_word .signer 0 _ _ (by decide)
+    (by change _ ≤ signData.length;rw [signData_length];decide) (by decide +kernel)
+
+theorem negHigh_data (h : ConstantData s) : s.getMem 16773176 = hi64 negative := by
+  rw [h _ (by decide)]
+  exact image_word .signer 1 _ _ (by decide)
+    (by change _ ≤ signData.length;rw [signData_length];decide) (by decide +kernel)
+
+theorem reciprocal_data (h : ConstantData s) : s.getMem 16773184 = BitVec.ofNat 64 (inverse 0) := by
+  rw [h _ (by decide)]
+  exact image_word .signer 2 _ _ (by decide)
+    (by change _ ≤ signData.length;rw [signData_length];decide) (by decide +kernel)
+
+theorem rankLow_data (h : ConstantData s) : s.getMem 16773208 = lo64 below := by
+  rw [h _ (by decide)]
+  exact image_word .signer 5 _ _ (by decide)
+    (by change _ ≤ signData.length;rw [signData_length];decide) (by decide +kernel)
+
+theorem limitLow_data (h : ConstantData s) : s.getMem 16773216 = lastLow := by
+  rw [h _ (by decide)]
+  exact image_word .signer 6 _ _ (by decide)
+    (by change _ ≤ signData.length;rw [signData_length];decide) (by decide +kernel)
+
+theorem negLow_data (h : ConstantData s) : s.getMem 16773232 = lo64 negative := by
+  rw [h _ (by decide)]
+  exact image_word .signer 8 _ _ (by decide)
+    (by change _ ≤ signData.length;rw [signData_length];decide) (by decide +kernel)
+
+structure Entry (s : MachineState) (p : Pos) (sib : Node) (roots : Node × Node) : Prop where
+  pc : s.pc = 0x1e98
+  stack : s.getReg .x2 = 16769088
+  frame : s.getReg .x8 = 16769472
+  high : s.getReg .x9 = hi64 negative
+  low : s.getReg .x18 = lo64 negative
+  tree : (s.getMem 364528).toNat = HT.tree p 0
+  leaf : (s.getMem 362016).toNat = HT.leaf p 0
+  sib : (⟨s.getMem 364464,s.getMem 364472,0⟩ : Triple).Holds sib
+  left : (loadNode s 16769320).Holds roots.1
+  right : (loadNode s 16769344).Holds roots.2
+  data : ConstantData s
+  books : Init.Books s
+
+def Before (s v : MachineState) := ∀ q : Word, (q.toNat < 16769072 ∨ 16769088 ≤ q.toNat) →
+  q ≠ 2531696 → v.getMem q = s.getMem q
+
+structure AtArgs (s v : MachineState) (t : ℕ) : Prop where
+  pc : v.pc = 0x1ec4
+  stack : v.getReg .x2 = 16769088
+  frame : v.getReg .x8 = 16769472
+  high : v.getReg .x9 = hi64 negative
+  low : v.getReg .x18 = lo64 negative
+  ct : v.getReg .x19 = BitVec.ofNat 64 (CT 0)
+  result : v.getReg .x10 = BitVec.ofNat 64 t
+  skips : v.getMem 2531696 = 13
+  mem : Before s v
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+variable {sib : Node}
+theorem at_args (h : Entry s p sib roots) :
+    ∃ v, Steps signImage s 35 47 v ∧ AtArgs s v (sib.toNat % CT 0) := by
+  let u := loadSibRun.res.toState s
+  have hs : Steps signImage s 11 11 u := symRun_sound loadSibRun loadSib_at s h.pc (by
+    simp only [Result.obligs,loadSibRun.res,Oblig.all])
+  have g : RegsPreserved [.x1,.x10,.x11,.x12,.x13,.x19] s u := SymState.regsPreserved rfl s _
+  have me (q : Word) (hq : q ≠ 2531696) : u.getMem q = s.getMem q := by
+    have ne : q ≠ 2531696#64 := hq
+    simp only [u,Result.toState,SymState.toState_getMem,loadSibRun.res,memEval,Addr.eval,E.eval,if_neg ne]
+  have sp := (g _ (by decide)).trans h.stack
+  obtain ⟨v,hv,pc,value,gv,mv⟩ := remainder u rfl sp (link:=0x1ec4) rfl (Or.inl rfl)
+  have word : (⟨u.getReg .x10,u.getReg .x11,0⟩ : Triple).Holds sib := h.sib
+  refine ⟨_,hs.trans hv,pc,(gv _ (by decide)).trans sp,
+    (gv _ (by decide)).trans ((g _ (by decide)).trans h.frame),
+    (gv _ (by decide)).trans ((g _ (by decide)).trans h.high),
+    (gv _ (by decide)).trans ((g _ (by decide)).trans h.low),
+    (gv _ (by decide)).trans (by rfl),
+    value.trans (remainder_value (by decide : 0 < 4) word rfl),
+    (mv _ (by decide)).trans (by rfl),fun q hq ne => (mv q hq).trans (me q ne)⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+def deck (s : MachineState) := loadArgsRun.res.toState s
+
+def safe (q : Word) :=
+  (q.toNat < 16769088 ∨ 16769128 ≤ q.toNat) ∧ q ≠ 11529632 ∧ q ≠ 12711792
+
+theorem deck_steps (h : AtArgs s v t) : Steps signImage v 53 53 (deck v) := by
+  apply symRun_sound loadArgsRun loadArgs_at v h.pc
+  simp only [Result.obligs,loadArgsRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.frame]
+  decide
+
+theorem deck_mem (h : AtArgs s v t) (q : Word) (hq : safe q) : (deck v).getMem q = v.getMem q := by
+  rw [deck,Result.toState,SymState.toState_getMem]
+  apply memEval_eq_of_ne
+  simp only [loadArgsRun.res,List.forall_mem_cons,Addr.eval,E.eval,h.frame]
+  repeat' apply And.intro
+  all_goals first | (intro e;subst q;exact absurd hq (by unfold safe;decide)) | simp
+
+theorem deck_data (h : AtArgs s v t) (c : ConstantData s) : ConstantData v := by
+  intro q hq
+  exact (h.mem q (.inr (by omega)) (by intro e;subst q;exact absurd hq (by decide))).trans (c q hq)
+
+theorem deck_regs (h : AtArgs s v t) (c : ConstantData v) :
+    Constants (deck v) (loadNode v 16769320) (loadNode v 16769344) ∧
+    Volatile (deck v) (loadNode v 16769320) := by
+  have hm : v.getMem 16773168#64 = medium 0 := mediumReg_data c
+  have inv : v.getMem 16773184#64 = BitVec.ofNat 64 (inverse 0) := reciprocal_data c
+  have fp : v.getReg .x8 = 16769472#64 := h.frame
+  constructor <;> constructor
+  all_goals simp only [deck,Result.toState,SymState.toState_getReg,loadArgsRun.res,RegFile.get,E.eval,
+    BinOp.eval,fp,h.stack,h.low,h.high,h.ct,hm,inv,BitVec.reduceAdd]
+  all_goals rfl
+
+theorem deck_map (h : AtArgs s v t) (c : ConstantData v) (q : Word) :
+    (deck v).getMem q =
+      if q = 16769088#64 then BitVec.ofNat 64 (inverse 0) else
+      if q = 16769096#64 then (loadNode v 16769320).low <<< 40 else
+      if q = 16769104#64 then BitVec.ofNat 64 (CT 0) else
+      if q = 16769112#64 then lastLow else
+      if q = 16769120#64 then lo64 below else
+      if q = 12711792#64 then 0 else
+      if q = 11529632#64 then BitVec.ofNat 64 t else v.getMem q := by
+  have fp : v.getReg .x8 = 16769472#64 := h.frame
+  have hl : v.getMem 16773216#64 = lastLow := limitLow_data c
+  have hr : v.getMem 16773208#64 = lo64 below := rankLow_data c
+  have inv : v.getMem 16773184#64 = BitVec.ofNat 64 (inverse 0) := reciprocal_data c
+  simp only [deck,Result.toState,SymState.toState_getMem,loadArgsRun.res,memEval,Addr.eval,
+    E.eval,BinOp.eval,fp,h.ct,h.result,BitVec.reduceAdd,hl,hr,inv]
+  rfl
+
+theorem deck_stored (h : AtArgs s v t) (c : ConstantData v) :
+    (deck v).getMem 16769112#64 = lastLow ∧
+    (deck v).getMem 16769120#64 = lo64 below ∧
+    (deck v).getMem 11529632#64 = BitVec.ofNat 64 t ∧
+    (deck v).getMem 16769104#64 = BitVec.ofNat 64 (CT 0) ∧
+    (deck v).getMem 16769096#64 = (loadNode v 16769320).low <<< 40 ∧
+    (deck v).getMem 16769088#64 = BitVec.ofNat 64 (inverse 0) ∧
+    (deck v).getMem 12711792#64 = 0 := by
+  repeat' apply And.intro
+  all_goals rw [deck_map h c];rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+open KeyRoot (Within)
+
+variable {s u v : MachineState} {x : Answer} {t i k : ℕ}
+variable {p : Pos} {a b : Triple} {roots : Node × Node}
+
+variable {sib : Node}
+
+theorem prepare (h : Entry s p sib roots) (hv : AtArgs s v t) (ht : t < CT 0) :
+    Ready (deck v) p (loadNode v 16769320) (loadNode v 16769344) t 0 13 := by
+  have c := deck_data hv h.data
+  obtain ⟨co,vol⟩ := deck_regs hv c
+  obtain ⟨ll,rl,tr,ct,sr,inv,num⟩ := deck_stored hv c
+  have keep (q : Word) (hq : safe q) (hs : q.toNat < 16769072 ∨ 16769088 ≤ q.toNat)
+      (ne : q ≠ 2531696) : (deck v).getMem q = s.getMem q :=
+    (deck_mem hv q hq).trans (hv.mem q hs ne)
+  have high : ConstantData (deck v) := by
+    intro q hq
+    apply Eq.trans _ (c q hq)
+    refine deck_mem hv q ⟨.inr (by omega),?_,?_⟩
+    all_goals intro e;subst q;exact absurd hq (by decide)
+  have books : Init.Books (deck v) := by
+    refine h.books.keep (fun q low hi => keep q ⟨.inl (by omega),?_,?_⟩ (.inl (by omega)) ?_)
+    all_goals intro e;subst q;first | exact absurd low (by decide) | exact absurd hi (by decide)
+  refine ⟨⟨⟨?_,?_,high,books,ll,rl,tr,ct,sr,inv⟩,co,num,
+    (deck_mem hv _ (by unfold safe;decide)).trans hv.skips,le_rfl,ht,by decide⟩,vol,rfl,rfl⟩
+  · rw [keep _ (by unfold safe;decide) (by decide) (by decide),h.tree]
+  · rw [keep _ (by unfold safe;decide) (by decide) (by decide),h.leaf]
+
+theorem held (hv : AtArgs s v t) {q : Word} {node : Node} (h : (loadNode s q).Holds node)
+    (h0 : 16769088 ≤ q.toNat) (h1 : q.toNat < 16770000) : (loadNode v q).Holds node := by
+  have m (a : Word) (ha : 16769088 ≤ a.toNat) : v.getMem a = s.getMem a :=
+    hv.mem _ (.inr ha) (by intro e;subst a;exact absurd ha (by decide))
+  rw [loadNode,m q h0,m (q+8#64) (by rw [BitVec.toNat_add,show (8#64).toNat = 8 by rfl];omega),
+    m (q+16#64) (by rw [BitVec.toNat_add,show (16#64).toNat = 16 by rfl];omega)]
+  exact h
+
+def unchanged (q : Word) := fixed q ∧ safe q
+
+def Finished (s u : MachineState) (y : Option (ℕ × List ℕ)) : Prop :=
+  (∀ q : Word, unchanged q → u.getMem q = s.getMem q) ∧ u.getReg .x2 = 16769088 ∧
+    u.getReg .x8 = 16769472 ∧
+    match y with
+    | none => u.pc = 0x2114
+    | some (j,d) => u.pc = 0x211c ∧ j < CR 0 ∧ u.getMem 12711792 = BitVec.ofNat 64 j ∧
+        LowerLeaf.Digits u 0 d
+
+theorem run_counter (h : Entry s p sib roots) :
+    Within signImage s (counterM p sib roots) 149267221 (Finished s) := by
+  obtain ⟨v,hv,z⟩ := at_args h
+  have ready := prepare h z (Nat.mod_lt _ (by decide))
+  have r := counter (roots:=roots) (held z h.left (by decide) (by decide))
+    (held z h.right (by decide) (by decide)) sib ready
+  refine (Within.prefix_steps (hv.trans (deck_steps z)) r (e:=100) (by decide) le_rfl).weaken
+    (by decide) ?_
+  rintro u x ⟨fr,rest⟩
+  refine ⟨?_,rest⟩
+  intro q hq
+  exact (fr q hq.1).trans ((deck_mem z q hq.2).trans
+    (z.mem q (by have := hq.1.1.1;omega) hq.1.2.2))
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Counter
