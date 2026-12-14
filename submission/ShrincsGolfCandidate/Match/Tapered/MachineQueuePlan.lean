@@ -2045,6 +2045,115 @@ theorem keygen_from_model
     (sk : SecretKey) : Body .keygen sk :=
   keygen_shared (shared_lazy_from_model model) batch_reserve_shared Budget.fits sk
 
+theorem fill_members {l r : St → OracleComp HashSpec (Option VT × St)} {b n : ℕ} {h : Half}
+    (hm : QueueMembers h) : PathInv (fun a => QueueMembers a.2) (fillM b l r n h) := by
+  induction n generalizing h with
+  | zero =>
+    rw [fillM]
+    exact hm
+  | succ n ih =>
+    by_cases he : h.q = []
+    · rw [fill_request b n l r h he]
+      refine PathInv.bind (Out.all _) ?_
+      rintro ⟨_ | x,u⟩ _
+      · change QueueMembers (reject h u)
+        apply QueueMembers.initial
+        by_cases hl : h.xs.length = h.ys.length <;> simp [reject,hl,he]
+      · exact ih (QueueMembers.accept b h u x)
+    · rw [fillM,if_pos (by simp [he])]
+      exact hm
+
+private theorem root_member_path (xs : List Leaf) :
+    PathInv (fun a => QueueMembers a.2) (lazyTop xs) := by
+  rw [← root_program]
+  exact fill_members (b:=19) (n:=rootFuel) (l:=nextM (ctx xs) (subTree 0) 8 0)
+    (r:=nextM (ctx xs) (subTree 1) 8 1) (h:=rootHalf) (QueueMembers.initial rfl)
+
+private theorem seen_capacity {tr : Tr} {live : Bool} {st : St} (h : Replay.Well tr live st) :
+    (Replay.seen st).length ≤ tr.cap := by
+  cases tr <;> cases st
+  · exact h
+  · cases h
+  · cases h
+  · simpa [Replay.seen,Tr.cap] using h.1
+
+private theorem cursor_lengths {b : ℕ} {l r : Tr} {es : List Replay.Entry} {live : Bool}
+    {h : Half} (hc : Replay.Cursor b l r es live h) :
+    h.xs.length ≤ l.cap ∧ h.ys.length ≤ r.cap := by
+  have hl := hc.x.incl.length_le
+  have hr := hc.y.incl.length_le
+  simp only [Replay.values,List.length_map] at hl hr
+  exact ⟨hl.trans (seen_capacity hc.left),hr.trans (seen_capacity hc.right)⟩
+
+/-- Root storage needed after the measured loop. Queue membership, order,
+and both length bounds come from the ideal computation's path invariants. -/
+structure RootPost (R : Search.Reserve) (s u : MachineState) (xs : List Leaf)
+    (a : Bool × Half) (r : ℕ) : Prop where
+  saved : KeepsAbove 16776704 s u
+  left : RecordPrefix u rootLeftRecord (Replay.values a.2.xs)
+  right : RecordPrefix u rootRightRecord (Replay.values a.2.ys)
+  fallback : a.2.q = [] →
+    Replay.Cursor 19 (subTree 0) (subTree 1) [] false a.2 → R u xs a.2 r
+
+structure RootPostModel (R : Search.Reserve) (s : MachineState) (xs : List Leaf) where
+  W : Type
+  w : W
+  policy : LoopPolicy W s rootFrame 1 19 (subTree 0).cap (subTree 1).cap rootLeftRecord rootRightRecord
+    (nextM (ctx xs) (subTree 0) 8 0) (nextM (ctx xs) (subTree 1) 8 1)
+  boot : ∀ u, PhysicalLoop s u rootFrame 1 (subTree 0).cap (subTree 1).cap rootHalf
+      (contiguousPick rootLeftRecord rootRightRecord) ⟨w,0,[],rootExtraBudget⟩ →
+    RuntimeForest u (fun _ => 0) (treeShape 3) Init.root →
+    World.Tables u (recordOwner (treeShape 3) Init.root)
+      ⟨RecordsUsed (treeShape 3) Init.root (fun _ => 0),fun _ => False⟩ →
+    KeyEnvironment u xs → BucketTable u 2 rootLeftArgs.bid 10 rootLeftRecord 0 →
+      BucketTable u 3 rootRightArgs.bid 10 rootRightRecord 0 →
+    policy.state ⟨w,0,[],rootExtraBudget⟩ rootFuel rootHalf u
+  ready : ∀ u z w' r, policy.final w' z u r → RootPost R s u xs z r
+
+theorem measured_root_from_post {R : Search.Reserve} {s : MachineState} {xs : List Leaf}
+    (M : RootPostModel R s xs) (hs : FillStart s) (hi : Init.Ready s xs) :
+    Reserves keygenImage s (lazyTop xs) (21+Budget.traversal) (Remaining R xs) := by
+  obtain ⟨u,hu,hf,hpc,hhead,hm⟩ := setup_root hs hi
+  obtain ⟨v,k,hv,hk,he⟩ := enter_dispatch hf hpc hhead (by decide) hm
+  obtain ⟨hforest,htables,henv,hl,hr⟩ := root_entered_storage hi he
+  have hcore := native_measured M.policy.driver
+    (M.boot v (root_initial_loop hi he root_extra_fee.1) hforest htables henv hl hr)
+  have hrun := Reserves.prefix_steps (e:=33) (hu.trans hv) hcore (by omega) (by omega)
+  rw [root_program] at hrun
+  have hfits :
+      33 + M.policy.driver.bound ⟨M.w,0,[],rootExtraBudget⟩ rootFuel rootHalf = Budget.traversal := by
+    simpa [LoopPolicy.driver,LoopData.budget,rootHalf,comparisonReserve,rootComparisonBudget,
+      Nat.add_assoc] using root_extra_fee.2
+  rw [hfits] at hrun
+  have h₁ := SimRun.inv (image:=keygenImage) (ideal:=lazyTop xs) hrun (root_status xs)
+  have h₂ := SimRun.inv (image:=keygenImage) (ideal:=lazyTop xs) h₁ (Replay.lazy_order xs)
+  have h₃ := SimRun.inv (image:=keygenImage) (ideal:=lazyTop xs) h₂ (root_member_path xs)
+  refine SimRun.conseq (image:=keygenImage) (ideal:=lazyTop xs) h₃ (by omega) ?_
+  rintro u a c ⟨⟨⟨⟨d,⟨w',hf,hret,hb⟩,hs',hc⟩,hstat⟩,hcursor⟩,hm⟩ _
+  have hx := M.ready u a w' d hf
+  obtain ⟨hl,hr⟩ := cursor_lengths hcursor
+  have hsettle : RootSettlement R s u xs a d :=
+    ⟨hx.saved,hstat,hm,hcursor.order.left,hcursor.order.right,hl,hr,hx.left,hx.right,
+      (fun hq => hx.fallback hq hcursor.stop)⟩
+  exact ⟨21+d,returned_to_root hs hret hb hsettle.saved hstat hsettle.result.2,by omega,by omega⟩
+
+theorem shared_lazy_from_post {R : Search.Reserve}
+    (model : ∀ s xs, FillStart s → Init.Ready s xs → Nonempty (RootPostModel R s xs)) :
+    SharedLazy R Budget.traversal := by
+  intro s xs hs hi
+  obtain ⟨M⟩ := model s xs hs hi
+  exact measured_root_from_post M hs hi
+
+theorem shared_search_from_post
+    (model : ∀ s xs, FillStart s → Init.Ready s xs → Nonempty (RootPostModel BatchReserve s xs)) :
+    SearchSpec (425914+(21+Budget.traversal)) :=
+  shared_search (shared_lazy_from_post model) batch_reserve_shared
+
+theorem keygen_from_post
+    (model : ∀ s xs, FillStart s → Init.Ready s xs → Nonempty (RootPostModel BatchReserve s xs))
+    (sk : SecretKey) : Body .keygen sk :=
+  keygen_shared (shared_lazy_from_post model) batch_reserve_shared Budget.fits sk
+
 end Plan
 end Queue
 end Search

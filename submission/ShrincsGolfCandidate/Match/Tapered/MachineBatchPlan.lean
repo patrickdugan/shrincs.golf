@@ -948,6 +948,500 @@ theorem Lists.clean_write {c : Shape} {s u : MachineState} {i : ℕ} {fs is : Li
     f.segment (by decide) h.first firstRoom (by decide) (by decide) (by omega),
     CleanScan.written_segment (c:=c.clean) (xs:=is) (x:=i) (s:=s) hm si h.clean⟩
 
+
+open Batch Search.Insert
+open Replay (Entry Probe)
+
+/-- A child row is allocated before the parent record range, both for its
+record IDs and for the two arrays indexed by half of the first record ID. -/
+structure Child (c : Shape) (s : MachineState) (t m : ℕ) (fs is : List ℕ)
+    (xs : List Node) (ys : List VT) : Prop where
+  count : s.getMem (rowAddr t 10) = word fs.length
+  first : Batch.Segment s firstBase m fs
+  values : fs.map (value s) = xs
+  ok : ∀ i ∈ fs, 0 < i ∧ i < 160000 ∧ i < c.lo
+  first_end : m+fs.length ≤ c.mid
+  clean : ListView s t m is ys
+  prior : ∀ i ∈ is, i < c.lo
+  clean_end : m+is.length ≤ c.mid
+
+structure Tables (c : Shape) (s : MachineState) : Prop where
+  left : ∃ m fs is, Child c s (2*c.t) m fs is c.xs c.l
+  right : ∃ m fs is, Child c s (2*c.t+1) m fs is c.ys c.r
+  mask : s.getMem (rowAddr c.t 1) = word (2^c.bits-1)
+  cap : s.getMem (rowAddr c.t 0) = word c.cap
+  ptr : s.getMem (cell c.p 1) = rowAddr (2*c.t) 0
+  mid : s.getMem (cell c.p 2) = word c.mid
+
+theorem Child.inputs {c : Shape} {s : MachineState} {t m : ℕ} {fs is : List ℕ}
+    {xs : List Node} {ys : List VT} (h : Child c s t m fs is xs ys) :
+    Discover.Side s t c.lo xs ∧ CleanScan.Child s t c.lo ys ∧
+      CleanScan.Separated c.clean s t ys := by
+  have := h.first_end
+  have := c.fits
+  exact ⟨by rw [← h.values]; exact Discover.side h.count h.clean.mid (by omega) h.first h.ok,
+    CleanScan.direct h.clean h.prior, m,is,h.clean,h.prior,.inl h.clean_end⟩
+
+theorem Tables.inputs {c : Shape} {s : MachineState} (h : Tables c s) :
+    Discover.Memory c.toConfig s ∧ CleanScan.Memory c.clean s ∧
+      CleanScan.Separated c.clean s (2*c.t) c.l ∧ CleanScan.Separated c.clean s (2*c.t+1) c.r := by
+  obtain ⟨_,_,_,l⟩ := h.left
+  obtain ⟨_,_,_,r⟩ := h.right
+  obtain ⟨a,b,d⟩ := l.inputs
+  obtain ⟨u,v,w⟩ := r.inputs
+  exact ⟨⟨a,u,h.mask,h.cap,h.ptr,h.mid⟩,⟨b,v,h.mask,h.cap,h.ptr,h.mid⟩,d,w⟩
+
+theorem Child.lift {c : Shape} {s u : MachineState} {t m : ℕ} {fs is : List ℕ}
+    {xs : List Node} {ys : List VT} (h : Child c s t m fs is xs ys)
+    (row : ∀ k, k < 14 → u.getMem (rowAddr t k) = s.getMem (rowAddr t k))
+    (val : ∀ i, i < 160000 → i < c.lo → value u i = value s i)
+    (first : Batch.Segment u firstBase m fs) (clean : Batch.Segment u cleanBase m is) :
+    Child c u t m fs is xs ys := by
+  have v := h.clean
+  refine ⟨(row _ (by decide)).trans h.count,first,?_,h.ok,h.first_end,
+    ⟨v.len,v.bound,by rw [row _ (by decide),v.mid],(row _ (by decide)).trans v.count,
+    clean,?_⟩,h.prior,h.clean_end⟩
+  · exact (List.map_congr_left fun i hi => val _ (h.ok i hi).2.1 (h.ok i hi).2.2).trans h.values
+  · intro k hk x hx
+    obtain ⟨pos,bound,node⟩ := v.nodes k hk x hx
+    exact ⟨pos,bound,(val _ bound (h.prior _ (List.getElem_mem hk))).trans node.1,node.2⟩
+
+theorem Child.after {c : Shape} {s w : MachineState} {t m idx : ℕ} {fs is : List ℕ}
+    {xs : List Node} {ys : List VT} (h : Child c s t m fs is xs ys)
+    (ht : t < 1024) (ne : t ≠ c.t) (fr : Preserved s w (slot c) c.t idx)
+    (hp : 8609064 ≤ (slot c).toNat) (hidx : c.lo ≤ idx) :
+    Child c w t m fs is xs ys := by
+  have size := c.fits
+  have bound := h.first_end
+  refine h.lift ?_ (fun i hi l => fr.values i hi (by omega))
+    (fr.segment hp h.first (.inl rfl) (by omega)) (fr.segment hp h.clean.segment (.inr rfl) h.clean.bound)
+  intro k hk
+  have := row_nat ht hk
+  exact fr.rows _ (by omega) (by omega)
+    (Init.row_distinct ht c.toConfig.range hk (by decide) (.inl ne))
+
+theorem Preserved.stack {c : Shape} {s w : MachineState} {idx : ℕ}
+    (fr : Preserved s w (slot c) c.t idx) (hp : 8609064 ≤ c.p.toNat)
+    (d : Word) (hd : c.p.toNat ≤ d.toNat) : w.getMem d = s.getMem d := by
+  obtain ⟨room,eq,_⟩ := slot_eq hp
+  rw [← eq,cell_nat room le_rfl] at hd
+  apply fr.common _ _ (by omega)
+  rw [← eq,cell_nat room le_rfl] at hp
+  omega
+
+theorem Tables.after {c : Shape} {a : Init.Args} {s w : MachineState} {idx lo : ℕ}
+    (h : Tables c s) (ct : Context c a lo)
+    (fr : Preserved s w (slot c) c.t idx) (hidx : lo ≤ idx) : Tables c w := by
+  have ht := c.branch
+  have hi := c.right
+  have le := ct.base.symm.le.trans hidx
+  obtain ⟨_,_,_,l⟩ := h.left
+  obtain ⟨_,_,_,r⟩ := h.right
+  have stack (k : ℕ) (hk : k ≤ 16) :=
+    fr.stack ct.above (cell c.p k) (by rw [cell_nat c.stack hk];omega)
+  exact ⟨⟨_,_,_,l.after (by omega) (by omega) fr ct.floor le⟩,
+    ⟨_,_,_,r.after hi (by omega) fr ct.floor le⟩,
+    (fr.row (k:=1) (by decide) (by decide)).trans h.mask,
+    (fr.row (k:=0) (by decide) (by decide)).trans h.cap,
+    (stack _ (by decide)).trans h.ptr,(stack _ (by decide)).trans h.mid⟩
+
+theorem earlier {s : MachineState} {m n k x b : ℕ} {ids : List ℕ} {d : Word} (r : room32 b 86000)
+    (rows : 1246360 ≤ d.toNat) (hi : d.toNat < 1361064) (above : 1361064 ≤ b)
+    (bound : m+ids.length ≤ n) (fit : n+k < 86000) (h : Batch.Segment s b m ids) :
+    Batch.Segment ((s.setMem d (word (k+1))).setWord32 (ptr32 b (n+k)) (BitVec.ofNat 32 x))
+      b m ids := by
+  have stable : Stable s (s.setMem d (word (k+1))) 1246360 1361064 := by
+    intro q hq
+    exact MachineState.getMem_setMem_ne (by rw [ne_eq,BitVec.toNat_eq];omega)
+  intro j hj
+  rw [Batch.word_away r (by omega) (by omega) (by omega)]
+  exact (stable.read32 r (by omega) (by omega)).trans (h j hj)
+
+inductive Posted (c : Shape) (s u : MachineState) : Prop
+  | first {k i : ℕ} (hk : k < c.cap) (hm : u.mem = (Discover.written s c.toConfig k i).mem)
+  | clean {k i : ℕ} (hk : k < c.cap) (hm : u.mem = (CleanScan.written s c.clean k i).mem)
+
+theorem Posted.frame {c : Shape} {s u : MachineState} (h : Posted c s u) :
+    ∃ j b, j < 14 ∧ 10 ≤ j ∧ 7281064 ≤ b ∧ b+4*86000 ≤ 8609064 ∧ Write c s u j b := by
+  cases h with
+  | first hk hm => exact ⟨10,firstBase,by decide,by decide,by decide,by decide,Discover.written_frame hm hk⟩
+  | clean hk hm => exact ⟨11,cleanBase,by decide,by decide,by decide,by decide,CleanScan.written_frame hm hk⟩
+
+theorem Posted.shield {c : Shape} {s u : MachineState} (h : Posted c s u) : Shield s u := by
+  obtain ⟨_,_,hj,_,hb,_,f⟩ := h.frame
+  exact f.shield hj hb
+
+theorem Child.post {c : Shape} {s u : MachineState} {t m : ℕ} {fs is : List ℕ}
+    {xs : List Node} {ys : List VT} (h : Child c s t m fs is xs ys)
+    (ht : t < 1024) (ne : t ≠ c.t) (p : Posted c s u) :
+    Child c u t m fs is xs ys := by
+  obtain ⟨_,_,hj,_,hb,_,f⟩ := p.frame
+  have hr := c.toConfig.range
+  have hf := c.fits
+  have hl := h.first_end
+  refine h.lift (fun k hk => f.row hj hb ht hk (.inl ne)) (fun i hi _ => p.shield.value_eq i hi) ?_ ?_
+  · cases p with
+    | @first k i hk hm =>
+      have := row_nat hr (show 10 < 14 by decide)
+      exact Discover.seg_mem (earlier (d:=rowAddr c.t 10) (x:=i) (k:=k) firstRoom (by omega) (by omega) (by decide)
+        hl (by omega) h.first) hm
+    | @clean k i hk hm =>
+      have w : Write c s u 11 cleanBase := CleanScan.written_frame hm hk
+      exact w.segment (by decide) h.first firstRoom (by decide) (by decide) (by omega)
+  · cases p with
+    | @first k i hk hm =>
+      have w : Write c s u 10 firstBase := Discover.written_frame hm hk
+      exact w.segment (by decide) h.clean.segment cleanRoom (by decide) (by decide) h.clean.bound
+    | @clean k i hk hm =>
+      have := row_nat hr (show 11 < 14 by decide)
+      exact BatchJoin.seg_mem (earlier (d:=rowAddr c.t 11) (x:=i) (k:=k) cleanRoom (by omega) (by omega) (by decide)
+        h.clean_end (by omega) h.clean.segment) hm
+
+theorem Tables.post {c : Shape} {s u : MachineState} (h : Tables c s)
+    (hp : 8609064 ≤ c.p.toNat) (p : Posted c s u) : Tables c u := by
+  obtain ⟨_,_,hj,lo,hb,hi,f⟩ := p.frame
+  have h1 := c.branch
+  have h2 := c.right
+  obtain ⟨_,_,_,l⟩ := h.left
+  obtain ⟨_,_,_,r⟩ := h.right
+  have stack (k : ℕ) (hk : k ≤ 16) :=
+    f.stack hj hi hp (cell c.p k) (by rw [cell_nat c.stack hk];omega)
+  have row (k : ℕ) (hk : k ≤ 1) :=
+    f.row hj hb c.toConfig.range (k:=k) (by omega) (.inr (by omega))
+  exact ⟨⟨_,_,_,l.post (by omega) (by omega) p⟩,⟨_,_,_,r.post h2 (by omega) p⟩,
+    (row _ (by decide)).trans h.mask,(row _ (by decide)).trans h.cap,
+    (stack _ (by decide)).trans h.ptr,(stack _ (by decide)).trans h.mid⟩
+
+
+
+open Batch BatchJoin Search.Insert
+open Replay (Entry Probe)
+
+structure Site (c : Shape) (e : MachineState) (a : Init.Args) (lo : ℕ) : Prop
+    extends Context c a lo where
+  stack : e.getReg .x2 = cell c.p 16
+  link : Batch.Link (e.getReg .x1)
+  endId : lo+2*c.cap < 160000
+
+structure Row (c : Shape) (e s : MachineState) (lo : ℕ) (m : List Entry) : Prop where
+  saved : Batch.Saved e s c.p
+  mid : s.getMem (rowAddr c.t 5) >>> 1 = word c.mid
+  tables : Tables c s
+  ledger : Ledger s c.t lo (m.map Prod.snd)
+  count : s.getMem (rowAddr c.t 7) = word m.length
+
+structure Live (c : Shape) (e s : MachineState) (lo : ℕ) (m : List Entry) (j : ℕ)
+    (ps : List (Node × Node)) (fee : ℕ) : Prop extends Row c e s lo m where
+  event : Event c s ps fee
+  arrays : ∃ fs is, Lists c s fs is ∧ Log c s lo m j ps fs is
+
+theorem Row.step {c : Shape} {e s w : MachineState} {lo i : ℕ} {m z : List Entry}
+    {a : Init.Args} {key : Node × Node} (h : Row c e s lo m) (ct : Context c a lo)
+    (ad : Added c s w lo m z i key) : Row c e w lo z := by
+  have fr := ad.saved
+  exact ⟨h.saved.move c.stack (fun q hq => fr.stack ct.above q (by omega)),
+    by rw [fr.row (k:=5) (by decide) (by decide),h.mid],
+    h.tables.after ct fr (by omega),ad.ledger,ad.count⟩
+
+theorem Row.post {c : Shape} {e s u : MachineState} {lo : ℕ} {m : List Entry}
+    (h : Row c e s lo m) (hp : 8609064 ≤ c.p.toNat) (bound : lo+m.length ≤ 160000)
+    (p : Posted c s u) : Row c e u lo m := by
+  obtain ⟨_,_,hj,low,hb,hi,f⟩ := p.frame
+  have row (k : ℕ) (hk : k ≤ 7) :=
+    f.row hj hb c.toConfig.range (k:=k) (by omega) (.inr (by omega))
+  exact ⟨h.saved.move c.stack (fun q hq => f.stack hj hi hp q (by omega)),
+    by rw [row _ (by decide),h.mid],h.tables.post hp p,
+    p.shield.ledger h.ledger (by simpa using bound),(row _ (by decide)).trans h.count⟩
+
+theorem Live.complete {c : Shape} {e s : MachineState} {lo j fee : ℕ} {m : List Entry}
+    {a : Init.Args} (h : Live c e s lo m j [] fee) (site : Site c e a lo)
+    (unique : (m.map Prod.fst).Nodup) (sz : m.length ≤ 2*c.cap) :
+    ∃ fs is, Complete c e s lo m fs is := by
+  obtain ⟨fs,is,arr,log⟩ := h.arrays
+  obtain ⟨ok,content,clean⟩ := log.end_rows unique
+  have size := site.endId
+  have bounds := log.bounds
+  have fit := c.fits
+  exact ⟨fs,is,h.saved,site.stack,site.link,site.above,h.mid,h.ledger,site.pos,by omega,
+    arr.count,by omega,arr.first,ok,content,clean,arr.total,arr.clean⟩
+
+theorem held {c : Shape} {s w : MachineState} {m z : List Entry} {x : Node}
+    {i a lo : ℕ} {key : Node × Node} {args : Init.Args} (ct : Context c args lo)
+    (ad : Added c s w lo m z i key) (ha : a < c.lo) (lt : a < 160000)
+    (v : (KeyRoot.stored s a).Holds x) : (KeyRoot.stored w a).Holds x := by
+  have ne : a ≠ lo+m.length := by have := ct.base;omega
+  exact ⟨(ad.saved.values a lt ne).trans v.1,v.2⟩
+
+theorem first_id {c : Shape} {s : MachineState} {d a b j : ℕ} {x y : Node}
+    (r : Discover.Requested c.toConfig s d a b j (Discover.order d x y)) :
+    a < 160000 ∧ (KeyRoot.stored s a).Holds x := by
+  by_cases h : d%2 = 0
+  · simpa only [Discover.order,if_pos h] using And.intro r.left r.first
+  · simpa only [Discover.order,if_neg h] using And.intro r.right r.second
+
+
+
+open Batch BatchJoin Search.Insert
+open Replay (Entry Probe)
+
+theorem Log.before {c : Shape} {s : MachineState} {lo j : ℕ} {m : List Entry}
+    {key : Node × Node} {ps : List (Node × Node)} {fs is : List ℕ}
+    (h : Log c s lo m j ((key::ps)++Replay.keys c.pairs) fs is) : is = [] := by
+  have g := h.length
+  rw [List.length_append,List.length_cons,Replay.keys,List.length_map] at g
+  have n := h.split
+  have m := h.size
+  exact List.length_eq_zero_iff.mp (by omega)
+
+theorem back_first {c : Shape} {e s w : MachineState} {lo j i : ℕ}
+    {a : Init.Args} {m z : List Entry} {key : Node × Node} {ps : List (Node × Node)}
+    {d arg b k n : ℕ} {x y : Node} {fs is : List ℕ}
+    (ct : Context c a lo) (row : Row c e w lo z)
+    (ad : Added c s w lo m z i key) (size : lo+m.length < 160000)
+    (sz : lo+z.length ≤ 160000)
+    (arr : Lists c w fs is) (log : Log c s lo m j ((key::ps)++Replay.keys c.pairs) fs is)
+    (r : Discover.Requested c.toConfig s d arg b k key) (hd : d < c.toConfig.count)
+    (hx : (c.toConfig.X d)[d/2]? = some x) (ord : key = Discover.order d x y)
+    (tail : ps = (Discover.suffix c.toConfig d k x).take (c.cap-(n+1)))
+    (count : fs.length = n) (room : n < c.cap) :
+    ∃ u l fee, Steps keygenImage w l l u ∧ Posted c w u ∧
+      Live c e u lo z (j+1) (ps++Replay.keys c.pairs) fee ∧
+      l+fee ≤ 21+Discover.remaining c.toConfig d k+21*ps.length+c.cleanCost := by
+  subst n key
+  have blank := log.before
+  subst is
+  have val := first_id r
+  have hv := held ct ad r.priorA val.1 val.2
+  let v := Discover.written w c.toConfig fs.length i
+  have post : Posted c w v := .first room rfl
+  have mem := row.tables.post ct.above post
+  have lists : Lists c v (fs++[i]) [] := arr.first_write room (by simp) rfl
+  have after : Second c v := ⟨mem.inputs.2.1,lists.total⟩
+  obtain ⟨u,l,fee,steps,hm,ev,cost⟩ :=
+    first_back (c:=c) r hd hx tail (slot_eq ct.above).2.1 ad.returned
+      row.tables.inputs.1 ct.above mem.inputs.1 after hv arr.count room
+  have pub : Posted c w u := .first room hm
+  exact ⟨_,_,_,steps,pub,⟨row.post ct.above sz pub,ev,fs++[i],[],
+    arr.first_write room (by simp) hm,(log.first ad size).move sz pub.shield.value_eq⟩,cost⟩
+
+theorem back_clean {c : Shape} {e s w : MachineState} {lo j i : ℕ}
+    {a : Init.Args} {m z : List Entry} {p : VT × VT} {ps : List (VT × VT)}
+    {d arg b k n : ℕ} {fs is : List ℕ}
+    (ct : Context c a lo) (row : Row c e w lo z)
+    (ad : Added c s w lo m z i (nodes p)) (size : lo+m.length < 160000)
+    (sz : lo+z.length ≤ 160000)
+    (arr : Lists c w fs is) (log : Log c s lo m j (Replay.keys (p::ps)) fs is)
+    (r : CleanScan.Requested c.clean s d k arg b p) (hd : c.l[d]? = some p.1)
+    (hk : c.r[k]? = some p.2)
+    (tail : ps = (CleanScan.suffix c.clean d k p.1).take (c.cap-(n+1)))
+    (count : is.length = n) (room : n < c.cap) :
+    ∃ u l fee, Steps keygenImage w l l u ∧ Posted c w u ∧
+      Live c e u lo z (j+1) (Replay.keys ps) fee ∧
+      l+fee ≤ 15+CleanScan.restCharge c.clean d k+20*ps.length+c.exitCost := by
+  subst n
+  have hv := held ct ad r.priorA r.left r.first
+  have len := clean_sub (c:=c) r hd hk tail room
+  obtain ⟨_,sc,hl,hr⟩ := row.tables.inputs
+  obtain ⟨u,l,fee,steps,hm,ev,cost⟩ :=
+    clean_back (c:=c) r hd tail (slot_eq ct.above).2.1 ad.returned sc ct.above hl hr hv arr.total room
+  have pub : Posted c w u := .clean room hm
+  exact ⟨_,_,_,steps,pub,⟨row.post ct.above sz pub,ev,fs,is++[i],
+    arr.clean_write log.bounds.1 room hm,(log.clean ad size len).move sz pub.shield.value_eq⟩,cost⟩
+
+theorem Live.back {c : Shape} {e s w : MachineState} {lo j i fee : ℕ}
+    {a : Init.Args} {m z : List Entry} {key : Node × Node} {ps : List (Node × Node)}
+    (h : Live c e s lo m j (key::ps) fee) (ct : Context c a lo)
+    (ad : Added c s w lo m z i key) (size : lo+m.length < 160000)
+    (sz : lo+z.length ≤ 160000) :
+    ∃ u l f, Steps keygenImage w l l u ∧ Posted c w u ∧ Live c e u lo z (j+1) ps f ∧ l+f ≤ fee := by
+  obtain ⟨row,ev,fs,is,arr,log⟩ := h
+  have lists := arr.after ad.saved ct.floor log.bounds.1 log.bounds.2
+  have nxt := row.step ct ad
+  cases ev with
+  | first r hd hx _ ord tail count room =>
+    exact back_first ct nxt ad size sz lists log r hd hx ord tail
+      (same_count (c:=c) arr.count count log.bounds.1 room) room
+  | clean r hi hj tail count room =>
+    exact back_clean ct nxt ad size sz lists log r hi hj tail
+      (same_count (c:=c) arr.total count log.bounds.2 room) room
+
+
+open Batch BatchJoin Search.Insert
+open Replay (Entry Probe)
+open Batch.Cache
+open S2769 (addM)
+
+/-- The obligations of the shared dictionaries. The scanner supplies the
+registers, the active row, the keys, and the first/clean index discipline. -/
+abbrev World := MachineState → List Entry → Prop
+
+structure Support (c : Shape) (a : Init.Args) (lo : ℕ) (b : Schedule) (W : World) : Prop where
+  prior : b.prior ≤ b.limit
+  cap : b.limit = c.cap
+  data : ∀ s m, W s m → m.length < 2*c.cap →
+    Data c a s lo m.length (b.fee m.length)
+  spare : ∀ s m, W s m → m.length < 2*c.cap →
+    ∃ fee, Spare s lo (lo+m.length) (lo+2*c.cap) fee
+  chain : ∀ s m key ps fee, W s m → m.length < 2*c.cap → Event c s (key::ps) fee →
+    ∃ is, Chain s c.t (input s lo m.length) is ∧
+      Bounds s (input s lo m.length) is m b.pre b.post b.side b.bits
+  update : ∀ s w u m z key ps fee d r is i, W s m → Event c s (key::ps) fee →
+    Added c s w lo m z i key → Effect s (slot c) a (input s lo m.length) is m
+      (b.fee m.length) d w z r → Posted c w u → z.length ≤ 2*c.cap → W u z
+
+structure Closed (c : Shape) (e : MachineState) (b : Schedule) (W : World)
+    (keep : ℕ) (u : MachineState) (m : List Entry) (r : ℕ) : Prop where
+  returned : Batch.Returned e u
+  status : u.getReg .x10 = 0
+  rows : Rows u c.t c.mid (Cache.output c.bits c.cap c.L c.R m)
+  funds : ∃ j, j ≤ 2*b.limit ∧ m.length ≤ 2*b.limit ∧ b.funded j m.length r keep
+  endState : ∃ (s v : MachineState) (is : List ℕ), W s m ∧ v.mem = s.mem ∧
+    ResultAt v u c.t c.mid is.length (is.filter (usable v))
+
+theorem run_row {c : Shape} {e s : MachineState} {a : Init.Args} {lo j fee d keep : ℕ}
+    {ps : List (Node × Node)} {m : List Entry} {b : Schedule} {W : World}
+    (site : Site c e a lo) (world : Support c a lo b W) (xs : List Leaf)
+    (h : Live c e s lo m j ps fee) (ws : W s m) (probe : Probe b.prior j m ps)
+    (len : j+ps.length ≤ 2*b.limit)
+    (fund : b.funded j m.length d (fee+keep)) :
+    Reserves keygenImage s (addM (ctx xs) a.k a.i ps m) d (Closed c e b W keep) := by
+  have prior := world.prior
+  have capEq := world.cap
+  induction ps generalizing s m j fee d with
+  | nil =>
+    have hm := probe.length
+    have remain := Schedule.remaining fund (by omega) (by omega)
+    obtain ⟨fs,is,complete⟩ := h.complete site probe.unique (by omega)
+    obtain ⟨v,u,k,mv,st,hk,ret,status,rows,out⟩ := finish complete h.event
+    have done : Closed c e b W keep u m (d-k) := by
+      refine ⟨ret,status,rows,⟨j,by omega,by omega,?_⟩,s,v,is,ws,mv,out⟩
+      unfold Schedule.funded at *
+      omega
+    have go := Reserves.prefix_steps st (Reserves.pure_result m done) le_rfl le_rfl
+    rw [Nat.add_sub_of_le (by omega : k ≤ d)] at go
+    rw [addM]
+    exact go
+  | cons key ps ih =>
+    rw [List.length_cons] at len
+    have hj : j < 2*b.limit := by omega
+    have hm := probe.length
+    have small : m.length < 2*c.cap := by omega
+    have info := world.data s m ws small
+    obtain ⟨f,sp⟩ := world.spare s m ws small
+    obtain ⟨is,ch,bounds⟩ := world.chain _ _ _ _ _ ws small h.event
+    have port := event_port h.event
+    have arg := source site.toContext info port
+    have pair := table site.toContext ch port
+    have eq := port.actual lo m.length
+    have low : (input s lo m.length).lo ≤ (input s lo m.length).hi := Nat.le_add_right _ _
+    rw [← eq] at probe
+    have charge := bounds.charge low probe
+    have enough := Schedule.enough prior hj probe fund
+    obtain ⟨g,view⟩ := bounds.view
+    have call := Cache.run (d:=d) arg low pair view probe.unique (by omega) xs
+    rw [eq] at probe call
+    rw [add_cons]
+    refine call.bind ?_
+    intro w z r effect
+    have funds := effect.funded charge fund
+    rw [← eq] at probe
+    have next := effect.probe probe
+    have le := next.length
+    have sz : z.length ≤ 2*c.cap := by omega
+    obtain ⟨i,ad⟩ := added site.toContext info h.ledger sp (by omega) ⟨g,view⟩ effect
+    rw [eq] at ad
+    have top := site.endId
+    obtain ⟨u,k,newFee,st,pub,back,cost⟩ := h.back site.toContext ad info.limit (by omega)
+    have wu := world.update _ _ _ _ _ _ _ _ _ _ _ _ ws h.event ad effect pub sz
+    have balance := Schedule.remaining funds (by omega) (by omega)
+    have pay : b.funded (j+1) z.length (r-k) (newFee+keep) := by
+      unfold Schedule.funded at *
+      omega
+    have go := Reserves.prefix_steps st (ih back wu next (by omega) pay) le_rfl le_rfl
+    rw [Nat.add_sub_of_le (by omega : k ≤ r)] at go
+    exact go
+
+
+open Batch BatchJoin Search.Insert
+open Replay (Entry Probe)
+open Batch.Cache
+open S2769 (addM)
+
+theorem Row.copy {c : Shape} {e s u : MachineState} {a : Init.Args} {lo : ℕ} {m : List Entry}
+    (h : Row c e s lo m) (ct : Context c a lo) (hm : u.mem = s.mem) (sz : lo+m.length < 160000) :
+    Row c e u lo m := by
+  have fr : Preserved s u (slot c) c.t lo := by
+    refine ⟨fun d _ _ => congrFun hm d,fun d _ _ _ => congrFun hm d,?_⟩
+    intro i _ _
+    simp only [value,MachineState.getMem,hm]
+  exact ⟨h.saved.move c.stack (fun q _ => congrFun hm q),
+    (congrArg (fun w : Word => w >>> 1) (congrFun hm _)).trans h.mid,h.tables.after ct fr le_rfl,
+    h.ledger.move (by simpa using sz) (l:=7281064) (r:=7281064)
+      (fun d _ => congrFun hm d) le_rfl,(congrFun hm _).trans h.count⟩
+
+structure Entrance (c : Shape) (e s : MachineState) (lo : ℕ) (m : List Entry) : Prop
+    extends Ready c s where
+  memory : Row c e (spillLeft s c) lo m
+  first : (spillLeft s c).getMem (rowAddr c.t 10) = 0
+  clean : (spillLeft s c).getMem (rowAddr c.t 11) = 0
+  unique : (m.map Prod.fst).Nodup
+  order : (m.map Prod.fst) <+: c.probes
+
+theorem submit {c : Shape} {e s : MachineState} {a : Init.Args} {lo d keep : ℕ}
+    {m : List Entry} {b : Schedule} {W : World}
+    (site : Site c e a lo) (world : Support c a lo b W) (xs : List Leaf)
+    (h : Entrance c e s lo m) (init : ∀ u : MachineState, u.mem = (spillLeft s c).mem → W u m)
+    (prior : b.prior = m.length) (fund : b.funded 0 m.length d (c.initialCost+keep)) :
+    Reserves keygenImage s (addM (ctx xs) a.k a.i c.probes m) d (Closed c e b W keep) := by
+  have capEq := world.cap
+  have pr := world.prior
+  have endId := site.endId
+  obtain ⟨mem,scan,_⟩ := h.memory.tables.inputs
+  obtain ⟨u,k,fee,steps,mu,ev,cost⟩ := initial h.toReady mem ⟨scan,h.clean⟩ h.first
+  have hu : Live c e u lo m 0 c.probes fee :=
+    ⟨h.memory.copy site.toContext mu (by omega),ev,[],[],
+      Lists.empty ((congrFun mu _).trans h.first) ((congrFun mu _).trans h.clean),Log.start _ _ _ _⟩
+  have start := Replay.probe_start h.unique h.order
+  rw [← prior] at start
+  have len : 0 + c.probes.length ≤ 2*b.limit := by
+    rw [Nat.zero_add,capEq]
+    exact Replay.probes_length _ _ _ _
+  have hr := Schedule.remaining fund (by omega) (by omega)
+  have charge : b.funded 0 m.length (d-k) (fee+keep) := by
+    unfold Schedule.funded at *
+    omega
+  have go := Reserves.prefix_steps steps (run_row site world xs hu (init _ mu) start len charge)
+    le_rfl le_rfl
+  rw [Nat.add_sub_of_le (by omega : k ≤ d)] at go
+  exact go
+
+
+theorem Closed.reserve {c : Shape} {e u : MachineState} {b : Schedule} {W : World}
+    {keep r : ℕ} {m : List Entry} (h : Closed c e b W keep u m r) :
+    keep + 5*Budget.tri (b.other+2*b.limit) ≤ r + 5*Budget.tri (b.other+m.length) := by
+  obtain ⟨j,hj,hk,hf⟩ := h.funds
+  have cmp := b.mono hj (le_refl m.length)
+  have tri := Budget.tri_mono hk
+  have slots := Nat.mul_le_mul_right b.post.lazySlots hk
+  unfold Schedule.funded Schedule.full Schedule.work Budget.seenSpent at hf
+  unfold Schedule.work Budget.seenSpent at cmp
+  omega
+
+theorem merged {c : Shape} {e s : MachineState} {a : Init.Args} {lo d keep : ℕ}
+    {m : List Entry} {b : Schedule} {W : World}
+    (site : Site c e a lo) (world : Support c a lo b W) (xs : List Leaf)
+    (h : Entrance c e s lo m) (init : ∀ u : MachineState, u.mem = (spillLeft s c).mem → W u m)
+    (prior : b.prior = m.length) (fund : b.funded 0 m.length d (c.initialCost+keep)) :
+    Reserves keygenImage s (Cache.merge xs a c.bits c.cap c.L c.R m) d
+      (fun u out r => ∃ z, Closed c e b W keep u z r ∧ (z.map Prod.fst).Nodup ∧
+        out = Cache.output c.bits c.cap c.L c.R z) := by
+  have st := submit site world xs h init prior fund
+  have inv := (Replay.probe_start h.unique h.order).finish (ctx xs) a.k a.i
+  have hr := SimRun.inv st inv
+  refine SimRun.conseq (SimRun.map (Cache.output c.bits c.cap c.L c.R) hr) le_rfl ?_
+  rintro w z cost ⟨v,⟨⟨k,done,ss,sc⟩,last⟩,rfl⟩ _
+  exact ⟨k,⟨v,done,last.unique,rfl⟩,ss,sc⟩
+
 end BatchPlan
 end Search
 end KeyRoot
