@@ -2245,3 +2245,234 @@ theorem from_header {s : MachineState} {sig : Sig} (h : BeforeHeader s sig) :
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 18 instructions, 18 ordinary cycles. -/
+def unpackPushCode : List (BitVec 32) := [
+  0xe9010113#32, 0x16113423#32, 0x16813023#32, 0x14913c23#32, 0x15213823#32,
+  0x15313423#32, 0x15413023#32, 0x13513c23#32, 0x13613823#32, 0x13713423#32,
+  0x13813023#32, 0x11913c23#32, 0x17010413#32, 0x00011537#32, 0x29850513#32,
+  0x05000593#32, 0x7ff50613#32, 0x2b960613#32]
+
+shrincs_block unpackPushRun := symRun {noAlias := true} unpackPushCode 0x1000#64 18
+
+theorem unpackPush_at : CodeAt verifyImage 0x18c4#64 unpackPushCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def copyLoopCode : List (BitVec 32) := [
+  0x0005b683#32, 0x00d53023#32, 0x00850513#32, 0x00858593#32, 0xfec518e3#32]
+
+shrincs_block copyLoopRun := symRun {noAlias := true} copyLoopCode 0x1000#64 5
+
+theorem copyLoop_at : CodeAt verifyImage 0x190c#64 copyLoopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 8 instructions, 8 ordinary cycles. -/
+def lastCopyCode : List (BitVec 32) := [
+  0x00001537#32, 0xb0856503#32, 0x000115b7#32, 0x29858613#32, 0x2985b583#32,
+  0x00863683#32, 0x7ff60713#32, 0x2aa73ca3#32]
+
+shrincs_block lastCopyRun := symRun {noAlias := true} lastCopyCode 0x1000#64 8
+
+theorem lastCopy_at : CodeAt verifyImage 0x1920#64 lastCopyCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def sigPtr (i : ℕ) := cell 80 i
+theorem sig_room : room 80 344 := by unfold room;decide
+theorem sig_addr {i : ℕ} (hi : i ≤ 344) : (sigPtr i).toNat = 80 + 8*i := cell_nat sig_room hi
+def copyPC (i : ℕ) : Word := if i = 343 then 0x1920 else 0x190c
+def offWire (a : Word) := a.toNat < 70296 ∨ 73048 ≤ a.toNat
+def keepWire (s u : MachineState) := ∀ a, offWire a → u.getMem a = s.getMem a
+
+structure CopyState (s : MachineState) (n i : ℕ) : Prop where
+  pc : s.pc = copyPC i
+  dst : s.getReg .x10 = wireCell i
+  src : s.getReg .x11 = sigPtr i
+  limit : s.getReg .x12 = wireCell 343
+  frame : UnpackFrame s
+  input : ∀ j, j < 343 → s.getMem (sigPtr j) = limbAt n j
+  done : ∀ j, j < i → s.getMem (wireCell j) = limbAt n j
+
+theorem keepWire.frame {s u : MachineState} (hm : keepWire s u) (h : UnpackFrame s)
+    (hs : u.getReg .x2 = s.getReg .x2) (hf : u.getReg .x8 = s.getReg .x8) : UnpackFrame u :=
+  ⟨hs.trans h.sp,hf.trans h.fp,(hm _ (Or.inr (by decide))).trans h.link,
+    (hm _ (Or.inr (by decide))).trans h.saved,(hm _ (Or.inr (by decide))).trans h.outer⟩
+
+theorem copy_step {s : MachineState} {n i : ℕ} (hi : i < 343) (h : CopyState s n i) :
+    ∃ u, Steps verifyImage s 5 5 u ∧ CopyState u n (i+1) ∧ keepWire s u := by
+  have hd := wire_valid (i:=i) (by omega)
+  have hl : accessValid (sigPtr i) 8 = true := cell_valid sig_room (by omega)
+  have ho : copyLoopRun.res.obligs s := by
+    simp only [Result.obligs,copyLoopRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.src,h.dst,
+      show 0#64 = (0 : Word) by rfl,add_zero,hl,hd,and_self]
+  have hu := symRun_reloc copyLoopRun rfl copyLoop_at s (h.pc.trans (if_neg hi.ne)) ho
+  let u := copyLoopRun.res.st.toState s (copyPC (i+1))
+  have pc : E.eval s copyLoopRun.res.pc + (0x190c#64 - 0x1000#64) = copyPC (i+1) := by
+    have hn : s.getReg .x10 + 8#64 = s.getReg .x12 ↔ i+1 = 343 := by
+      rw [h.dst,h.limit,wireCell,cell_next]
+      change wireCell (i+1) = wireCell 343 ↔ _
+      rw [BitVec.toNat_eq,wire_cell (by omega),wire_cell (by decide)];omega
+    simp only [copyLoopRun.res,E.eval,BinOp.eval,CmpOp.eval,bne_iff_ne,ne_eq,hn,copyPC]
+    by_cases e : i+1 = 343
+    · rw [if_neg (not_not.mpr e),if_pos e];rfl
+    · rw [if_pos e,if_neg e];rfl
+  rw [pc] at hu
+  have hm (a : Word) : u.getMem a =
+      if a = wireCell i then limbAt n i else s.getMem a := by
+    simp only [u,SymState.toState_getMem,copyLoopRun.res,memEval,Addr.eval,E.eval,
+      h.src,h.dst,show 0#64 = (0 : Word) by rfl,add_zero,h.input i hi]
+  have hg : keepWire s u := by
+    intro a ha
+    rw [hm,if_neg]
+    intro eq
+    unfold offWire at ha
+    rw [eq,wire_cell (by omega)] at ha;omega
+  refine ⟨u,hu,⟨rfl,?_,?_,h.limit,hg.frame h.frame rfl rfl,?_,?_⟩,hg⟩
+  · change s.getReg .x10+8#64 = _
+    rw [h.dst,wireCell,cell_next];rfl
+  · change s.getReg .x11+8#64 = _
+    rw [h.src,sigPtr,cell_next];rfl
+  · intro j hj
+    rw [hg _ (Or.inl (by rw [sig_addr (by omega)];omega)),h.input _ hj]
+  · intro j hj
+    rw [hm]
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+    · rw [if_neg (show wireCell j ≠ wireCell i from cell_ne wire_room (by omega : j ≤ 344)
+        (by omega : i ≤ 344) lt.ne),h.done j lt]
+    · rw [if_pos rfl]
+
+theorem copy_loop {s : MachineState} {n : ℕ} (h : CopyState s n 0)
+    (i : ℕ) (hi : i ≤ 343) :
+    ∃ u, Steps verifyImage s (5*i) (5*i) u ∧ CopyState u n i ∧ keepWire s u := by
+  induction i with
+  | zero => exact ⟨s,.refl _,h,fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,hv,cv,mv⟩ := ih (by omega)
+    obtain ⟨u,hu,cu,mu⟩ := copy_step hi cv
+    exact ⟨_,(hv.trans hu).of_eq (by omega) (by omega),cu,
+      fun a ha => (mu a ha).trans (mv a ha)⟩
+
+def lastWord (s : MachineState) := (extractWord32 (s.getMem 2824) 0).zeroExtend 64
+def copied (s : MachineState) := lastCopyRun.res.st.toState s 0x1940
+theorem copy_store (s : MachineState) (a : Word) : (copied s).getMem a =
+    if a = wireCell 343 then lastWord s else s.getMem a := by
+  simp only [copied,SymState.toState_getMem,lastCopyRun.res,memEval,Addr.eval,E.eval]
+  rfl
+
+
+structure CopyExtra (s : MachineState) (n : ℕ) : Prop where
+  last : lastWord s = limbAt n 343
+  pad : zeroExt s
+  tables : UnpackTables s
+
+theorem copy_finish {s : MachineState} {sig : Sig} (h : CopyState s sig.toNat 343)
+    (ex : CopyExtra s sig.toNat) :
+    Steps verifyImage s 8 8 (copied s) ∧ BeforeHeader (copied s) sig ∧ keepWire s (copied s) := by
+  have ho : lastCopyRun.res.obligs s := by
+    simp only [Result.obligs,lastCopyRun.res,Oblig.all]
+  have hu := symRun_reloc lastCopyRun rfl lastCopy_at s h.pc ho
+  have hg : keepWire s (copied s) := by
+    intro a ha
+    rw [copy_store,if_neg]
+    intro eq
+    rw [eq] at ha
+    exact absurd ha (by unfold offWire;decide)
+  refine ⟨hu,⟨rfl,hg.frame h.frame rfl rfl,rfl,?_,?_,?_,?_,?_⟩,hg⟩
+  · change s.getMem (wireCell 0) = _
+    have h0 := h.done 0 (by decide)
+    simp only [limbAt,chunk,Nat.mul_zero,pow_zero,Nat.div_one] at h0
+    exact h0
+  · exact h.done 1 (by decide)
+  · intro i hi
+    rw [copy_store]
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with lt|rfl
+    · rw [if_neg (show wireCell i ≠ wireCell 343 from cell_ne wire_room hi.le
+        (by decide : 343 ≤ 344) lt.ne),h.done i lt]
+    · rw [if_pos rfl,ex.last]
+  · intro i hi hk
+    rw [hg _ (Or.inl (by rw [stream_addr hk.le];omega)),ex.pad _ hi hk]
+  · intro a ha
+    rw [hg _ (Or.inr (by omega)),ex.tables _ ha]
+
+def pushed (s : MachineState) := unpackPushRun.res.st.toState s 0x190c
+def offPush (a : Word) := a.toNat < 16319968 ∨ 16320336 ≤ a.toNat
+def keepPush (s u : MachineState) := ∀ a, offPush a → u.getMem a = s.getMem a
+
+
+theorem pushed_keep {s : MachineState} (hs : s.getReg .x2 = 16320336) : keepPush s (pushed s) := by
+    intro a ha
+    simp only [pushed,SymState.toState_getMem,unpackPushRun.res,memEval,Addr.eval,E.eval,hs]
+    repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold offPush;decide))]
+
+theorem pushed_word {s : MachineState} (hs : s.getReg .x2 = 16320336)
+    (a : Word) (ha : a = 16320328 ∨ a = 16320320) :
+    (pushed s).getMem a = if a = 16320320 then s.getReg .x8 else s.getReg .x1 := by
+  simp only [pushed,SymState.toState_getMem,unpackPushRun.res,memEval,Addr.eval,E.eval,hs]
+  iterate 9 rw [if_neg (by rcases ha with rfl|rfl <;> decide)]
+  rw [show (16320336:Word) + 18446744073709551600#64 = 16320320 by decide]
+  split
+  · rfl
+  · rw [if_pos ((ha.resolve_right (by assumption)).trans (by decide))]
+
+theorem copy_push {s : MachineState} (hp : s.pc = 0x18c4) (hr : s.getReg .x1 = 0x10dc)
+    (hf : s.getReg .x8 = 16320800) (fr : Frame .verify s) :
+    Steps verifyImage s 18 18 (pushed s) ∧ UnpackFrame (pushed s) ∧ keepPush s (pushed s) := by
+  have hs : s.getReg .x2 = 16320336 := fr.1
+  have ho : unpackPushRun.res.obligs s := by
+    simp only [Result.obligs,unpackPushRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    repeat' constructor <;> decide
+  have hu := symRun_reloc unpackPushRun rfl unpackPush_at s hp ho
+  have hm := pushed_keep hs
+  refine ⟨hu,⟨?_,hs,?_,?_,(hm _ (Or.inr (by decide))).trans fr.2⟩,hm⟩
+  · simp only [pushed,SymState.toState_getReg,unpackPushRun.res,RegFile.get,E.eval,BinOp.eval,hs]
+    decide
+  · rw [pushed_word hs _ (Or.inl rfl),if_neg (by decide),hr]
+  · rw [pushed_word hs _ (Or.inr rfl),if_pos rfl,hf]
+
+
+def awayScratch (a : Word) := a.toNat < 65536 ∨ 73048 ≤ a.toNat ∧ a.toNat < 16319952
+
+structure Source (s : MachineState) (sig : Sig) : Prop extends CopyExtra s sig.toNat where
+  full : ∀ i, i < 343 → s.getMem (sigPtr i) = limbAt sig.toNat i
+
+theorem from_source {s : MachineState} {sig : Sig} (hp : s.pc = 0x18c4)
+    (hr : s.getReg .x1 = 0x10dc) (hf : s.getReg .x8 = 16320800) (fr : Frame .verify s)
+    (src : Source s sig) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 34108 ∧ c ≤ 48172 ∧ RawWire u sig ∧
+      ∀ a, awayScratch a → u.getMem a = s.getMem a := by
+  obtain ⟨hp0,fp0,mp⟩ := copy_push hp hr hf fr
+  have p : CopyState (pushed s) sig.toNat 0 := by
+    refine ⟨rfl,rfl,rfl,rfl,fp0,?_,fun _ hj => False.elim (by omega)⟩
+    intro i hi
+    rw [mp _ (Or.inl (by rw [sig_addr (by omega)];omega)),src.full _ hi]
+  obtain ⟨v,hv,cv,mv⟩ := copy_loop p 343 le_rfl
+  have ex : CopyExtra v sig.toNat := by
+    constructor
+    · rw [lastWord,mv _ (Or.inl (by decide)),mp _ (Or.inl (by decide))]
+      exact src.last
+    · intro i hi hk
+      rw [mv _ (Or.inl (by rw [stream_addr hk.le];omega)),
+        mp _ (Or.inl (by rw [stream_addr hk.le];omega)),src.pad _ hi hk]
+    · intro a ha
+      rw [mv _ (Or.inr (by omega)),mp _ (Or.inr (by omega)),src.tables _ ha]
+  obtain ⟨hw,cw,mw⟩ := copy_finish (sig:=sig) cv ex
+  obtain ⟨u,k,c,hu,hk,hc,cu,mu⟩ := from_header cw
+  refine ⟨_,_,_,((hp0.trans hv).trans hw).trans hu,by omega,by omega,cu,?_⟩
+  intro a ha
+  unfold awayScratch at ha
+  have ha' : offWire a := by unfold offWire;omega
+  rw [mu _ (by unfold beforeFields;omega),mw _ ha',mv _ ha',mp _ (Or.inl (by omega))]
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
