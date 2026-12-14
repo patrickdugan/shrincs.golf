@@ -352,3 +352,413 @@ theorem first_walk {s : MachineState} {r : Route} {o : Opening} {y : Node}
 
 end FtsVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace FtsVerify
+open Routing Limbs Contest RingWalk
+
+/-- Three RV64 words representing a node in the 129-bit alphabet. -/
+structure Triple where
+  low : Word
+  middle : Word
+  high : Word
+
+def Triple.Holds (t : Triple) (x : Node) : Prop :=
+  registers t.low t.middle t.high = x ∧ t.high.toNat < 2
+
+def loadNode (s : MachineState) (p : Word) : Triple :=
+  ⟨s.getMem p,s.getMem (p+8#64),s.getMem (p+16#64)⟩
+
+theorem Triple.value {t : Triple} {x : Node} (h : t.Holds x) :
+    x.toNat = t.low.toNat + (t.middle.toNat + t.high.toNat * 2^64) * 2^64 := by
+  rw [← h.1,registers,BitVec.toNat_ofNat,Nat.mod_eq_of_lt]
+  have := t.low.isLt
+  have := t.middle.isLt
+  have := h.2
+  omega
+
+def blend9 (x y : Word) := (y <<< 9) ||| (x >>> 55)
+
+theorem blend9_spec (x y : Word) :
+    (blend9 x y).toNat = x.toNat / 2^55 + y.toNat % 2^55 * 2^9 := by
+  have h : (x >>> 55).toNat < 2^9 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow];have := x.isLt;omega
+  rw [blend9,BitVec.or_comm,concatenate _ _ 9 55 rfl h,BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow]
+
+def payload (tag pos : Word) (a b : Triple) : ℕ → Word
+  | 0 => tag
+  | 1 => (pos >>> 32) ||| (a.low <<< 8)
+  | 2 => blend a.low a.middle
+  | 3 => blend a.middle a.high ||| (b.low <<< 9)
+  | 4 => blend9 b.low b.middle
+  | 5 => blend9 b.middle b.high
+  | _ => 0
+
+def HeaderOK (tag : Word) (d : Site) : Prop :=
+  tag.toNat = 64 + siteTag d + d.pos.val % 2^32 * 2^32
+
+theorem payload_correct (d : Site) (x y : Node) (tag pos : Word) (a b : Triple)
+    (hd : d.Valid) (hs : d.step = 0) (ht : HeaderOK tag d) (hp : pos.toNat = d.pos.val)
+    (ha : a.Holds x) (hb : b.Holds y) :
+    S2795.Wire.packWords 8 (payload tag pos a b) = wire d x y := by
+  have he : (S2795.Wire.packWords 8 (payload tag pos a b)).toNat =
+      tag.toNat + ((pos >>> 32) ||| (a.low <<< 8)).toNat * 2^64 +
+      (blend a.low a.middle).toNat * 2^128 +
+      (blend a.middle a.high ||| (b.low <<< 9)).toNat * 2^192 +
+      (blend9 b.low b.middle).toNat * 2^256 + (blend9 b.middle b.high).toNat * 2^320 := by
+    simp only [S2795.Wire.packWords_toNat,Finset.sum_range_succ,Finset.sum_range_zero]
+    norm_num [payload,show (0 : Word).toNat = 0 from rfl]
+  have hp' : (pos >>> 32).toNat = d.pos.val / 2^32 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,hp]
+  have hv : d.pos.val < 2^37 := lt_trans d.pos.isLt (by decide)
+  have hh := ha.2
+  have hh' := hb.2
+  have hm : (blend a.middle a.high).toNat < 2^9 := by
+    rw [blend_spec];have := a.middle.isLt;omega
+  apply BitVec.eq_of_toNat_eq
+  unfold HeaderOK at ht
+  rw [he,ht,concatenate _ _ 8 56 rfl (by omega),hp',blend_spec,concatenate _ _ 9 55 rfl hm,
+    blend_spec,blend9_spec,blend9_spec,wire_exact hd,blockNum,Site.addr,hs,
+    Triple.value ha,Triple.value hb,siteTag]
+  omega
+
+def botTag (idx pos : Word) := (idx <<< 14) ||| (pos <<< 32) ||| 0xc003140#64
+
+theorem bot_tag (r : Route) (i p : Word) (hi : i.toNat = r.index 49)
+    (hp : p.toNat = r.pos.val) : HeaderOK (botTag i p) (bottom r (r.index 49)) := by
+  have hb := index_bound r 49
+  have hx : (12608#64 ||| (i <<< 14)).toNat = 12608 + r.index 49 * 2^14 := by
+    rw [concatenate _ _ 14 50 rfl (by decide),hi,show (12608#64).toNat = 12608 by rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have hy : (12608#64 ||| (i <<< 14) ||| (3#64 <<< 26)).toNat =
+      12608 + r.index 49 * 2^14 + 3 * 2^26 := by
+    rw [concatenate _ _ 26 38 rfl (by omega),hx,show (3#64).toNat % 2^38 = 3 by decide]
+  have he : botTag i p = (12608#64 ||| (i <<< 14) ||| (3#64 <<< 26)) ||| (p <<< 32) := by
+    rw [botTag,show 0xc003140#64 = 12608#64 ||| (3#64 <<< 26) by decide]
+    rw [BitVec.or_comm _ (12608#64 ||| _),BitVec.or_assoc,BitVec.or_assoc,
+      BitVec.or_assoc,← BitVec.or_assoc (3#64 <<< 26),
+      BitVec.or_comm (3#64 <<< 26) (i <<< 14),BitVec.or_assoc]
+  rw [HeaderOK,he,concatenate _ _ 32 32 rfl (by omega),hy,hp]
+  unfold siteTag bottom
+  simp only
+  omega
+
+
+def parentTag (layer idx pos : Word) := (layer ||| (idx <<< 14) ||| (pos <<< 32)) + 64#64
+
+theorem parent_tag (r : Route) (l : ℕ) (lvl i p : Word) (hl : l < 49)
+    (hw : lvl.toNat = 256*l) (hi : i.toNat = r.index l) (hp : p.toNat = r.pos.val) :
+    HeaderOK (parentTag lvl i p) (merge r l (r.index l)) := by
+  have hb := index_bound r l
+  have hx : (lvl ||| (i <<< 14)).toNat = 256*l + r.index l * 2^14 := by
+    rw [concatenate _ _ 14 50 rfl (by omega),hw,hi,Nat.mod_eq_of_lt (by omega)]
+  rw [HeaderOK,parentTag,BitVec.toNat_add,concatenate _ _ 32 32 rfl (by omega),
+    hx,hp,show (64#64).toNat = 64 by rfl]
+  unfold siteTag merge
+  simp only
+  omega
+
+def zeroNode : Triple := ⟨0,0,0⟩
+
+theorem empty_node : zeroNode.Holds 0 := ⟨rfl,by change (0 : Word).toNat < 2;decide⟩
+
+def replyPtr : Word := 16320200
+
+structure ToHash (s : MachineState) (q : Block) : Prop where
+  src : s.getReg .x10 = tmp
+  len : s.getReg .x11 = 64
+  dst : s.getReg .x12 = replyPtr
+  mode : s.getReg .x5 = 0
+  data : S2795.Wire.packWords 8 (fun j => s.getMem (tmp + BitVec.ofNat 64 (8*j))) = q
+
+theorem ToHash.query {s : MachineState} {q : Block} (h : ToHash s q) :
+    hashArgumentsValid s = true ∧ hashInput s = asQuery q := by
+  refine ⟨hashArgumentsValid_of s _ _ 1 h.src h.len h.dst
+    (by decide) (by decide) (by decide) (by decide) (by decide),?_⟩
+  unfold hashInput
+  rw [h.len,h.src]
+  apply congrArg (fun block : Block => asQuery block)
+  apply BitVec.eq_of_toNat_eq
+  change (readBuffer _ _ (8*8)).toNat = _
+  rw [readBuffer_eq_packWords s tmp 8 (by decide) (by decide),BitVec.toNat_cast,h.data]
+
+structure Answered (s u : MachineState) (ans : Answer) : Prop where
+  pc : u.pc = s.pc + 4
+  regs : ∀ r, u.getReg r = s.getReg r
+  keep : Quiet s u
+  first : u.getMem replyPtr = ans.extractLsb' 0 64
+  second : u.getMem (replyPtr+8#64) = b ans
+  third : u.getMem (replyPtr+16#64) = c ans
+  fourth : u.getMem (replyPtr+24#64) = d ans
+
+theorem exec_hash {s : MachineState} {q : Block} (h : ToHash s q)
+    (hf : fetch verifyImage s = some (.base .ECALL)) :
+    SimRun verifyImage s (ask q) 1
+      (fun u ans cost => Answered s u ans ∧ cost.blocks = 1 ∧ cost.calls = 1 ∧ cost.cycles = 130) := by
+  obtain ⟨hv,hq⟩ := h.query
+  refine (SimRun.of_hash hf h.mode hv hq).conseq le_rfl ?_
+  rintro _ ans _ ⟨rfl,rfl⟩ _
+  have hw := writeHash_getMem_words s ans
+  rw [h.dst] at hw
+  refine ⟨⟨writeHash_pc _ _,writeHash_getReg _ _,?_,hw.1,hw.2.1,hw.2.2.1,hw.2.2.2⟩,rfl,rfl,rfl⟩
+  intro a ha
+  apply writeHash_getMem_ne <;> rw [h.dst] <;> intro he <;> subst a <;>
+    exact absurd ha (by unfold Safe;decide)
+
+/-- 33 instructions, 33 ordinary cycles. -/
+def bottomQCode : List (BitVec 32) := [
+  0x1889b503#32, 0xf2043583#32, 0x00012bb7#32, 0xd88bb603#32, 0xf2843683#32,
+  0xf3043703#32, 0x00e51513#32, 0x02061793#32, 0x00f56533#32, 0x0c0037b7#32,
+  0x1407879b#32, 0x00f56533#32, 0xf2a43c23#32, 0x02065613#32, 0x00859513#32,
+  0x00a66533#32, 0xf4a43023#32, 0x0385d593#32, 0x00869513#32, 0x00b56533#32,
+  0xf4a43423#32, 0x0386d693#32, 0x00871713#32, 0x00d766b3#32, 0xf4d43823#32,
+  0xf4043c23#32, 0xf6043023#32, 0xf6043423#32, 0xf6043823#32, 0xf3840513#32,
+  0x04000593#32, 0xf7840613#32, 0x00000293#32]
+
+shrincs_block bottomQRun := symRun {noAlias := true} bottomQCode 0x1000#64 33
+
+theorem bottomQ_at : CodeAt verifyImage 0x2104#64 bottomQCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def putQuery (s : MachineState) (f : ℕ → Word) (a : Word) :=
+  if a = 16320336+18446744073709551472#64 then f 7 else
+  if a = 16320336+18446744073709551464#64 then f 6 else
+  if a = 16320336+18446744073709551456#64 then f 5 else
+  if a = 16320336+18446744073709551448#64 then f 4 else
+  if a = 16320336+18446744073709551440#64 then f 3 else
+  if a = 16320336+18446744073709551432#64 then f 2 else
+  if a = 16320336+18446744073709551424#64 then f 1 else
+  if a = 16320336+18446744073709551416#64 then f 0 else
+  s.getMem a
+
+theorem query_keep {s u : MachineState} {f : ℕ → Word}
+    (h : ∀ a, u.getMem a = putQuery s f a) : Quiet s u := by
+  intro a ha
+  rw [h,putQuery]
+  repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold Safe;decide))]
+
+theorem get_query {s u : MachineState} {f : ℕ → Word}
+    (h : ∀ a, u.getMem a = putQuery s f a) :
+    S2795.Wire.packWords 8 (fun j => u.getMem (tmp + BitVec.ofNat 64 (8*j))) =
+    S2795.Wire.packWords 8 f := by
+  apply BitVec.eq_of_toNat_eq
+  rw [S2795.Wire.packWords_toNat,S2795.Wire.packWords_toNat]
+  apply Finset.sum_congr rfl
+  intro j hj
+  rw [h]
+  have hj' := Finset.mem_range.mp hj
+  interval_cases j <;> rfl
+
+def bottomSent (s : MachineState) := bottomQRun.res.st.toState s 0x2188
+
+def botWords (s : MachineState) := payload
+  (botTag (s.getMem 0x12108) (s.getMem 0x11d88)) (s.getMem 0x11d88)
+  (loadNode s workA) zeroNode
+
+theorem bottom_mem {s : MachineState} (h : BottomRegs s) (a : Word) :
+    (bottomSent s).getMem a = putQuery s (botWords s) a := by
+  rw [bottomSent,SymState.toState_getMem]
+  simp only [bottomQRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.fp,h.base]
+  unfold putQuery botWords
+  simp only [payload,zeroNode,show ((0 : Word) <<< 9) = 0#64 by rfl,BitVec.or_zero]
+  rfl
+
+def hashTemps : List Reg := [.x5,.x10,.x11,.x12,.x13,.x14,.x15,.x23]
+
+theorem bottom_steps {s : MachineState} {r : Route} {o : Opening} {y z : Node}
+    (h : Given s r o y) (hr : BottomRegs s) (hp : s.pc = 0x2104) (hz : NodeAt s workA z) :
+    Steps verifyImage s 33 33 (bottomSent s) ∧
+    ToHash (bottomSent s) (wire (bottom r (r.index 49)) z 0) ∧
+    (bottomSent s).getReg .x23 = 0x12000 ∧ RegsPreserved hashTemps s (bottomSent s) := by
+  have ho : bottomQRun.res.obligs s := by
+    simp only [Result.obligs,bottomQRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hr.fp,hr.base]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc bottomQRun rfl bottomQ_at s hp ho
+  refine ⟨hh,⟨?_,?_,?_,?_,?_⟩,?_,SymState.regsPreserved rfl s _⟩
+  · simp only [bottomSent,SymState.toState_getReg,bottomQRun.res,RegFile.get,E.eval,hr.fp,BinOp.eval]
+    rfl
+  · rfl
+  · simp only [bottomSent,SymState.toState_getReg,bottomQRun.res,RegFile.get,E.eval,hr.fp,BinOp.eval]
+    rfl
+  · rfl
+  · rw [get_query (bottom_mem hr)]
+    have hv : (bottom r (r.index 49)).Valid :=
+      ⟨le_rfl,index_bound r _,by change 3 ≤ 4;decide,by change 0 < 6;decide⟩
+    exact payload_correct _ _ _ _ _ (loadNode s workA) zeroNode hv rfl
+      (bot_tag _ _ _ (h.rows.indices 49 le_rfl) h.pos) h.pos hz empty_node
+  · rfl
+
+
+structure HashReply (s : MachineState) (ans : Answer) : Prop where
+  first : s.getMem replyPtr = ans.extractLsb' 0 64
+  second : s.getMem (replyPtr+8#64) = b ans
+  third : s.getMem (replyPtr+16#64) = c ans
+  fourth : s.getMem (replyPtr+24#64) = d ans
+
+structure AfterBottom (s u : MachineState) (ans : Answer) : Prop where
+  pc : u.pc = 0x218c
+  sp : u.getReg .x2 = 16320080
+  regs : BottomRegs u
+  globalPtr : u.getReg .x23 = 0x12000
+  reply : HashReply u ans
+  keep : Quiet (framed s) u
+
+theorem bottom_hash {s t : MachineState} {r : Route} {o : Opening} {y z : Node}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (ht : AtBottom s t z) :
+    SimRun verifyImage t (ask (wire (bottom r (r.index 49)) z 0)) 34
+      (fun u ans fee => AfterBottom s u ans ∧ fee.calls = 1 ∧
+        fee.blocks = 1 ∧ fee.cycles = 163) := by
+  have given := given_of_mem h (fun a ha => frame_keeps s hs a (.inl ha))
+  obtain ⟨st,q,g,regs⟩ := bottom_steps (given.keep ht.keep) ht.regs ht.pc ht.node
+  have hf : fetch verifyImage (bottomSent t) = some (.base .ECALL) := by
+    unfold fetch
+    rw [show (bottomSent t).pc = 0x2188 by rfl]
+    rfl
+  refine (SimRun.steps_then st (exec_hash q hf)).conseq le_rfl ?_
+  rintro u ans cost ⟨c,⟨hu,hb,hc,hy⟩,_,rfl⟩ _
+  have rr (r : Reg) (hn : r ∉ hashTemps) := (hu.regs r).trans (regs r hn)
+  have hr := ht.regs
+  refine ⟨⟨hu.pc.trans (by rfl),(rr _ (by decide)).trans ht.sp,
+    ⟨(rr _ (by decide)).trans hr.fp,(rr _ (by decide)).trans hr.dep,
+     (rr _ (by decide)).trans hr.layer,(rr _ (by decide)).trans hr.base,
+     (rr _ (by decide)).trans hr.mask,(rr _ (by decide)).trans hr.ptr,
+     (rr _ (by decide)).trans hr.six,(rr _ (by decide)).trans hr.digits⟩,
+    (hu.regs _).trans g,⟨hu.first,hu.second,hu.third,hu.fourth⟩,
+    (ht.keep.trans (query_keep (bottom_mem hr))).trans hu.keep⟩,?_,?_,?_⟩ <;>
+    simp [ExecCost.add,hc,hb,hy]
+
+/-- Entry to a row processing the parent at layer l. -/
+structure LoopRegs (s : MachineState) (l : ℕ) : Prop where
+  sp : s.getReg .x2 = 16320080
+  fp : s.getReg .x8 = 16320336
+  bit : s.getReg .x9 = cell 0x11df0 (l+1)
+  layer : (s.getReg .x18).toNat = l+1
+  tag : (s.getReg .x19).toNat = 256*l
+  mask : s.getReg .x20 = 0x1ffffffffffffff
+  ptr : s.getReg .x21 = cell 0x11df0 (50+(l+1))
+  six : s.getReg .x22 = 6
+  globalPtr : s.getReg .x23 = 0x12000
+  modulus : s.getReg .x24 = 135
+  edge : s.getReg .x25 = digit (l+2)
+  dep : s.getReg .x26 = cell 0x11df0 (149+l)
+  sibling : s.getReg .x27 = cell 0x11df0 (100+l)
+
+structure AtRow (s u : MachineState) (l : ℕ) (x : Node) : Prop where
+  pc : u.pc = 0x2204
+  regs : LoopRegs u l
+  node : NodeAt u workA x
+  keep : Quiet (framed s) u
+
+/-- 30 instructions, 36 ordinary cycles. -/
+def bottomAnsCode : List (BitVec 32) := [
+  0xf7843503#32, 0xf8843583#32, 0xf8043603#32, 0xf9043683#32, 0x08700c13#32,
+  0x0385f5b3#32, 0x00759593#32, 0x03965713#32, 0x00e5e5b3#32, 0x0016d713#32,
+  0x00e585b3#32, 0x03f69693#32, 0x43f6d693#32, 0x0446f693#32, 0x00d585b3#32,
+  0x0385f5b3#32, 0x01467633#32, 0x03959693#32, 0x00c6e633#32, 0x0075d593#32,
+  0xf2a43023#32, 0xf2c43423#32, 0xf2b43823#32, 0x4b0c8c93#32, 0x18048d13#32,
+  0x00012db7#32, 0x290d8d93#32, 0x000124b7#32, 0xf7848493#32, 0x000039b7#32]
+
+shrincs_block bottomAnsRun := symRun {noAlias := true} bottomAnsCode 0x1000#64 30
+
+theorem bottomAns_at : CodeAt verifyImage 0x218c#64 bottomAnsCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def chainNode (x : Answer) : Triple :=
+  ⟨x.extractLsb' 0 64,(chainHigh x <<< 57) ||| (b x &&& 0x1ffffffffffffff),chainHigh x >>> 7⟩
+
+theorem chain_node (x : Answer) : (chainNode x).Holds (reduce chainRadix x) := by
+  unfold Triple.Holds chainNode
+  dsimp only
+  rw [BitVec.or_comm,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+  refine ⟨Limbs.chain x,?_⟩
+  rw [chain_high];omega
+
+def storeA (s : MachineState) (t : Triple) (a : Word) :=
+  if a = workA+16#64 then t.high else if a = workA+8#64 then t.middle else
+  if a = workA then t.low else s.getMem a
+
+theorem storeA_spec {s u : MachineState} {t : Triple} {x : Node}
+    (h : ∀ a, u.getMem a = storeA s t a) (ht : t.Holds x) : Quiet s u ∧ NodeAt u workA x := by
+  constructor
+  · intro a ha
+    rw [h,storeA]
+    repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold Safe;decide))]
+  · rw [NodeAt,h,h,h]
+    exact ht
+
+def atFirstRow (s : MachineState) := bottomAnsRun.res.st.toState s 0x2204
+
+theorem bottom_store {s u : MachineState} {x : Answer} (h : AfterBottom s u x) (a : Word) :
+    (atFirstRow u).getMem a = storeA u (chainNode x) a := by
+  rw [atFirstRow,SymState.toState_getMem]
+  simp only [bottomAnsRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.regs.fp,h.regs.mask,
+    show (16320336 : Word)+18446744073709551480#64 = replyPtr by rfl,
+    show (16320336 : Word)+18446744073709551488#64 = replyPtr+8#64 by rfl,
+    show (16320336 : Word)+18446744073709551496#64 = replyPtr+16#64 by rfl,
+    show (16320336 : Word)+18446744073709551504#64 = replyPtr+24#64 by rfl,
+    h.reply.first,h.reply.second,h.reply.third,h.reply.fourth,
+    show (63#64).toNat % 64 = 63 from rfl,parity]
+  rw [add_right_comm _ (d x >>> ((1#64).toNat % 64))]
+  rfl
+
+theorem bottom_reply {s u : MachineState} {x : Answer} (h : AfterBottom s u x) :
+    ∃ v, Steps verifyImage u 30 36 v ∧ AtRow s v 48 (reduce chainRadix x) := by
+  have ho : bottomAnsRun.res.obligs u := by
+    simp only [Result.obligs,bottomAnsRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.regs.fp]
+    decide
+  have hh := symRun_reloc bottomAnsRun rfl bottomAns_at u h.pc ho
+  obtain ⟨hm,hx⟩ := storeA_spec (bottom_store h) (chain_node x)
+  refine ⟨atFirstRow u,hh,rfl,⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩,hx,h.keep.trans hm⟩
+  all_goals simp only [atFirstRow,SymState.toState_getReg,bottomAnsRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.sp,h.regs.fp,h.regs.dep,h.regs.layer,h.regs.mask,h.regs.ptr,
+    h.regs.six,h.globalPtr,h.regs.digits]
+  all_goals rfl
+
+
+theorem bottom_finish {s t : MachineState} {r : Route} {o : Opening} {y z : Node}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (ht : AtBottom s t z) :
+    SimRun verifyImage t (do
+      let a ← ask (wire (bottom r (r.index 49)) z 0)
+      pure (reduce chainRadix a)) 64
+      (fun u x c => AtRow s u 48 x ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 199) := by
+  have hh := (bottom_hash h hs ht).then_steps_var (M := 30)
+    (Q := fun u ans fee => AtRow s u 48 (reduce chainRadix ans) ∧
+      fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles = 199) (by
+      rintro u x fee ⟨hu,hc,hb,hy⟩ _
+      obtain ⟨v,hv,cv⟩ := bottom_reply hu
+      exact ⟨30,36,v,le_rfl,hv,cv,by simp [ExecCost.add,hc],
+        by simp [ExecCost.add,hb],by simp [ExecCost.add,hy]⟩)
+  have hv := hh.map (reduce chainRadix)
+  rw [map_eq_bind_pure_comp] at hv
+  refine hv.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,hu,rfl⟩ _
+  exact hu
+
+/-- Verification through the terminal chain and bottom hash, before the
+49 path rows. The zero-depth case uses the early return from ringWalk. -/
+theorem base_round {s : MachineState} {r : Route} {o : Opening} {y : Node}
+    (h : Given s r o y) (hp : s.pc = 0x205c) (hs : s.getReg .x2 = 16320336) :
+    SimRun verifyImage s (ftsVerifyRoundsM ask r o 0) (149 + 52*(r.depth 49).val)
+      (fun u z c => AtRow s u 48 z ∧ c.calls = (r.depth 49).val+1 ∧
+        c.blocks = (r.depth 49).val+1 ∧ c.cycles ≤ 284 + 191*(r.depth 49).val) := by
+  rw [ftsVerifyRoundsM]
+  refine (SimRun.bind (m₂ := 64)
+    (P₂ := fun _ _ _ u z c => AtRow s u 48 z ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 199)
+    (first_walk h hp hs) ?_).conseq (by omega) ?_
+  · rintro t z c ⟨ht,_⟩ _
+    exact bottom_finish h hs ht
+  · rintro u z c ⟨t,_,c₁,c₂,⟨_,ca,ba,ya⟩,_,⟨hu,cb,bb,yb⟩,_,rfl⟩ _
+    refine ⟨hu,?_,?_,?_⟩ <;> simp only [ExecCost.add,ca,cb,ba,bb,yb]
+    omega
+
+end FtsVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
