@@ -1,0 +1,417 @@
+import ShrincsGolfCandidate.Match.Tapered.MachinePath
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- Two layers can omit one path node each. -/
+def omissions (p : Pos) := HT.shallow p 1 + HT.shallow p 3
+def used (n : ℕ) := 3667-116*n
+
+theorem omission_bound (p : Pos) : omissions p ≤ 2 := by
+  unfold omissions HT.shallow;split_ifs <;> decide
+
+theorem padding_shape (p : Pos) :
+    (HT.slotBits p).length = 32-omissions p ∧
+      HT.streamOff p authSlots = used (omissions p) := by
+  have sh (l : ℕ) : HT.shallow p l ≤ 1 := by unfold HT.shallow;split <;> decide
+  have eh (l : ℕ) (e : deep l = N l) : HT.shallow p l = 0 := by
+    have hn : 0 < N l := by unfold N;split <;> decide
+    have hl : HT.leaf p l < N l := Nat.mod_lt _ hn
+    exact if_neg (by omega)
+  have hs (l : ℕ) : HT.skip p l = fun j => if j = 0 then 0 else
+      (mb.getD l []).getD (HT.pathLen p l - j - 2) 0 := rfl
+  have h1 := sh 1
+  have h3 := sh 3
+  simp only [HT.streamOff,HT.slotBits,show List.range 4 = [0,1,2,3] by decide,
+    List.flatMap_cons,List.flatMap_nil,List.append_nil,hs,HT.slotCount,HT.pathLen,
+    omissions,eh 0 rfl,eh 2 rfl]
+  generalize HT.shallow p 1 = a at *
+  generalize HT.shallow p 3 = b at *
+  interval_cases a <;> interval_cases b <;> decide +kernel
+
+set_option exponentiation.threshold 5000 in
+theorem stream_lt (z : HTFields) : HT.stream z < 2^3667 := z.2.2.2.2.2.isLt
+
+def highOK (z : HTFields) (n : ℕ) : Prop :=
+  ∀ k, 32-n ≤ k → k < 32 → HT.hi z k = 0
+
+theorem padding_iff (p : Pos) (z : HTFields) :
+    HT.padOK p z = true ↔ highOK z (omissions p) ∧ HT.stream z < 2^(used (omissions p)) := by
+  obtain ⟨ha,hb⟩ := slot_bounds p
+  simp only [HT.padOK,Bool.and_eq_true,decide_eq_true_eq,ha,hb,true_and]
+  simp only [
+    (padding_shape p).1,(padding_shape p).2,List.all_eq_true,List.mem_range,Bool.or_eq_true,
+    decide_eq_true_eq,beq_iff_eq]
+  unfold highOK
+  constructor
+  · rintro ⟨hlo,hhi⟩
+    exact ⟨fun i hi hj => (hhi i hj).resolve_left (by omega),hlo⟩
+  · rintro ⟨hhi,hlo⟩
+    refine ⟨hlo,?_⟩
+    intro i hi
+    exact or_iff_not_imp_left.mpr (fun hx => hhi i (by omega) hi)
+
+/-- 14 instructions, 17 ordinary cycles. -/
+def setupPadCode : List (BitVec 32) := [
+  0x00001537#32, 0xe135061b#32, 0xf8c00513#32, 0x02a58733#32, 0x00c70533#32,
+  0x04050693#32, 0x00559513#32, 0x00359793#32, 0x40a787b3#32, 0x01460533#32,
+  0x00f50533#32, 0x23d50793#32, 0x00058813#32, 0x00100513#32]
+
+shrincs_block setupPadRun := symRun {noAlias := true} setupPadCode 0x1000#64 14
+
+theorem setupPad_at : CodeAt verifyImage 0x1480#64 setupPadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def padHighCode : List (BitVec 32) := [
+  0x0007b883#32, 0x3c089663#32]
+
+shrincs_block padHighRun := symRun {noAlias := true} padHighCode 0x1000#64 2
+
+theorem padHigh_at : CodeAt verifyImage 0x14b8#64 padHighCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def padNextCode : List (BitVec 32) := [
+  0xfff80813#32, 0x01878793#32, 0xfe0818e3#32]
+
+shrincs_block padNextRun := symRun {noAlias := true} padNextCode 0x1000#64 3
+
+theorem padNext_at : CodeAt verifyImage 0x14c0#64 padNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def padRangeCode : List (BitVec 32) := [
+  0xfffff7b7#32, 0x1ad7879b#32, 0x06f76063#32]
+
+shrincs_block padRangeRun := symRun {noAlias := true} padRangeCode 0x1000#64 3
+
+theorem padRange_at : CodeAt verifyImage 0x14cc#64 padRangeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 11 instructions, 14 ordinary cycles. -/
+def padStartCode : List (BitVec 32) := [
+  0x07400713#32, 0x02e585b3#32, 0x40b605b3#32, 0x0036d693#32, 0xff86f693#32,
+  0x00011637#32, 0x08060613#32, 0x00c68633#32, 0x00860613#32, 0x000016b7#32,
+  0xe126869b#32]
+
+shrincs_block padStartRun := symRun {noAlias := true} padStartCode 0x1000#64 11
+
+theorem padStart_at : CodeAt verifyImage 0x14d8#64 padStartCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def padSliceCode : List (BitVec 32) := [
+  0xff863703#32, 0x00063783#32, 0x04058813#32, 0x00b75733#32, 0xfff84813#32,
+  0x00179793#32, 0x010797b3#32, 0x00e7e733#32, 0x36071263#32]
+
+shrincs_block padSliceRun := symRun {noAlias := true} padSliceCode 0x1000#64 9
+
+theorem padSlice_at : CodeAt verifyImage 0x1504#64 padSliceCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def padAdvanceCode : List (BitVec 32) := [
+  0x04058593#32, 0x00860613#32, 0xfcb6fae3#32]
+
+shrincs_block padAdvanceRun := symRun {noAlias := true} padAdvanceCode 0x1000#64 3
+
+theorem padAdvance_at : CodeAt verifyImage 0x1528#64 padAdvanceCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+structure Same (s u : MachineState) : Prop where
+  mem : u.mem = s.mem
+  sp : u.getReg .x2 = s.getReg .x2
+  fp : u.getReg .x8 = s.getReg .x8
+  fields : u.getReg .x20 = s.getReg .x20
+
+theorem Same.trans {s u v : MachineState} (h : Same s u) (g : Same u v) : Same s v :=
+  ⟨g.mem.trans h.mem,g.sp.trans h.sp,g.fp.trans h.fp,g.fields.trans h.fields⟩
+
+theorem Same.frame {s u : MachineState} (h : Same s u) (g : Frame .verify s) : Frame .verify u :=
+  ⟨h.sp.trans g.1,(congrFun h.mem _).trans g.2⟩
+
+theorem Same.packed {s u : MachineState} {z : HTFields} (h : Same s u) (g : PackedPath s z) :
+    PackedPath u z := by
+  cases s;cases u
+  have := h.mem
+  cases this
+  exact ⟨g.src,g.high⟩
+
+def BadPad (s : MachineState) := s.pc = 0x1888 ∧ s.getReg .x10 = 1
+
+theorem BadPad.done {s : MachineState} (h : BadPad s) (hf : Frame .verify s) : Finished s false :=
+  ⟨h.1,hf,by rw [h.2];decide⟩
+
+def PadResult (u : MachineState) (P : Prop) := (P ∧ u.pc = 0x1534) ∨ (¬P ∧ BadPad u)
+
+theorem upper_zero {x i : ℕ} :
+    slice x i = 0 ∧ x < 2^(i+64) ↔ x < 2^i := by
+  have h : slice x i = 0 ↔ x / 2^i % 2^64 = 0 := by
+    rw [BitVec.toNat_eq,slice,lo_nat];rfl
+  have he (k : ℕ) : x / 2^k = 0 ↔ x < 2^k := by
+    rw [Nat.div_eq_zero_iff,or_iff_right (Nat.two_pow_pos k).ne']
+  rw [h,← he i,← he (i+64),pow_add,← Nat.div_div_eq_div_mul]
+  omega
+
+theorem shifted_not (a : Word) : (~~~(a + 64#64)).toNat % 64 = (~~~a).toNat % 64 := by
+  rw [shift_count,shift_count,BitVec.toNat_add,show (64#64).toNat=64 by rfl];omega
+
+structure PadRegs (s : MachineState) (j : ℕ) : Prop where
+  bad : s.getReg .x10 = 1
+  index : (s.getReg .x11).toNat + 64 = j
+  ptr : s.getReg .x12 = cell streamBase (j/64+1)
+  limit : s.getReg .x13 = 3602
+
+theorem first_cell (n : ℕ) :
+    cell streamBase (n+1) + 18446744073709551608#64 = cell streamBase n := by
+  rw [← cell_next,add_assoc,show 8#64+18446744073709551608#64 = 0#64 by rfl,BitVec.add_zero]
+
+theorem read_slice {s : MachineState} {z : HTFields} {j : ℕ}
+    (hp : s.pc = 0x1504) (h : PadRegs s j) (hs : source s z) (hj : j < 3667) :
+    ∃ u, Steps verifyImage s 9 9 u ∧ Same s u ∧ PadRegs u j ∧
+      u.pc = (if slice (HT.stream z) j = 0 then 0x1528 else 0x1888) := by
+  have ho : padSliceRun.res.obligs s := by
+    simp only [Result.obligs,padSliceRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.ptr,
+      first_cell,show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨source_valid _ (by omega),source_valid _ (by omega)⟩
+  have hh := symRun_reloc padSliceRun rfl padSlice_at s hp ho
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.bad,h.index,h.ptr,h.limit⟩,?_⟩
+  have hi := h.index
+  have ha := add64 (a:=s.getReg .x11) rfl (by omega)
+  have he := stream_pair z (ha.trans hi) 0
+  rw [shifted_not,ha,show ((s.getReg .x11).toNat+64)%64 = (s.getReg .x11).toNat%64 by omega] at he
+  simp only [Nat.mul_zero,Nat.add_zero] at he
+  simp only [SymState.toState_pc,padSliceRun.res,E.eval,BinOp.eval,CmpOp.eval,h.ptr,
+    first_cell,show 0#64 = (0 : Word) by rfl,hs _ (by omega : j/64 < 62),
+    hs _ (by omega : j/64+1 < 62),show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,
+    BitVec.xor_allOnes,shifted_not,show (1#64).toNat % 64 = 1 by rfl,he,
+    bne_iff_ne,ne_eq]
+  split_ifs <;> rfl
+
+
+def padPC (j : ℕ) : Word := if j < 3667 then 0x1504 else 0x1534
+
+theorem advance_slice {s : MachineState} {j : ℕ}
+    (hp : s.pc = 0x1528) (h : PadRegs s j) (hj : j < 3667) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ Same s u ∧ PadRegs u (j+64) ∧ u.pc = padPC (j+64) := by
+  have hh := symRun_reloc padAdvanceRun rfl padAdvance_at s hp (by trivial)
+  have hi := h.index
+  have he := (add64 (a:=s.getReg .x11) rfl (by omega)).trans hi
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.bad,congrArg (·+64) he,?_,h.limit⟩,?_⟩
+  · change s.getReg .x12 + 8#64 = _
+    rw [h.ptr,cell_next,show (j+64)/64 = j/64+1 by omega]
+  · simp only [SymState.toState_pc,padAdvanceRun.res,E.eval,BinOp.eval,CmpOp.eval,h.limit,
+      Bool.not_eq_true',← Bool.not_eq_true,BitVec.ult_iff_toNat_lt,he,
+      show (3602 : Word).toNat=3602 by rfl,padPC]
+    split_ifs <;> first | rfl | omega
+
+
+set_option exponentiation.threshold 5000 in
+theorem check_stream {z : HTFields} (n j : ℕ) (s : MachineState)
+    (hn : 3667 ≤ j+64*n) (hp : s.pc = padPC j) (h : PadRegs s j) (hs : source s z) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 12*n ∧ Same s u ∧ PadResult u (HT.stream z < 2^j) := by
+  induction n generalizing j s with
+  | zero =>
+    have hj : 3667 ≤ j := by omega
+    rw [padPC,if_neg (by omega)] at hp
+    exact ⟨_,_,.refl _,le_rfl,⟨rfl,rfl,rfl,rfl⟩,
+      Or.inl ⟨lt_of_lt_of_le (stream_lt z) (Nat.pow_le_pow_right (by decide) hj),hp⟩⟩
+  | succ n ih =>
+    by_cases hj : j < 3667
+    · rw [padPC,if_pos hj] at hp
+      obtain ⟨v,hv,mv,cv,pv⟩ := read_slice hp h hs hj
+      rw [← upper_zero]
+      split at pv
+      · rename_i hz
+        obtain ⟨t,ht,mt,ct,pt⟩ := advance_slice pv cv hj
+        have hs' : source t z := fun i hi => (congrFun (mt.mem.trans mv.mem) _).trans (hs i hi)
+        obtain ⟨u,m,hu,hm,mu,cu⟩ := ih (j+64) t (by omega) pt ct hs'
+        refine ⟨u,_,(hv.trans ht).trans hu,by omega,(mv.trans mt).trans mu,?_⟩
+        rw [and_iff_right hz];exact cu
+      · rename_i hz
+        exact ⟨_,_,hv,by omega,mv,Or.inr ⟨fun e => hz e.1,pv,cv.bad⟩⟩
+    · rw [padPC,if_neg hj] at hp
+      exact ⟨_,_,.refl _,Nat.zero_le _,⟨rfl,rfl,rfl,rfl⟩,
+        Or.inl ⟨lt_of_lt_of_le (stream_lt z) (Nat.pow_le_pow_right (by decide) (by omega)),hp⟩⟩
+
+structure PadSetup (s : MachineState) (n : ℕ) : Prop where
+  bad : s.getReg .x10 = 1
+  count : s.getReg .x11 = BitVec.ofNat 64 n
+  width : s.getReg .x12 = 3603
+  plus : s.getReg .x13 = BitVec.ofNat 64 (used n)
+  neg : s.getReg .x14 = -BitVec.ofNat 64 (116*n)
+
+def highPC (m : ℕ) : Word := if m = 0 then 0x14cc else 0x14b8
+structure HighRegs (s : MachineState) (m : ℕ) : Prop where
+  ptr : s.getReg .x15 = highAddr (32-m)
+  rem : s.getReg .x16 = BitVec.ofNat 64 m
+
+theorem setup_pad {s : MachineState} {n : ℕ}
+    (hp : s.pc = 0x1480) (hf : s.getReg .x20 = 65552)
+    (hc : s.getReg .x11 = BitVec.ofNat 64 n) (hn : n ≤ 2) (hn' : 0 < n) :
+    ∃ u, Steps verifyImage s 14 17 u ∧ Same s u ∧ PadSetup u n ∧ HighRegs u n ∧
+      u.pc = highPC n := by
+  have hh := symRun_reloc setupPadRun rfl setupPad_at s hp (by trivial)
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨rfl,hc,rfl,?_,?_⟩,⟨?_,hc⟩,by rw [highPC,if_neg hn'.ne'];rfl⟩
+  all_goals simp only [SymState.toState_getReg,setupPadRun.res,RegFile.get,E.eval,BinOp.eval,hf,hc]
+  all_goals interval_cases n <;> rfl
+
+theorem read_high {s : MachineState} {z : HTFields} {n m : ℕ}
+    (hp : s.pc = highPC (m+1)) (h : PadSetup s n) (g : HighRegs s (m+1))
+    (ht : PackedPath s z) (hm : m < 2) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ Same s u ∧ PadSetup u n ∧ HighRegs u (m+1) ∧
+      u.pc = (if HT.hi z (32-(m+1)) = 0 then 0x14c0 else 0x1888) := by
+  have ho : padHighRun.res.obligs s := by
+    simp only [Result.obligs,padHighRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      g.ptr,show 0#64 = (0 : Word) by rfl,add_zero]
+    exact (high_bounds (by omega)).2
+  have hh := symRun_reloc padHighRun rfl padHigh_at s hp ho
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.bad,h.count,h.width,h.plus,h.neg⟩,⟨g.ptr,g.rem⟩,?_⟩
+  have he : s.getMem (highAddr (32-(m+1))) = 0#64 ↔ HT.hi z (32-(m+1)) = 0 := by
+    rw [BitVec.toNat_eq,ht.high _ (by omega)];rfl
+  simp only [SymState.toState_pc,padHighRun.res,E.eval,CmpOp.eval,g.ptr,bne_iff_ne,ne_eq,he]
+  split_ifs <;> rfl
+
+theorem advance_high {s : MachineState} {n m : ℕ} (hp : s.pc = 0x14c0) (h : PadSetup s n)
+    (g : HighRegs s (m+1)) (hm : m < 2) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ Same s u ∧ PadSetup u n ∧ HighRegs u m ∧
+      u.pc = highPC m := by
+  have hh := symRun_reloc padNextRun rfl padNext_at s hp (by trivial)
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.bad,h.count,h.width,h.plus,h.neg⟩,⟨?_,?_⟩,?_⟩
+  all_goals simp only [SymState.toState_pc,SymState.toState_getReg,padNextRun.res,RegFile.get,
+    E.eval,BinOp.eval,CmpOp.eval,g.ptr,g.rem]
+  all_goals interval_cases m <;> rfl
+
+
+theorem high_succ {m : ℕ} (hm : m < 2) (z : HTFields) :
+    highOK z (m+1) ↔ HT.hi z (32-(m+1)) = 0 ∧ highOK z m := by
+  constructor
+  · exact fun h => ⟨h _ le_rfl (by omega),fun i hi => h i (by omega)⟩
+  · rintro ⟨h,hr⟩ i hi hi'
+    by_cases he : i = 32-(m+1)
+    · rw [he,h]
+    · exact hr i (by omega) hi'
+
+theorem check_high {z : HTFields} {n : ℕ} (m : ℕ) (s : MachineState)
+    (hp : s.pc = highPC m) (h : PadSetup s n) (g : HighRegs s m)
+    (ht : PackedPath s z) (hm : m ≤ 2) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 5*m ∧ Same s u ∧ PadSetup u n ∧
+      ((highOK z m ∧ u.pc = 0x14cc) ∨ (¬highOK z m ∧ BadPad u)) := by
+  induction m generalizing s with
+  | zero =>
+    exact ⟨_,_,.refl _,le_rfl,⟨rfl,rfl,rfl,rfl⟩,h,Or.inl ⟨fun _ hi hj => by omega,hp⟩⟩
+  | succ m ih =>
+    have hm' : m < 2 := by omega
+    obtain ⟨v,hv,mv,cv,gv,pv⟩ := read_high hp h g ht hm'
+    rw [high_succ hm']
+    split at pv
+    · rename_i hz
+      obtain ⟨t,ht',mt,ct,gt,pt⟩ := advance_high pv cv gv hm'
+      have hv' := mv.trans mt
+      obtain ⟨u,k,hu,hk,mu,cu,pu⟩ := ih t pt ct gt (hv'.packed ht) hm'.le
+      refine ⟨_,_,(hv.trans ht').trans hu,by omega,hv'.trans mu,cu,?_⟩
+      rw [and_iff_right hz];exact pu
+    · rename_i hz
+      exact ⟨_,_,hv,by omega,mv,cv,Or.inr ⟨fun e => hz e.1,pv,cv.bad⟩⟩
+
+theorem start_slices {s : MachineState} {n : ℕ} (hp : s.pc = 0x14cc)
+    (h : PadSetup s n) (hn : n ≤ 2) (hn' : 0 < n) :
+    ∃ u, Steps verifyImage s 14 17 u ∧ Same s u ∧ PadRegs u (used n) ∧
+      u.pc = padPC (used n) := by
+  have hh := symRun_reloc padRangeRun rfl padRange_at s hp (by trivial)
+  obtain ⟨v,hv,mv,cv,pv⟩ : ∃ v, Steps verifyImage s 3 3 v ∧ Same s v ∧
+      PadSetup v n ∧ v.pc = 0x14d8 := by
+    refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,⟨h.bad,h.count,h.width,h.plus,h.neg⟩,?_⟩
+    simp only [SymState.toState_pc,padRangeRun.res,E.eval,CmpOp.eval,h.neg]
+    interval_cases n <;> rfl
+  have ht := symRun_reloc padStartRun rfl padStart_at v pv (by trivial)
+  refine ⟨_,hv.trans ht,mv.trans ⟨rfl,rfl,rfl,rfl⟩,⟨cv.bad,?_,?_,rfl⟩,?_⟩
+  all_goals simp only [SymState.toState_pc,SymState.toState_getReg,padStartRun.res,RegFile.get,
+    E.eval,BinOp.eval,cv.count,cv.width,cv.plus]
+  all_goals interval_cases n <;> rfl
+
+def padEntry (p : Pos) : Word := if omissions p = 0 then 0x1534 else 0x1480
+
+set_option exponentiation.threshold 5000 in
+theorem padding {s : MachineState} {p : Pos} {z : HTFields}
+    (hp : s.pc = padEntry p) (hf : s.getReg .x20 = 65552)
+    (hc : s.getReg .x11 = BitVec.ofNat 64 (omissions p)) (hd : PackedPath s z) :
+    ∃ u m c, Steps verifyImage s m c u ∧ m ≤ 86 ∧ c ≤ 92 ∧ Same s u ∧
+      PadResult u (HT.padOK p z = true) := by
+  have hn := omission_bound p
+  rw [padding_iff]
+  unfold padEntry at hp
+  split at hp
+  · rename_i hzero
+    rw [hzero]
+    exact ⟨_,_,_,.refl _,by decide,by decide,⟨rfl,rfl,rfl,rfl⟩,
+      Or.inl ⟨⟨fun _ hi hj => by omega,stream_lt z⟩,hp⟩⟩
+  · rename_i hne
+    obtain ⟨v,hv,mv,cv,gv,pv⟩ := setup_pad hp hf hc hn (by omega)
+    obtain ⟨t,k,ht,hk,mt,ct,pt⟩ := check_high _ v pv cv gv (mv.packed hd) hn
+    rcases pt with ⟨hz,pt⟩|⟨hz,bt⟩
+    · obtain ⟨w,hw,mw,cw,pw⟩ := start_slices pt ct hn (by omega)
+      have m := (mv.trans mt).trans mw
+      obtain ⟨u,n,hu,hu',mu,ru⟩ :=
+        check_stream 4 _ w (by unfold used;omega) pw cw (m.packed hd).src
+      rw [and_iff_right hz]
+      exact ⟨_,_,_,((hv.trans ht).trans hw).trans hu,by omega,by omega,m.trans mu,ru⟩
+    · exact ⟨_,_,_,hv.trans ht,by omega,by omega,mv.trans mt,Or.inr ⟨fun e => hz e.1,bt⟩⟩
+
+structure BeforePad (s : MachineState) (pk : BitVec 128) (x : ParsedSig) (q : Digest) (top : ℕ) :
+    Prop where
+  pc : s.pc = padEntry q.1
+  count : s.getReg .x11 = BitVec.ofNat 64 (omissions q.1)
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  fields : s.getReg .x20 = 65552
+  fts : FtsVerify.Loaded s q x.2.1.opening x.2.1.other
+  levels : LevelData s pk q.1 x.2.2 x.1.2.2.val top
+  salts0 : (s.getMem (FtsVerify.digit 51)).toNat = salts x.2.2 0
+  cursor : Cursor s q.1 0
+  bound : top*2^19 < merkleRadix
+
+theorem BeforePad.ready {s u : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
+    (h : BeforePad s pk x q top) (hm : Same s u) (hp : u.pc = 0x1534) :
+    PathVerify.Decoded u pk x q top := by
+  have he (a : Word) : u.getMem a = s.getMem a := congrFun hm.mem a
+  refine ⟨hp,hm.frame h.frame,hm.fp.trans h.fp,hm.fields.trans h.fields,h.fts.transfer hm.mem,
+    h.levels.keep (fun a _ => he a),?_,⟨?_,?_⟩,h.bound⟩
+  all_goals rw [he]
+  exact h.salts0
+  exact h.cursor.slot
+  exact h.cursor.off
+
+
+def afterTop (pk : BitVec 128) (x : ParsedSig) (q : Digest) (top : ℕ) :=
+  if HT.padOK q.1 x.2.2 then HT.verifyPath ask pk x q.1 q.route top else pure false
+
+def Verdict (maxBlocks maxCycles : ℕ) (u : MachineState) (ok : Bool) (c : ExecCost) :=
+  Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ maxBlocks ∧ c.cycles ≤ maxCycles
+
+theorem after_top {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
+    (h : BeforePad s pk x q top) :
+    SimRun verifyImage s (afterTop pk x q top) 212778 (Verdict 2253 461609) := by
+  obtain ⟨u,m,c,hu,hm,hc,mu,ru⟩ := padding h.pc h.fields h.count h.levels.data
+  rcases ru with ⟨hz,pu⟩|⟨hz,bu⟩
+  · rw [afterTop,if_pos hz]
+    have hh := verify_path (h.ready mu pu)
+    refine (SimRun.steps_then hu hh).conseq (by omega) ?_
+    rintro v ok fee ⟨a,⟨hv,ha,ba,ta⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+  · rw [afterTop,if_neg hz]
+    refine (SimRun.of_steps_val false hu).conseq (by omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨bu.done (mu.frame h.frame),rfl,Nat.zero_le _,by change c ≤ _;omega⟩
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
