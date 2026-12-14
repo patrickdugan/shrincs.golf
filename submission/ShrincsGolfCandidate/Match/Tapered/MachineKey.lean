@@ -2733,3 +2733,323 @@ end Field
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def coeffOuterCode : List (BitVec 32) := [
+  0x00359313#32, 0x00559e13#32, 0x406e0333#32, 0x00628333#32, 0x01d33023#32,
+  0x01e33423#32, 0x00158593#32, 0x00733823#32, 0x16a58463#32]
+
+shrincs_block coeffOuterRun := symRun {noAlias := true} coeffOuterCode 0x14f8#64 9
+
+theorem coeffOuter_at : CodeAt keygenImage 0x14f8#64 coeffOuterCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def coeffRoundCode : List (BitVec 32) := [
+  0x00000e93#32, 0x00000f13#32, 0x00000393#32, 0x00060313#32, 0x0680006f#32]
+
+shrincs_block coeffRoundRun := symRun {noAlias := true} coeffRoundCode 0x151c#64 5
+
+theorem coeffRound_at : CodeAt keygenImage 0x151c#64 coeffRoundCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+open S2769 (grpLeaves grpCalls grpCoefs coefsOf P_F)
+open S2795 (joinAns)
+open VerifyInput (ValueAt limbAt chunk)
+
+def width (g : ℕ) := 4*grpCalls 3 g
+theorem width_le {g : ℕ} (hg : g < 35) : 0 < width g ∧ width g ≤ 52 := by
+  have := num_calls hg
+  unfold width;omega
+
+def digitPC (g j : ℕ) : Word := if j=grpCoefs 3 g then 0x1680 else 0x151c
+
+structure DigitRegs (s : MachineState) (g j : ℕ) : Prop where
+  consts : Field.Constants s
+  base : s.getReg .x14 = 16776176
+  endAt : s.getReg .x12 = Field.ptr (width g)
+  target : s.getReg .x5 = 81448
+  count : (s.getReg .x10).toNat = grpCoefs 3 g
+  next : s.getReg .x11 = BitVec.ofNat 64 j
+
+structure BufferState (s : MachineState) (seed : Seed) (g : ℕ) (xs : List Leaf) (n j : ℕ) : Prop where
+  frame : CoeffFrame s seed g xs
+  regs : DigitRegs s g j
+  prev : ∀ i, i < j → ValueAt s (coeffPtr i) (n/P_F^i%P_F)
+  vec : Field.vec s (n/P_F^j) (width g)
+
+structure DigitsAt (s : MachineState) (seed : Seed) (g : ℕ) (xs : List Leaf) (n j : ℕ)
+    : Prop extends BufferState s seed g xs n j where
+  pc : s.pc = digitPC g j
+
+theorem coeff_reset {s : MachineState} {seed : Seed} {g : ℕ} {xs : List Leaf} {ys : List Answer}
+    (hg : g < 35) (len : xs.length ≤ 412) (hy : ys.length = grpCalls 3 g)
+    (h : SeedState seed g xs (grpCalls 3 g) ys s) :
+    ∃ u, Steps keygenImage s 17 17 u ∧ DigitsAt u seed g xs (joinAns ys) 0 := by
+  have pc := h.pc.trans (if_pos rfl)
+  let v := resetCoeffRun.res.toState s
+  let u := coeffSetupRun.res.toState v
+  have hv := symRun_sound resetCoeffRun resetCoeff_at s pc (by trivial)
+  have hne : s.getMem 81440 ≠ 0#64 := by
+    intro he;have hj := h.frame.count;rw [he] at hj;exact (num_coefs hg).1.ne hj
+  have pv : v.pc = 0x14c0 := by
+    simp only [v,Result.toState,SymState.toState_pc,resetCoeffRun.res,
+      E.eval,CmpOp.eval,beq_iff_eq]
+    change (if s.getMem 81440 = 0#64 then _ else _) = _
+    rw [if_neg hne];rfl
+  have hu := symRun_sound coeffSetupRun coeffSetup_at v pv (by trivial)
+  have hp : u.getReg .x12 = Field.ptr (width g) := by
+    have hf : v.getReg .x8 = 16776640 := h.frame.fp
+    have hs : v.getReg .x14 = BitVec.ofNat 64 (grpLeaves 3 g) := h.regs.size
+    simp only [u,Result.toState,SymState.toState_getReg,coeffSetupRun.res,RegFile.get,
+      E.eval,BinOp.eval,hf,hs,width,grpCalls]
+    rcases grp_cases hg with e|e <;> rw [e] <;> decide
+  refine ⟨u,hv.trans hu,⟨⟨h.frame.move len (fun _ _ => rfl) rfl rfl rfl rfl rfl rfl,
+    ⟨⟨rfl,rfl,rfl,h.regs.unit⟩,?_,hp,rfl,h.frame.count,rfl⟩,?_,?_⟩,?_⟩⟩
+  · simp only [u,Result.toState,SymState.toState_getReg,coeffSetupRun.res,RegFile.get,
+      E.eval,BinOp.eval,show v.getReg .x8 = 16776640 from h.frame.fp];rfl
+  · intro i hi;omega
+  · rw [pow_zero,Nat.div_one,width,← hy];exact h.buf
+  · rw [digitPC,if_neg (num_coefs hg).1.ne];rfl
+
+
+theorem coeff_mid {i : ℕ} (hi : i < 25) : (coeffPtr i + 8#64).toNat = 81456 + 24*i := by
+  rw [BitVec.toNat_add,coeff_addr hi,show (8#64).toNat = 8 by rfl];omega
+
+theorem coeff_high {i : ℕ} (hi : i < 25) : (coeffPtr i + 16#64).toNat = 81464 + 24*i := by
+  rw [BitVec.toNat_add,coeff_addr hi,show (16#64).toNat = 16 by rfl];omega
+
+theorem coeff_target {i : ℕ} (hi : i < 25) :
+    (81448:Word) + ((BitVec.ofNat 64 i <<< 5) - (BitVec.ofNat 64 i <<< 3)) = coeffPtr i := by
+  rw [BitVec.toNat_eq,BitVec.toNat_add,show (81448:Word).toNat = 81448 from rfl,coeff_addr hi,
+    BitVec.toNat_sub,BitVec.toNat_shiftLeft,BitVec.toNat_shiftLeft,BitVec.toNat_ofNat,
+    Nat.shiftLeft_eq,Nat.shiftLeft_eq]
+  omega
+
+structure DigitReady (s : MachineState) (seed : Seed) (g : ℕ) (xs : List Leaf) (n j : ℕ) : Prop where
+  frame : CoeffFrame s seed g xs
+  regs : DigitRegs s g j
+  prev : ∀ i, i < j → ValueAt s (coeffPtr i) (n/P_F^i%P_F)
+  vec : Field.vec s (n/P_F^(j+1)) (width g)
+  pc : s.pc = 0x14f8
+  lo : s.getReg .x29 = lo64 (n/P_F^j%P_F)
+  mid : s.getReg .x30 = hi64 (n/P_F^j%P_F)
+  hi : s.getReg .x7 = Field.highBit (n/P_F^j%P_F)
+
+theorem extract_digit {s : MachineState} {seed : Seed} {g j n : ℕ} {xs : List Leaf}
+    (hg : g < 35) (len : xs.length ≤ 412) (hj : j < grpCoefs 3 g) (hn : n < 2^(64*width g))
+    (h : DigitsAt s seed g xs n j) :
+    ∃ u k c, Steps keygenImage s k c u ∧ k ≤ 4841 ∧ c ≤ 4841 ∧ DigitReady u seed g xs n j := by
+  let v := coeffRoundRun.res.toState s
+  have hv : Steps keygenImage s 5 5 v :=
+    symRun_sound coeffRoundRun coeffRound_at s (h.pc.trans (if_neg hj.ne)) (by trivial)
+  have hw := width_le hg
+  have he : chunk (n/P_F^j) (width g) % P_F = 0 := by
+    rw [chunk,Nat.div_eq_of_lt ((Nat.div_le_self _ _).trans_lt hn),Nat.zero_mod]
+  have hr := h.regs
+  have hz := hr.consts
+  have start : Field.Divide v (n/P_F^j) (width g) :=
+    ⟨by rw [if_neg hw.1.ne'];rfl,⟨hz.radix,hz.low,hz.mid,hz.shift⟩,hr.base,hr.endAt,
+      by rw [he];rfl,by rw [he];rfl,by rw [he];rfl⟩
+  obtain ⟨u,k,c,hk,hc,hu,cu,gu,xu,mu⟩ := Field.divide _ hw.2 start h.vec
+  have keep : keepCFrame s u := by
+    intro a ha
+    exact mu a (by unfold Field.outside;omega)
+  have frame := h.frame.move (u:=u) len keep (gu _ (by decide)) (gu _ (by decide))
+    (gu _ (by decide)) (gu _ (by decide)) (gu _ (by decide)) (gu _ (by decide))
+  have hh : ∀ a : Word, a.toNat < 82048 → u.getMem a = s.getMem a :=
+    fun a ha => mu a (Or.inl (by omega))
+  refine ⟨u,_,_,hv.trans hu,by omega,by omega,frame,
+    ⟨cu.consts,cu.base,(gu _ (by decide)).trans hr.endAt,(gu _ (by decide)).trans hr.target,
+      ?_,(gu _ (by decide)).trans hr.next⟩,?_,?_,cu.pc.trans (if_pos rfl),?_,?_,?_⟩
+  · rw [gu _ (by decide)];exact hr.count
+  · intro i hi
+    have hb := (hi.trans hj).trans_le (num_coefs hg).2
+    have z := h.prev i hi
+    exact ⟨(hh _ (by rw [coeff_addr hb];omega)).trans z.low,
+      (hh _ (by rw [coeff_mid hb];omega)).trans z.mid,
+      by rw [hh _ (by rw [coeff_high hb];omega),z.high]⟩
+  · rw [pow_succ,← Nat.div_div_eq_div_mul];exact xu
+  · simpa [chunk] using cu.lo
+  · simpa [chunk] using cu.mid
+  · simpa [chunk] using cu.hi
+
+open S2769 (grpLeaves grpCalls grpCoefs coefsOf P_F)
+open S2795 (joinAns)
+open VerifyInput (ValueAt limbAt chunk)
+
+def storeDigit (s : MachineState) (j r : ℕ) (a : Word) :=
+  if a = coeffPtr j + 16#64 then Field.highBit r else
+  if a = coeffPtr j + 8#64 then hi64 r else
+  if a = coeffPtr j then lo64 r else s.getMem a
+
+def emitted (s : MachineState) := coeffOuterRun.res.toState s
+
+theorem digit_store {s : MachineState} {seed : Seed} {g j n : ℕ} {xs : List Leaf}
+    (hj : j < 25) (h : DigitReady s seed g xs n j) (a : Word) :
+    (emitted s).getMem a = storeDigit s j (n/P_F^j%P_F) a := by
+  simp only [emitted,Result.toState,SymState.toState_getMem,coeffOuterRun.res,memEval,
+    Addr.eval,E.eval,BinOp.eval,h.regs.target,h.regs.next,h.lo,h.mid,h.hi,storeDigit,
+    show 0#64 = (0:Word) by rfl,add_zero]
+  rw [← coeff_target hj];rfl
+
+theorem keep_before {s u : MachineState} {j r : ℕ} (hj : j < 25)
+    (hs : ∀ a, u.getMem a = storeDigit s j r a) (a : Word)
+    (ha : a.toNat < 81448+24*j ∨ 82048 ≤ a.toNat) : u.getMem a = s.getMem a := by
+  rw [hs,storeDigit,if_neg (by intro e;rw [e,coeff_high hj] at ha;omega),
+    if_neg (by intro e;rw [e,coeff_mid hj] at ha;omega),
+    if_neg (by intro e;rw [e,coeff_addr hj] at ha;omega)]
+
+theorem stored_value {s u : MachineState} {j r : ℕ} (hj : j < 25)
+    (hr : r < P_F) (hs : ∀ a, u.getMem a = storeDigit s j r a) :
+    ValueAt u (coeffPtr j) r := by
+  refine ⟨?_,?_,?_⟩
+  · rw [hs,storeDigit,if_neg (by rw [BitVec.toNat_eq,coeff_addr hj,coeff_high hj];omega),
+      if_neg (by rw [BitVec.toNat_eq,coeff_addr hj,coeff_mid hj];omega),if_pos rfl]
+  · rw [hs,storeDigit,if_neg (by rw [BitVec.toNat_eq,coeff_mid hj,coeff_high hj];omega),if_pos rfl]
+  · unfold P_F at hr
+    rw [hs,storeDigit,if_pos rfl,Field.highBit,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+
+theorem emit_digit {s : MachineState} {seed : Seed} {g j n : ℕ} {xs : List Leaf}
+    (hg : g < 35) (len : xs.length ≤ 412) (hj : j < grpCoefs 3 g)
+    (h : DigitReady s seed g xs n j) :
+    Steps keygenImage s 9 9 (emitted s) ∧ DigitsAt (emitted s) seed g xs n (j+1) := by
+  have hb := hj.trans_le (num_coefs hg).2
+  have h0 : accessValid (coeffPtr j) 8 = true := by
+    apply accessValid_of_nat <;> rw [coeff_addr hb] <;> (try unfold MEMORY_BYTES) <;> omega
+  have h1 : accessValid (coeffPtr j+8#64) 8 = true := by
+    apply accessValid_of_nat <;> rw [coeff_mid hb] <;> (try unfold MEMORY_BYTES) <;> omega
+  have h2 : accessValid (coeffPtr j+16#64) 8 = true := by
+    apply accessValid_of_nat <;> rw [coeff_high hb] <;> (try unfold MEMORY_BYTES) <;> omega
+  have ho : coeffOuterRun.res.obligs s := by
+    simp only [Result.obligs,coeffOuterRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.regs.target,h.regs.next,show 0#64 = (0:Word) by rfl,add_zero]
+    rw [← coeff_target hb] at h0 h1 h2
+    exact ⟨h2,h1,h0⟩
+  have hs := digit_store hb h
+  have keep := keep_before hb hs
+  have hz : keepCFrame s (emitted s) := fun a ha => keep a (by omega)
+  have he : s.getReg .x11 + 1#64 = BitVec.ofNat 64 (j+1) := by
+    rw [h.regs.next];exact bv_ofNat_add _ _
+  have hr := h.regs
+  have hc := hr.consts
+  refine ⟨symRun_sound coeffOuterRun coeffOuter_at s h.pc ho,
+    ⟨⟨h.frame.move len hz rfl rfl rfl rfl rfl rfl,
+    ⟨⟨hc.radix,hc.low,hc.mid,hc.shift⟩,hr.base,hr.endAt,hr.target,hr.count,he⟩,?_,?_⟩,?_⟩⟩
+  · intro i hi
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with lt|rfl
+    · have ha := lt.trans hb
+      have p := h.prev i lt
+      exact ⟨(keep _ (by rw [coeff_addr ha];omega)).trans p.low,
+        (keep _ (by rw [coeff_mid ha];omega)).trans p.mid,
+        by rw [keep _ (by rw [coeff_high ha];omega),p.high]⟩
+    · exact stored_value hb (Nat.mod_lt _ (by decide)) hs
+  · intro i hi
+    have := (width_le hg).2
+    rw [keep _ (by rw [seed_addr (by omega)];omega),h.vec i hi]
+  · have eq : BitVec.ofNat 64 (j+1) = s.getReg .x10 ↔ j+1 = grpCoefs 3 g := by
+      rw [BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega),hr.count]
+    simp only [emitted,Result.toState,SymState.toState_pc,coeffOuterRun.res,E.eval,
+      BinOp.eval,CmpOp.eval,beq_iff_eq,he,eq,digitPC]
+    rfl
+
+open S2769 (grpLeaves grpCalls grpCoefs coefsOf P_F)
+open S2795 (joinAns)
+
+theorem all_digits {s : MachineState} {seed : Seed} {g n : ℕ} {xs : List Leaf}
+    (hg : g < 35) (len : xs.length ≤ 412) (hn : n < 2^(64*width g))
+    (h : DigitsAt s seed g xs n 0) (j : ℕ) (hj : j ≤ grpCoefs 3 g) :
+    ∃ u k c, Steps keygenImage s k c u ∧ k ≤ j*4850 ∧ c ≤ j*4850 ∧ DigitsAt u seed g xs n j := by
+  induction j with
+  | zero => exact ⟨s,0,0,.refl _,le_rfl,le_rfl,h⟩
+  | succ j ih =>
+    obtain ⟨v,k,c,hv,hk,hc,cv⟩ := ih (by omega)
+    obtain ⟨w,l,d,hw,hl,hd,cw⟩ := extract_digit hg len hj hn cv
+    obtain ⟨hu,cu⟩ := emit_digit hg len hj cw
+    exact ⟨_,_,_,(hv.trans hw).trans hu,by omega,by omega,cu⟩
+
+theorem digits_len : ∀ j n, (coefsOf j n).length = j
+  | 0,_ => rfl
+  | j+1,n => by rw [coefsOf,List.length_cons,digits_len j]
+
+theorem digits_get : ∀ j n i, i < j → (coefsOf j n).getD i 0 = n/P_F^i%P_F
+  | j+1,n,0,_ => by simp [coefsOf]
+  | j+1,n,i+1,h => by
+    rw [coefsOf,List.getD_cons_succ,digits_get j _ i (by omega),
+      Nat.div_div_eq_div_mul,← pow_succ']
+
+theorem coeff_end {s : MachineState} {seed : Seed} {g n : ℕ} {xs : List Leaf}
+    (hg : g < 35) (h : DigitsAt s seed g xs n (grpCoefs 3 g)) :
+    ∃ u, Steps keygenImage s 7 7 u ∧ CoeffDone u seed g xs (coefsOf (grpCoefs 3 g) n) := by
+  let u := coeffEndRun.res.toState s
+  have z := h.frame
+  have ho : coeffEndRun.res.obligs s := by
+    simp only [Result.obligs,coeffEndRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,z.sp]
+    decide
+  have hu := symRun_sound coeffEndRun coeffEnd_at s (h.pc.trans (if_pos rfl)) ho
+  refine ⟨u,hu,?_,?_,⟨⟨?_,?_,z.inv,z.stop⟩,z.first,z.endAt⟩,z.stable.same rfl,
+    ⟨by rw [digits_len];exact num_coefs hg,by rw [digits_len];exact z.count,?_,?_⟩,
+      z.leaves.same rfl⟩
+  · simp only [u,Result.toState,SymState.toState_pc,coeffEndRun.res,E.eval,BinOp.eval,z.sp]
+    change s.getMem 16776632 &&& ~~~1#64 = _
+    rw [z.link];rfl
+  · simp only [u,Result.toState,SymState.toState_getReg,coeffEndRun.res,RegFile.get,E.eval,BinOp.eval,z.sp]
+    rfl
+  · simp only [u,Result.toState,SymState.toState_getReg,coeffEndRun.res,RegFile.get,E.eval,z.sp]
+    exact z.old18
+  · simp only [u,Result.toState,SymState.toState_getReg,coeffEndRun.res,RegFile.get,E.eval,z.sp]
+    exact z.old19
+  · intro i hi
+    rw [digits_len] at hi
+    rw [digits_get _ _ _ hi]
+    have p := h.prev i hi
+    exact ⟨p.low,p.mid,p.high⟩
+  · intro i hi
+    rw [digits_len] at hi
+    rw [digits_get _ _ _ hi];exact Nat.mod_lt _ (by decide)
+
+theorem after_seeds {s : MachineState} {seed : Seed} {g : ℕ} {xs : List Leaf} {ys : List Answer}
+    (hg : g < 35) (len : xs.length ≤ 412) (hy : ys.length = grpCalls 3 g)
+    (h : SeedState seed g xs (grpCalls 3 g) ys s) :
+    ∃ u k c, Steps keygenImage s k c u ∧ k ≤ 121274 ∧ c ≤ 121274 ∧
+      CoeffDone u seed g xs (coefsOf (grpCoefs 3 g) (joinAns ys)) := by
+  obtain ⟨v,hv,cv⟩ := coeff_reset hg len hy h
+  have hn : joinAns ys < 2^(64*width g) := by rw [width,← hy];exact joined_bound ys
+  obtain ⟨w,k,c,hw,hk,hc,cw⟩ := all_digits hg len hn cv _ le_rfl
+  obtain ⟨u,hu,cu⟩ := coeff_end hg cw
+  have := (num_coefs hg).2
+  exact ⟨u,_,_,(hv.trans hw).trans hu,by omega,by omega,cu⟩
+
+/-- All PRF answers, including all-zero and maximal strings. The maximum
+is 13 calls followed by 25 descending divisions of 52 words each. -/
+theorem coeff_spec : CoeffSpec 123408 := by
+  intro s seed g xs hg hl h hr hx
+  have len : xs.length ≤ 412 := by omega
+  obtain ⟨u,k,c,hu,hk,hc,cu⟩ := begin_coefs hg hl h hr hx
+  have hs := Within.prefix_steps hu (run_seeds hg len cu) hk hc
+  have hp := hs.map (fun ys => coefsOf (grpCoefs 3 g) (joinAns ys))
+    (Q:=fun v co => ∃ ys, ys.length = grpCalls 3 g ∧ SeedState seed g xs (grpCalls 3 g) ys v ∧
+      co = coefsOf (grpCoefs 3 g) (joinAns ys)) (fun _ ys p => ⟨ys,p.1,p.2,rfl⟩)
+  simp only [map_eq_bind_pure_comp] at hp
+  refine hp.suffix_steps (e:=121274) (Q:=fun u co => CoeffDone u seed g xs co) ?_
+  rintro v _ ⟨ys,hy,hv,rfl⟩
+  exact after_seeds hg len hy hv
+
+theorem keygen_of_build_search {b d : ℕ} (hb : BuildSpec b) (hs : SearchSpec d)
+    (bound : allLeafCost 123408 b + d + 217 < CYCLE_LIMIT) (sk : SecretKey) :
+    Body .keygen sk :=
+  keygen_body (leaf_spec coeff_spec hb) hs bound sk
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
