@@ -2038,3 +2038,512 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def iTwoCode : List (BitVec 32) := [
+  0x00200513#32, 0x02a58e63#32]
+
+shrincs_block iTwoRun := symRun {noAlias := true} iTwoCode 0x1f98#64 2
+
+theorem iTwo_at : CodeAt keygenImage 0x1f98#64 iTwoCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def iThreeCode : List (BitVec 32) := [
+  0x00300513#32, 0x02a59e63#32]
+
+shrincs_block iThreeRun := symRun {noAlias := true} iThreeCode 0x1fa0#64 2
+
+theorem iThree_at : CodeAt keygenImage 0x1fa0#64 iThreeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def iDeepCode : List (BitVec 32) := [
+  0x00014537#32, 0x08054503#32, 0x40a0053b#32, 0x00357513#32, 0x00351713#32,
+  0x010007b7#32, 0xea078793#32, 0x00e78733#32, 0x00073703#32, 0x00175713#32,
+  0x00261793#32, 0x00e7ee63#32]
+
+shrincs_block iDeepRun := symRun {noAlias := true} iDeepCode 0x1fa8#64 12
+
+theorem iDeep_at : CodeAt keygenImage 0x1fa8#64 iDeepCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def iZeroCode : List (BitVec 32) := [
+  0x00000513#32, 0x02c0006f#32]
+
+shrincs_block iZeroRun := symRun {noAlias := true} iZeroCode 0x1fd8#64 2
+
+theorem iZero_at : CodeAt keygenImage 0x1fd8#64 iZeroCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def iIndexCode : List (BitVec 32) := [
+  0x00014537#32, 0x08054503#32, 0x40a0053b#32, 0x00357513#32]
+
+shrincs_block iIndexRun := symRun {noAlias := true} iIndexCode 0x1fe0#64 4
+
+theorem iIndex_at : CodeAt keygenImage 0x1fe0#64 iIndexCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def iLocateCode : List (BitVec 32) := [
+  0x00351513#32, 0x01000737#32, 0xee070713#32, 0x00d70733#32, 0x00a70533#32]
+
+shrincs_block iLocateRun := symRun {noAlias := true} iLocateCode 0x1ff0#64 5
+
+theorem iLocate_at : CodeAt keygenImage 0x1ff0#64 iLocateCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def iMaskCode : List (BitVec 32) := [
+  0xfff00793#32, 0x00014737#32, 0x08074703#32, 0x00a797b3#32, 0xfff7c793#32,
+  0x00fbb423#32, 0x02068663#32]
+
+shrincs_block iMaskRun := symRun {noAlias := true} iMaskCode 0x2008#64 7
+
+theorem iMask_at : CodeAt keygenImage 0x2008#64 iMaskCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 10 instructions, 10 ordinary cycles. -/
+def iLimitCode : List (BitVec 32) := [
+  0x03f71713#32, 0x43f75713#32, 0x0c077713#32, 0x00369793#32, 0x01000837#32,
+  0xf0080813#32, 0x010787b3#32, 0x00e78733#32, 0xff873703#32, 0x0180006f#32]
+
+shrincs_block iLimitRun := symRun {noAlias := true} iLimitCode 0x2024#64 10
+
+theorem iLimit_at : CodeAt keygenImage 0x2024#64 iLimitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def iRootCode : List (BitVec 32) := [
+  0x00177793#32, 0x00100713#32, 0x00079663#32]
+
+shrincs_block iRootRun := symRun {noAlias := true} iRootCode 0x204c#64 3
+
+theorem iRoot_at : CodeAt keygenImage 0x204c#64 iRootCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def iStoreCode : List (BitVec 32) := [
+  0x00a00793#32, 0x00ebb023#32, 0x00f56463#32]
+
+shrincs_block iStoreRun := symRun {noAlias := true} iStoreCode 0x2060#64 3
+
+theorem iStore_at : CodeAt keygenImage 0x2060#64 iStoreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def iMaxCode : List (BitVec 32) := [
+  0x00a00513#32]
+
+shrincs_block iMaxRun := symRun {noAlias := true} iMaxCode 0x206c#64 1
+
+theorem iMax_at : CodeAt keygenImage 0x206c#64 iMaxCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 13 instructions, 13 ordinary cycles. -/
+def iLeftCode : List (BitVec 32) := [
+  0x00100713#32, 0x00a71933#32, 0x00149993#32, 0xfff58a13#32, 0x00161a93#32,
+  0x00168b13#32, 0x00098513#32, 0x000a0593#32, 0x000a8613#32, 0x000b0693#32,
+  0x00090713#32, 0x00000097#32, 0xdac080e7#32]
+
+shrincs_block iLeftRun := symRun {noAlias := true} iLeftCode 0x2070#64 13
+
+theorem iLeft_at : CodeAt keygenImage 0x2070#64 iLeftCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def iRightCode : List (BitVec 32) := [
+  0x00198513#32, 0x001a8613#32, 0x000a0593#32, 0x000b0693#32, 0x00090713#32,
+  0x00000097#32, 0xd90080e7#32]
+
+shrincs_block iRightRun := symRun {noAlias := true} iRightCode 0x20a4#64 7
+
+theorem iRight_at : CodeAt keygenImage 0x20a4#64 iRightCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def iLastCode : List (BitVec 32) := [
+  0x00100513#32, 0xe8a496e3#32]
+
+shrincs_block iLastRun := symRun {noAlias := true} iLastCode 0x20c0#64 2
+
+theorem iLast_at : CodeAt keygenImage 0x20c0#64 iLastCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def iEndCode : List (BitVec 32) := [
+  0xea5ff06f#32]
+
+shrincs_block iEndRun := symRun {noAlias := true} iEndCode 0x20c8#64 1
+
+theorem iEnd_at : CodeAt keygenImage 0x20c8#64 iEndCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+structure JoinFields (s : MachineState) (a : Args) : Prop extends Common s a where
+  t : s.getReg .x9 = word a.t
+  row : s.getReg .x23 = rowAddr a.t 0
+  k : s.getReg .x11 = word a.k
+  i : s.getReg .x12 = word a.i
+  d : s.getReg .x13 = word a.d
+  tid : s.getMem 82056 = word a.tid
+  bid : s.getMem 82064 = word (a.bid+a.slots)
+  fields : ∀ j, 1 ≤ j → j < 14 → s.getMem (rowAddr a.t j) = word (initialField a j)
+
+def tableBits (d : ℕ) := (mb.getD 3 []).getD d 0
+theorem bitDepth {a : Args} (ok : a.ok = true) (h : tip a = false) : a.d ≤ 7 := by
+  have := ok_iff.mp ok
+  have hn : a.k ≠ 1 := by intro e;simp [tip,e] at h
+  omega
+
+theorem bit_byte {s : MachineState} (h : TablesOK s) (d : ℕ) (hd : d ≤ 7) :
+    (s.getByte (word (16776952+d))).zeroExtend 64 = word (tableBits d) := by
+  have he : alignToDword (word (16776952+d)) = 16776952 := by
+    interval_cases d <;> decide
+  rw [MachineState.getByte,he,key_bits h]
+  interval_cases d <;> decide
+
+theorem width_bound {a : Args} (ok : a.ok = true) (h : tip a = false) :
+    bits a ≤ 19 := by
+  have hd := bitDepth ok h
+  have he : tableBits a.d ≤ 19 := by
+    generalize a.d = d at hd ⊢
+    interval_cases d <;> decide
+  unfold bits;split
+  · decide
+  · exact he
+
+def WidthRead (s : MachineState) (a : Args) (n : ℕ) :=
+  ∃ u k, Steps keygenImage s k k u ∧ k ≤ n ∧ u.pc = 0x2008 ∧
+    u.getReg .x10 = word (bits a) ∧ JoinFields u a ∧ ∀ p, u.getMem p = s.getMem p
+
+theorem WidthRead.pre {s u : MachineState} {a : Args} {n j m : ℕ}
+    (h : WidthRead u a n) (hs : Steps keygenImage s j j u)
+    (he : ∀ p, u.getMem p = s.getMem p) (hm : j+n ≤ m) : WidthRead s a m := by
+  obtain ⟨v,k,st,hk,hp,hb,hv,hr⟩ := h
+  exact ⟨_,_,hs.trans st,(Nat.add_le_add_left hk j).trans hm,hp,hb,hv,
+    fun p => (hr p).trans (he p)⟩
+
+theorem width_zero {s : MachineState} {a : Args} (h : JoinFields s a)
+    (hp : s.pc = 0x1fd8) (he : bits a = 0) : WidthRead s a 2 := by
+  have st := symRun_sound iZeroRun iZero_at s hp (by trivial)
+  exact ⟨_,_,st,le_rfl,rfl,by rw [he];rfl,⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.tid,h.bid,h.fields⟩,fun _ => rfl⟩
+
+theorem width_load {s : MachineState} {a : Args} (h : JoinFields s a) (hd : a.d ≤ 7)
+    (hp : s.pc = 0x2004) (hx : s.getReg .x10 = word (16776952+a.d))
+    (hb : bits a = tableBits a.d) : WidthRead s a 1 := by
+  have hf : fetch keygenImage s = some (.base (.LBU .x10 .x10 0)) := by
+    unfold fetch;rw [hp];rfl
+  have ha : s.getReg .x10 + signExtend12 0 = word (16776952+a.d) := by
+    rw [hx,show signExtend12 0 = (0:Word) by rfl,add_zero]
+  have hv : accessValid (word (16776952+a.d)) 1 = true := by
+    generalize a.d = d at hd ⊢
+    interval_cases d <;> decide
+  have st := Steps.of_lbu hf (by rw [ha];exact hv)
+  rw [ha,hp,bit_byte h.tables _ hd,← hb] at st
+  exact ⟨_,_,st,le_rfl,rfl,rfl,⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.tid,h.bid,h.fields⟩,fun _ => rfl⟩
+
+theorem width_locate {s : MachineState} {a : Args} (h : JoinFields s a) (hd : a.d ≤ 7)
+    (hp : s.pc = 0x1ff0) (hx : s.getReg .x10 = 3) (hb : bits a = tableBits a.d) :
+    WidthRead s a 6 := by
+  have st := symRun_sound iLocateRun iLocate_at s hp (by trivial)
+  have he : (iLocateRun.res.toState s).getReg .x10 = word (16776952+a.d) := by
+    simp only [Result.toState,SymState.toState_getReg,iLocateRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.d,hx]
+    generalize a.d = d at hd ⊢
+    interval_cases d <;> decide
+  exact (width_load (s:=iLocateRun.res.toState s) ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.tid,h.bid,h.fields⟩ hd rfl he hb).pre st (fun _ => rfl) le_rfl
+
+theorem width_index {s : MachineState} {a : Args} (h : JoinFields s a) (hd : a.d ≤ 7)
+    (hp : s.pc = 0x1fe0) (hb : bits a = tableBits a.d) :
+    WidthRead s a 10 := by
+  have st := symRun_sound iIndexRun iIndex_at s hp (by trivial)
+  have he : (iIndexRun.res.toState s).getReg .x10 = 3 := by
+    simp only [Result.toState,SymState.toState_getReg,iIndexRun.res,RegFile.get,
+      E.eval,read_level h.level]
+    rfl
+  exact (width_locate (s:=iIndexRun.res.toState s) ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.tid,h.bid,h.fields⟩ hd rfl he hb).pre st (fun _ => rfl) le_rfl
+
+
+theorem width_deep {s : MachineState} {a : Args} (ok : a.ok = true)
+    (h : JoinFields s a) (hp : s.pc = 0x1fa8) (hk : a.k = 3) :
+    WidthRead s a 18 := by
+  have hd : a.d ≤ 7 := by have := ok_iff.mp ok;omega
+  have ho : iDeepRun.res.obligs s := by
+    simp only [Result.obligs,iDeepRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      read_level h.level]
+    decide
+  have st := symRun_sound iDeepRun iDeep_at s hp ho
+  have hu : JoinFields (iDeepRun.res.toState s) a := ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.tid,h.bid,h.fields⟩
+  have he : BitVec.ult (word a.i <<< 2) (156:Word) = true ↔ 4*a.i < 156 := by
+    have := ok_iff.mp ok
+    rw [BitVec.ult_iff_toNat_lt,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,word,
+      BitVec.toNat_ofNat,show (156:Word).toNat = 156 by rfl]
+    omega
+  have pc : (iDeepRun.res.toState s).pc = if 4*a.i < 156 then 0x1ff0 else 0x1fd8 := by
+    simp only [Result.toState,SymState.toState_pc,iDeepRun.res,E.eval,read_level h.level,
+      CmpOp.eval,h.i]
+    change (if BitVec.ult (word a.i <<< 2) (s.getMem 16776888 >>> 1)
+      then 0x1ff0 else 0x1fd8) = _
+    rw [key_deep h.tables]
+    change (if BitVec.ult (word a.i <<< 2) (156:Word) then 0x1ff0 else 0x1fd8) = _
+    simp only [he]
+  by_cases hl : 4*a.i < 156
+  · rw [if_pos hl] at pc
+    have hx : (iDeepRun.res.toState s).getReg .x10 = 3 := by
+      simp only [Result.toState,SymState.toState_getReg,iDeepRun.res,RegFile.get,
+        E.eval,read_level h.level]
+      rfl
+    have hb : bits a = tableBits a.d := by simp [bits,tableBits,hk,hl]
+    exact (width_locate hu hd pc hx hb).pre st (fun _ => rfl) le_rfl
+  · rw [if_neg hl] at pc
+    have hb : bits a = 0 := by simp [bits,hk,not_lt.mp hl]
+    exact (width_zero hu pc hb).pre st (fun _ => rfl) (by decide)
+
+theorem width_three {s : MachineState} {a : Args} (ok : a.ok = true)
+    (nt : tip a = false) (h : JoinFields s a) (hp : s.pc = 0x1fa0) (hk : a.k ≠ 2) :
+    WidthRead s a 20 := by
+  have st := symRun_sound iThreeRun iThree_at s hp (by trivial)
+  have hu : JoinFields (iThreeRun.res.toState s) a := ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.tid,h.bid,h.fields⟩
+  have he : s.getReg .x11 = 3#64 ↔ a.k = 3 := by
+    rw [h.k];exact height_is ok 3 (by decide)
+  by_cases h3 : a.k = 3
+  · have pc : (iThreeRun.res.toState s).pc = 0x1fa8 := by
+      simp only [Result.toState,SymState.toState_pc,iThreeRun.res,E.eval,CmpOp.eval,
+        bne_iff_ne,ne_eq,he,h3,not_true_eq_false,if_false]
+      rfl
+    exact (width_deep ok hu pc h3).pre st (fun _ => rfl) le_rfl
+  · have pc : (iThreeRun.res.toState s).pc = 0x1fe0 := by
+      simp only [Result.toState,SymState.toState_pc,iThreeRun.res,E.eval,CmpOp.eval,
+        bne_iff_ne,ne_eq,he,if_pos h3]
+      rfl
+    have hb : bits a = tableBits a.d := by simp [bits,tableBits,hk,h3]
+    exact (width_index hu (bitDepth ok nt) pc hb).pre st (fun _ => rfl) (by decide)
+
+theorem width_read {s : MachineState} {a : Args} (ok : a.ok = true)
+    (nt : tip a = false) (h : Initial s a) : WidthRead s a 22 := by
+  have hp : s.pc = 0x1f98 := by rw [h.pc,nt];rfl
+  have st := symRun_sound iTwoRun iTwo_at s hp (by trivial)
+  have hu : JoinFields (iTwoRun.res.toState s) a := ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.tid,h.bid,h.fields⟩
+  have he : s.getReg .x11 = 2#64 ↔ a.k = 2 := by
+    rw [h.k];exact height_is ok 2 (by decide)
+  by_cases h2 : a.k = 2
+  · have pc : (iTwoRun.res.toState s).pc = 0x1fd8 := by
+      simp only [Result.toState,SymState.toState_pc,iTwoRun.res,E.eval,CmpOp.eval,
+        beq_iff_eq,he,if_pos h2]
+      rfl
+    exact (width_zero hu pc (by simp [bits,h2])).pre st (fun _ => rfl) (by decide)
+  · have pc : (iTwoRun.res.toState s).pc = 0x1fa0 := by
+      simp only [Result.toState,SymState.toState_pc,iTwoRun.res,E.eval,CmpOp.eval,
+        beq_iff_eq,he,if_neg h2]
+      rfl
+    exact (width_three ok nt hu pc h2).pre st (fun _ => rfl) le_rfl
+
+end Init
+end Search
+
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+theorem mask_math {b : ℕ} (hb : b ≤ 19) :
+    (18446744073709551615#64 <<< ((word b).toNat % 64)) ^^^ 18446744073709551615#64 =
+      word (2^b-1) := by
+  interval_cases b <;> decide
+
+def masked (s : MachineState) := iMaskRun.res.toState s
+def partialField (a : Args) (j : ℕ) := if j = 1 then 2^(bits a)-1 else initialField a j
+
+structure MaskFields (s : MachineState) (a : Args) : Prop extends Common s a where
+  t : s.getReg .x9 = word a.t
+  row : s.getReg .x23 = rowAddr a.t 0
+  k : s.getReg .x11 = word a.k
+  i : s.getReg .x12 = word a.i
+  d : s.getReg .x13 = word a.d
+  width : s.getReg .x10 = word (bits a)
+  tid : s.getMem 82056 = word a.tid
+  bid : s.getMem 82064 = word (a.bid+a.slots)
+  fields : ∀ j, 1 ≤ j → j < 14 → s.getMem (rowAddr a.t j) = word (partialField a j)
+
+theorem mask_mem {s : MachineState} {a : Args} (ok : a.ok = true) (nt : tip a = false)
+    (h : JoinFields s a) (hw : s.getReg .x10 = word (bits a)) (p : Word) :
+    (masked s).getMem p =
+      if p = rowAddr a.t 1 then word (2^(bits a)-1) else s.getMem p := by
+  simp only [masked,Result.toState,SymState.toState_getMem,iMaskRun.res,memEval,
+    Addr.eval,E.eval,BinOp.eval,h.row,hw,mask_math (width_bound ok nt)]
+  rw [← row_offset a.t 1]
+  rfl
+
+theorem mask_steps {s : MachineState} {a : Args} (ok : a.ok = true) (nt : tip a = false)
+    (h : JoinFields s a) (hp : s.pc = 0x2008) (hw : s.getReg .x10 = word (bits a)) :
+    Steps keygenImage s 7 7 (masked s) ∧
+    (masked s).pc = (if a.d = 0 then 0x204c else 0x2024) ∧
+    (masked s).getReg .x14 = 1 ∧ MaskFields (masked s) a ∧ Alone s (masked s) a.t := by
+  have ht := Args.tree ok
+  have ho : iMaskRun.res.obligs s := by
+    simp only [Result.obligs,iMaskRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.row]
+    exact offset_valid ht 1 (by decide)
+  have hm := mask_mem ok nt h hw
+  have ha : Alone s (masked s) a.t := by
+    intro p _ _ hj
+    rw [hm,if_neg (hj 1 (by decide))]
+  have hk := ha.keep ok
+  refine ⟨symRun_sound iMaskRun iMask_at s hp ho,?_,?_,
+    ⟨⟨h.sp,hk.level.trans h.level,hk.tables h.tables⟩,h.t,h.row,h.k,h.i,h.d,hw,?_,?_,?_⟩,ha⟩
+  · have he : s.getReg .x13 = 0#64 ↔ a.d = 0 := by
+      have hd := Args.depth ok
+      rw [h.d,word,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat];omega
+    simp only [masked,Result.toState,SymState.toState_pc,iMaskRun.res,E.eval,CmpOp.eval,
+      beq_iff_eq,he]
+    rfl
+  · simp only [masked,Result.toState,SymState.toState_getReg,iMaskRun.res,RegFile.get,
+      E.eval,read_level h.level]
+    rfl
+  · rw [hm,if_neg (row_above ht (j:=1) (by decide)).1.symm,h.tid]
+  · rw [hm,if_neg (row_above ht (j:=1) (by decide)).2.symm,h.bid]
+  · intro j hj hu
+    rw [hm,partialField]
+    by_cases he : j = 1
+    · subst j;rw [if_pos rfl,if_pos rfl]
+    · rw [if_neg (row_distinct ht ht hu (by decide) (Or.inr he)),
+        if_neg he,h.fields j hj hu]
+
+def limitAddr (d : ℕ) : Word :=
+  ((word d <<< 3) + 16776960#64 + 192#64) + 18446744073709551608#64
+
+theorem limit_addr {d : ℕ} (hd : d ≤ 7) :
+    limitAddr d = word (16777144+8*d) := by
+  interval_cases d <;> decide
+
+theorem limit_valid {d : ℕ} (hd : d ≤ 7) (h : 1 ≤ d) :
+    accessValid (limitAddr d) 8 = true := by
+  interval_cases d <;> decide
+
+theorem limit_load {s : MachineState} {a : Args} (h : MaskFields s a)
+    (hd : a.d ≤ 7) (hp : s.pc = if a.d = 0 then 0x204c else 0x2024)
+    (hx : s.getReg .x14 = 1) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 10 ∧ u.pc = 0x2060 ∧
+      u.getReg .x14 = word (cap a) ∧ MaskFields u a ∧ ∀ p, u.getMem p = s.getMem p := by
+  by_cases he : a.d = 0
+  · rw [if_pos he] at hp
+    have st := symRun_sound iRootRun iRoot_at _ hp (by trivial)
+    refine ⟨_,_,st,by decide,?_,?_,
+      ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.width,h.tid,h.bid,h.fields⟩,
+      fun _ => rfl⟩
+    · simp only [Result.toState,SymState.toState_pc,iRootRun.res,E.eval,hx]
+      decide
+    · rw [cap,if_pos he];rfl
+  · rw [if_neg he] at hp
+    have ho : iLimitRun.res.obligs s := by
+      simp only [Result.obligs,iLimitRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.d,hx]
+      exact limit_valid hd (by omega)
+    have st := symRun_sound iLimitRun iLimit_at _ hp ho
+    refine ⟨_,_,st,le_rfl,rfl,?_,
+      ⟨⟨h.sp,h.level,h.tables⟩,h.t,h.row,h.k,h.i,h.d,h.width,h.tid,h.bid,h.fields⟩,
+      fun _ => rfl⟩
+    simp only [Result.toState,SymState.toState_getReg,iLimitRun.res,RegFile.get,E.eval,hx,h.d]
+    change s.getMem (limitAddr a.d) = _
+    rw [limit_addr hd,key_cap h.tables a.d (by omega) hd,cap,if_neg he]
+
+
+def branchField (a : Args) (j : ℕ) := if j = 0 then cap a else partialField a j
+def branchFields (s : MachineState) (a : Args) :=
+  ∀ j, j < 14 → s.getMem (rowAddr a.t j) = word (branchField a j)
+
+structure Branch (s : MachineState) (a : Args) : Prop extends Common s a where
+  pc : s.pc = 0x2070
+  t : s.getReg .x9 = word a.t
+  row : s.getReg .x23 = rowAddr a.t 0
+  k : s.getReg .x11 = word a.k
+  i : s.getReg .x12 = word a.i
+  d : s.getReg .x13 = word a.d
+  width : s.getReg .x10 = word (min (bits a) 10)
+  tid : s.getMem 82056 = word a.tid
+  bid : s.getMem 82064 = word (a.bid+a.slots)
+  fields : branchFields s a
+
+def withLimit (s : MachineState) := iStoreRun.res.toState s
+
+theorem limit_mem {s : MachineState} {a : Args} (h : MaskFields s a)
+    (hl : s.getReg .x14 = word (cap a)) (p : Word) :
+    (withLimit s).getMem p = if p = rowAddr a.t 0 then word (cap a) else s.getMem p := by
+  simp only [withLimit,Result.toState,SymState.toState_getMem,iStoreRun.res,
+    memEval,Addr.eval,E.eval,h.row,hl,show 0#64 = (0:Word) by rfl,add_zero]
+
+theorem store_limit {s : MachineState} {a : Args} (ok : a.ok = true) (nt : tip a = false)
+    (h : MaskFields s a) (hp : s.pc = 0x2060) (hl : s.getReg .x14 = word (cap a)) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 4 ∧ Branch u a ∧ Alone s u a.t := by
+  have ht := Args.tree ok
+  have ho : iStoreRun.res.obligs s := by
+    simp only [Result.obligs,iStoreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.row]
+    exact offset_valid ht 0 (by decide)
+  have st := symRun_sound iStoreRun iStore_at _ hp ho
+  have hm := limit_mem h hl
+  have ha : Alone s (withLimit s) a.t := by
+    intro p _ _ hj
+    rw [hm,if_neg (hj 0 (by decide))]
+  have hk := ha.keep ok
+  have hf : branchFields (withLimit s) a := by
+    intro j hj
+    rw [hm,branchField]
+    by_cases he : j = 0
+    · subst j;rw [if_pos rfl,if_pos rfl]
+    · rw [if_neg (row_distinct ht ht hj (by decide) (Or.inr he)),if_neg he,h.fields _ (by omega) hj]
+  have tid : (withLimit s).getMem 82056 = word a.tid := by
+    rw [hm,if_neg (row_above ht (j:=0) (by decide)).1.symm,h.tid]
+  have bid : (withLimit s).getMem 82064 = word (a.bid+a.slots) := by
+    rw [hm,if_neg (row_above ht (j:=0) (by decide)).2.symm,h.bid]
+  have pc : (withLimit s).pc = if bits a < 10 then 0x2070 else 0x206c := by
+    have he : BitVec.ult (word (bits a)) 10#64 = true ↔ bits a < 10 := by
+      have := width_bound ok nt
+      rw [BitVec.ult_iff_toNat_lt,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+      omega
+    simp only [withLimit,Result.toState,SymState.toState_pc,iStoreRun.res,E.eval,
+      CmpOp.eval,h.width,he]
+    rfl
+  by_cases hb : bits a < 10
+  · rw [if_pos hb] at pc
+    refine ⟨_,_,st,by decide,⟨⟨h.sp,hk.level.trans h.level,hk.tables h.tables⟩,pc,
+      h.t,h.row,h.k,h.i,h.d,?_,tid,bid,hf⟩,ha⟩
+    rw [min_eq_left hb.le];exact h.width
+  · rw [if_neg hb] at pc
+    have ss := symRun_sound iMaxRun iMax_at _ pc (by trivial)
+    refine ⟨_,_,st.trans ss,by decide,⟨⟨h.sp,hk.level.trans h.level,hk.tables h.tables⟩,
+      rfl,h.t,h.row,h.k,h.i,h.d,?_,tid,bid,fun j hj => hf j hj⟩,
+      fun p ht hb hj => ha p ht hb hj⟩
+    rw [min_eq_right (not_lt.mp hb)];rfl
+
+theorem branch_start {s : MachineState} {a : Args} (ok : a.ok = true)
+    (nt : tip a = false) (hs : CoreStart s a) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 86 ∧ Branch u a ∧ Alone s u a.t := by
+  obtain ⟨t,j,h1,hj,ht,ha⟩ := header_start ok hs
+  obtain ⟨v,k,h2,hk,hp,hw,hv,he⟩ := width_read ok nt ht
+  obtain ⟨h3,pc,hx,hh,hb⟩ := mask_steps ok nt hv hp hw
+  obtain ⟨w,m,h4,hm,pw,hl,hu,hf⟩ := limit_load hh (bitDepth ok nt) pc hx
+  obtain ⟨u,n,h5,hn,hr,hc⟩ := store_limit ok nt hu pw hl
+  refine ⟨_,_,h1.trans (h2.trans (h3.trans (h4.trans h5))),?_,hr,?_⟩
+  · omega
+  · intro p a1 a2 a3
+    rw [hc p a1 a2 a3,hf,hb p a1 a2 a3,he,ha p a1 a2 a3]
+
+end Init
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
