@@ -2634,3 +2634,444 @@ theorem pickR {s : MachineState} {d : Table} {n : ℕ} {z : Store}
       (qf.pres .x15 (by decide)).trans child,fun _ => rx⟩
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links Walk AVL.Tree
+
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-- Left-heavy visit. The deeper child determines whether the first
+turn is skipped. The promoted node is published through the popped slot. -/
+theorem heavyLeft : Heavy true := by
+  intro s d n sp ix old z p l r k h rep v more
+  change height l > height r + 1 at more
+  cases z with
+  | mk rootId m =>
+    cases l with
+    | nil => simp [height] at more
+    | node a i b =>
+      have pc := v.pc
+      rw [if_pos more] at pc
+      have non : node a i b ≠ nil := by simp
+      have cand := h.pending.low
+      have valid := h.low
+      obtain ⟨va,vb,ip,il⟩ := valid.children
+      have okI : Index n i.id := ⟨ip,il⟩
+      have lim := rep.layout.1
+      obtain ⟨u,su,pu,iptr,child⟩ := pickL rep valid cand pc v.base (v.left more)
+      have pre : Action d n s u 20 := su.act (by simp [changed])
+      have data := rep.congr su.mem
+      have ub := (su.pres .x10 (by decide)).trans v.base
+      have up := (su.pres .x11 (by decide)).trans v.ptr
+      have uk := (su.pres .x13 (by decide)).trans v.id
+      have uq := (su.pres .x14 (by decide)).trans v.link
+      have ui : u.getReg .x16 = addr i.id := (su.pres .x16 (by decide)).trans (v.left more)
+      have eval : rebalance m k.id =
+          if height a < height b then
+            let t := Links.left m i.id
+            ⟨Links.right (setLeft t.2 k.id t.1) k.id,false,2⟩
+          else ⟨Links.right m k.id,false,1⟩ := by
+        have rootEq : m k.id = cell (node a i b) k r old := h.pending.root
+        have st : Stored m (node a i b) := cand
+        have sr : Stored m r := h.pending.high
+        simp only [rebalance,rootEq,cell,st.ht_eq h.legal.parts.1,
+          sr.ht_eq h.legal.parts.2.1,if_pos more,st.low_ht h.legal.parts.1 non,
+          st.high_ht h.legal.parts.1 non]
+        rfl
+      dsimp only
+      rw [eval]
+      by_cases double : height a < height b
+      · rw [if_pos double] at pu child ⊢
+        cases b with
+        | nil => simp [height] at double
+        | node bl j br =>
+          obtain ⟨vl,vr,jp,jl⟩ := vb.children
+          have okJ : Index n j.id := ⟨jp,jl⟩
+          have inside : LeftArg n m a i bl j br (height (node a i (node bl j br))) :=
+            ⟨okI,okJ,.of_valid va lim,.of_valid vl lim,.of_valid vr lim,
+              h.legal.parts.1,cand.pending⟩
+          obtain ⟨w,sw,pw,dw,wb,wp,wj,wk,wq⟩ := innerL inside data h.index pu ub child uq iptr ui
+          have good : Legal (node (node (node a i bl) j br) k r) := h.legal.congr (by
+            change items (node a i (node bl j br)) ++ k :: items r =
+              items (node (node a i bl) j br) ++ k :: items r
+            rw [show items (node a i (node bl j br)) = items (node (node a i bl) j br)
+              from (turnLeft_items (node a i (node bl j br))).symm])
+          have after := (graft_left good h.pending (turn_left inside.ok inside.data)).1
+          have outside : RightArg n
+              (setLeft (Links.left m i.id).2 k.id (Links.left m i.id).1)
+              (node a i bl) j br k r old :=
+            ⟨h.index,okJ,.parent va vl okI lim,.of_valid vr lim,.of_valid h.high lim,good,after⟩
+          obtain ⟨f,sf,pf,out⟩ := outerR outside dw h.slot pw wb (wp.trans up) wj (wk.trans uk) wq
+          exact ((pre.join sw).join sf).effect (show 118 ≤ 130 by decide) (by simp [Phase,pf]) out
+      · rw [if_neg double] at pu child ⊢
+        have outside : RightArg n m a i b k r old :=
+          ⟨h.index,okI,.of_valid va lim,.of_valid vb lim,.of_valid h.high lim,h.legal,h.pending⟩
+        obtain ⟨f,sf,pf,out⟩ := outerR outside data h.slot pu ub up child uk uq
+        exact (pre.join sf).effect (show 68 ≤ 70 by decide) (by simp [Phase,pf]) out
+
+/-- Symmetric visit when the right subtree has grown too tall. -/
+theorem heavyRight : Heavy false := by
+  intro s d n sp ix old z p l r k h rep v more
+  change height r > height l + 1 at more
+  cases z with
+  | mk rootId m =>
+    cases r with
+    | nil => simp [height] at more
+    | node a i b =>
+      have light : ¬ height l > height (node a i b) + 1 := by omega
+      have pc := v.pc
+      rw [if_neg light,if_pos more] at pc
+      have non : node a i b ≠ nil := by simp
+      have cand := h.pending.high
+      have valid := h.high
+      obtain ⟨va,vb,ip,il⟩ := valid.children
+      have okI : Index n i.id := ⟨ip,il⟩
+      have lim := rep.layout.1
+      obtain ⟨u,su,pu,iptr,child,extra⟩ := pickR rep valid cand pc v.base v.right
+      have pre : Action d n s u 22 := su.act (by simp [changed])
+      have data := rep.congr su.mem
+      have ub := (su.pres .x10 (by decide)).trans v.base
+      have up := (su.pres .x11 (by decide)).trans v.ptr
+      have uk := (su.pres .x13 (by decide)).trans v.id
+      have uq := (su.pres .x14 (by decide)).trans v.link
+      have ui : u.getReg .x15 = addr i.id := (su.pres .x15 (by decide)).trans v.right
+      have eval : rebalance m k.id =
+          if height b < height a then
+            let t := Links.right m i.id
+            ⟨Links.left (setRight t.2 k.id t.1) k.id,false,2⟩
+          else ⟨Links.left m k.id,false,1⟩ := by
+        have rootEq : m k.id = cell l k (node a i b) old := h.pending.root
+        have st : Stored m (node a i b) := cand
+        have sl : Stored m l := h.pending.low
+        simp only [rebalance,rootEq,cell,st.ht_eq h.legal.parts.2.1,
+          sl.ht_eq h.legal.parts.1,if_neg light,if_pos more,st.low_ht h.legal.parts.2.1 non,
+          st.high_ht h.legal.parts.2.1 non]
+        rfl
+      dsimp only
+      rw [eval]
+      by_cases double : height b < height a
+      · rw [if_pos double] at pu child ⊢
+        cases a with
+        | nil => simp [height] at double
+        | node al j ar =>
+          obtain ⟨vl,vr,jp,jl⟩ := va.children
+          have okJ : Index n j.id := ⟨jp,jl⟩
+          have inside : RightArg n m al j ar i b (height (node (node al j ar) i b)) :=
+            ⟨okI,okJ,.of_valid vl lim,.of_valid vr lim,.of_valid vb lim,
+              h.legal.parts.2.1,cand.pending⟩
+          obtain ⟨w,sw,pw,dw,wb,wp,wj,wk,wq,wx⟩ := innerR inside data h.index pu ub child uq ui iptr
+          have good : Legal (node l k (node al j (node ar i b))) := h.legal.congr (by
+            change items l ++ k :: items (node (node al j ar) i b) =
+              items l ++ k :: items (node al j (node ar i b))
+            rw [show items (node (node al j ar) i b) = items (node al j (node ar i b))
+              from (turnRight_items (node (node al j ar) i b)).symm])
+          have after := (graft_right good h.pending (turn_right inside.ok inside.data)).1
+          have outside : LeftArg n
+              (setRight (Links.right m i.id).2 k.id (Links.right m i.id).1)
+              l k al j (node ar i b) old :=
+            ⟨h.index,okJ,.of_valid h.low lim,.of_valid vl lim,.parent vr vb okI lim,good,after⟩
+          obtain ⟨f,sf,pf,out⟩ := outerL outside dw h.slot pw wx wb (wp.trans up) wj (wk.trans uk) wq
+          exact ((pre.join sw).join sf).effect (show 120 ≤ 130 by decide) (by simp [Phase,pf]) out
+      · rw [if_neg double] at pu child ⊢
+        have outside : LeftArg n m l k a i b old :=
+          ⟨h.index,okI,.of_valid h.low lim,.of_valid va lim,.of_valid vb lim,h.legal,h.pending⟩
+        obtain ⟨f,sf,pf,out⟩ := outerL outside data h.slot pu (extra double) ub up child uk uq
+        exact (pre.join sf).effect (show 70 ≤ 70 by decide) (by simp [Phase,pf]) out
+
+theorem visitSound : VisitSound := visit heavyLeft heavyRight
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links Walk AVL.Tree
+
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def b50a0Code : List (BitVec 32) := [
+  0x36060063#32]
+shrincs_block b50a0 := symRun {noAlias := true} b50a0Code 0x50a0#64 1
+theorem b50a0_at : CodeAt signImage 0x50a0#64 b50a0Code :=
+  CodeAt.sub body_at 0 1 (by decide)
+
+def b50a4Code : List (BitVec 32) := [
+  0xff010113#32, 0x00113423#32, 0x00813023#32, 0x01010413#32,
+  0x00361693#32, 0x00b685b3#32, 0xff858893#32]
+shrincs_block b50a4 := symRun {noAlias := true} b50a4Code 0x50a4#64 7
+theorem b50a4_at : CodeAt signImage 0x50a4#64 b50a4Code :=
+  CodeAt.sub body_at 1 7 (by decide)
+
+def b53f4Code : List (BitVec 32) := [
+  0x00813083#32, 0x00013403#32, 0x01010113#32]
+shrincs_block b53f4 := symRun {noAlias := true} b53f4Code 0x53f4#64 3
+theorem b53f4_at : CodeAt signImage 0x53f4#64 b53f4Code :=
+  CodeAt.sub body_at 213 3 (by decide)
+
+def b5400Code : List (BitVec 32) := [
+  0x00008067#32]
+shrincs_block b5400 := symRun {noAlias := true} b5400Code 0x5400#64 1
+theorem b5400_at : CodeAt signImage 0x5400#64 b5400Code :=
+  CodeAt.sub body_at 216 1 (by decide)
+
+/-! ## Rebalance call frame and callee registers -/
+
+structure Room (sp : ℕ) : Prop extends PathFrame sp where
+  extra : 12859520 + 304 ≤ sp
+
+theorem Room.word {sp : ℕ} (h : Room sp) {k : ℕ} (mod : k % 8 = 0) (a : 8 ≤ k)
+    (b : k ≤ 304) : Aligned (sp-k) 8 := by
+  have := h.aligned
+  have := h.extra
+  have := h.high
+  exact ⟨by omega,by omega⟩
+
+theorem minus_offset {sp a b : ℕ} (h : b ≤ sp) (le : a ≤ b) :
+    addr (sp-a) + (-addr (b-a)) = addr (sp-b) := by
+  have eq : addr (sp-b) + addr (b-a) = addr (sp-a) := by
+    rw [plus,show sp-b + (b-a) = sp-a by omega]
+  rw [← eq,add_neg_cancel_right]
+
+theorem plus_offset {sp a b : ℕ} (h : a ≤ sp) (le : b ≤ a) :
+    addr (sp-a) + addr (a-b) = addr (sp-b) := by
+  rw [plus,show sp-a + (a-b) = sp-b by omega]
+
+def save (s : MachineState) (sp : ℕ) :=
+  (s.setMem (addr (sp-296)) (s.getReg .x1)).setMem (addr (sp-304)) (s.getReg .x8)
+
+theorem save_first {sp : ℕ} (h : Room sp) (s : MachineState) :
+    (save s sp).getMem (addr (sp-296)) = s.getReg .x1 := by
+  have a := h.word (k := 296) (by decide) (by decide) (by decide)
+  have b := h.word (k := 304) (by decide) (by decide) (by decide)
+  have ne : addr (sp-296) ≠ addr (sp-304) := by
+    rw [ne_eq,BitVec.toNat_eq,a.nat,b.nat];have := h.extra;omega
+  rw [save,MachineState.getMem_setMem_ne ne,MachineState.getMem_setMem_eq]
+
+theorem save_second (sp : ℕ) (s : MachineState) :
+    (save s sp).getMem (addr (sp-304)) = s.getReg .x8 :=
+  MachineState.getMem_setMem_eq
+
+theorem save_out {sp : ℕ} (h : Room sp) (s : MachineState) (q : Word)
+    (away : q.toNat < sp-304 ∨ sp-288 ≤ q.toNat) : (save s sp).getMem q = s.getMem q := by
+  have a := h.word (k := 296) (by decide) (by decide) (by decide)
+  have b := h.word (k := 304) (by decide) (by decide) (by decide)
+  have := h.extra
+  have x : q ≠ addr (sp-296) := by rw [ne_eq,BitVec.toNat_eq,a.nat];omega
+  have y : q ≠ addr (sp-304) := by rw [ne_eq,BitVec.toNat_eq,b.nat];omega
+  rw [save,MachineState.getMem_setMem_ne y,MachineState.getMem_setMem_ne x]
+
+theorem save_stack {sp : ℕ} {s u : MachineState} {xs : List Slot} {d : Table}
+    (h : Room sp) (m : u.mem = (save s sp).mem)
+    (len : xs.length ≤ 32) (stack : Walk.Stack s d sp 0 xs) : Walk.Stack u d sp 0 xs := by
+  intro j x hx
+  have lt := (List.getElem?_eq_some_iff.mp hx).choose
+  have ok := path_valid h.toPathFrame (j := 0+j) (by omega)
+  have keep := save_out h s (addr (pathAt sp (0+j))) (.inr (by rw [ok.1.nat];omega))
+  unfold MachineState.getMem
+  rw [m]
+  exact keep.trans (stack j x hx)
+
+theorem mem_store (s : MachineState) (a x z : Word) :
+    (if z = a then x else s.getMem z) = (s.setMem a x).getMem z := by
+  split
+  · subst z;exact MachineState.getMem_setMem_eq.symm
+  · next h => exact (MachineState.getMem_setMem_ne h).symm
+
+theorem path_end (sp i : ℕ) :
+    (addr i <<< 3) + addr (pathAt sp 0) = addr (pathAt sp i) := by
+  rw [show addr i <<< 3 = addr (8*i) from by
+    unfold addr;rw [BitVec.shiftLeft_eq_mul_twoPow,
+      show BitVec.twoPow 64 3 = BitVec.ofNat 64 8 from rfl,BitVec.ofNat_mul_ofNat,Nat.mul_comm]]
+  rw [add_comm,plus];rfl
+
+structure Call (s : MachineState) (d : Table) (sp count : ℕ) : Prop where
+  pc : s.pc = 0x50a0
+  rsp : s.getReg .x2 = addr (sp-288)
+  base : s.getReg .x10 = addr d.links
+  path : s.getReg .x11 = addr (pathAt sp 0)
+  depth : s.getReg .x12 = addr count
+
+def savedRegs : List Reg := [.x2,.x8,.x11,.x13,.x17]
+
+theorem pushFrame {s : MachineState} {d : Table} {sp i : ℕ}
+    (e : Call s d sp (i+1)) (room : Room sp) (small : i+1 ≤ 32) :
+    ∃ u, Steps signImage s 8 8 u ∧ Loop u d sp i ∧ u.getReg .x2 = addr (sp-304) ∧
+      RegsPreserved savedRegs s u ∧ u.mem = (save s sp).mem := by
+  let a := b50a0.res.toState s
+  have sa : Steps signImage s 1 1 a := symRun_sound b50a0 b50a0_at s e.pc (by trivial)
+  have pa : a.pc = 0x50a4 := by
+    change (if s.getReg .x12 == 0#64 then 0x5400 else 0x50a4) = _
+    simp only [e.depth,bit_true (by omega : i+1 ≤ 65536),if_neg (Nat.succ_ne_zero i)]
+  have first : s.getReg .x2 + (-8#64) = addr (sp-296) := by
+    rw [e.rsp]
+    exact minus_offset (a := 288) (b := 296) (by have := room.extra;omega) (by decide)
+  have second : s.getReg .x2 + (-16#64) = addr (sp-304) := by
+    rw [e.rsp]
+    exact minus_offset (a := 288) (b := 304) (by have := room.extra;omega) (by decide)
+  have ob : b50a4.res.obligs a := by
+    simp only [Result.obligs,b50a4.res,Oblig.all,Oblig.holds,Addr.eval,E.eval]
+    change accessValid (s.getReg .x2 + (-16#64)) 8 = true ∧
+      accessValid (s.getReg .x2 + (-8#64)) 8 = true
+    rw [second,first]
+    exact ⟨(room.word (by decide) (by decide) (by decide)).valid,
+      (room.word (by decide) (by decide) (by decide)).valid⟩
+  let u := b50a4.res.toState a
+  have su : Steps signImage a 7 7 u := symRun_sound b50a4 b50a4_at a pa ob
+  have ra : RegsPreserved savedRegs s a := SymState.regsPreserved rfl s _
+  have ru : RegsPreserved savedRegs a u := SymState.regsPreserved rfl a _
+  refine ⟨u,sa.trans su,⟨rfl,e.base,e.depth,?_⟩,second,fun x hx => (ru x hx).trans (ra x hx),?_⟩
+  · change (s.getReg .x12 <<< 3) + s.getReg .x11 + (-8#64) = _
+    rw [e.depth,e.path,path_end,back8]
+  · funext z
+    change (if z = s.getReg .x2 + (-16#64) then s.getReg .x8
+        else if z = s.getReg .x2 + (-8#64) then s.getReg .x1 else s.getMem z) = _
+    rw [first,second,mem_store,mem_store];rfl
+
+theorem ret {s : MachineState} (pc : s.pc = 0x5400) :
+    ∃ u, Steps signImage s 1 1 u ∧ u.pc = s.getReg .x1 &&& ~~~1#64 ∧
+      (∀ r, u.getReg r = s.getReg r) ∧ u.mem = s.mem := by
+  have run := symRun_sound b5400 b5400_at s pc (by trivial)
+  have keep : RegsPreserved [] s (b5400.res.toState s) := SymState.regsPreserved rfl s _
+  exact ⟨_,run,rfl,fun r => keep r (by simp),rfl⟩
+
+theorem popFrame {s u v : MachineState} {d : Table} {sp n : ℕ}
+    (room : Room sp) (hd : Layout d n)
+    (pc : v.pc = 0x53f4) (rsp : s.getReg .x2 = addr (sp-288))
+    (stack : u.getReg .x2 = addr (sp-304))
+    (saved : u.mem = (save s sp).mem) (writes : Edits d n u v)
+    (push : RegsPreserved savedRegs s u) (run : RegsPreserved changed u v) :
+    ∃ f, Steps signImage v 4 4 f ∧ f.pc = s.getReg .x1 &&& ~~~1#64 ∧
+      RegsPreserved changed s f ∧ f.mem = v.mem := by
+  have lo := room.extra
+  have first := room.word (k := 296) (by decide) (by decide) (by decide)
+  have second := room.word (k := 304) (by decide) (by decide) (by decide)
+  have ptr : v.getReg .x2 = addr (sp-304) := (run .x2 (by decide)).trans stack
+  have prev : v.getReg .x2 + 8#64 = addr (sp-296) := by
+    rw [ptr];exact plus_offset (a := 304) (b := 296) (by omega) (by decide)
+  have ob : b53f4.res.obligs v := by
+    simp only [Result.obligs,b53f4.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      BitVec.add_zero]
+    rw [prev,ptr]
+    exact ⟨second.valid,first.valid⟩
+  let a := b53f4.res.toState v
+  have sa : Steps signImage v 3 3 a := symRun_sound b53f4 b53f4_at v pc ob
+  have ra : RegsPreserved [.x1,.x2,.x8] v a := SymState.regsPreserved rfl v _
+  have r1 : a.getReg .x1 = s.getReg .x1 := by
+    change v.getMem (v.getReg .x2 + 8#64) = _
+    rw [prev,writes.word hd _ (.inr (by rw [first.nat];omega))]
+    unfold MachineState.getMem;rw [saved];exact save_first room s
+  have r2 : a.getReg .x2 = s.getReg .x2 := by
+    change v.getReg .x2 + 16#64 = _
+    rw [ptr,rsp];exact plus_offset (a := 304) (b := 288) (by omega) (by decide)
+  have r8 : a.getReg .x8 = s.getReg .x8 := by
+    change v.getMem (v.getReg .x2) = _
+    rw [ptr,writes.word hd _ (.inr (by rw [second.nat];omega))]
+    unfold MachineState.getMem;rw [saved];exact save_second sp s
+  obtain ⟨f,sf,pf,rf,mf⟩ := ret (s := a) rfl
+  rw [r1] at pf
+  refine ⟨f,sa.trans sf,pf,?_,mf⟩
+  intro x hx
+  rw [rf]
+  by_cases other : x ∈ [.x1,.x2,.x8]
+  · simp only [List.mem_cons,List.not_mem_nil,or_false] at other
+    rcases other with rfl|rfl|rfl
+    · exact r1
+    · exact r2
+    · exact r8
+  · have safe : x ∉ savedRegs := by
+      simp [savedRegs,changed] at hx other ⊢
+      tauto
+    exact (ra _ other).trans ((run x hx).trans (push x safe))
+
+def callFrame (s : MachineState) (sp count : ℕ) :=
+  if count = 0 then s else save s sp
+
+theorem callFrame_out {sp : ℕ} (h : Room sp) (s : MachineState) (count : ℕ) (q : Word)
+    (away : q.toNat < sp-304 ∨ sp-288 ≤ q.toNat) :
+    (callFrame s sp count).getMem q = s.getMem q := by
+  unfold callFrame
+  split
+  · rfl
+  · exact save_out h s q away
+
+theorem Sequence.call {n sp v w : ℕ} {d : Table} {s : MachineState}
+    {x z : Store} {xs : List Slot} {live : Bool}
+    (h : Sequence n x xs z v w live) (rep : Realizes s d n x)
+    (room : Room sp) (cap : xs.length ≤ 32)
+    (stack : Walk.Stack s d sp 0 xs) (entry : Call s d sp xs.length) :
+    ∃ f c, Steps signImage s c c f ∧ c ≤ 12 + 34*v + 60*w ∧
+      f.pc = s.getReg .x1 &&& ~~~1#64 ∧ Realizes f d n z ∧
+      RegsPreserved changed s f ∧ Edits d n (callFrame s sp xs.length) f := by
+  cases xs with
+  | nil =>
+    cases h
+    let a := b50a0.res.toState s
+    have sa : Steps signImage s 1 1 a := symRun_sound b50a0 b50a0_at s entry.pc (by trivial)
+    have ra : RegsPreserved changed s a := SymState.regsPreserved rfl s _
+    have pa : a.pc = 0x5400 := by
+      change (if s.getReg .x12 == 0#64 then 0x5400 else 0x50a4) = _
+      rw [entry.depth];rfl
+    obtain ⟨f,sf,pf,rf,mf⟩ := ret pa
+    exact ⟨f,_,sa.trans sf,by decide,pf,rep.congr mf,
+      fun x hx => (rf x).trans (ra x hx),.same mf⟩
+  | cons p xs =>
+    have len : xs.length+1 ≤ 32 := cap
+    obtain ⟨u,su,loop,ptr,r,m⟩ := pushFrame entry room len
+    have sub : Realizes u d n x := by
+      apply rep.stable
+      intro q _ high
+      unfold MachineState.getMem;rw [m]
+      exact save_out room s q (.inl (by have := room.extra;omega))
+    obtain ⟨t,ct,st,le,stop,data,pres,edits⟩ := h.run visitSound sub room.toPathFrame
+      (by rw [zero_add];exact cap) (save_stack room m cap stack)
+      (by rw [zero_add,List.length_cons];exact phase_succ.mpr loop)
+    have pc : t.pc = 0x53f4 := by simp [Phase] at stop;exact stop
+    obtain ⟨f,sf,pf,rf,mf⟩ := popFrame room rep.layout pc entry.rsp ptr m edits r pres
+    exact ⟨f,_,(su.trans st).trans sf,by omega,pf,data.congr mf,rf,
+      (Edits.same m).trans (edits.trans (.same mf))⟩
+
+/-- Complete rebalance call from its first branch through its return.
+This includes the empty path, both stack saves and restores, and every
+active iteration. The final array includes untouched IDs and unused cells. -/
+theorem rebalance_call {n sp : ℕ} {d : Table} {s : MachineState} {t : Tree}
+    {m : Links.Array} {e : Entry}
+    (ht : Valid n t) (st : Stored m t) (id : e.id = n+1) (hn : n < 15718)
+    (miss : lookup t e.key = none) (room : Room sp)
+    (rep : Realizes s d (n+1) (plug (root t) (last .initial (Walk.moves t e.key)) (leaf m e)))
+    (stack : Walk.Stack s d sp 0 (Links.stack (Walk.moves t e.key)))
+    (entry : Call s d sp (Walk.moves t e.key).length) :
+    let u := Links.run 32 m (root t) e
+    ∃ f c, Steps signImage s c c f ∧ c ≤ 12 + 34*u.visits + 60*u.turns ∧
+      c ≤ 34*height t + 132 ∧ f.pc = s.getReg .x1 &&& ~~~1#64 ∧
+      Realizes f d (n+1) u.result ∧ Rep f d (n+1) (insert t e).tree ∧
+      key f d u.owner = e.key ∧ RegsPreserved changed s f ∧
+      Edits d (n+1) (callFrame s sp (Walk.moves t e.key).length) f := by
+  obtain ⟨_,_,chain⟩ := replay_root ht st id hn miss
+  have bound := ht.max_height hn.le
+  have depth : (Walk.moves t e.key).length ≤ height t := by
+    rw [Walk.moves,List.length_map];exact path_le ..
+  have cert := verified_of_matches ht hn id (run_correct (fuel := 32) ht st id (by omega))
+  have len := stack_size (Walk.moves t e.key)
+  obtain ⟨f,c,run,le,pc,out,pres,edits⟩ := chain.call rep room (by omega) stack
+    (by rw [len];exact entry)
+  rw [len] at edits
+  obtain ⟨final,target⟩ := out.publish cert
+  have visits := cert.visits
+  rw [stack_size,cert.matchesRun.moves] at visits
+  change _ ≤ (Walk.moves t e.key).length at visits
+  refine ⟨f,c,run,le,?_,pc,out,final,target,pres,edits⟩
+  have := cert.turns;omega
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind

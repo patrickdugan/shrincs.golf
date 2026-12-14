@@ -296,6 +296,168 @@ theorem Cut.index {x : Cut} {s e : MachineState} {c : Shape} {m : List Entry}
     rw [← limit] at sp
     exact reserve_buckets sp (by omega)
 
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+
+theorem Order.move {s u : MachineState} {t lo k z : ℕ} {ids : List ℕ}
+    (h : Order s t lo k z ids) (keep : retain s u lo k) : Order u t lo k z ids :=
+  ⟨h.sorted,fun i hl hr => by rw [keep i hl hr];exact h.local_mem i hl hr⟩
+
+theorem Order.foreign {s : MachineState} {t lo k z n i : ℕ} {ids : List ℕ}
+    (h : Order s t lo k z ids) (safe : ¬ (lo ≤ i ∧ i < lo+k)) :
+    Order s t lo k z (attach z n i ids) := by
+  unfold attach
+  split
+  · have hf : localIds lo (lo+k) i = false := decide_eq_false safe
+    refine ⟨by rw [List.filter_cons,if_neg (by rw [hf];decide)];exact h.sorted,?_⟩
+    intro j l r
+    have ne : j ≠ i := by intro e;subst j;exact safe ⟨l,r⟩
+    rw [List.mem_cons,or_iff_right ne]
+    exact h.local_mem j l r
+  · exact h
+
+theorem Order.expand {s u : MachineState} {t lo k z n : ℕ} {ids : List ℕ}
+    (h : Order s t lo k z ids) (keep : retain s u lo k) (vacant : lo+k ∉ ids)
+    (key : bucket t (Pairs.pairAt u (lo+k)) = n) :
+    Order u t lo (k+1) z (attach z n (lo+k) ids) := by
+  have same : ids.filter (localIds lo (lo+(k+1))) = ids.filter (localIds lo (lo+k)) := by
+    apply List.filter_congr
+    intro i hi
+    have ne : i ≠ lo+k := by intro e;subst i;contradiction
+    simp only [localIds,decide_eq_decide]
+    omega
+  constructor
+  · rw [attach]
+    split
+    · rw [List.filter_cons,if_pos (by unfold localIds;exact decide_eq_true (by omega)),
+        same,List.pairwise_cons]
+      refine ⟨?_,h.sorted⟩
+      intro i hi
+      exact (of_decide_eq_true (List.mem_filter.mp hi).2).2
+    · rw [same];exact h.sorted
+  · intro i l r
+    by_cases he : i = lo+k
+    · subst i
+      rw [key,attach]
+      split
+      · rename_i eq;rw [eq];simp
+      · rename_i ne;simp [vacant,Ne.symm ne]
+    · have lt : i < lo+k := by omega
+      rw [keep i l lt,← h.local_mem i l lt,attach]
+      split <;> simp [he]
+
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+
+theorem Directory.empty {s : MachineState} (rows : List SlotRow) (h : EmptyTables s) :
+    Directory s rows (fun _ => 0) := by
+  constructor
+  intro z hz
+  refine ⟨[],⟨h.seen z hz,trivial⟩,List.nodup_nil,by simp,?_⟩
+  intro r _ _
+  exact ⟨by simp,by intro i l h;omega⟩
+
+def Keeps (s u : MachineState) (rows : List SlotRow) (count : SlotRow → ℕ) :=
+  ∀ r ∈ rows, r.tip = false → retain s u r.lo (count r)
+
+theorem Directory.transfer {s u : MachineState} {rows : List SlotRow} {count : SlotRow → ℕ}
+    (h : Directory s rows count) (same : ChainsSame s u) (keep : Keeps s u rows count) :
+    Directory u rows count := by
+  constructor
+  intro z hz
+  obtain ⟨ids,chain,nd,own,order⟩ := h.chain z hz
+  refine ⟨ids,same.bucket hz chain,nd,?_,fun r hr tip => (order r hr tip).move (keep r hr tip)⟩
+  intro i hi
+  obtain ⟨r,hr,inRow,tip,agree,hash⟩ := own i hi
+  refine ⟨r,hr,inRow,tip,?_⟩
+  rw [keep r hr tip i inRow.1 inRow.2]
+  exact ⟨agree,hash⟩
+
+/-- Increment just one record count, at a previously unused slot. -/
+structure Allocation (rows : List SlotRow) (count next : SlotRow → ℕ) (r : SlotRow) : Prop where
+  member : r ∈ rows
+  succ : next r = count r+1
+  rest : ∀ q ∈ rows, q ≠ r → next q = count q
+  fresh : ∀ q ∈ rows, ¬ q.Contains (count q) (r.lo+count r)
+
+theorem Allocation.old {rows : List SlotRow} {count next : SlotRow → ℕ} {r q : SlotRow}
+    {i : ℕ} (a : Allocation rows count next r) (member : q ∈ rows)
+    (span : q.Contains (count q) i) : q.Contains (next q) i := by
+  rcases Classical.em (q = r) with he | he
+  · subst q
+    rw [a.succ]
+    unfold SlotRow.Contains at *
+    omega
+  · rw [a.rest q member he];exact span
+
+theorem Allocation.new {rows : List SlotRow} {count next : SlotRow → ℕ} {r : SlotRow}
+    (a : Allocation rows count next r) : r.Contains (next r) (r.lo+count r) := by
+  rw [a.succ]
+  unfold SlotRow.Contains
+  omega
+
+theorem Directory.extend {s u : MachineState} {rows : List SlotRow} {count next : SlotRow → ℕ}
+    {r : SlotRow} {z seed : ℕ} (h : Directory s rows count)
+    (a : Allocation rows count next r) (tip : r.tip = false)
+    (pos : 0 < r.lo+count r) (bound : r.lo+count r < 160000)
+    (keep : Keeps s u rows count)
+    (head : s.getWord32 (ptr32 722072 z) = BitVec.ofNat 32 seed) (small : seed < 160000)
+    (chain : ChainWrite s u z (r.lo+count r) seed)
+    (eq : bucket r.tree (Pairs.pairAt u (r.lo+count r)) = z)
+    (matched : agree r.bits (Pairs.pairAt u (r.lo+count r)).1
+      (Pairs.pairAt u (r.lo+count r)).2 = true) :
+    Directory u rows next := by
+  constructor
+  intro k hk
+  obtain ⟨ids,b,nd,own,order⟩ := h.chain k hk
+  have fresh : r.lo+count r ∉ ids := by
+    intro hi
+    obtain ⟨q,hq,span,_⟩ := own _ hi
+    exact a.fresh q hq span
+  have prev (he : k = z) : seed = headId ids := by
+    subst k
+    have equal := head.symm.trans b.head
+    have := head_bounded b.links
+    rw [BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat] at equal
+    omega
+  refine ⟨_,chain.bucket hk b bound pos fresh prev,?_,?_,?_⟩
+  · unfold attach;split
+    · exact List.nodup_cons.mpr ⟨fresh,nd⟩
+    · exact nd
+  · intro i hi
+    by_cases he : i = r.lo+count r
+    · subst i
+      rw [attach] at hi
+      split at hi
+      · rename_i hz
+        exact ⟨r,a.member,a.new,tip,matched,eq.trans hz.symm⟩
+      · contradiction
+    · have old : i ∈ ids := by
+        rw [attach] at hi
+        split at hi
+        · exact (List.mem_cons.mp hi).resolve_left he
+        · exact hi
+      obtain ⟨q,hq,span,nt,agree,hash⟩ := own _ old
+      refine ⟨q,hq,a.old hq span,nt,?_⟩
+      rw [keep q hq nt i span.1 span.2]
+      exact ⟨agree,hash⟩
+  · intro q hq nt
+    rcases Classical.em (q = r) with he | he
+    · subst q
+      rw [a.succ]
+      exact (order r hq nt).expand (keep _ hq nt) fresh eq
+    · rw [a.rest _ hq he]
+      exact ((order q hq nt).move (keep _ hq nt)).foreign (a.fresh q hq)
+
+
+
 end BatchPlan
 end Search
 end KeyRoot
