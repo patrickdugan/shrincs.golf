@@ -1822,3 +1822,290 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def vPushCode : List (BitVec 32) := [
+  0xf6010113#32, 0x08113c23#32, 0x08813823#32, 0x08913423#32, 0x09213023#32,
+  0x07313c23#32, 0x07413823#32, 0x07513423#32, 0x0a010413#32]
+
+shrincs_block vPushRun := symRun {noAlias := true} vPushCode 0x295c#64 9
+
+theorem vPush_at : CodeAt keygenImage 0x295c#64 vPushCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 20 instructions, 20 ordinary cycles. -/
+def vSetupCode : List (BitVec 32) := [
+  0x00060713#32, 0x00058793#32, 0x00050813#32, 0x00451513#32, 0x00781593#32,
+  0x40a585b3#32, 0x001308b7#32, 0x49888893#32, 0x00b888b3#32, 0x0288bf83#32,
+  0x0388bf03#32, 0x00010e37#32, 0xfffe0e1b#32, 0x0208b503#32, 0x01ff02b3#32,
+  0x02029293#32, 0x0202d313#32, 0x0014c3b7#32, 0x4a838393#32, 0x00050e63#32]
+
+shrincs_block vSetupRun := symRun {noAlias := true} vSetupCode 0x2980#64 20
+
+theorem vSetup_at : CodeAt keygenImage 0x2980#64 vSetupCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+theorem sext_id {i : ℕ} (hi : i < 160000) :
+    (BinOp.w WordOp.add).eval (word i) 0#64 = word i := by
+  change ((word i).truncate 32 + (0 : BitVec 32)).signExtend 64 = _
+  have hm : ((word i).truncate 32).msb = false := by
+    rw [BitVec.msb_eq_false_iff_two_mul_lt,trunc_word,BitVec.toNat_ofNat];omega
+  rw [add_zero,BitVec.signExtend_eq_setWidth_of_msb_false hm,trunc_word,
+    BitVec.toNat_eq,BitVec.toNat_setWidth,BitVec.toNat_ofNat,word,BitVec.toNat_ofNat]
+  omega
+
+def Link (pc : Word) := pc = 0x2548 ∨ pc = 0x2610 ∨ pc = 0x2804 ∨ pc = 0x2924
+
+def Saved (s u : MachineState) (p : Word) : Prop :=
+  u.getMem (cell p 13) = s.getReg .x21 ∧
+  u.getMem (cell p 14) = s.getReg .x20 ∧
+  u.getMem (cell p 15) = s.getReg .x19 ∧
+  u.getMem (cell p 16) = s.getReg .x18 ∧
+  u.getMem (cell p 17) = s.getReg .x9 ∧
+  u.getMem (cell p 18) = s.getReg .x8 ∧
+  u.getMem (cell p 19) = s.getReg .x1
+
+def stackPush (s : MachineState) := vPushRun.res.toState s
+def stackPop (s : MachineState) := vPopRun.res.toState s
+
+theorem pop_steps {s u : MachineState} {p : Word} {i : ℕ} (hp : u.pc = 0x2d0c)
+    (hs : u.getReg .x2 = p) (hr : room p 20) (hk : Saved s u p)
+    (hl : Link (s.getReg .x1)) (hi : i < 160000) (hid : u.getReg .x6 = word i) :
+    Steps keygenImage u 10 10 (stackPop u) ∧ (stackPop u).pc = s.getReg .x1 ∧
+    (stackPop u).getReg .x2 = cell p 20 ∧ (stackPop u).getReg .x10 = word i ∧
+    (stackPop u).mem = u.mem ∧
+    (stackPop u).getReg .x21 = s.getReg .x21 ∧
+    (stackPop u).getReg .x20 = s.getReg .x20 ∧
+    (stackPop u).getReg .x19 = s.getReg .x19 ∧
+    (stackPop u).getReg .x18 = s.getReg .x18 ∧
+    (stackPop u).getReg .x9 = s.getReg .x9 ∧
+    (stackPop u).getReg .x8 = s.getReg .x8 ∧
+    (stackPop u).getReg .x1 = s.getReg .x1 := by
+  have ho : vPopRun.res.obligs u := by
+    simp only [Result.obligs,vPopRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    exact ⟨cell_valid (i:=13) hr (by decide),
+      cell_valid (i:=14) hr (by decide),
+      cell_valid (i:=15) hr (by decide),
+      cell_valid (i:=16) hr (by decide),
+      cell_valid (i:=17) hr (by decide),
+      cell_valid (i:=18) hr (by decide),
+      cell_valid (i:=19) hr (by decide)⟩
+  have he : u.getMem (p+152#64) = s.getReg .x1 := hk.2.2.2.2.2.2
+  rw [← hs] at hk
+  obtain ⟨h13,h14,h15,h16,h17,h18,h19⟩ := hk
+  refine ⟨symRun_sound vPopRun vPop_at u hp ho,?_,?_,?_,rfl,?_,?_,?_,?_,?_,?_,?_⟩
+  · simp only [stackPop,Result.toState,SymState.toState_pc,vPopRun.res,E.eval,BinOp.eval,hs,he]
+    rcases hl with h|h|h|h <;> rw [h] <;> decide
+  · simp only [stackPop,Result.toState,SymState.toState_getReg,vPopRun.res,RegFile.get,
+      E.eval,BinOp.eval,hs];rfl
+  · simp only [stackPop,Result.toState,SymState.toState_getReg,vPopRun.res,RegFile.get,
+      E.eval,hid]
+    exact sext_id hi
+  all_goals simp only [stackPop,Result.toState,SymState.toState_getReg,vPopRun.res,RegFile.get,E.eval]
+  · exact h13
+  · exact h14
+  · exact h15
+  · exact h16
+  · exact h17
+  · exact h18
+  · exact h19
+
+theorem delta (p : Word) {j : ℕ} (_hj : j ≤ 20) :
+    cell p 20 + word (2^64-160+8*j) = cell p j := by
+  simp only [cell,word,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat];omega
+
+theorem push_mem {s : MachineState} {p : Word} (hs : s.getReg .x2 = cell p 20) (q : Word) :
+    (stackPush s).getMem q =
+      if q = cell p 13 then s.getReg .x21 else
+      if q = cell p 14 then s.getReg .x20 else
+      if q = cell p 15 then s.getReg .x19 else
+      if q = cell p 16 then s.getReg .x18 else
+      if q = cell p 17 then s.getReg .x9 else
+      if q = cell p 18 then s.getReg .x8 else
+      if q = cell p 19 then s.getReg .x1 else s.getMem q := by
+  simp only [stackPush,Result.toState,SymState.toState_getMem,vPushRun.res,memEval,
+    Addr.eval,E.eval,hs]
+  rw [← delta p (by decide : 13 ≤ 20),
+    ← delta p (by decide : 14 ≤ 20),
+    ← delta p (by decide : 15 ≤ 20),
+    ← delta p (by decide : 16 ≤ 20),
+    ← delta p (by decide : 17 ≤ 20),
+    ← delta p (by decide : 18 ≤ 20),
+    ← delta p (by decide : 19 ≤ 20)]
+  rfl
+
+
+theorem push_saved {s : MachineState} {p : Word} (hs : s.getReg .x2 = cell p 20)
+    : Saved s (stackPush s) p := by
+  have he (i j : ℕ) : cell p i = cell p j ↔ (8*i)%2^64 = (8*j)%2^64 := by
+    rw [cell,cell,add_right_inj,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  simp only [Saved,push_mem hs,he]
+  norm_num
+
+theorem push_keep {s : MachineState} {p : Word} (hs : s.getReg .x2 = cell p 20)
+    (hr : room p 20) : Search.Stable s (stackPush s) (p.toNat + 104) (p.toNat + 160) := by
+  intro q hq
+  have hn (i : ℕ) (hi : 13 ≤ i) (hj : i ≤ 19) : q ≠ cell p i := by
+    rw [ne_eq,BitVec.toNat_eq,cell_nat hr (by omega)];omega
+  rw [push_mem hs,if_neg (hn 13 (by decide) (by decide)),
+    if_neg (hn 14 (by decide) (by decide)),
+    if_neg (hn 15 (by decide) (by decide)),
+    if_neg (hn 16 (by decide) (by decide)),
+    if_neg (hn 17 (by decide) (by decide)),
+    if_neg (hn 18 (by decide) (by decide)),
+    if_neg (hn 19 (by decide) (by decide))]
+
+theorem push_steps {s : MachineState} {p : Word} (hs : s.getReg .x2 = cell p 20)
+    (hr : room p 20) (hp : s.pc = 0x295c) :
+    Steps keygenImage s 9 9 (stackPush s) ∧ (stackPush s).pc = 0x2980 ∧
+      (stackPush s).getReg .x2 = p ∧ (stackPush s).getReg .x8 = cell p 20 ∧
+      RegsPreserved [.x2,.x8] s (stackPush s) ∧ Saved s (stackPush s) p ∧
+      Search.Stable s (stackPush s) (p.toNat+104) (p.toNat+160) := by
+  have ho : vPushRun.res.obligs s := by
+    simp only [Result.obligs,vPushRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    have hv (i : ℕ) (hi : i < 20) :
+        accessValid (cell p 20 + word (2^64-160+8*i)) 8 = true := by
+      rw [delta p hi.le];exact cell_valid hr hi
+    exact ⟨hv 13 (by decide),
+      hv 14 (by decide),
+      hv 15 (by decide),
+      hv 16 (by decide),
+      hv 17 (by decide),
+      hv 18 (by decide),
+      hv 19 (by decide)⟩
+  refine ⟨symRun_sound vPushRun vPush_at s hp ho,rfl,?_,?_,
+    SymState.regsPreserved (st:=vPushRun.res.st) rfl _ _,push_saved hs,push_keep hs hr⟩
+  · simp only [stackPush,Result.toState,SymState.toState_getReg,vPushRun.res,RegFile.get,
+      E.eval,BinOp.eval,hs]
+    exact (delta p (by decide : 0 ≤ 20)).trans (by simp [cell])
+  · simp only [stackPush,Result.toState,SymState.toState_getReg,vPushRun.res,RegFile.get,
+      E.eval,hs]
+
+end Insert
+end Search
+
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+def setup (s : MachineState) := vSetupRun.res.toState s
+
+structure RowInfo (s : MachineState) (t lo count : ℕ) (tip : Bool) : Prop where
+  tree : s.getReg .x10 = word t
+  kind : s.getMem (rowAddr t 4) = (if tip then 1#64 else 0#64)
+  base : s.getMem (rowAddr t 5) = word lo
+  size : s.getMem (rowAddr t 7) = word count
+  tok : t < 1024
+  limit : lo + count < 160000
+
+def dataRegs : List Reg := [.x5,.x6,.x7,.x10,.x11,.x14,.x15,.x16,.x17,.x28,.x30,.x31]
+
+structure Data (s u : MachineState) (t lo count : ℕ) (tip : Bool) : Prop where
+  pc : u.pc = if tip then 0x29d0 else 0x29e8
+  regs : RegsPreserved dataRegs s u
+  mem : u.mem = s.mem
+  tree : u.getReg .x17 = rowAddr t 0
+  tag : u.getReg .x16 = word t
+  mask : u.getReg .x28 = 65535#64
+  val : u.getReg .x7 = valBase
+  loReg : u.getReg .x31 = word lo
+  size : u.getReg .x30 = word count
+  left : u.getReg .x15 = s.getReg .x11
+  right : u.getReg .x14 = s.getReg .x12
+  high : u.getReg .x5 = word (lo+count) <<< 32
+  idx : u.getReg .x6 = word (lo+count)
+
+theorem id_shift {i : ℕ} (hi : i < 160000) :
+    (word i <<< 32) >>> 32 = word i := by
+  rw [BitVec.toNat_eq,bv_shl_shr_toNat _ 32 (by decide),word,BitVec.toNat_ofNat]
+  omega
+
+theorem setup_steps {s : MachineState} {t lo count : ℕ} {tip : Bool}
+    (hp : s.pc = 0x2980) (h : RowInfo s t lo count tip) :
+    Steps keygenImage s 20 20 (setup s) ∧ Data s (setup s) t lo count tip := by
+  have he : (setup s).getReg .x17 = rowAddr t 0 := by
+    simp only [setup,Result.toState,SymState.toState_getReg,vSetupRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.tree]
+    rw [add_comm];exact Init.address_math h.tok
+  have hd (j : ℕ) : (word t <<< ((7#64).toNat % 64) - word t <<< ((4#64).toNat % 64)) +
+      word (1246360 + 8*j) = rowAddr t j := by
+    unfold word;rw [← bv_ofNat_add,← add_assoc,add_comm _ (BitVec.ofNat 64 1246360)]
+    exact (congrArg (· + word (8*j)) (Init.address_math h.tok)).trans (row_offset _ _)
+  have e4 : (word t <<< ((7#64).toNat % 64) - word t <<< ((4#64).toNat % 64)) +
+      1246392#64 = rowAddr t 4 := hd 4
+  have e5 : (word t <<< ((7#64).toNat % 64) - word t <<< ((4#64).toNat % 64)) +
+      1246400#64 = rowAddr t 5 := hd 5
+  have e7 : (word t <<< ((7#64).toNat % 64) - word t <<< ((4#64).toNat % 64)) +
+      1246416#64 = rowAddr t 7 := hd 7
+  have hi : word count + word lo = word (lo+count) := by rw [add_comm,word,word,bv_ofNat_add];rfl
+  have ho : vSetupRun.res.obligs s := by
+    simp only [Result.obligs,vSetupRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,h.tree]
+    rw [e4,e7,e5]
+    exact ⟨row_valid h.tok (by decide),row_valid h.tok (by decide),row_valid h.tok (by decide)⟩
+  refine ⟨symRun_sound vSetupRun vSetup_at s hp ho,⟨?_,
+    SymState.regsPreserved (st:=vSetupRun.res.st) rfl _ _,rfl,he,h.tree,rfl,rfl,?_,?_,rfl,rfl,?_,?_⟩⟩
+  all_goals simp only [setup,Result.toState,SymState.toState_getReg,SymState.toState_pc,
+    vSetupRun.res,RegFile.get,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,h.tree,e4,e5,e7,h.kind,h.base,h.size,hi]
+  · cases tip <;> decide
+  · rfl
+  · exact id_shift h.limit
+
+
+def entered (s : MachineState) := setup (stackPush s)
+
+structure Call (s : MachineState) (p : Word) (t lo count : ℕ) (tip : Bool)
+    : Prop extends RowInfo s t lo count tip where
+  pc : s.pc = 0x295c
+  sp : s.getReg .x2 = cell p 20
+  space : room p 20
+  above : 1361064 ≤ p.toNat
+  link : Link (s.getReg .x1)
+
+theorem saved_move {s v u : MachineState} {p : Word} (h : Saved s v p)
+    (m : u.mem = v.mem) : Saved s u p := by
+  simp only [Saved,MachineState.getMem,m];exact h
+
+theorem stable_move {s v u : MachineState} {a b : ℕ} (h : Search.Stable s v a b)
+    (m : u.mem = v.mem) : Search.Stable s u a b := fun q e => (congrFun m q).trans (h q e)
+
+theorem enter_steps {s : MachineState} {p : Word} {t lo count : ℕ} {tip : Bool}
+    (h : Call s p t lo count tip) :
+    Steps keygenImage s 29 29 (entered s) ∧
+      Data (stackPush s) (entered s) t lo count tip ∧
+      (entered s).getReg .x2 = p ∧ (entered s).getReg .x8 = cell p 20 ∧
+      Saved s (entered s) p ∧
+      Search.Stable s (entered s) (p.toNat+104) (p.toNat+160) := by
+  obtain ⟨st,hp,hs,hb,hr,hk,hm⟩ := push_steps h.sp h.space h.pc
+  have hv (j : ℕ) (hj : j < 14) :
+      (stackPush s).getMem (rowAddr t j) = s.getMem (rowAddr t j) := by
+    apply hm
+    have ha := h.above
+    have ht := h.tok
+    rw [Init.row_nat ht hj]
+    omega
+  have hl : RowInfo (stackPush s) t lo count tip :=
+    ⟨(hr _ (by decide)).trans h.tree,(hv 4 (by decide)).trans h.kind,
+      (hv 5 (by decide)).trans h.base,(hv 7 (by decide)).trans h.size,h.tok,h.limit⟩
+  obtain ⟨su,hu⟩ := setup_steps hp hl
+  exact ⟨st.trans su,hu,(hu.regs _ (by decide)).trans hs,(hu.regs _ (by decide)).trans hb,
+    saved_move hk hu.mem,stable_move hm hu.mem⟩
+
+end Insert
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
