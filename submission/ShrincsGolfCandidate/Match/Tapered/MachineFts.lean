@@ -1741,3 +1741,193 @@ theorem run {s : MachineState} {r : Route} {o : Opening} {y : Node}
 
 end FtsVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace FtsVerify
+open Routing Limbs Contest RingWalk
+
+/-- Caller saves its frame pointer in s0. Each of the two adjacent
+calls passes a buffer inside that frame. -/
+structure Invocation (s u : MachineState) (pc ret arg : Word) : Prop where
+  target : u.pc = pc
+  link : u.getReg .x1 = ret
+  argReg : u.getReg .x10 = arg
+  reg : RegsPreserved [.x1,.x10] s u
+  mem : u.mem = s.mem
+
+theorem invoke_route (s : MachineState) (hp : s.pc = 0x1534) (hf : s.getReg .x8 = 16320800) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ Invocation s u 0x1e44 0x1540 16320504 := by
+  let v := execInstrBr s (.ADDI .x10 .x8 0xed8)
+  let w := execInstrBr v (.AUIPC .x1 1)
+  have fs : fetch verifyImage s = some (.base (.ADDI .x10 .x8 0xed8)) := by unfold fetch;rw [hp];rfl
+  have hv : Steps verifyImage s 1 1 v := Steps.step fs rfl (.refl _)
+  have pv : v.pc = 0x1538 := by change s.pc + 4 = _;rw [hp];rfl
+  have fv : fetch verifyImage v = some (.base (.AUIPC .x1 1)) := by unfold fetch;rw [pv];rfl
+  have hw : Steps verifyImage v 1 1 w := Steps.step fv rfl (.refl _)
+  have pw : w.pc = 0x153c := by change v.pc + 4 = _;rw [pv];rfl
+  have fw : fetch verifyImage w = some (.base (.JALR .x1 .x1 0x90c)) := by unfold fetch;rw [pw];rfl
+  have hu : Steps verifyImage w 1 1 (execInstrBr w (.JALR .x1 .x1 0x90c)) :=
+    Steps.step fw rfl (.refl _)
+  refine ⟨_,(hv.trans hw).trans hu,?_,?_,?_,?_,rfl⟩
+  · simp only [w,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_eq (by decide : Reg.x1 ≠ .x0),pv]
+    rfl
+  · change w.pc + 4 = _
+    rw [pw];rfl
+  · simp only [w,v,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_ne _ _ _ _ (by decide : Reg.x1 ≠ .x10),
+      MachineState.getReg_setReg_eq (by decide : Reg.x10 ≠ .x0),hf]
+    rfl
+  · intro r hr
+    simp only [List.mem_cons,List.not_mem_nil,or_false,not_or] at hr
+    simp only [w,v,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_ne _ _ _ _ (Ne.symm hr.1),
+      MachineState.getReg_setReg_ne _ _ _ _ (Ne.symm hr.2)]
+
+theorem invoke_fts (s : MachineState) (hp : s.pc = 0x1540) (hf : s.getReg .x8 = 16320800) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ Invocation s u 0x205c 0x154c firstOut := by
+  let v := execInstrBr s (.ADDI .x10 .x8 0xea8)
+  let w := execInstrBr v (.AUIPC .x1 1)
+  have fs : fetch verifyImage s = some (.base (.ADDI .x10 .x8 0xea8)) := by unfold fetch;rw [hp];rfl
+  have hv : Steps verifyImage s 1 1 v := Steps.step fs rfl (.refl _)
+  have pv : v.pc = 0x1544 := by change s.pc + 4 = _;rw [hp];rfl
+  have fv : fetch verifyImage v = some (.base (.AUIPC .x1 1)) := by unfold fetch;rw [pv];rfl
+  have hw : Steps verifyImage v 1 1 w := Steps.step fv rfl (.refl _)
+  have pw : w.pc = 0x1548 := by change v.pc + 4 = _;rw [pv];rfl
+  have fw : fetch verifyImage w = some (.base (.JALR .x1 .x1 0xb18)) := by unfold fetch;rw [pw];rfl
+  have hu : Steps verifyImage w 1 1 (execInstrBr w (.JALR .x1 .x1 0xb18)) :=
+    Steps.step fw rfl (.refl _)
+  refine ⟨_,(hv.trans hw).trans hu,?_,?_,?_,?_,rfl⟩
+  · simp only [w,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_eq (by decide : Reg.x1 ≠ .x0),pv]
+    rfl
+  · change w.pc + 4 = _
+    rw [pw];rfl
+  · simp only [w,v,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_ne _ _ _ _ (by decide : Reg.x1 ≠ .x10),
+      MachineState.getReg_setReg_eq (by decide : Reg.x10 ≠ .x0),hf]
+    rfl
+  · intro r hr
+    simp only [List.mem_cons,List.not_mem_nil,or_false,not_or] at hr
+    simp only [w,v,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_ne _ _ _ _ (Ne.symm hr.1),
+      MachineState.getReg_setReg_ne _ _ _ _ (Ne.symm hr.2)]
+
+structure Loaded (s : MachineState) (q : Digest) (o : Opening) (y : Node) : Prop where
+  pos : (s.getMem 0x11d88).toNat = q.1.val
+  cut : NodeAt s (digit 1) o.privateCut
+  edge : ∀ j, j < 49 → NodeAt s (digit (j+2)) (o.edge j)
+  peer : NodeAt s (digit 0) y
+  fit : (Caller.verifier.input s).num < 2^242
+  rank : (Caller.verifier.input s).num % routes = q.2.val
+  tables : Routing.Tables .verifier s
+
+theorem Loaded.transfer {s u : MachineState} {q : Digest} {o : Opening} {y : Node}
+    (h : Loaded s q o y) (hm : u.mem = s.mem) : Loaded u q o y := by
+  cases s
+  cases u
+  cases hm
+  exact ⟨h.pos,h.cut,h.edge,h.peer,h.fit,h.rank,h.tables.ring,h.tables.depth⟩
+
+
+def Clear (a : Word) := outside a 0x11df0 0 199 ∧
+  (a.toNat < 16319936 ∨ 16320336 ≤ a.toNat)
+
+theorem route_preserves {s u : MachineState} {q : Digest} (h : Routed .verifier s u q)
+    (a : Word) (ha : Clear a) : u.getMem a = s.getMem a := by
+  rw [h.mem a ha.1,Caller.saved]
+  have hh := ha.2
+  rw [if_neg (by intro e;subst a;exact absurd hh (by decide)),
+    if_neg (by intro e;subst a;exact absurd hh (by decide))]
+
+theorem clear_low {a : Word} (ha : a.toNat < 73200) : Clear a := by
+  refine ⟨.inl ?_,.inl (by omega)⟩
+  change a.toNat < 73200
+  exact ha
+
+theorem loaded_to_given {s u : MachineState} {q : Digest} {o : Opening} {y : Node}
+    (h : Loaded s q o y) (hr : Routed .verifier s u q) : Given u q.route o y := by
+  have hm := route_preserves hr
+  have val (j : ℕ) (hj : j ≤ 50) (x : Node) (hx : NodeAt s (digit j) x) : NodeAt u (digit j) x := by
+    have hh := digit_nat hj
+    refine copy_node hx ⟨hm _ (clear_low (by omega)),hm _ (clear_low ?_),hm _ (clear_low ?_)⟩
+    · rw [BitVec.toNat_add,hh,show (8#64).toNat = 8 by rfl,Nat.mod_eq_of_lt (by omega)]
+      omega
+    · rw [BitVec.toNat_add,hh,show (16#64).toNat = 16 by rfl,Nat.mod_eq_of_lt (by omega)]
+      omega
+  exact ⟨by rw [hm _ (clear_low (by decide))];exact h.pos,hr.bits.1,hr.bits.2,hr.rows,
+    hr.depths,val _ (by decide) _ h.cut,fun j hj => val _ (by omega) _ (h.edge _ hj),
+    val _ (by decide) _ h.peer⟩
+
+structure Called (s u : MachineState) (q : Digest) (o : Opening) (y : Node) : Prop where
+  pc : u.pc = 0x205c
+  sp : u.getReg .x2 = 16320336
+  out : u.getReg .x10 = firstOut
+  link : u.getReg .x1 = 0x154c
+  data : Given u q.route o y
+  regs : ∀ r, r ∈ preserved → r ≠ .x1 → u.getReg r = s.getReg r
+  mem : ∀ a, Clear a → u.getMem a = s.getMem a
+
+theorem route_and_call {s : MachineState} {q : Digest} {o : Opening} {y : Node}
+    (h : Loaded s q o y) (hp : s.pc = 0x1534) (hs : s.getReg .x2 = 16320336)
+    (hf : s.getReg .x8 = 16320800) :
+    ∃ u n m, Steps verifyImage s n m u ∧ n ≤ 1907 ∧ m ≤ 2384 ∧ Called s u q o y := by
+  obtain ⟨v,hv,cv⟩ := invoke_route s hp hf
+  have gv := h.transfer cv.mem
+  obtain ⟨t,n,m,ht,hn,hm,ct⟩ := run_route .verifier v q cv.target
+    ((cv.reg _ (by decide)).trans hs) cv.argReg gv.fit gv.rank gv.tables.ring gv.tables.depth
+  have pt : t.pc = 0x1540 := by rw [ct.pc,cv.link];rfl
+  have ft := (ct.regs .x8 (by decide)).trans ((cv.reg _ (by decide)).trans hf)
+  obtain ⟨u,hu,cu⟩ := invoke_fts t pt ft
+  have reg (r : Reg) (hr : r ∈ preserved) (hne : r ≠ .x1) : u.getReg r = s.getReg r := by
+    have hn : r ∉ [Reg.x1,Reg.x10] := by
+      simp only [List.mem_cons,List.not_mem_nil,or_false,not_or]
+      exact ⟨hne,fun e => absurd (e ▸ hr : Reg.x10 ∈ preserved) (by decide)⟩
+    have hnr : r ∉ routeTemps := by
+      simp only [preserved,List.mem_cons,List.not_mem_nil,or_false] at hr
+      rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
+    rw [cu.reg _ hn,ct.regs _ hnr,cv.reg _ hn]
+  refine ⟨u,_,_,(hv.trans ht).trans hu,by omega,by omega,cu.target,
+    (reg _ (by decide) (by decide)).trans hs,cu.argReg,cu.link,?_,reg,?_⟩
+  · exact given_of_mem (loaded_to_given gv ct) (fun a _ => congrFun cu.mem a)
+  · intro a ha
+    exact (congrFun cu.mem a).trans ((route_preserves ct a ha).trans (congrFun cv.mem a))
+
+
+structure ToLevels (s u : MachineState) (pair : Node × Node) : Prop where
+  pc : u.pc = 0x154c
+  regs : ∀ r, r ∈ preserved → r ≠ .x1 → u.getReg r = s.getReg r
+  left : NodeAt u firstOut pair.1
+  right : NodeAt u nextOut pair.2
+  mem : ∀ a, Clear a → untouched a firstOut → untouched a nextOut → u.getMem a = s.getMem a
+
+/-- From the end of the padding checks to the start of the hypertree
+loop, including both AUIPC/JALR calls and their returns. -/
+theorem route_and_verify {s : MachineState} {q : Digest} {o : Opening} {y : Node}
+    (h : Loaded s q o y) (hp : s.pc = 0x1534) (hs : s.getReg .x2 = 16320336)
+    (hf : s.getReg .x8 = 16320800) :
+    SimRun verifyImage s (ftsVerifyM ask q.route o y) 33317
+      (fun u pair cost => ToLevels s u pair ∧ cost.calls = 464 ∧
+        cost.blocks = 464 ∧ cost.cycles ≤ 98090) := by
+  obtain ⟨t,n,m,ht,hn,hm,ct⟩ := route_and_call h hp hs hf
+  have hh := run ct.data ct.pc ct.sp ct.out
+  refine (SimRun.steps_then ht hh).conseq (by omega) ?_
+  rintro u pair c ⟨fee,⟨hu,hc,hb,hy⟩,_,rfl⟩ _
+  refine ⟨⟨?_,?_,hu.left,hu.right,?_⟩,?_,?_,?_⟩
+  · rw [hu.pc,ct.link];rfl
+  · exact fun r hr he => (hu.regs r hr).trans (ct.regs r hr he)
+  · exact fun a ha h₁ h₂ => (hu.mem a ha.2 h₁ h₂).trans (ct.mem a ha)
+  · simp [ExecCost.add,hc]
+  · simp [ExecCost.add,hb]
+  · change m+fee.cycles ≤ _
+    omega
+
+end FtsVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
