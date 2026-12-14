@@ -1584,3 +1584,241 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def vSaveCode : List (BitVec 32) := [
+  0x00369613#32, 0x00569293#32, 0x40c28633#32, 0x00c38633#32, 0x00a63023#32,
+  0x00b63423#32]
+
+shrincs_block vSaveRun := symRun {noAlias := true} vSaveCode 0x2c34#64 6
+
+theorem vSave_at : CodeAt keygenImage 0x2c34#64 vSaveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def vLeftCode : List (BitVec 32) := [
+  0x00f62823#32]
+
+shrincs_block vLeftRun := symRun {noAlias := true} vLeftCode 0x2c4c#64 1
+
+theorem vLeft_at : CodeAt keygenImage 0x2c4c#64 vLeftCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def vRightCode : List (BitVec 32) := [
+  0x00e62a23#32]
+
+shrincs_block vRightRun := symRun {noAlias := true} vRightCode 0x2c50#64 1
+
+theorem vRight_at : CodeAt keygenImage 0x2c50#64 vRightCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace Search
+open Init (word)
+
+def childPtr (i : ℕ) (right : Bool) := valPtr i + (if right then 20#64 else 16#64)
+
+theorem value_nat {i : ℕ} (hi : i < 160000) : (valPtr i).toNat = 1361064+24*i := by
+  rw [valPtr,cell_nat val_room (by omega),show valBase.toNat = 1361064 by rfl];omega
+
+theorem child_nat {i : ℕ} (hi : i < 160000) (r : Bool) :
+    (childPtr i r).toNat = 1361064+24*i+(if r then 20 else 16) := by
+  cases r <;> simp only [childPtr,Bool.false_eq_true,if_false,if_true,BitVec.toNat_add,
+    value_nat hi,BitVec.toNat_ofNat] <;> omega
+
+theorem valid_child {i : ℕ} (hi : i < 160000) (r : Bool) :
+    accessValid (childPtr i r) 4 = true := by
+  apply accessValid_of_nat <;> rw [child_nat hi] <;> split
+  · unfold MEMORY_BYTES;omega
+  · unfold MEMORY_BYTES;omega
+  · omega
+  · omega
+
+def setChildren (s : MachineState) (i : ℕ) (l r : Word) :=
+  (s.setWord32 (childPtr i false) (l.truncate 32)).setWord32 (childPtr i true) (r.truncate 32)
+
+theorem read_children {i : ℕ} (hi : i < 160000) (s : MachineState) (l r : Word) (b : Bool) :
+    (setChildren s i l r).getWord32 (childPtr i b) = (if b then r else l).truncate 32 := by
+  cases b with
+  | true => exact store32_same _ _ _
+  | false =>
+    rw [setChildren,store32_other _ _ _ _ (by rw [child_nat hi,if_pos rfl];omega)
+      (by rw [child_nat hi,if_neg (by decide : false ≠ true)];omega)
+      (by rw [ne_eq,BitVec.toNat_eq,child_nat hi,child_nat hi];simp only [Bool.false_eq_true,if_true,if_false];omega),store32_same]
+    rfl
+
+namespace Seen
+def setValue (s : MachineState) (a : Params) :=
+  (s.setMem (valPtr a.hi) a.x).setMem (valPtr a.hi + 8#64) a.y
+
+def save (s : MachineState) (a : Params) (l r : Word) :=
+  setChildren (setValue s a) a.hi l r
+
+def saveChanges : List Reg := [.x5,.x12]
+
+theorem save_steps {s : MachineState} {a : Params}
+    (hp : s.pc = 0x2c34) (hi : a.hi < 160000)
+    (hb : s.getReg .x7 = valBase) (hn : s.getReg .x13 = word a.hi)
+    (hx : s.getReg .x10 = a.x) (hy : s.getReg .x11 = a.y) :
+    ∃ u, Steps keygenImage s 8 8 u ∧ u.pc = 0x2c54 ∧
+      RegsPreserved saveChanges s u ∧ u.mem = (save s a (s.getReg .x15) (s.getReg .x14)).mem := by
+  have ea : s.getReg .x7 + ((s.getReg .x13 <<< ((5#64).toNat % 64)) -
+      (s.getReg .x13 <<< ((3#64).toNat % 64))) = valPtr a.hi := by
+    rw [hb,hn];exact val_index _
+  let v := vSaveRun.res.toState s
+  have st : Steps keygenImage s 6 6 v := symRun_sound vSaveRun vSave_at s hp (by
+    simp only [Result.obligs,vSaveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      ea,show 0#64 = (0:Word) by rfl,add_zero]
+    exact (valid_pair hi).symm)
+  have ha : v.getReg .x12 = valPtr a.hi := ea
+  have hm : v.mem = (setValue s a).mem := by
+    funext p
+    change (vSaveRun.res.toState s).getMem p = (setValue s a).getMem p
+    simp only [Result.toState,SymState.toState_getMem,vSaveRun.res,memEval,Addr.eval,E.eval,
+      BinOp.eval,ea,hx,hy,show 0#64 = (0:Word) by rfl,add_zero,setValue]
+    by_cases h : p = valPtr a.hi + 8#64
+    · rw [if_pos h,h,MachineState.getMem_setMem_eq]
+    rw [if_neg h,MachineState.getMem_setMem_ne h]
+    split <;> rename_i he
+    · rw [he,MachineState.getMem_setMem_eq]
+    · rw [MachineState.getMem_setMem_ne he]
+  have hf : fetch keygenImage v = some (.base (.SW .x12 .x15 16)) :=
+    CodeAt.fetch_at vLeft_at 0 0x00f62823#32 rfl v rfl
+  have sv := sw_step hf (by rw [ha];rfl) (show v.getReg .x15 = s.getReg .x15 from rfl)
+    (valid_child hi false)
+  let w := (v.setWord32 (childPtr a.hi false) ((s.getReg .x15).truncate 32)).setPC 0x2c50
+  have hg : fetch keygenImage w = some (.base (.SW .x12 .x14 20)) :=
+    CodeAt.fetch_at vRight_at 0 0x00e62a23#32 rfl w rfl
+  have hw : w.getReg .x12 = valPtr a.hi := ha
+  have sw := sw_step hg (by rw [hw];rfl) (show w.getReg .x14 = s.getReg .x14 from rfl)
+    (valid_child hi true)
+  refine ⟨_,st.trans (sv.trans sw),rfl,?_,?_⟩
+  · intro r hr
+    cases r <;> simp [saveChanges] at hr <;> rfl
+  · change (setChildren v a.hi (s.getReg .x15) (s.getReg .x14)).mem = _
+    simp only [save,setChildren,MachineState.setWord32,MachineState.setMem,MachineState.getMem,hm]
+
+end Seen
+end Search
+
+namespace Search
+open Init (word rowAddr)
+
+theorem Stable.read32 {s u : MachineState} {lo hi b n i : ℕ}
+    (h : Stable s u lo hi) (hr : room32 b n) (hi' : i < n)
+    (hd : b + 4*n ≤ lo ∨ hi ≤ b) :
+    u.getWord32 (ptr32 b i) = s.getWord32 (ptr32 b i) := by
+  have hb := hr.1
+  rw [MachineState.getWord32,h _ (by rw [alignToDword_toNat,ptr32_nat hr hi'.le];omega)];rfl
+
+theorem Stable.links {s u : MachineState} {lo hi b : ℕ} {is : List ℕ}
+    (h : Stable s u lo hi) (hr : room32 b 160000)
+    (hd : b + 4*160000 ≤ lo ∨ hi ≤ b) (hs : Links s b is) : Links u b is := by
+  induction is with
+  | nil => trivial
+  | cons i is ih =>
+    rw [Links] at hs ⊢
+    exact ⟨hs.1,hs.2.1,(h.read32 hr hs.2.1 hd).trans hs.2.2.1,ih hs.2.2.2⟩
+
+theorem child_align {i : ℕ} (hi : i < 160000) (r : Bool) :
+    (alignToDword (childPtr i r)).toNat = 1361064+24*i+16 := by
+  rw [alignToDword_toNat,child_nat hi]
+  split <;> omega
+
+theorem children_mem {i : ℕ} (hi : i < 160000) (s : MachineState) (l r p : Word)
+    (hp : p.toNat ≠ 1361064+24*i+16) : (setChildren s i l r).getMem p = s.getMem p := by
+  have hn (b : Bool) : p ≠ alignToDword (childPtr i b) := by
+    rw [ne_eq,BitVec.toNat_eq,child_align hi];exact hp
+  rw [setChildren,MachineState.setWord32,MachineState.getMem_setMem_ne (hn true),
+    MachineState.setWord32,MachineState.getMem_setMem_ne (hn false)]
+
+theorem second_nat {i : ℕ} (hi : i < 160000) :
+    (valPtr i + 8#64).toNat = 1361064+24*i+8 := by
+  rw [BitVec.toNat_add,value_nat hi,BitVec.toNat_ofNat];omega
+
+namespace Seen
+
+theorem save_stable {s u : MachineState} {a : Params} {l r : Word}
+    (hi : a.hi < 160000) (h : u.mem = (save s a l r).mem) :
+    Search.Stable s u (1361064+24*a.hi) (1361064+24*(a.hi+1)) := by
+  intro p hp
+  have hn : p ≠ valPtr a.hi := by rw [ne_eq,BitVec.toNat_eq,value_nat hi];omega
+  have ht : p ≠ valPtr a.hi + 8#64 := by rw [ne_eq,BitVec.toNat_eq,second_nat hi];omega
+  rw [show u.getMem p = (save s a l r).getMem p from congrFun h p,
+    save,children_mem hi _ _ _ _ (by omega),setValue,MachineState.getMem_setMem_ne ht,
+    MachineState.getMem_setMem_ne hn]
+
+theorem save_value {a : Params} (hi : a.hi < 160000) (s : MachineState) (l r : Word) :
+    equalAt (save s a l r) a a.hi = true := by
+  have ht : valPtr a.hi ≠ valPtr a.hi + 8#64 := by
+    rw [ne_eq,BitVec.toNat_eq,value_nat hi,second_nat hi];omega
+  rw [equalAt,decide_eq_true_eq,save,children_mem hi _ _ _ _ (by rw [value_nat hi];omega),
+    children_mem hi _ _ _ _ (by rw [second_nat hi];omega),setValue,
+    MachineState.getMem_setMem_ne ht,MachineState.getMem_setMem_eq,MachineState.getMem_setMem_eq]
+  exact ⟨rfl,rfl⟩
+
+structure AtValue (s : MachineState) (a : Params) (t : ℕ) (is : List ℕ) : Prop where
+  pc : s.pc = 0x2c34
+  tree : s.getReg .x17 = rowAddr t 0
+  tag : s.getReg .x16 = word t
+  mask : s.getReg .x28 = 65535#64
+  base : s.getReg .x7 = valBase
+  x : s.getReg .x10 = a.x
+  y : s.getReg .x11 = a.y
+  new : s.getReg .x13 = word a.hi
+  idx : s.getReg .x6 = word a.hi
+  lo : s.getMem (rowAddr t 5) = word a.lo
+  head : s.getWord32 (ptr32 984216 (hash a.x t)) = BitVec.ofNat 32 (headId is)
+  links : Links s 6641064 is
+  tok : t < 1024
+  low : a.lo ≤ a.hi
+  iok : a.hi < 160000
+
+def install (s : MachineState) (a : Params) (t : ℕ) (is : List ℕ) :=
+  post (save s a (s.getReg .x15) (s.getReg .x14)) a t is
+
+theorem post_congr {s u : MachineState} (hm : u.mem = s.mem) (a : Params) (t : ℕ)
+    (is : List ℕ) : (post u a t is).mem = (post s a t is).mem := by
+  have hc : (clear u a.hi).mem = (clear s a.hi).mem := by
+    simp only [clear,MachineState.setByte,MachineState.setMem,MachineState.getMem,hm]
+  exact publish_congr (marked_congr hc a is) _ _ _ _
+
+theorem install_steps {s : MachineState} {a : Params} {t : ℕ} {is : List ℕ}
+    (h : AtValue s a t is) :
+    ∃ u n k, Steps keygenImage s n k u ∧ k ≤ totalFee a is + 41 ∧
+      u.pc = 0x2d0c ∧ RegsPreserved allChanges s u ∧ u.mem = (install s a t is).mem := by
+  obtain ⟨v,sv,pv,rv,mv⟩ := save_steps (a:=a) h.pc h.iok h.base h.new h.x h.y
+  have hs := save_stable h.iok mv
+  have hi := h.iok
+  have ht := h.tok
+  have hv : Start v a t is :=
+    ⟨pv,(rv _ (by decide)).trans h.tree,(rv _ (by decide)).trans h.tag,
+      (rv _ (by decide)).trans h.mask,(rv _ (by decide)).trans h.base,
+      (rv _ (by decide)).trans h.x,(rv _ (by decide)).trans h.y,
+      (rv _ (by decide)).trans h.new,(rv _ (by decide)).trans h.idx,
+      (hs _ (by rw [Init.row_nat ht (by decide : 5 < 14)];omega)).trans h.lo,
+      (hs.read32 roomHead (hash_lt _ _) (by omega)).trans h.head,
+      hs.links roomNext (by omega) h.links,ht,h.low,hi⟩
+  obtain ⟨u,n,k,su,hk,pu,ru,mu⟩ := record_steps hv
+  refine ⟨_,_,_,sv.trans su,by omega,pu,rv.trans ru ?_ (fun _ e => e),
+    mu.trans (post_congr mv a t is)⟩
+  intro r hr
+  simp only [saveChanges,List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl|rfl <;> decide
+
+end Seen
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
