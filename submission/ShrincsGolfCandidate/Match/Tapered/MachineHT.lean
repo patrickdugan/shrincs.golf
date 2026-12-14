@@ -1,0 +1,492 @@
+import ShrincsGolfCandidate.Match.Tapered.MachineFts
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace CarryWord
+open Routing Limbs Contest RingWalk FtsVerify Levels
+
+/- Generic high multiplication and subtraction adapted from Match.Machine.UOne. -/
+theorem mulhu_toNat (a b : Word) :
+    (rv64_mulhu a b).toNat = (a.toNat * b.toNat) / 2 ^ 64 := by
+  unfold rv64_mulhu
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, BitVec.toNat_mul,
+    BitVec.toNat_setWidth, BitVec.toNat_setWidth, Nat.shiftRight_eq_div_pow]
+  have ha128 : a.toNat < 2 ^ 128 := lt_trans a.isLt (Nat.pow_lt_pow_right (by decide) (by decide))
+  have hb128 : b.toNat < 2 ^ 128 := lt_trans b.isLt (Nat.pow_lt_pow_right (by decide) (by decide))
+  rw [Nat.mod_eq_of_lt ha128, Nat.mod_eq_of_lt hb128]
+  have h1 : a.toNat * b.toNat < 2 ^ 128 := by
+    have ha := a.isLt; have hb := b.isLt
+    have h128 : (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 := by rw [← pow_add]
+    rw [h128]; exact Nat.mul_lt_mul_of_lt_of_lt ha hb
+  rw [Nat.mod_eq_of_lt h1]
+  have h2 : a.toNat * b.toNat / 2 ^ 64 < 2 ^ 64 :=
+    Nat.div_lt_of_lt_mul (by rwa [← pow_add])
+  exact Nat.mod_eq_of_lt h2
+
+theorem sub128_eq {X P R : Nat} (hPR : P + R = X) (hR : R < 2 ^ 128) :
+    let w0 := BitVec.ofNat 64 (X % 2 ^ 64)
+    let w1 := BitVec.ofNat 64 ((X / 2 ^ 64) % 2 ^ 64)
+    let p0 := BitVec.ofNat 64 (P % 2 ^ 64)
+    let p1 := BitVec.ofNat 64 ((P / 2 ^ 64) % 2 ^ 64)
+    let b  : Word := if w0.ult p0 = true then 1 else 0
+    w0 - p0 = BitVec.ofNat 64 (R % 2 ^ 64) ∧
+    w1 - p1 - b = BitVec.ofNat 64 (R / 2 ^ 64) := by
+  intro w0 w1 p0 p1 b
+  have hXlo : X % 2 ^ 64 = (P % 2 ^ 64 + R % 2 ^ 64) % 2 ^ 64 := by rw [← hPR, Nat.add_mod]
+  have hXhi : (X / 2 ^ 64) % 2 ^ 64 = ((P / 2 ^ 64) % 2 ^ 64 + R / 2 ^ 64 +
+      (P % 2 ^ 64 + R % 2 ^ 64) / 2 ^ 64) % 2 ^ 64 := by
+    have hP := (Nat.div_add_mod P (2 ^ 64)).symm
+    have hR' := (Nat.div_add_mod R (2 ^ 64)).symm
+    have hsum : X = 2 ^ 64 * (P / 2 ^ 64 + R / 2 ^ 64) + (P % 2 ^ 64 + R % 2 ^ 64) := by
+      rw [← hPR]; linarith
+    rw [hsum, Nat.mul_add_div (by positivity : 0 < 2 ^ 64)]
+    rw [show P / 2 ^ 64 + R / 2 ^ 64 + (P % 2 ^ 64 + R % 2 ^ 64) / 2 ^ 64 =
+        P / 2 ^ 64 + (R / 2 ^ 64 + (P % 2 ^ 64 + R % 2 ^ 64) / 2 ^ 64) by ring]
+    rw [Nat.add_mod, Nat.add_mod ((P / 2 ^ 64) % 2 ^ 64)]
+    simp [Nat.add_assoc]
+  have hw0 : w0.toNat = X % 2 ^ 64 := bv_ofNat_toNat_of_lt (Nat.mod_lt _ (by positivity))
+  have hw1 : w1.toNat = (X / 2 ^ 64) % 2 ^ 64 := bv_ofNat_toNat_of_lt (Nat.mod_lt _ (by positivity))
+  have hp0 : p0.toNat = P % 2 ^ 64 := bv_ofNat_toNat_of_lt (Nat.mod_lt _ (by positivity))
+  have hp1 : p1.toNat = (P / 2 ^ 64) % 2 ^ 64 := bv_ofNat_toNat_of_lt (Nat.mod_lt _ (by positivity))
+  have hRhi : R / 2 ^ 64 < 2 ^ 64 := Nat.div_lt_of_lt_mul (by rwa [← pow_add])
+  have hPlt : P % 2 ^ 64 < 2 ^ 64 := Nat.mod_lt _ (by positivity)
+  have hRlt : R % 2 ^ 64 < 2 ^ 64 := Nat.mod_lt _ (by positivity)
+  have hlo : w0 - p0 = BitVec.ofNat 64 (R % 2 ^ 64) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_sub, hw0, hp0, bv_ofNat_toNat_of_lt hRlt, hXlo]
+    by_cases hc : P % 2 ^ 64 + R % 2 ^ 64 < 2 ^ 64
+    · rw [Nat.mod_eq_of_lt hc]
+      have : 2 ^ 64 - P % 2 ^ 64 + (P % 2 ^ 64 + R % 2 ^ 64) = R % 2 ^ 64 + 2 ^ 64 := by omega
+      rw [this, Nat.add_mod_right, Nat.mod_eq_of_lt hRlt]
+    · have hsub : (P % 2 ^ 64 + R % 2 ^ 64) % 2 ^ 64 = P % 2 ^ 64 + R % 2 ^ 64 - 2 ^ 64 := by
+        have hlt2 : P % 2 ^ 64 + R % 2 ^ 64 < 2 * 2 ^ 64 := by omega
+        have h1 : P % 2 ^ 64 + R % 2 ^ 64 = (P % 2 ^ 64 + R % 2 ^ 64 - 2 ^ 64) + 2 ^ 64 := by omega
+        conv_lhs => rw [h1]
+        rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+      rw [hsub]
+      have : 2 ^ 64 - P % 2 ^ 64 + (P % 2 ^ 64 + R % 2 ^ 64 - 2 ^ 64) = R % 2 ^ 64 := by omega
+      rw [this, Nat.mod_eq_of_lt hRlt]
+  have hb_eq : b.toNat = (P % 2 ^ 64 + R % 2 ^ 64) / 2 ^ 64 := by
+    simp only [b, BitVec.ult, hw0, hp0, hXlo]
+    by_cases hc : P % 2 ^ 64 + R % 2 ^ 64 < 2 ^ 64
+    · rw [Nat.mod_eq_of_lt hc, Nat.div_eq_of_lt hc]
+      have hnot : ¬ (P % 2 ^ 64 + R % 2 ^ 64 < P % 2 ^ 64) := by omega
+      rw [decide_eq_false hnot]; rfl
+    · have hdiv1 : (P % 2 ^ 64 + R % 2 ^ 64) / 2 ^ 64 = 1 := by
+        have h1 : P % 2 ^ 64 + R % 2 ^ 64 = (P % 2 ^ 64 + R % 2 ^ 64 - 2 ^ 64) + 1 * 2 ^ 64 := by omega
+        rw [h1, Nat.add_mul_div_right _ _ (by positivity), Nat.div_eq_of_lt (by omega), Nat.zero_add]
+      have hmod1 : (P % 2 ^ 64 + R % 2 ^ 64) % 2 ^ 64 = P % 2 ^ 64 + R % 2 ^ 64 - 2 ^ 64 := by
+        have h1 : P % 2 ^ 64 + R % 2 ^ 64 = (P % 2 ^ 64 + R % 2 ^ 64 - 2 ^ 64) + 2 ^ 64 := by omega
+        conv_lhs => rw [h1]
+        rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+      rw [hdiv1, hmod1]
+      have hlt' : P % 2 ^ 64 + R % 2 ^ 64 - 2 ^ 64 < P % 2 ^ 64 := by omega
+      rw [decide_eq_true hlt']; rfl
+  refine ⟨hlo, ?_⟩
+  apply BitVec.eq_of_toNat_eq
+  rw [bv_ofNat_toNat_of_lt hRhi]
+  have hw1_eq : w1 = p1 + BitVec.ofNat 64 (R / 2 ^ 64) + b := by
+    apply BitVec.eq_of_toNat_eq
+    rw [hw1, hXhi, BitVec.toNat_add, BitVec.toNat_add, hp1, bv_ofNat_toNat_of_lt hRhi, hb_eq]
+    rw [Nat.mod_add_mod]
+  rw [hw1_eq]
+  have hcancel : p1 + BitVec.ofNat 64 (R / 2 ^ 64) + b - p1 - b = BitVec.ofNat 64 (R / 2 ^ 64) := by
+    abel
+  rw [hcancel, bv_ofNat_toNat_of_lt hRhi]
+
+def input (x : Answer) := x.toNat % 2^144
+def inverse (l : ℕ) := 2^160 / NX l
+def approx (l n : ℕ) := n / 2^80 * inverse l / 2^80
+
+theorem nx_bounds (l : ℕ) (hl : l < 4) :
+    0 < NX l ∧ 2 * NX l < 2^128 ∧ inverse l < 2^64 ∧ 0 < CT l ∧ CT l < 2^64 := by
+  interval_cases l <;> decide
+
+/-- The reciprocal estimate never overshoots, and needs at most one
+correction for every 144-bit input, even above the rejection threshold. -/
+theorem approximation (l n : ℕ) (hl : l < 4) (hn : n < 2^144) :
+    approx l n * NX l ≤ n ∧ n < approx l n * NX l + 2 * NX l ∧ approx l n < 2^33 := by
+  interval_cases l <;> norm_num [approx,inverse,NX] <;> omega
+
+def wordQ (l : ℕ) (x : Answer) :=
+  rv64_mulhu (BitVec.ofNat 64 (inverse l)) ((c x <<< 48) ||| (b x >>> 16)) >>> 16
+
+theorem upper_input (x : Answer) :
+    ((c x <<< 48) ||| (b x >>> 16)).toNat = input x / 2^80 := by
+  have hh : (b x >>> 16).toNat < 2^48 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow];have := (b x).isLt;omega
+  rw [BitVec.or_comm,concatenate _ _ 48 16 rfl hh,BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow,input,input_value,highWord,bv_shl_shr_toNat _ _ (by decide)]
+  have := (lowWord x).isLt
+  have := (b x).isLt
+  omega
+
+theorem wordQ_spec (l : ℕ) (hl : l < 4) (x : Answer) :
+    (wordQ l x).toNat = approx l (input x) := by
+  rw [wordQ,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,mulhu_toNat,
+    bv_ofNat_toNat_of_lt (nx_bounds l hl).2.2.1,upper_input,Nat.mul_comm,
+    Nat.div_div_eq_div_mul,← pow_add]
+  rfl
+
+def lo64 (n : ℕ) := BitVec.ofNat 64 (n % 2^64)
+def hi64 (n : ℕ) := BitVec.ofNat 64 (n / 2^64 % 2^64)
+def borrow (a b : Word) : Word := if a.ult b then 1 else 0
+
+theorem lo_nat (n : ℕ) : (lo64 n).toNat = n % 2^64 :=
+  bv_ofNat_toNat_of_lt (Nat.mod_lt _ (by decide))
+
+theorem hi_nat (n : ℕ) : (hi64 n).toNat = n / 2^64 % 2^64 :=
+  bv_ofNat_toNat_of_lt (Nat.mod_lt _ (by decide))
+
+theorem input_words (x : Answer) : lo64 (input x) = lowWord x ∧ hi64 (input x) = b x := by
+  rw [input,input_value,BitVec.toNat_eq,lo_nat,BitVec.toNat_eq (x := hi64 _),hi_nat]
+  have := (lowWord x).isLt
+  have := (b x).isLt
+  omega
+
+theorem mul128 (q : Word) (n : ℕ) (hn : n < 2^128) :
+    q * lo64 n = lo64 (q.toNat * n) ∧
+    rv64_mulhu q (lo64 n) + q * hi64 n = hi64 (q.toNat * n) := by
+  constructor
+  · rw [BitVec.toNat_eq,BitVec.toNat_mul,lo_nat,lo_nat,Nat.mul_mod,Nat.mod_mod,← Nat.mul_mod]
+  · rw [BitVec.toNat_eq,BitVec.toNat_add,mulhu_toNat,BitVec.toNat_mul,lo_nat,hi_nat,hi_nat,
+      Nat.mod_eq_of_lt (show n / 2^64 < 2^64 by omega)]
+    have hs : q.toNat * n = q.toNat * (n % 2^64) + (q.toNat * (n / 2^64)) * 2^64 := by
+      rw [Nat.mul_assoc,← Nat.mul_add,show n % 2^64 + n / 2^64 * 2^64 = n by omega]
+    rw [hs,Nat.add_mul_div_right _ _ (by decide),Nat.add_mod, Nat.mod_mod,← Nat.add_mod]
+
+theorem diff128 {n p r : ℕ} (h : p+r=n) (hr : r < 2^128) :
+    lo64 n - lo64 p = lo64 r ∧ hi64 n - hi64 p - borrow (lo64 n) (lo64 p) = hi64 r := by
+  have hd := sub128_eq h hr
+  unfold hi64
+  rw [Nat.mod_eq_of_lt (show r / 2^64 < 2^64 by omega)]
+  exact hd
+
+def residual (l : ℕ) (x : Answer) := input x - approx l (input x) * NX l
+
+theorem residual_spec (l : ℕ) (hl : l < 4) (x : Answer) :
+    approx l (input x) * NX l + residual l x = input x ∧
+      residual l x < 2 * NX l ∧ residual l x < 2^128 := by
+  have := (nx_bounds l hl).2.1
+  obtain ⟨ha,hb,_⟩ := approximation l (input x) hl (Nat.mod_lt _ (by decide))
+  unfold residual
+  omega
+
+theorem first_subtraction (l : ℕ) (hl : l < 4) (x : Answer) :
+    let q := wordQ l x
+    let m := q * lo64 (NX l)
+    lowWord x - m = lo64 (residual l x) ∧
+    b x - (rv64_mulhu q (lo64 (NX l)) + q * hi64 (NX l)) - borrow (lowWord x) m =
+      hi64 (residual l x) := by
+  obtain ⟨he,_,hr⟩ := residual_spec l hl x
+  have h := diff128 he hr
+  rw [(input_words x).1,(input_words x).2] at h
+  obtain ⟨h₁,h₂⟩ := mul128 (wordQ l x) (NX l) (by have := (nx_bounds l hl).2.1;omega)
+  rw [wordQ_spec l hl] at h₁ h₂
+  dsimp only
+  rw [h₁,h₂]
+  exact h
+
+def adjust (r n : ℕ) : ℕ := if r < n then 0 else 1
+def takeWord (r n : ℕ) : Word := if r < n then 1 else 0
+def corrected (r n : ℕ) := if r < n then r else r-n
+
+theorem adjust_bit (r n : ℕ) :
+    takeWord r n ^^^ 1#64 = BitVec.ofNat 64 (adjust r n) := by
+  unfold takeWord adjust
+  split <;> rfl
+
+theorem compare_high {r n : ℕ} (hr : r < 2^128) (hn : n < 2^128)
+    (he : hi64 r ≠ hi64 n) :
+    borrow (hi64 r) (hi64 n) = takeWord r n := by
+  have he' : (hi64 r).toNat ≠ (hi64 n).toNat := fun h => he (BitVec.eq_of_toNat_eq h)
+  rw [hi_nat,hi_nat] at he'
+  simp only [borrow,takeWord,BitVec.ult_iff_toNat_lt,hi_nat]
+  split_ifs <;> first | rfl | omega
+
+theorem compare_low {r n : ℕ} (hr : r < 2^128) (hn : n < 2^128)
+    (he : hi64 r = hi64 n) :
+    borrow (lo64 r) (lo64 n) = takeWord r n := by
+  rw [BitVec.toNat_eq,hi_nat,hi_nat] at he
+  simp only [borrow,takeWord,BitVec.ult_iff_toNat_lt,lo_nat]
+  split_ifs <;> first | rfl | omega
+
+theorem second_subtraction {r n : ℕ} (hr : r < 2^128) :
+    let m := -(BitVec.ofNat 64 (adjust r n))
+    lo64 r - (m &&& lo64 n) = lo64 (corrected r n) ∧
+    hi64 r - (m &&& hi64 n) - borrow (lo64 r) (m &&& lo64 n) = hi64 (corrected r n) := by
+  dsimp only
+  unfold adjust corrected
+  split
+  · have hz : borrow (lo64 r) 0#64 = 0 := by
+      simp [borrow,BitVec.ult_iff_toNat_lt]
+    rw [show -(BitVec.ofNat 64 0) = 0#64 by rfl,BitVec.zero_and,BitVec.zero_and,hz]
+    simp
+  · rw [show -(BitVec.ofNat 64 1) = BitVec.allOnes 64 by rfl,BitVec.allOnes_and,BitVec.allOnes_and]
+    exact diff128 (by omega) (by omega)
+
+theorem division_result (l : ℕ) (hl : l < 4) (x : Answer) :
+    let n := NX l
+    let r := residual l x
+    approx l (input x) + adjust r n = input x / n ∧
+    corrected r n = input x % n := by
+  intro n r
+  obtain ⟨he,hb,_⟩ := residual_spec l hl x
+  have ht : approx l (input x) * n + r = input x := he
+  have hh : r < 2*n := hb
+  have hp : 0 < n := (nx_bounds l hl).1
+  have hm : (approx l (input x) + adjust r n) * n + corrected r n = input x := by
+    unfold adjust corrected
+    split
+    · simpa using ht
+    · rw [Nat.succ_mul];omega
+  have small : corrected r n < n := by unfold corrected;split <;> omega
+  generalize approx l (input x)+adjust r n = q at *
+  have hd : input x / n = q := by
+    exact Nat.div_eq_of_lt_le (by omega) (by rw [Nat.succ_mul];omega)
+  refine ⟨hd.symm,?_⟩
+  have hv := Nat.div_add_mod (input x) n
+  rw [hd,Nat.mul_comm] at hv
+  omega
+
+theorem quotient_word (l : ℕ) (hl : l < 4) (x : Answer) :
+    (BitVec.ofNat 64 (adjust (residual l x) (NX l)) + wordQ l x).toNat = input x / NX l := by
+  have hq := (approximation l (input x) hl (Nat.mod_lt _ (by decide))).2.2
+  have ht : adjust (residual l x) (NX l) ≤ 1 := by unfold adjust;split <;> decide
+  rw [BitVec.toNat_add,wordQ_spec l hl,BitVec.toNat_ofNat]
+  have := (division_result l hl x).1
+  omega
+
+def nxPtr (l : ℕ) := BitVec.ofNat 64 (16324384 + 16*l)
+def inversePtr (l : ℕ) := cell 16320896 l
+def ctPtr (l : ℕ) := cell 16320928 l
+
+structure Constants (s : MachineState) (l : ℕ) : Prop where
+  inv : s.getMem (inversePtr l) = BitVec.ofNat 64 (inverse l)
+  ct : s.getMem (ctPtr l) = BitVec.ofNat 64 (CT l)
+  lo : s.getMem (nxPtr l) = lo64 (NX l)
+  hi : s.getMem (nxPtr l+8#64) = hi64 (NX l)
+
+theorem constants (l : ℕ) (hl : l < 4) : Constants Caller.verifier.loaded l := by
+  constructor
+  · apply image_word .verifier (10+l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+  · apply image_word .verifier (14+l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+  · apply image_word .verifier (446+2*l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+  · apply image_word .verifier (447+2*l) _ _ (by interval_cases l <;> decide)
+      (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+    interval_cases l <;> decide +kernel
+
+theorem Constants.keep {s u : MachineState} {l : ℕ} (h : Constants s l) (hl : l < 4)
+    (hm : ∀ p : Word, 16320816 ≤ p.toNat → u.getMem p = s.getMem p) :
+    Constants u l := by
+  constructor
+  · rw [hm _ (by interval_cases l <;> decide),h.inv]
+  · rw [hm _ (by interval_cases l <;> decide),h.ct]
+  · rw [hm _ (by interval_cases l <;> decide),h.lo]
+  · rw [hm _ (by interval_cases l <;> decide),h.hi]
+
+theorem constants_setup (i : Input candidate.sizes .verify) (l : ℕ) (hl : l < 4) :
+    Constants (setup .verify (bodyStart .verify i)) l :=
+  (constants l hl).keep hl (setup_data .verifier i)
+
+structure Start (s : MachineState) (l : ℕ) (x : Answer) : Prop where
+  pc : s.pc = 0x16ac
+  layer : (s.getReg .x19).toNat = l
+  off : s.getReg .x22 = BitVec.ofNat 64 (8*l)
+  ptr : s.getReg .x26 = nxPtr l
+  low : s.getReg .x10 = lowWord x
+  mid : s.getReg .x11 = b x
+  top : s.getReg .x12 = c x <<< 48
+  tables : Constants s l
+
+theorem from_screen {s u : MachineState} {l : ℕ} {z : HTFields} {x : Answer}
+    (h : Screened s u z l (some x)) (hl : l < 4) (ht : Constants s l) :
+    Start u l x := by
+  obtain ⟨_,hp,v,hv,hu⟩ := h
+  refine ⟨hp,?_,?_,?_,hu.lo,hu.mid,hu.sh,ht.keep hl ?_⟩
+  · rw [hu.regs _ (by decide),hv.regs.layer]
+  · rw [hu.regs _ (by decide),hv.regs.off]
+  · rw [hu.regs _ (by decide)];exact hv.regs.mul
+  · intro a ha
+    refine (congrFun hu.mem a).trans (hv.mem a (by unfold outsideWord;omega) ?_)
+    intro he
+    rw [he] at ha
+    have := (nonce_addr hl).2
+    omega
+
+/-- 19 instructions, 31 ordinary cycles. -/
+def estimateCode : List (BitVec 32) := [
+  0x0105d693#32, 0x00f91737#32, 0x98070713#32, 0x01670733#32, 0x00073703#32,
+  0x00d667b3#32, 0x008d3683#32, 0x000d3603#32, 0x02f73733#32, 0x01075d93#32,
+  0x02dd8733#32, 0x02cdb7b3#32, 0x00e78733#32, 0x02cd87b3#32, 0x40e585b3#32,
+  0x00f53733#32, 0x40e585b3#32, 0x40f50533#32, 0x00d58663#32]
+
+shrincs_block estimateRun := symRun {noAlias := true} estimateCode 0x1000#64 19
+
+theorem estimate_at : CodeAt verifyImage 0x16ac#64 estimateCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def useHighCode : List (BitVec 32) := [
+  0x00d5b733#32, 0x0080006f#32]
+
+shrincs_block useHighRun := symRun {noAlias := true} useHighCode 0x1000#64 2
+
+theorem useHigh_at : CodeAt verifyImage 0x16f8#64 useHighCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def useLowCode : List (BitVec 32) := [
+  0x00c53733#32]
+
+shrincs_block useLowRun := symRun {noAlias := true} useLowCode 0x1000#64 1
+
+theorem useLow_at : CodeAt verifyImage 0x1700#64 useLowCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 13 instructions, 13 ordinary cycles. -/
+def correctCode : List (BitVec 32) := [
+  0x00174493#32, 0x40900733#32, 0x00d776b3#32, 0x00c77733#32, 0x00e53633#32,
+  0x00f917b7#32, 0x9a078793#32, 0x016787b3#32, 0x0007b903#32, 0x40d585b3#32,
+  0x40c58633#32, 0x40e505b3#32, 0x00098513#32]
+
+shrincs_block correctRun := symRun {noAlias := true} correctCode 0x1000#64 13
+
+theorem correct_at : CodeAt verifyImage 0x1704#64 correctCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def estimateTemps : List Reg := [.x10,.x11,.x12,.x13,.x14,.x15,.x27]
+
+structure Estimated (s u : MachineState) (l : ℕ) (x : Answer) : Prop where
+  pc : u.pc = if hi64 (residual l x) = hi64 (NX l) then 0x1700 else 0x16f8
+  q : u.getReg .x27 = wordQ l x
+  a : u.getReg .x10 = lo64 (residual l x)
+  b : u.getReg .x11 = hi64 (residual l x)
+  n : u.getReg .x12 = lo64 (NX l)
+  m : u.getReg .x13 = hi64 (NX l)
+  regs : RegsPreserved estimateTemps s u
+  mem : u.mem = s.mem
+
+theorem estimate_steps {s : MachineState} {l : ℕ} {x : Answer}
+    (h : Start s l x) (hl : l < 4) :
+    ∃ u, Steps verifyImage s 19 31 u ∧ Estimated s u l x := by
+  have ho : estimateRun.res.obligs s := by
+    simp only [Result.obligs,estimateRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.off,h.ptr]
+    interval_cases l <;> decide
+  have hh := symRun_reloc estimateRun rfl estimate_at s h.pc ho
+  have inv : s.getMem (BitVec.ofNat 64 (8*l) + 16320896#64) = BitVec.ofNat 64 (inverse l) := by
+    rw [add_comm];exact h.tables.inv
+  obtain ⟨ha,hb⟩ := first_subtraction l hl x
+  refine ⟨_,hh,?_,?_,?_,?_,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  all_goals simp only [SymState.toState_pc,SymState.toState_getReg,estimateRun.res,
+    RegFile.get,E.eval,BinOp.eval,CmpOp.eval,h.off,h.ptr,h.top,h.mid,h.low,inv,
+    h.tables.hi,h.tables.lo,show (16#64).toNat % 64 = 16 by rfl,beq_iff_eq]
+  · simp only [wordQ,borrow] at hb
+    rw [hb];split <;> rfl
+  · rfl
+  · exact ha
+  · exact hb
+
+
+structure Compared (s u : MachineState) (l : ℕ) (x : Answer) : Prop where
+  pc : u.pc = 0x1704
+  q : u.getReg .x27 = wordQ l x
+  a : u.getReg .x10 = lo64 (residual l x)
+  b : u.getReg .x11 = hi64 (residual l x)
+  n : u.getReg .x12 = lo64 (NX l)
+  m : u.getReg .x13 = hi64 (NX l)
+  test : u.getReg .x14 = takeWord (residual l x) (NX l)
+  regs : RegsPreserved estimateTemps s u
+  mem : u.mem = s.mem
+
+theorem compare_steps {s u : MachineState} {l : ℕ} {x : Answer} (h : Estimated s u l x)
+    (hl : l < 4) :
+    ∃ v n, Steps verifyImage u n n v ∧ n ≤ 2 ∧ Compared s v l x := by
+  have hr := (residual_spec l hl x).2.2
+  have hn : NX l < 2^128 := by have := (nx_bounds l hl).2.1;omega
+  have hp := h.pc
+  obtain ⟨v,n,hv,hc,pv,rv,mv,flag⟩ : ∃ v n, Steps verifyImage u n n v ∧ n ≤ 2 ∧
+      v.pc = 0x1704 ∧ RegsPreserved [.x14] u v ∧ v.mem = u.mem ∧
+      v.getReg .x14 = takeWord (residual l x) (NX l) := by
+    split at hp
+    · rename_i he
+      have hh := symRun_reloc useLowRun rfl useLow_at u hp (by trivial)
+      refine ⟨_,_,hh,by decide,rfl,SymState.regsPreserved rfl u _,rfl,?_⟩
+      simp only [SymState.toState_getReg,useLowRun.res,RegFile.get,E.eval,BinOp.eval,h.a,h.n]
+      exact compare_low hr hn he
+    · rename_i he
+      have hh := symRun_reloc useHighRun rfl useHigh_at u hp (by trivial)
+      refine ⟨_,_,hh,by decide,rfl,SymState.regsPreserved rfl u _,rfl,?_⟩
+      simp only [SymState.toState_getReg,useHighRun.res,RegFile.get,E.eval,BinOp.eval,h.b,h.m]
+      exact compare_high hr hn he
+  exact ⟨v,n,hv,hc,pv,(rv _ (by decide)).trans h.q,(rv _ (by decide)).trans h.a,
+    (rv _ (by decide)).trans h.b,(rv _ (by decide)).trans h.n,(rv _ (by decide)).trans h.m,
+    flag,h.regs.trans rv (fun _ a => a) (by simp [estimateTemps]),mv.trans h.mem⟩
+
+def divTemps : List Reg := [.x9,.x10,.x11,.x12,.x13,.x14,.x15,.x18,.x27]
+
+structure Ranked (s u : MachineState) (l : ℕ) (x : Answer) : Prop where
+  pc : u.pc = 0x1738
+  layer : (u.getReg .x10).toNat = l
+  lo : u.getReg .x11 = lo64 (input x % NX l)
+  hi : u.getReg .x12 = hi64 (input x % NX l)
+  q : (u.getReg .x9 + u.getReg .x27).toNat = input x / NX l
+  ct : u.getReg .x18 = BitVec.ofNat 64 (CT l)
+  regs : RegsPreserved divTemps s u
+  mem : u.mem = s.mem
+
+theorem correction_steps {s u : MachineState} {l : ℕ} {x : Answer} (h : Start s l x)
+    (hc : Compared s u l x) (hl : l < 4) :
+    ∃ v, Steps verifyImage u 13 13 v ∧ Ranked s v l x := by
+  have ho := (hc.regs .x22 (by decide)).trans h.off
+  have hy := (hc.regs .x19 (by decide))
+  have hm : u.getMem (BitVec.ofNat 64 (8*l) + 16320928#64) = BitVec.ofNat 64 (CT l) := by
+    rw [add_comm];exact (congrFun hc.mem _).trans h.tables.ct
+  have hv : correctRun.res.obligs u := by
+    simp only [Result.obligs,correctRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,ho]
+    interval_cases l <;> decide
+  have hh := symRun_reloc correctRun rfl correct_at u hc.pc hv
+  have rr : RegsPreserved divTemps u (correctRun.res.st.toState u 0x1738) :=
+    SymState.regsPreserved rfl u _
+  refine ⟨_,hh,rfl,?_,?_,?_,?_,?_,hc.regs.trans rr
+    (by simp [estimateTemps,divTemps]) (fun _ a => a),hc.mem⟩
+  all_goals simp only [SymState.toState_getReg,correctRun.res,RegFile.get,E.eval,
+    BinOp.eval,ho,hy,hc.a,hc.b,hc.n,hc.m,hc.q,hc.test,hm,adjust_bit]
+  · exact h.layer
+  all_goals try exact quotient_word l hl x
+  all_goals rw [show 0#64 = (0 : Word) by rfl,zero_sub,← (division_result l hl x).2]
+  · exact (second_subtraction (n := NX l) (residual_spec l hl x).2.2).1
+  · exact (second_subtraction (n := NX l) (residual_spec l hl x).2.2).2
+
+
+theorem rank_steps {s : MachineState} {l : ℕ} {x : Answer} (h : Start s l x) (hl : l < 4) :
+    ∃ u n m, Steps verifyImage s n m u ∧ n ≤ 34 ∧ m ≤ 46 ∧ Ranked s u l x := by
+  obtain ⟨t,ht,ct⟩ := estimate_steps h hl
+  obtain ⟨v,n,hv,hn,cv⟩ := compare_steps ct hl
+  obtain ⟨u,hu,cu⟩ := correction_steps h cv hl
+  exact ⟨_,_,_,(ht.trans hv).trans hu,by omega,by omega,cu⟩
+
+theorem Ranked.carry {s u : MachineState} {l : ℕ} {x : Answer} (h : Ranked s u l x)
+    (hl : l < 4) :
+    (rv64_remu (u.getReg .x9 + u.getReg .x27) (u.getReg .x18)).toNat =
+      input x / NX l % CT l := by
+  obtain ⟨hp,ht⟩ := (nx_bounds l hl).2.2.2
+  have he : u.getReg .x18 ≠ 0#64 := by
+    rw [Ne,BitVec.toNat_eq,h.ct,bv_ofNat_toNat_of_lt ht,show (0#64).toNat = 0 by rfl]
+    omega
+  rw [rv64_remu_toNat _ _ he,h.q,h.ct,bv_ofNat_toNat_of_lt ht]
+
+end CarryWord
+end ShrincsGolfCandidate.Match.Tapered.Native
