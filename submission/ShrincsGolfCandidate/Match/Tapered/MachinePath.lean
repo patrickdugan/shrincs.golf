@@ -1242,3 +1242,296 @@ theorem read_window {s : MachineState} {z : HTFields} {j : ℕ}
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathVerify
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
+
+def lowMask (k : ℕ) := ~~~(18446744073709551615#64 <<< k)
+def spliceHigh (a b : Word) (k : ℕ) := (b <<< k) ||| ((a >>> 1) >>> (63-k))
+
+theorem masked_nat (a : Word) {k : ℕ} (hk : k ≤ 19) :
+    (a &&& lowMask k).toNat = a.toNat % 2^k := by
+  have he : (lowMask k).toNat = 2^k-1 := by interval_cases k <;> decide
+  rw [BitVec.toNat_and,he,Nat.and_two_pow_sub_one_eq_mod]
+
+theorem middle_spec (x : ℕ) {k : ℕ} (hk : k ≤ 19) :
+    spliceHigh (lo64 x) (hi64 x) k = slice x (64-k) := by
+  have he : ((lo64 x >>> 1) >>> (63-k)) = lo64 x >>> (64-k) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,BitVec.toNat_ushiftRight,BitVec.toNat_ushiftRight,
+      Nat.shiftRight_eq_div_pow,Nat.shiftRight_eq_div_pow,Nat.shiftRight_eq_div_pow,
+      Nat.div_div_eq_div_mul,← pow_add,show 1+(63-k)=64-k by omega]
+  rw [spliceHigh,he]
+  by_cases hn : k = 0
+  · subst k
+    have hh : lo64 x >>> 64 = 0#64 := by
+      rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,
+        Nat.div_eq_of_lt (lo64 x).isLt];rfl
+    rw [Nat.sub_zero,hh,BitVec.or_zero,BitVec.shiftLeft_zero];rfl
+  · have hh := join_slice x (64-k) (by omega)
+    rw [show 64-(64-k) = k by omega] at hh
+    exact hh
+
+theorem low_part {a : Word} {x : ℕ} (ha : a.toNat = x % 2^64) {k : ℕ} (hk : k ≤ 19) :
+    (a &&& lowMask k).toNat = x % 2^k := by
+  rw [masked_nat _ hk,ha,Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ (by omega))]
+
+theorem low_of_triple {a b c : Word} {x : Node}
+    (h : FtsVerify.Triple.Holds ⟨a,b,c⟩ x) : a.toNat = x.toNat % 2^64 := by
+  rw [FtsVerify.Triple.value h]
+  have := a.isLt
+  dsimp;omega
+
+theorem splice_value (n : ℕ) {k : ℕ} (hk : k ≤ 19) (h a : Word) (hh : h.toNat < 256) :
+    let u := (a &&& lowMask k) ||| (lo64 n <<< k)
+    let v := (h <<< 56) ||| ((spliceHigh (lo64 n) (hi64 n) k) &&& 0x00ffffffffffffff)
+    u.toNat + v.toNat * 2^64 =
+      h.toNat * 2^120 + (n % 2^(120-k)) * 2^k + (a.toNat % 2^k) := by
+  have hm : (a &&& lowMask k).toNat < 2^k := by
+    rw [masked_nat _ hk];exact Nat.mod_lt _ (Nat.two_pow_pos _)
+  have he : ((spliceHigh (lo64 n) (hi64 n) k) &&& 0x00ffffffffffffff).toNat =
+      n / 2^(64-k) % 2^56 := by
+    rw [middle_spec n hk,BitVec.toNat_and,show (0x00ffffffffffffff : Word).toNat = 2^56-1 by rfl,
+      Nat.and_two_pow_sub_one_eq_mod,slice,lo_nat,Nat.mod_mod_of_dvd _ (by decide)]
+  have hv : ((spliceHigh (lo64 n) (hi64 n) k) &&& 0x00ffffffffffffff).toNat < 2^56 := by
+    rw [he];exact Nat.mod_lt _ (Nat.two_pow_pos _)
+  dsimp only
+  rw [concatenate _ _ k (64-k) (by omega) hm,masked_nat _ hk,lo_nat,
+    Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ (by omega)),BitVec.or_comm (h <<< 56),
+    concatenate _ _ 56 8 rfl hv,he,Nat.mod_eq_of_lt (show h.toNat < 2^8 from hh),
+    show (2:ℕ)^(120-k) = 2^(64-k)*2^56 by rw [← pow_add,show 64-k+56=120-k by omega],
+    Nat.mod_mul (a:=2^(64-k)) (b:=2^56)]
+  have hz : (2:ℕ)^64 = 2^(64-k)*2^k := by rw [← pow_add,show 64-k+k=64 by omega]
+  rw [hz,show (2:ℕ)^120 = 2^56 * (2^(64-k)*2^k) by rw [← hz];rfl]
+  ring
+
+def recovered (w v h a : Word) (k : ℕ) : FtsVerify.Triple :=
+  ⟨(a &&& lowMask k) ||| (w <<< k),
+   (h <<< 56) ||| ((spliceHigh w v k) &&& 0x00ffffffffffffff),0⟩
+
+theorem sibling_spec {z : HTFields} {p : Pos} {l j : ℕ} {x : Node} {w v h a : Word}
+    (hl : l < 4) (hj : j < HT.slotCount p l)
+    (hw : w = slice (HT.stream z) (HT.streamOff p (HT.startSlot p l+j)))
+    (hv : v = slice (HT.stream z) (HT.streamOff p (HT.startSlot p l+j)+64))
+    (hh : h.toNat = HT.hi z (HT.startSlot p l+j)) (ha : a.toNat = x.toNat%2^64) :
+    (recovered w v h a (HT.skip p l j)).Holds (HT.sibling p z l j x) := by
+  let i := HT.startSlot p l+j
+  let n := HT.stream z / 2^(HT.streamOff p i)
+  have hk := skip_bound p hl hj
+  have hb : h.toNat < 256 := by
+    rw [hh,HT.hi]
+    split
+    · rename_i e
+      exact lt_of_lt_of_le (z.2.2.2.2.1 ⟨_,e⟩).isLt (by decide : A ≤ 256)
+    · decide
+  have he : v = hi64 n := by rw [hv,← slice_add];rfl
+  have he' : w = lo64 n := hw
+  have hs := splice_value n hk h a hb
+  rw [hh,ha,Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ (by omega : HT.skip p l j ≤ 64))] at hs
+  rw [he,he']
+  refine ⟨?_,by change (0 : Word).toNat < 2;decide⟩
+  simp only [recovered,registers,show (0 : Word).toNat=0 by rfl,zero_mul,add_zero]
+  exact congrArg (BitVec.ofNat 129) hs
+
+theorem sign_mask {k : Word} (hk : k.toNat ≤ 19) :
+    BitVec.sshiftRight (k + 18446744073709551552#64) 63 = BitVec.allOnes 64 := by
+  have he : k = BitVec.ofNat 64 k.toNat := by simp
+  generalize k.toNat = j at *
+  rw [he]
+  interval_cases j <;> decide
+
+def staged (s : MachineState) := slotPrepRun.res.st.toState s 0x2c64
+def shifted (s : MachineState) := slotMoveRun.res.st.toState (staged s) 0x2c78
+def stageRegs : List Reg := [.x1,.x9,.x13,.x23,.x26,.x27]
+
+theorem small_signed {k : Word} (hk : k.toNat ≤ 19) :
+    (k + 18446744073709551552#64).slt 0#64 = true := by
+  have he : k = BitVec.ofNat 64 k.toNat := by simp
+  generalize k.toNat = j at *
+  rw [he]
+  interval_cases j <;> decide
+
+theorem shift_steps {s : MachineState} (hp : s.pc = 0x2c44)
+    (hb : s.getReg .x22 = 73728) (hk : (s.getReg .x12).toNat ≤ 19) :
+    Steps verifyImage s 11 11 (shifted s) ∧ RegsPreserved stageRegs s (shifted s) := by
+  have ho : slotPrepRun.res.obligs s := by
+    simp only [Result.obligs,slotPrepRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hb]
+    decide
+  have hh := symRun_reloc slotPrepRun rfl slotPrep_at s hp ho
+  have pc : slotPrepRun.res.pc.eval s + (0x2c44#64 - 0x1000#64) = 0x2c64 := by
+    simp only [slotPrepRun.res,E.eval,BinOp.eval,CmpOp.eval,small_signed hk];rfl
+  rw [pc] at hh
+  have ht := symRun_reloc slotMoveRun rfl slotMove_at (staged s) rfl (by trivial)
+  have h₁ : RegsPreserved stageRegs s (staged s) := SymState.regsPreserved rfl _ _
+  have h₂ : RegsPreserved stageRegs (staged s) (shifted s) := SymState.regsPreserved rfl _ _
+  exact ⟨hh.trans ht,fun r hr => (h₂ r hr).trans (h₁ r hr)⟩
+
+structure Shifted (u : MachineState) (z : HTFields) (i j k : ℕ) : Prop where
+  pc : u.pc = 0x2c78
+  slot : u.getReg .x27 = BitVec.ofNat 64 i
+  off : (u.getReg .x5).toNat = j
+  skip : (u.getReg .x12).toNat = k
+  neg : u.getReg .x26 = u.getReg .x12 + 18446744073709551552#64
+  left : u.getReg .x23 = slice (HT.stream z) j <<< k
+  right : u.getReg .x9 = spliceHigh (slice (HT.stream z) j) (slice (HT.stream z) (j+64)) k
+
+theorem shift_values {s : MachineState} {z : HTFields} {i j k : ℕ}
+    (h : Aligned s z j) (hb : s.getReg .x22 = 73728) (hs : s.getMem slotPtr = BitVec.ofNat 64 i)
+    (hk : (s.getReg .x12).toNat = k) (he : k ≤ 19) :
+    Shifted (shifted s) z i j k ∧
+    ∀ a, (shifted s).getMem a = if a = slotPtr then BitVec.ofNat 64 (i+1) else s.getMem a := by
+  have hh : (s.getReg .x12).toNat % 64 = k := by omega
+  have ht : (~~~(s.getReg .x12)).toNat % 64 = 63-k := by rw [shift_count,hh]
+  refine ⟨⟨rfl,?_,h.off,hk,rfl,?_,?_⟩,?_⟩
+  · simp only [shifted,staged,SymState.toState_getReg,slotMoveRun.res,slotPrepRun.res,
+      RegFile.get,E.eval,hb]
+    exact hs
+  · simp only [shifted,staged,SymState.toState_getReg,slotMoveRun.res,slotPrepRun.res,
+      RegFile.get,E.eval,BinOp.eval,hh,h.low]
+  · simp only [shifted,staged,SymState.toState_getReg,slotMoveRun.res,slotPrepRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.low,h.high,hh,show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,
+      BitVec.xor_allOnes,ht];rfl
+  · intro a
+    simp only [shifted,staged,SymState.toState_getMem,slotMoveRun.res,slotPrepRun.res,memEval,
+      Addr.eval,E.eval,BinOp.eval,hb,show (73728 : Word) + 1248#64 = slotPtr by rfl,hs,bv_ofNat_add]
+
+def highAddr (i : ℕ) := FtsVerify.digit (142+i)
+def hiOffset (w : Word) := ((w + 142#64) <<< 5) - ((w + 142#64) <<< 3)
+
+theorem high_ptr {i : ℕ} (_hi : i < 32) :
+    65552 + hiOffset (BitVec.ofNat 64 i) = highAddr i := by
+  have he : BitVec.ofNat 64 i + 142#64 = BitVec.ofNat 64 (142+i) := by
+    rw [bv_ofNat_add,Nat.add_comm]
+  rw [hiOffset,he,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_sub,
+    BitVec.toNat_shiftLeft,BitVec.toNat_shiftLeft,BitVec.toNat_ofNat,Nat.shiftLeft_eq,
+    Nat.shiftLeft_eq,highAddr,FtsVerify.digit,BitVec.toNat_ofNat,show (65552 : Word).toNat=65552 by rfl]
+  omega
+
+theorem high_bounds {i : ℕ} (hi : i < 32) :
+    (highAddr i).toNat = 68960 + 24*i ∧ accessValid (highAddr i) 8 = true := by
+  have he : (highAddr i).toNat = 68960 + 24*i := by
+    rw [highAddr,FtsVerify.digit,BitVec.toNat_ofNat];omega
+  refine ⟨he,accessValid_of_nat _ _ ?_ ?_⟩ <;> rw [he]
+  · unfold MEMORY_BYTES;omega
+  · omega
+
+def orderPC (n : ℕ) : Word := if n.testBit 0 then 0x2cd0 else 0x2bb0
+def completed (s : MachineState) (n : ℕ) := slotJoinRun.res.st.toState s (orderPC n)
+def joinTemps : List Reg := [.x9,.x12,.x13,.x23,.x26,.x27]
+
+theorem join_steps {s : MachineState} {z : HTFields} {i j k n : ℕ}
+    (h : Shifted s z i j k) (hi : i < 32) (hb : s.getReg .x20 = 73728)
+    (hf : s.getReg .x25 = 65552) (hn : (s.getReg .x17).toNat = n) :
+    Steps verifyImage s 22 22 (completed s n) ∧ RegsPreserved joinTemps s (completed s n) := by
+  have he := high_ptr hi
+  unfold hiOffset at he
+  have ho : slotJoinRun.res.obligs s := by
+    simp only [Result.obligs,slotJoinRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.slot,hf,hb,show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,he,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨by decide,(high_bounds hi).2⟩
+  have hh := symRun_reloc slotJoinRun rfl slotJoin_at s h.pc ho
+  have hp : slotJoinRun.res.pc.eval s + (0x2c78#64 - 0x1000#64) = orderPC n := by
+    simp only [slotJoinRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,low_bit hn,orderPC]
+    cases n.testBit 0 <;> rfl
+  rw [hp] at hh
+  exact ⟨hh,SymState.regsPreserved rfl _ _⟩
+
+theorem update_offset {s : MachineState} {z : HTFields} {i j k n : ℕ}
+    (h : Shifted s z i j k) (hb : s.getReg .x20 = 73728) (_hj : j ≤ 3720) (hk : k ≤ 19)
+    (a : Word) :
+    (completed s n).getMem a =
+      if a = offPtr then BitVec.ofNat 64 (j+(120-k)) else s.getMem a := by
+  have he : s.getReg .x5 - s.getReg .x12 + 120#64 = BitVec.ofNat 64 (j+(120-k)) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_sub,h.off,h.skip,BitVec.toNat_ofNat,
+      BitVec.toNat_ofNat];omega
+  rw [completed,SymState.toState_getMem]
+  simp only [slotJoinRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hb,he];rfl
+
+def siblingPair (v : MachineState) : FtsVerify.Triple :=
+  ⟨v.getReg .x23,v.getReg .x9,0⟩
+
+theorem joined_value {s : MachineState} {z : HTFields} {i j k : ℕ}
+    (h : Shifted s z i j k) (hi : i < 32) (hk : k ≤ 19)
+    (hf : s.getReg .x25 = 65552) (n : ℕ) :
+    siblingPair (completed s n) =
+      recovered (slice (HT.stream z) j) (slice (HT.stream z) (j+64))
+        (s.getMem (highAddr i)) (s.getReg .x11) k := by
+  have he := high_ptr hi
+  unfold hiOffset at he
+  have hm := sign_mask (show (s.getReg .x12).toNat ≤ 19 by rw [h.skip];exact hk)
+  simp only [siblingPair,completed,SymState.toState_getReg,slotJoinRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.slot,hf,h.left,h.right,h.neg,show (3#64).toNat % 64 = 3 by rfl,
+    show (5#64).toNat % 64 = 5 by rfl,show (8#64).toNat % 64 = 8 by rfl,
+    show (63#64).toNat % 64 = 63 by rfl,he,hm,mask_mid,h.skip,Nat.mod_eq_of_lt (by omega : k < 64),
+    show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,BitVec.xor_allOnes,BitVec.allOnes_and]
+  rfl
+
+structure Cursor (s : MachineState) (p : Pos) (i : ℕ) : Prop where
+  slot : s.getMem slotPtr = BitVec.ofNat 64 i
+  off : (s.getMem offPtr).toNat = HT.streamOff p i
+
+structure PackedPath (s : MachineState) (z : HTFields) : Prop where
+  src : source s z
+  high : ∀ i, i < 32 → (s.getMem (highAddr i)).toNat = HT.hi z i
+
+def ExceptCursor (s u : MachineState) :=
+  ∀ a, a ≠ offPtr → a ≠ slotPtr → u.getMem a = s.getMem a
+
+def extractRegs : List Reg := [.x1,.x5,.x9,.x12,.x13,.x23,.x26,.x27]
+
+structure Extracted (s u : MachineState) (p : Pos) (z : HTFields) (l j n : ℕ) (x : Node) : Prop where
+  pc : u.pc = orderPC n
+  node : (siblingPair u).Holds (HT.sibling p z l j x)
+  cursor : Cursor u p (HT.startSlot p l+j+1)
+  regs : RegsPreserved extractRegs s u
+  mem : ExceptCursor s u
+
+theorem extract_sibling {s : MachineState} {p : Pos} {z : HTFields} {l j n : ℕ} {x : Node}
+    (hl : l < 4) (hj : j < HT.slotCount p l)
+    (hp : s.pc = 0x2bd8) (hr : Cursor s p (HT.startSlot p l+j)) (ht : PackedPath s z)
+    (ha : s.getReg .x20 = 73728) (hb : s.getReg .x21 = streamBase)
+    (hc : s.getReg .x22 = 73728) (hf : s.getReg .x25 = 65552)
+    (hn : (s.getReg .x17).toNat = n) (hx : (s.getReg .x11).toNat = x.toNat%2^64)
+    (hk : (s.getReg .x12).toNat = HT.skip p l j) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 57 ∧ Extracted s u p z l j n x := by
+  obtain ⟨hi,ho⟩ := slot_offset p hl hj
+  have hsmall := stream_small p hi
+  have hskip := skip_bound p hl hj
+  obtain ⟨v,m,hv,bv,cv,gv,mv⟩ := read_window hp ht.src hsmall ha hb hr.off
+  have vc := (gv _ (by decide)).trans hc
+  have vk : (v.getReg .x12).toNat = HT.skip p l j := by rw [gv _ (by decide),hk]
+  have vs := (show v.getMem slotPtr = s.getMem slotPtr from congrFun mv _).trans hr.slot
+  obtain ⟨hw,gw⟩ := shift_steps cv.pc vc (vk.le.trans hskip)
+  obtain ⟨cw,mw⟩ := shift_values cv vc vs vk hskip
+  have gw' : RegsPreserved extractRegs s (shifted v) :=
+    gv.trans gw (by simp [readWindowRegs,winRegs,extractRegs]) (by simp [stageRegs,extractRegs])
+  have wa := (gw' _ (by decide)).trans ha
+  have wf := (gw' _ (by decide)).trans hf
+  have wn : ((shifted v).getReg .x17).toNat = n := by rw [gw' _ (by decide),hn]
+  obtain ⟨hu,gu⟩ := join_steps cw hi wa wf wn
+  have hn' : highAddr (HT.startSlot p l+j) ≠ slotPtr := by
+    rw [Ne,BitVec.toNat_eq,(high_bounds hi).1,show slotPtr.toNat = 74976 by rfl];omega
+  have hm (a : Word) : v.getMem a = s.getMem a := congrFun mv a
+  have hh : ((shifted v).getMem (highAddr (HT.startSlot p l+j))).toNat =
+      HT.hi z (HT.startSlot p l+j) := by
+    rw [mw,if_neg hn',hm,ht.high _ hi]
+  have mo := update_offset (n:=n) cw wa hsmall hskip
+  refine ⟨_,_,(hv.trans hw).trans hu,by omega,rfl,?_,⟨?_,?_⟩,
+    gw'.trans gu (fun _ he => he) (by simp [joinTemps,extractRegs]),?_⟩
+  · rw [joined_value cw hi hskip wf]
+    exact sibling_spec hl hj rfl rfl hh (by rw [gw' _ (by decide),hx])
+  · rw [mo,if_neg (by decide),mw,if_pos rfl]
+  · rw [mo,if_pos rfl,ho,bv_ofNat_toNat_of_lt (by omega)]
+  · intro a h₁ h₂
+    rw [mo,if_neg h₁,mw,if_neg h₂,hm]
+
+end PathVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
