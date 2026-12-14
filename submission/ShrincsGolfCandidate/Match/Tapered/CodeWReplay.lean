@@ -3745,12 +3745,11 @@ theorem digest_path (pk : PublicKey) (x : ParsedSig) (a : Answer)
   chosen_digest (valid := fun p => HT.padOK p x.2.2)
     (fun d => HT.verifyPath ask pk x d.1 d.route) hd hj hv
 
-theorem checked_query (pk : PublicKey) {x : ParsedSig} {c : Carry} {d : Digest}
+theorem checked_path_query (pk : PublicKey) {x : ParsedSig} {c : Carry} {d : Digest}
     {w : Forgery sizes} (hk : CheckedPath h pk w x c d) {top : ℕ}
     (hj : HT.joinTop x.2.2 c = some top)
-    (ha : Ascent h x d.1 top b [0,1,2,3]
-      (evalWithAnswerFn h (ftsVerifyM ask d.route x.2.1.opening x.2.1.other))) :
-    rootWire b ∈ asked h (verifyF pk w) := by
+    {q : Query} (ha : q ∈ asked h (HT.verifyPath ask pk x d.1 d.route top)) :
+    q ∈ asked h (verifyF pk w) := by
   obtain ⟨hx,hd,_,_,hv,-⟩ := hk
   rw [verifyF,idealProgram,map_eq_bind_pure_comp,asked_bind]
   apply List.mem_append_left
@@ -3758,20 +3757,30 @@ theorem checked_query (pk : PublicKey) {x : ParsedSig} {c : Carry} {d : Digest}
   rw [hx,asked_bind]
   apply List.mem_append_right
   rw [point_of w x hx,point_addr] at hd
-  rw [ask,S2795.Scheme.evalWithAnswerFn_hQuery,digest_path pk x _ hd hj hv,HT.verifyPath,asked_bind]
+  rw [ask,S2795.Scheme.evalWithAnswerFn_hQuery,digest_path pk x _ hd hj hv]
+  exact ha
+
+theorem checked_query (pk : PublicKey) {x : ParsedSig} {c : Carry} {d : Digest}
+    {w : Forgery sizes} (hk : CheckedPath h pk w x c d) {top : ℕ}
+    (hj : HT.joinTop x.2.2 c = some top)
+    (ha : Ascent h x d.1 top b [0,1,2,3]
+      (evalWithAnswerFn h (ftsVerifyM ask d.route x.2.1.opening x.2.1.other))) :
+    rootWire b ∈ asked h (verifyF pk w) := by
+  apply checked_path_query h pk hk hj
+  rw [HT.verifyPath,asked_bind]
   exact List.mem_append_right _ (ascent_query h b pk x d.1 top _ _ ha)
 
-theorem finishing_visit (s : Signer) (w : Forgery sizes)
+theorem finishing_visit (q0 : Query) (hn : address q0 = none) (s : Signer) (w : Forgery sizes)
     (r : OracleComp HashSpec (Option Unit)) (l : Log) (u rem sr : ℕ)
     (hb : (trace h s (finishCheck w r) l u).used < u + rem)
-    (ha : rootWire b ∈ asked h r) :
-    rootWire b ∈ others h s (finishCheck w r) rem sr := by
+    (ha : q0 ∈ asked h r) :
+    q0 ∈ others h s (finishCheck w r) rem sr := by
   induction r using OracleComp.inductionOn generalizing rem u with
   | pure x => rw [asked_pure] at ha; cases ha
   | query_bind q k ih =>
-    change rootWire b ∈ q :: asked h (k (h q)) at ha
+    change q0 ∈ q :: asked h (k (h q)) at ha
     change (trace h s (finishCheck w (k (h q))) l (u+1)).used < u + rem at hb
-    change rootWire b ∈ others h s (.hash q (fun i => finishCheck w (k i))) rem sr
+    change q0 ∈ others h s (.hash q (fun i => finishCheck w (k i))) rem sr
     cases rem with
     | zero =>
       have hx := (trace_mono h s (finishCheck w (k (h q))) l (u+1)).1
@@ -3780,7 +3789,7 @@ theorem finishing_visit (s : Signer) (w : Forgery sizes)
       rw [other_hash]
       rcases List.mem_cons.mp ha with he | ha
       · subst q
-        rw [root_not_message,Option.elim_none]
+        rw [hn,Option.elim_none]
         exact List.mem_cons_self
       · have hm := ih (h q) (u+1) rem (by omega) ha
         cases address q
@@ -3788,13 +3797,13 @@ theorem finishing_visit (s : Signer) (w : Forgery sizes)
         · exact hm
 
 
-theorem appended_visit (s : Signer) (pk : PublicKey) (w : Forgery sizes)
+theorem appended_visit (q0 : Query) (hn : address q0 = none) (s : Signer) (pk : PublicKey) (w : Forgery sizes)
     (p : Script) (l : Log) (u rem sr : ℕ)
     (hb : (trace h s (appendCheck pk p) l u).used < u + rem)
     (hl : (trace h s (appendCheck pk p) l u).log.length ≤ l.length + sr)
     (ho : (trace h s (appendCheck pk p) l u).out = some w)
-    (ha : rootWire b ∈ asked h (verifyF pk w)) :
-    rootWire b ∈ others h s (appendCheck pk p) rem sr := by
+    (ha : q0 ∈ asked h (verifyF pk w)) :
+    q0 ∈ others h s (appendCheck pk p) rem sr := by
   induction p generalizing l u rem sr with
   | finish z =>
     cases z with
@@ -3805,7 +3814,7 @@ theorem appended_visit (s : Signer) (pk : PublicKey) (w : Forgery sizes)
       split at ho
       · cases Option.some.inj ho
         rw [appendCheck,endCheck] at hb ⊢
-        exact finishing_visit h b s _ _ _ _ _ _ hb ha
+        exact finishing_visit h q0 hn s _ _ _ _ _ _ hb ha
       · cases ho
   | hash q k ih =>
     rw [appendCheck,trace] at hb hl ho
@@ -3833,6 +3842,22 @@ theorem appended_visit (s : Signer) (pk : PublicKey) (w : Forgery sizes)
         exact ih (s m) _ (u+1) rem sr (by omega)
           (by rw [List.length_append,List.length_singleton]; omega) ho
 
+theorem visit_of_asked {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
+    {w : Forgery sizes} (hw : Succeeds n (shadow h t a f v seed P p [] 0))
+    (ho : (shadow h t a f v seed P p [] 0).out = some w)
+    {q : Query} (hn : address q = none)
+    (ha : q ∈ asked (base h f v) (verifyF (rootPK h t) w)) :
+    q ∈ externalQueries h t a f v seed P p n LIFETIME := by
+  rw [strategies,support_map,Set.mem_image] at hp
+  obtain ⟨k,-,rfl⟩ := hp
+  have hl := success_life n _ hw
+  unfold shadow at hw hl ho
+  refine appended_visit (base h f v) q hn (tableSign h t a v seed P) (rootPK h t) w k [] 0 n LIFETIME
+    ?_ ?_ ho ha
+  · rw [Nat.zero_add]; exact hw.2
+  · simpa using hl
+
+
 theorem visit_of_checked {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
     {w : Forgery sizes} (hw : Succeeds n (shadow h t a f v seed P p [] 0))
     (ho : (shadow h t a f v seed P p [] 0).out = some w)
@@ -3842,15 +3867,8 @@ theorem visit_of_checked {p : Script} (hp : p ∈ support (strategies adv (rootP
     (ha : Ascent (base h f v) x d.1 top b [0,1,2,3]
       (evalWithAnswerFn (base h f v) (ftsVerifyM ask d.route x.2.1.opening x.2.1.other))) :
     visits h seed t b n a f v P p := by
-  rw [strategies,support_map,Set.mem_image] at hp
-  obtain ⟨k,-,rfl⟩ := hp
-  have hl := success_life n _ hw
-  unfold shadow at hw hl ho
-  refine appended_visit (base h f v) b (tableSign h t a v seed P) (rootPK h t) w k [] 0 n LIFETIME
-    ?_ ?_ ho (checked_query _ _ _ hk hj ha)
-  · rw [Nat.zero_add]; exact hw.2
-  · simpa using hl
-
+  exact visit_of_asked h seed t adv n a f v P hp hw ho (root_not_message b)
+    (checked_query _ _ _ hk hj ha)
 
 /-- Pointwise estimates at actual samples suffice, including for a
 rate that charges a query only when its owner was visited. -/

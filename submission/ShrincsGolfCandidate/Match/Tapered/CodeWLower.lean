@@ -293,4 +293,218 @@ theorem missing_location (p : Script) (hm : MissingCut h t a f v seed P n p) :
   obtain ⟨w,x,c,d,ho,hk,hv,i,hi,hu,hfield,hd⟩ := strict_disclosure h t a f v seed P n p hm
   exact ⟨w,x,c,d,ho,hk,hv,i,hi,by rw [hfield]; exact missing_source h seed _ d i hi hu,hd⟩
 
+
+/-! A second opening to the same FTS roots must reconverge at a
+particular valid wire address. Both preimages occur in actual query
+lists, even for a shortened chain of length zero. -/
+open S2795.Red (asked asked_bind asked_hQuery asked_pure)
+attribute [local irreducible] ftsVerifyRoundsM walk Route.index Route.sibling wire reduce address
+
+def ringRadix (s : Site) :=
+  if s.op = 0 ∧ s.layer = 0 then merkleRadix else edgeRadix s s.step
+
+def Rejoin (xs ys : List Query) : Prop :=
+  ∃ (s : Site) (a b c d : Node), s.Valid ∧ s.op ≤ 3 ∧
+    asQuery (wire s a b) ∈ xs ∧ asQuery (wire s c d) ∈ ys ∧
+    asQuery (wire s a b) ≠ asQuery (wire s c d) ∧
+    reduce (ringRadix s) (h (asQuery (wire s a b))) =
+      reduce (ringRadix s) (h (asQuery (wire s c d)))
+
+theorem restrict_clean {xs ys xs' ys' : List Query} (hc : ¬ Rejoin h xs ys)
+    (hx : xs' ⊆ xs) (hy : ys' ⊆ ys) : ¬ Rejoin h xs' ys' := by
+  rintro ⟨s,a,b,c,d,hs,hop,hx',hy',hne,he⟩
+  exact hc ⟨s,a,b,c,d,hs,hop,hx hx',hy hy',hne,he⟩
+
+theorem wire_back {xs ys : List Query} (hc : ¬ Rejoin h xs ys)
+    {s : Site} (hs : s.Valid) (hop : s.op ≤ 3) {a b c d : Node}
+    (hx : asQuery (wire s a b) ∈ xs) (hy : asQuery (wire s c d) ∈ ys)
+    (he : reduce (ringRadix s) (h (asQuery (wire s a b))) =
+          reduce (ringRadix s) (h (asQuery (wire s c d)))) : a = c ∧ b = d := by
+  by_cases hq : asQuery (wire s a b) = asQuery (wire s c d)
+  · exact (wire_injective hs hs hq).2
+  · exact (hc ⟨s,a,b,c,d,hs,hop,hx,hy,hq,he⟩).elim
+
+theorem walk_back (s : Site) (hs : s.Valid) (hop : s.op = 1 ∨ s.op = 2)
+    (k j : ℕ) (hj : j + k ≤ 6) (x y : Node)
+    (hc : ¬ Rejoin h (asked h (walk ask s k j x)) (asked h (walk ask s k j y)))
+    (he : evalWithAnswerFn h (walk ask s k j x) = evalWithAnswerFn h (walk ask s k j y)) :
+    x = y := by
+  induction k generalizing j x y with
+  | zero => simpa only [walk,evalWithAnswerFn_pure] using he
+  | succ k ih =>
+    simp only [walk,asked_bind,ask,asked_hQuery,List.singleton_append,
+      evalWithAnswerFn_bind,S2795.Scheme.evalWithAnswerFn_hQuery] at hc he
+    have ht : Site.Valid {s with step := j} := ⟨hs.1,hs.2.1,hs.2.2.1,by dsimp; omega⟩
+    have hh := ih (j+1) (by omega) _ _
+      (restrict_clean h hc (List.subset_cons_of_subset _ (List.Subset.refl _))
+        (List.subset_cons_of_subset _ (List.Subset.refl _))) he
+    refine (wire_back h hc ht (by dsimp; omega) (a := x) (b := 0) (c := y) (d := 0)
+      List.mem_cons_self List.mem_cons_self ?_).1
+    simpa only [ringRadix,edgeRadix,show s.op ≠ 0 by omega, false_and, if_false,chainStep] using hh
+
+theorem clean_first {xs ys us vs : List Query} (hc : ¬ Rejoin h (xs ++ us) (ys ++ vs)) :
+    ¬ Rejoin h xs ys :=
+  restrict_clean h hc (fun _ => List.mem_append_left _) (fun _ => List.mem_append_left _)
+
+theorem clean_rest {xs ys us vs : List Query} (hc : ¬ Rejoin h (xs ++ us) (ys ++ vs)) :
+    ¬ Rejoin h us vs :=
+  restrict_clean h hc (fun _ => List.mem_append_right _) (fun _ => List.mem_append_right _)
+
+theorem orient_back (b : Bool) {x y z w : Node}
+    (he : orient b x y = orient b z w) : x = z ∧ y = w := by
+  cases b <;> simp_all only [orient, Bool.false_eq_true, if_false,if_true,Prod.mk.injEq,and_comm,true_and]
+
+theorem rounds_back (r : Route) (x y : Opening) (k : ℕ) (hk : k ≤ 49)
+    (hc : ¬ Rejoin h (asked h (ftsVerifyRoundsM ask r x k)) (asked h (ftsVerifyRoundsM ask r y k)))
+    (he : evalWithAnswerFn h (ftsVerifyRoundsM ask r x k) =
+          evalWithAnswerFn h (ftsVerifyRoundsM ask r y k)) :
+    x.privateCut = y.privateCut ∧ ∀ i, 49-k ≤ i → i < 49 → x.edge i = y.edge i := by
+  induction k with
+  | zero =>
+    simp only [ftsVerifyRoundsM,asked_bind,ask,asked_hQuery,asked_pure,List.append_nil,
+      evalWithAnswerFn_bind,evalWithAnswerFn_pure,S2795.Scheme.evalWithAnswerFn_hQuery] at hc he
+    have ht : (bottom r (r.index 49)).Valid :=
+      ⟨le_rfl,Closure.index_lt r 49,by dsimp [bottom]; decide,by dsimp [bottom]; decide⟩
+    have hh := wire_back h (clean_rest h hc) ht (by dsimp [bottom]; decide)
+      (List.mem_singleton_self _) (List.mem_singleton_self _) (by
+        simpa only [ringRadix,edgeRadix,bottom,show ¬ (3:ℕ) = 2 by decide,
+          show ¬ (3:ℕ) = 0 by decide,false_and,if_false] using he)
+    exact ⟨walk_back h (terminal r (r.index 49))
+        ⟨le_rfl,Closure.index_lt r 49,by dsimp [terminal]; decide,by dsimp [terminal]; decide⟩ (Or.inr rfl)
+        (r.depth 49).val (6-(r.depth 49).val) (by omega) _ _ (clean_first h hc) hh.1,fun _ hi hj => by omega⟩
+  | succ k ih =>
+    simp only [ftsVerifyRoundsM,asked_bind,ask,asked_hQuery,asked_pure,List.append_nil,
+      evalWithAnswerFn_bind,evalWithAnswerFn_pure,S2795.Scheme.evalWithAnswerFn_hQuery] at hc he
+    let l := 48-k
+    have hl : l ≤ 48 := Nat.sub_le _ _
+    have ht : (merge r l (r.index l)).Valid :=
+      ⟨show l ≤ 49 by omega,Closure.index_lt _ _,by dsimp [merge]; decide,by dsimp [merge]; decide⟩
+    have hm := clean_rest h (clean_rest h hc)
+    have hh := wire_back h (clean_rest h hm) ht (by dsimp [merge]; decide)
+      (List.mem_singleton_self _) (List.mem_singleton_self _) (by
+        simpa only [ringRadix,edgeRadix,merge,true_and,show ¬ (0:ℕ) = 2 by decide,
+          false_and,if_false,l] using he)
+    have hv := orient_back (r.branch l) (Prod.ext hh.1 hh.2)
+    have hi : (incoming r (l+1) (r.index (l+1))).Valid :=
+      ⟨show l+1 ≤ 49 by omega,Closure.index_lt _ _,by dsimp [incoming]; decide,by dsimp [incoming]; decide⟩
+    have hq : (incoming r (l+1) (r.sibling l)).Valid :=
+      ⟨show l+1 ≤ 49 by omega,lt_of_lt_of_le (r.sibling_lt _) (width_le _),by dsimp [incoming]; decide,by dsimp [incoming]; decide⟩
+    have hp := walk_back h _ hi (Or.inl rfl) 6 0 (by decide) _ _
+      (clean_first h (clean_rest h hc)) hv.1
+    have hs := walk_back h _ hq (Or.inl rfl) (r.depth l).val (6-(r.depth l).val) (by omega)
+      _ _ (clean_first h hm) hv.2
+    obtain ⟨h0,hprev⟩ := ih (by omega) (clean_first h hc) hp
+    refine ⟨h0,?_⟩
+    intro i hlow hhigh
+    by_cases hli : i = l
+    · subst i; exact hs
+    · exact hprev _ (by dsimp [l] at hli; omega) hhigh
+
+theorem field_num {m : ℕ} (hm : m ≤ 2^129) {i j : Fin m}
+    (hij : BitVec.ofNat 129 i.val = BitVec.ofNat 129 j.val) : i = j := by
+  apply Fin.ext
+  simpa only [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (i.isLt.trans_le hm),
+    Nat.mod_eq_of_lt (j.isLt.trans_le hm)] using congrArg BitVec.toNat hij
+
+def ftsRead (r : Route) (x : FtsFields) := ftsVerifyM ask r x.opening x.other
+
+theorem fts_back (r : Route) (x y : FtsFields)
+    (hc : ¬ Rejoin h (asked h (ftsRead r x)) (asked h (ftsRead r y)))
+    (he : evalWithAnswerFn h (ftsRead r x) = evalWithAnswerFn h (ftsRead r y)) : x = y := by
+  simp only [ftsRead,ftsVerifyM,asked_bind,asked_pure,List.append_nil,
+    evalWithAnswerFn_bind,evalWithAnswerFn_pure] at hc he
+  obtain ⟨h1,h2⟩ := orient_back r.root he
+  obtain ⟨h3,h4⟩ := rounds_back h r _ _ 49 le_rfl hc h1
+  refine Prod.ext (field_num (by decide) h2) (Prod.ext (field_num (by decide) h3) ?_)
+  funext j
+  apply field_num (by decide)
+  simpa only [FtsFields.opening,dif_pos j.isLt] using h4 j.val (Nat.zero_le _) j.isLt
+
+open S2795.Budgets (OnlyQueries onlyQueries_bind onlyQueries_pure evalWithAnswerFn_congr_of_onlyQueries)
+
+theorem plain_none {q : Query} (hq : Budget.Plain q) : address q = none := by
+  cases he : address q with
+  | none => rfl
+  | some p => exact False.elim (message_low p (by rw [(address_iff ..).mp he]; exact hq.1))
+
+theorem asked_on {α : Type} {oa : OracleComp HashSpec α} {Q : Query → Prop}
+    (hp : OnlyQueries Q oa) {h1 h2 : Hash} (he : ∀ q, Q q → h1 q = h2 q) :
+    asked h1 oa = asked h2 oa := by
+  induction oa using OracleComp.inductionOn with
+  | pure _ => rw [asked_pure,asked_pure]
+  | query_bind q k ih =>
+    change q :: asked h1 (k (h1 q)) = q :: asked h2 (k (h2 q))
+    rw [he q hp.1,ih (h2 q) (hp.2 _)]
+
+theorem asked_plain {α : Type} {oa : OracleComp HashSpec α} (hp : OnlyQueries Budget.Plain oa) :
+    asked (base h f v) oa = asked h oa :=
+  asked_on hp (fun _ hq => base_none h f v (plain_none hq))
+
+theorem fts_read_plain (r : Route) (x : FtsFields) :
+    OnlyQueries Budget.Plain (ftsRead r x) := by
+  have aux (k : ℕ) : OnlyQueries Budget.Plain (ftsVerifyRoundsM ask r x.opening k) := by
+    induction k with
+    | zero =>
+      rw [ftsVerifyRoundsM]
+      exact onlyQueries_bind (Retry.walk_plain ..) fun _ =>
+        onlyQueries_bind (Retry.wire_plain ..) fun _ => onlyQueries_pure _ _
+    | succ k ih =>
+      rw [ftsVerifyRoundsM]
+      exact onlyQueries_bind ih fun _ => onlyQueries_bind (Retry.walk_plain ..) fun _ =>
+        onlyQueries_bind (Retry.walk_plain ..) fun _ =>
+        onlyQueries_bind (Retry.wire_plain ..) fun _ => onlyQueries_pure _ _
+  rw [ftsRead,ftsVerifyM]
+  exact onlyQueries_bind (aux 49) fun _ => onlyQueries_pure _ _
+
+theorem fts_untouched (r : Route) (x : FtsFields) :
+    evalWithAnswerFn (base h f v) (ftsRead r x) = evalWithAnswerFn h (ftsRead r x) :=
+  evalWithAnswerFn_congr_of_onlyQueries (fts_read_plain ..)
+    (fun _ hq => base_none h f v (plain_none hq))
+
+theorem fts_probe {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
+    {w : Forgery sizes} (hw : Succeeds n (shadow h t a f v seed P p [] 0))
+    (ho : (shadow h t a f v seed P p [] 0).out = some w)
+    {x : ParsedSig} {c : Carry} {d : Digest}
+    (hk : CheckedPath (base h f v) (rootPK h t) w x c d)
+    {q : Query} (hq : q ∈ asked h (ftsRead d.route x.2.1)) :
+    q ∈ externalQueries h t a f v seed P p n LIFETIME := by
+  have plain {α : Type} {oa : OracleComp HashSpec α} (h0 : OnlyQueries Budget.Plain oa)
+      (h1 : q ∈ asked h oa) : Budget.Plain q := by
+    induction oa using OracleComp.inductionOn with
+    | pure x => rw [asked_pure] at h1; cases h1
+    | query_bind u k ih =>
+      change q ∈ u :: asked h (k (h u)) at h1
+      rcases List.mem_cons.mp h1 with rfl|h1
+      · exact h0.1
+      · exact ih _ (h0.2 _) h1
+  have hn := plain_none (plain (fts_read_plain ..) hq)
+  obtain ⟨top,hj,-⟩ := hk.2.2
+  apply visit_of_asked h seed t adv n a f v P hp hw ho hn
+  apply checked_path_query _ _ hk hj
+  rw [HT.verifyPath,asked_bind]
+  apply List.mem_append_left
+  rw [← asked_plain h f v (fts_read_plain ..)] at hq
+  exact hq
+
+/-- An altered opening with the honest FTS roots has a paid query
+rejoining the honest path. The target uses the original oracle. -/
+theorem fts_rejoin {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
+    {w : Forgery sizes} (hw : Succeeds n (shadow h t a f v seed P p [] 0))
+    (ho : (shadow h t a f v seed P p [] 0).out = some w)
+    {x : ParsedSig} {c : Carry} {d : Digest}
+    (hk : CheckedPath (base h f v) (rootPK h t) w x c d)
+    (he : evalWithAnswerFn (base h f v) (ftsRead d.route x.2.1) =
+      (evalWithAnswerFn h (ftsSignM ask d.route seed)).roots)
+    (hne : packFts (evalWithAnswerFn h (ftsSignM ask d.route seed)) ≠ x.2.1) :
+    Rejoin h (externalQueries h t a f v seed P p n LIFETIME)
+      (asked h (ftsRead d.route (packFts (evalWithAnswerFn h (ftsSignM ask d.route seed))))) := by
+  by_contra hc
+  rw [fts_untouched] at he
+  apply hne
+  symm
+  apply fts_back h d.route
+  · exact restrict_clean h hc (fun _ => fts_probe h seed t adv n a f v P hp hw ho hk)
+      (List.Subset.refl _)
+  · exact he.trans (checked_fts h seed d.route).symm
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
