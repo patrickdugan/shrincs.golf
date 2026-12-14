@@ -2449,3 +2449,365 @@ theorem four_layer_time : chainTime 0 + chainTime 1 + chainTime 2 + chainTime 3 
 
 end PathChains
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathChains
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+
+/-- 8 instructions, 8 ordinary cycles. -/
+def leafPtrCode : List (BitVec 32) := [
+  0xfff00713#32, 0x00875713#32, 0xc9843583#32, 0x00359513#32, 0x00559593#32,
+  0x40a585b3#32, 0xd2840513#32, 0x00b50533#32]
+
+shrincs_block leafPtrRun := symRun {noAlias := true} leafPtrCode 0x1000#64 8
+
+theorem leafPtr_at : CodeAt verifyImage 0x28a4#64 leafPtrCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 21 instructions, 21 ordinary cycles. -/
+def leafLoadCode : List (BitVec 32) := [
+  0xff853583#32, 0xff053603#32, 0xfe853883#32, 0xfe053283#32, 0xfd853303#32,
+  0xfd053383#32, 0xfc853e03#32, 0xfc053e83#32, 0x000127b7#32, 0xdb078793#32,
+  0xcc843683#32, 0x00d787b3#32, 0x0007bf03#32, 0x000d3f83#32, 0xfb853503#32,
+  0x00891813#32, 0x00af1f13#32, 0x02ff9f93#32, 0x010fefb3#32, 0x01efef33#32,
+  0x006f0f13#32]
+
+shrincs_block leafLoadRun := symRun {noAlias := true} leafLoadCode 0x1000#64 21
+
+theorem leafLoad_at : CodeAt verifyImage 0x28c4#64 leafLoadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 35 instructions, 35 ordinary cycles. -/
+def leafQueryCode : List (BitVec 32) := [
+  0xf3e43c23#32, 0x02851f13#32, 0xf5e43023#32, 0x01855513#32, 0x028e9f13#32,
+  0x00af6533#32, 0xf4a43423#32, 0x018ed513#32, 0x028e1e13#32, 0x00ae6533#32,
+  0x02939e13#32, 0x00ae6533#32, 0xf4a43823#32, 0x0173d513#32, 0x02931393#32,
+  0x00a3e533#32, 0xf4a43c23#32, 0x01735513#32, 0x02929293#32, 0x00a2e533#32,
+  0x02a89293#32, 0x00a2e533#32, 0xf6a43023#32, 0x0168d513#32, 0x02a61893#32,
+  0x00a8e533#32, 0xf6a43423#32, 0x01665613#32, 0x02a59593#32, 0x00c5e5b3#32,
+  0xf6b43823#32, 0xf3840513#32, 0x04000593#32, 0xf7840613#32, 0x00000293#32]
+
+shrincs_block leafQueryRun := symRun {noAlias := true} leafQueryCode 0x1000#64 35
+
+theorem leafQuery_at : CodeAt verifyImage 0x2918#64 leafQueryCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 25 instructions, 34 ordinary cycles. -/
+def leafReadCode : List (BitVec 32) := [
+  0xf7843503#32, 0xf8843583#32, 0xf8043603#32, 0xf9043883#32, 0x08700293#32,
+  0x0255f5b3#32, 0x00859593#32, 0x03865313#32, 0x0065e5b3#32, 0x0258f8b3#32,
+  0x011585b3#32, 0x0255f8b3#32, 0x00e67633#32, 0x03889593#32, 0x00591293#32,
+  0x40d282b3#32, 0x019282b3#32, 0x4e82b303#32, 0x00f913b7#32, 0x9a038393#32,
+  0x00d383b3#32, 0x0003b383#32, 0x4e02b283#32, 0x00c5e5b3#32, 0x0088d613#32]
+
+shrincs_block leafReadRun := symRun {noAlias := true} leafReadCode 0x1000#64 25
+
+theorem leafRead_at : CodeAt verifyImage 0x29a8#64 leafReadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def prefixRegs (s : MachineState) (l : ℕ) :=
+  s.getMem 16319464 = BitVec.ofNat 64 (L l) ∧ s.getMem 16319512 = BitVec.ofNat 64 (8*l)
+
+theorem ptr_steps {s : MachineState} {l : ℕ} (hl : l < 4)
+    (hp : s.pc = 0x28a4) (hr : LoopRegs s l (L l)) (hb : prefixRegs s l) :
+    ∃ u, Steps verifyImage s 8 8 u ∧ u.pc = 0x28c4 ∧ u.getReg .x10 = slot (L l) ∧
+      u.getReg .x14 = 0x00ffffffffffffff ∧ LoopRegs u l (L l) ∧ u.mem = s.mem := by
+  have ho : leafPtrRun.res.obligs s := by
+    simp only [Result.obligs,leafPtrRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hr.fp]
+    decide
+  have hh := symRun_reloc leafPtrRun rfl leafPtr_at s hp ho
+  refine ⟨_,hh,rfl,?_,rfl,hr.keep ?_,rfl⟩
+  · simp only [SymState.toState_getReg,leafPtrRun.res,RegFile.get,E.eval,BinOp.eval,hr.fp,
+      show (16320336 : Word)+18446744073709550744#64 = 16319464 by rfl,hb.1]
+    interval_cases l <;> rfl
+  · have hg : RegsPreserved [.x10,.x11,.x14] s (leafPtrRun.res.st.toState s 0x28c4) :=
+      SymState.regsPreserved rfl _ _
+    intro r h _
+    apply hg
+    simp only [FtsVerify.preserved,List.mem_cons,List.not_mem_nil,or_false] at h
+    rcases h with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
+
+def leafX (s : MachineState) : FtsVerify.Triple :=
+  ⟨s.getReg .x10,s.getReg .x29,s.getReg .x28⟩
+def leafY (s : MachineState) : FtsVerify.Triple :=
+  ⟨s.getReg .x7,s.getReg .x6,s.getReg .x5⟩
+def leafZ (s : MachineState) : FtsVerify.Triple :=
+  ⟨s.getReg .x17,s.getReg .x12,s.getReg .x11⟩
+def leafHead (a b c : Word) := ((b <<< 47) ||| (a <<< 8) ||| (c <<< 10)) + 6#64
+
+theorem leaf_head {a b c : Word} {p : Pos} {l : ℕ} (hl : l < 4) (ha : a.toNat = l)
+    (hb : b.toNat = HT.leaf p l) (hc : c.toNat = HT.tree p l) :
+    (leafHead a b c).toNat =
+      6 + 256*(l + 4*(HT.tree p l + 2^37 * HT.leaf p l)) := by
+  have hx := head_value hl (by decide : 0 < 32) ha hb (by rfl : (0#64).toNat = 0) hc
+  have := Address.tree_lt p l
+  have := Address.leaf_lt p l
+  unfold headWord at hx
+  rw [show 0#64 <<< 57 = 0#64 by rfl,BitVec.or_zero,BitVec.toNat_add,
+    show (5#64).toNat = 5 by rfl,Fast.headerWord] at hx
+  rw [leafHead,BitVec.or_comm (b <<< 47),BitVec.toNat_add,show (6#64).toNat = 6 by rfl]
+  omega
+def loadedLeaf (s : MachineState) := leafLoadRun.res.st.toState s 0x2918
+
+theorem load_leaf {s : MachineState} {l : ℕ} (hl : l < 4)
+    (hp : s.pc = 0x28c4) (hr : LoopRegs s l (L l)) (hb : prefixRegs s l)
+    (ha : s.getReg .x10 = slot (L l)) :
+    Steps verifyImage s 21 21 (loadedLeaf s) ∧ LoopRegs (loadedLeaf s) l (L l) ∧
+      (loadedLeaf s).getReg .x13 = BitVec.ofNat 64 (8*l) ∧
+      (loadedLeaf s).getReg .x14 = s.getReg .x14 ∧ (loadedLeaf s).mem = s.mem := by
+  have ho : leafLoadRun.res.obligs s := by
+    simp only [Result.obligs,leafLoadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      hr.fp,hr.leaf,ha,show (16320336 : Word)+18446744073709550792#64 = 16319512 by rfl,hb.2]
+    interval_cases l <;> decide
+  have hh := symRun_reloc leafLoadRun rfl leafLoad_at s hp ho
+  refine ⟨hh,hr.keep ?_,?_,rfl,rfl⟩
+  · have hg : RegsPreserved [.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x15,.x16,.x17,.x28,.x29,.x30,.x31]
+        s (loadedLeaf s) := SymState.regsPreserved rfl _ _
+    intro r h _
+    apply hg
+    simp only [FtsVerify.preserved,List.mem_cons,List.not_mem_nil,or_false] at h
+    rcases h with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
+  · simp only [loadedLeaf,SymState.toState_getReg,leafLoadRun.res,RegFile.get,E.eval,hr.fp]
+    exact hb.2
+
+def leafWords (s : MachineState) :=
+  foldWords (s.getReg .x30) 0 (leafX s) (leafY s) (leafZ s)
+
+theorem leaf_nodes {s : MachineState} {l : ℕ} {ts : List Node}
+    (hl : l < 4) (ha : s.getReg .x10 = slot (L l))
+    (ht : ts.length = 3) (hx : AllAt s (L l-3) ts) :
+    (leafX (loadedLeaf s)).Holds (ts.getD 0 0) ∧
+    (leafY (loadedLeaf s)).Holds (ts.getD 1 0) ∧
+    (leafZ (loadedLeaf s)).Holds (ts.getD 2 0) := by
+  have h0 := hx 0 (by omega)
+  have h1 := hx 1 (by omega)
+  have h2 := hx 2 (by omega)
+  simp only [leafX,leafY,leafZ,loadedLeaf,SymState.toState_getReg,leafLoadRun.res,RegFile.get,
+    E.eval,ha]
+  interval_cases l <;> exact ⟨h0,h1,h2⟩
+
+theorem leaf_packet {s : MachineState} {p : Pos} {l : ℕ} {ts : List Node} (hl : l < 4)
+    (hr : LoopRegs s l (L l)) (hb : prefixRegs s l) (ha : s.getReg .x10 = slot (L l))
+    (hc : Coordinates s p l) (ht : ts.length = 3) (hx : AllAt s (L l-3) ts) :
+    S2795.Wire.packWords 8 (leafWords (loadedLeaf s)) = HT.leafBlock p l ts := by
+  have he : (loadedLeaf s).getReg .x30 =
+      leafHead (BitVec.ofNat 64 l) (s.getMem (cell 73104 l)) (s.getMem (cell 73136 l)) := by
+    simp only [loadedLeaf,SymState.toState_getReg,leafLoadRun.res,RegFile.get,E.eval,BinOp.eval,
+      hr.fp,hr.layer,hr.leaf,show (16320336 : Word)+18446744073709550792#64 = 16319512 by rfl,hb.2]
+    interval_cases l <;> rfl
+  obtain ⟨h0,h1,h2⟩ := leaf_nodes hl ha ht hx
+  have hh := leaf_head hl (bv_ofNat_toNat_of_lt (by omega : l < 2^64)) hc.leaf hc.tree
+  unfold leafWords HT.leafBlock
+  rw [he]
+  apply fold_block h0 h1 h2 (by decide)
+  rw [hh];simp
+
+def leafSent (s : MachineState) := leafQueryRun.res.st.toState s 0x29a4
+
+theorem leaf_store {s : MachineState} (hf : s.getReg .x8 = 16320336) (a : Word) :
+    (leafSent s).getMem a = storeBlock s cutOut (leafWords s) a := by
+  rw [leafSent,SymState.toState_getMem]
+  simp only [leafQueryRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf]
+  unfold storeBlock leafWords
+  simp only [foldWords,show (0 : Word) = 0#64 from rfl,BitVec.or_zero]
+  rw [BitVec.or_comm (mix40 (leafX s).middle (leafX s).high)]
+  rfl
+
+theorem leaf_send {s : MachineState} {l : ℕ} (hp : s.pc = 0x2918) (h : LoopRegs s l (L l)) :
+    Steps verifyImage s 35 35 (leafSent s) ∧ LoopRegs (leafSent s) l (L l) ∧
+      (leafSent s).getReg .x10 = cutOut ∧ (leafSent s).getReg .x11 = 64 ∧
+      (leafSent s).getReg .x12 = cutIn ∧ (leafSent s).getReg .x5 = 0 ∧
+      (leafSent s).getReg .x13 = s.getReg .x13 ∧ (leafSent s).getReg .x14 = s.getReg .x14 := by
+  have ho : leafQueryRun.res.obligs s := by
+    simp only [Result.obligs,leafQueryRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc leafQueryRun rfl leafQuery_at s hp ho
+  refine ⟨hh,h.keep ?_,?_,rfl,?_,rfl,rfl,rfl⟩
+  · have hg : RegsPreserved [.x5,.x6,.x7,.x10,.x11,.x12,.x17,.x28,.x29,.x30,.x31]
+        s (leafSent s) := SymState.regsPreserved rfl _ _
+    intro r hr _
+    apply hg
+    simp only [FtsVerify.preserved,List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
+  all_goals simp only [leafSent,SymState.toState_getReg,leafQueryRun.res,RegFile.get,E.eval,BinOp.eval,h.fp];rfl
+
+/-- The leaf digest uses the same input and output buffers as the preceding
+call, with a fourth answer word just above the three-word cut buffer. -/
+def resting (a : Word) :=
+  a.toNat < 16319184 ∨ (16319456 ≤ a.toNat ∧ a.toNat < 16319608) ∨ 16320232 ≤ a.toNat
+
+def Still (s u : MachineState) := ∀ a, resting a → u.getMem a = s.getMem a
+
+theorem Still.constant {s u : MachineState} (h : Still s u) : constants s u := by
+  intro a ha
+  apply h;unfold resting;unfold constantAddr at ha;omega
+
+theorem Still.before {s u v : MachineState} (h : Still u v) (hu : Retains s u 0) :
+    Still s v := by
+  intro a ha
+  exact (h _ ha).trans (hu a (by unfold resting at ha;unfold protectedAt;omega))
+
+structure LeafReply (s u : MachineState) (l : ℕ) (ans : Answer) : Prop where
+  pc : u.pc = 0x29a8
+  regs : LoopRegs u l (L l)
+  off : u.getReg .x13 = BitVec.ofNat 64 (8*l)
+  mask : u.getReg .x14 = 0x00ffffffffffffff
+  w₀ : u.getMem 16320200 = ans.extractLsb' 0 64
+  w₁ : u.getMem 16320208 = b ans
+  w₂ : u.getMem 16320216 = c ans
+  w₃ : u.getMem 16320224 = d ans
+  mem : Still s u
+
+theorem leaf_ecall {s : MachineState} {l : ℕ} {q : Block}
+    (hp : s.pc = 0x2918) (hg : LoopRegs s l (L l))
+    (ho : s.getReg .x13 = BitVec.ofNat 64 (8*l)) (hm : s.getReg .x14 = 0x00ffffffffffffff)
+    (hq : S2795.Wire.packWords 8 (leafWords s) = q) :
+    SimRun verifyImage s (ask q) 36
+      (fun u ans fee => LeafReply s u l ans ∧ fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles = 165) := by
+  obtain ⟨hs,hr,h₁,h₂,h₃,h₅,h₁₃,h₁₄⟩ := leaf_send hp hg
+  have hv : hashArgumentsValid (leafSent s) = true :=
+    hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hx : hashInput (leafSent s) = asQuery q := by
+    rw [read_block (leaf_store (s:=s) hg.fp) (by decide) (by decide) h₁ h₂,hq]
+  have he : fetch verifyImage (leafSent s) = some (.base .ECALL) := by
+    unfold fetch;rw [show (leafSent s).pc = 0x29a4 from rfl];rfl
+  refine (SimRun.steps_then hs (SimRun.of_hash he h₅ hv hx)).conseq le_rfl ?_
+  rintro u ans fee ⟨cost,⟨rfl,rfl⟩,_,rfl⟩ _
+  have hw := writeHash_getMem_words (leafSent s) ans
+  rw [h₃] at hw
+  refine ⟨⟨(writeHash_pc _ _).trans (by rfl),hr.keep (fun _ _ _ => writeHash_getReg _ _ _),
+    (writeHash_getReg _ _ _).trans (h₁₃.trans ho),(writeHash_getReg _ _ _).trans (h₁₄.trans hm),
+    hw.1,hw.2.1,hw.2.2.1,hw.2.2.2,?_⟩,rfl,rfl,rfl⟩
+  intro a ha
+  rw [writeHash_getMem_ne,leaf_store hg.fp,storeBlock]
+  · repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by unfold resting;decide))]
+  all_goals rw [h₃];intro he;subst a;exact absurd ha (by unfold resting;decide)
+
+theorem leaf_hash {s v : MachineState} {l : ℕ} {p : Pos} {ts : List Node}
+    (hl : l < 4) (h : ForLeaf s v l ts) (hp : prefixRegs s l) (hc : Coordinates s p l) :
+    SimRun verifyImage v (ask (HT.leafBlock p l ts)) 65
+      (fun u ans fee => LeafReply s u l ans ∧ fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles = 194) := by
+  have hv : prefixRegs v l := ⟨(h.mem _ (by unfold protectedAt;decide)).trans hp.1,
+    (h.mem _ (by unfold protectedAt;decide)).trans hp.2⟩
+  obtain ⟨w,hw,pw,aw,mw,gw,ew⟩ := ptr_steps hl h.pc h.regs hv
+  have mx (a : Word) : w.getMem a = v.getMem a := congrFun ew a
+  have wh : prefixRegs w l := ⟨(mx _).trans hv.1,(mx _).trans hv.2⟩
+  obtain ⟨ht,gt,ot,mt,et⟩ := load_leaf hl pw gw wh aw
+  have wc := (show constants v w from fun a _ => mx a).coord hl (h.mem.constant.coord hl hc)
+  have wx : AllAt w (L l-3) ts := by
+    intro k hk
+    rw [NodeAt,mx,mx,mx];exact h.out k hk
+  have hq := leaf_packet hl gw wh aw wc h.len wx
+  have hh := leaf_ecall (s:=loadedLeaf w) rfl gt ot (mt.trans mw) hq
+  refine (SimRun.steps_then (hw.trans ht) hh).conseq le_rfl ?_
+  rintro u ans fee ⟨cost,⟨hu,hc,hb,hy⟩,_,rfl⟩ _
+  have hm : Retains s (loadedLeaf w) 0 :=
+    fun a ha => (congrFun (et.trans ew) a).trans (h.mem a ha)
+  exact ⟨⟨hu.pc,hu.regs,hu.off,hu.mask,hu.w₀,hu.w₁,hu.w₂,hu.w₃,hu.mem.before hm⟩,
+    by simp [ExecCost.add,hc],by simp [ExecCost.add,hb],by simp [ExecCost.add,hy]⟩
+
+def leafResult (u : MachineState) : FtsVerify.Triple :=
+  ⟨u.getReg .x10,u.getReg .x11,u.getReg .x12⟩
+def reduced (s : MachineState) := leafReadRun.res.st.toState s 0x2a0c
+
+structure AfterLeaf (s u : MachineState) (z : HTFields) (l : ℕ) (x : Node) : Prop where
+  pc : u.pc = 0x2a0c
+  regs : LoopRegs u l (L l)
+  node : (leafResult u).Holds x
+  off : u.getReg .x13 = BitVec.ofNat 64 (8*l)
+  low : u.getReg .x5 = lo64 (HT.rem0 z l)
+  high : u.getReg .x6 = hi64 (HT.rem0 z l)
+  ct : u.getReg .x7 = BitVec.ofNat 64 (CT l)
+  mem : Still s u
+
+theorem leaf_reduced {s u : MachineState} {l : ℕ} {ans : Answer} (h : LeafReply s u l ans) :
+    leafResult (reduced u) = rootNode ans := by
+  simp only [leafResult,reduced,SymState.toState_getReg,leafReadRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.regs.fp,h.mask,
+    show (16320336 : Word)+18446744073709551480#64 = 16320200 by rfl,
+    show (16320336 : Word)+18446744073709551488#64 = 16320208 by rfl,
+    show (16320336 : Word)+18446744073709551496#64 = 16320216 by rfl,
+    show (16320336 : Word)+18446744073709551504#64 = 16320224 by rfl,
+    h.w₀,h.w₁,h.w₂,h.w₃,show (8#64).toNat % 64 = 8 by rfl,show (56#64).toNat % 64 = 56 by rfl,
+    show 135#64 = (135 : Word) by rfl,merge_prefix]
+  rfl
+
+theorem merkle_steps {s u : MachineState} {l : ℕ} {ans : Answer} {z : HTFields}
+    (h : LeafReply s u l ans) (hl : l < 4) (hr : remData s z l) (hc : Constants s l) :
+    Steps verifyImage u 25 34 (reduced u) ∧ AfterLeaf s (reduced u) z l (reduce merkleRadix ans) := by
+  have ho : leafReadRun.res.obligs u := by
+    simp only [Result.obligs,leafReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.regs.fp,h.regs.layer,h.regs.fields,h.off]
+    interval_cases l <;> decide
+  have hh := symRun_reloc leafReadRun rfl leafRead_at u h.pc ho
+  have hx : (reduced u).mem = u.mem := rfl
+  have hg : RegsPreserved [.x5,.x6,.x7,.x10,.x11,.x12,.x17] u (reduced u) :=
+    SymState.regsPreserved rfl _ _
+  have hm := h.mem.constant
+  have hw := hc.keep hl (u:=u) (fun a ha => hm a (Or.inr (by omega)))
+  have h₁ := (hm (FtsVerify.digit (52+l)) (by interval_cases l <;> unfold constantAddr <;> decide)).trans hr.1
+  have h₂ := (hm (FtsVerify.digit (52+l)+8#64)
+    (by interval_cases l <;> unfold constantAddr <;> decide)).trans hr.2
+  refine ⟨hh,rfl,h.regs.keep ?_,?_,(hg _ (by decide)).trans h.off,?_,?_,?_,
+    fun a ha => (congrFun hx a).trans (h.mem a ha)⟩
+  · intro r hr _
+    apply hg
+    simp only [FtsVerify.preserved,List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
+  · rw [leaf_reduced h];exact root_node ans
+  all_goals simp only [reduced,SymState.toState_getReg,leafReadRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.regs.layer,h.regs.fields,h.off]
+  · interval_cases l <;> exact h₁
+  · interval_cases l <;> exact h₂
+  · interval_cases l <;> exact hw.ct
+
+theorem leaf_finish {s v : MachineState} {l : ℕ} {p : Pos} {z : HTFields} {ts : List Node}
+    (hl : l < 4) (h : ForLeaf s v l ts) (hp : prefixRegs s l) (hc : Coordinates s p l)
+    (hr : remData s z l) (ht : Constants s l) :
+    SimRun verifyImage v (do
+        let ans ← ask (HT.leafBlock p l ts)
+        pure (reduce merkleRadix ans)) 90
+      (fun u x fee => AfterLeaf s u z l x ∧ fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles = 228) := by
+  have hh := leaf_hash hl h hp hc
+  have hv := hh.then_steps_var (M:=25)
+    (Q:=fun u ans fee => AfterLeaf s u z l (reduce merkleRadix ans) ∧
+      fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles = 228) (by
+    rintro t ans fee ⟨h₀,ha,hb,hy⟩ _
+    obtain ⟨hu,cu⟩ := merkle_steps h₀ hl hr ht
+    exact ⟨25,34,_,le_rfl,hu,cu,by simp [ExecCost.add,ha],by simp [ExecCost.add,hb],
+      by simp [ExecCost.add,hy]⟩)
+  have hm := hv.map (reduce merkleRadix)
+  rw [map_eq_bind_pure_comp] at hm
+  refine hm.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,hu,rfl⟩ _
+  exact hu
+
+/-- The entire native verifier loop from the first digit to the reduced
+leaf. Only decoded lengths and sums are assumed, with no conditions on
+the hash answers. -/
+theorem run_leaf {s : MachineState} {p : Pos} {z : HTFields} {l : ℕ} {ds : List ℕ}
+    (hl : l < 4) (hn : ds.length = L l) (hs : ds.sum = V l)
+    (hp : s.pc = 0x288c) (h : LoopRegs s l 0) (ht : Inputs s p z l) (hd : Segment s l 0 ds)
+    (hf : prefixRegs s l) (hr : remData s z l) (hc : Constants s l) :
+    SimRun verifyImage s (HT.leafM ask p z l ds) (chainFuel l+90)
+      (fun u x fee => AfterLeaf s u z l x ∧
+        fee.calls = V l+1 ∧ fee.blocks = V l+1 ∧ fee.cycles ≤ chainTime l+228) := by
+  have hh := all_chains hl hn hs hp h ht hd
+  rw [leaf_split]
+  refine (SimRun.bind (m₂:=90) (P₂:=fun _ _ _ u x c =>
+    AfterLeaf s u z l x ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 228) hh ?_).conseq le_rfl ?_
+  · rintro v ts fee ⟨hv,_⟩ _
+    exact leaf_finish hl hv hf ht.coord hr hc
+  · rintro _ _ _ ⟨_,_,a,b,⟨_,ac,ab,ay⟩,_,⟨hu,bc,bb,by'⟩,_,rfl⟩ _
+    refine ⟨hu,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+end PathChains
+end ShrincsGolfCandidate.Match.Tapered.Native
