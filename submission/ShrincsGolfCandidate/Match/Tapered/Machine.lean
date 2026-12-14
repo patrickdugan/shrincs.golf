@@ -23,7 +23,7 @@ base of the selected image. No condition on input bytes or oracle answers. -/
 
 def stack : Program → Word
   | .keygen => 16776864
-  | .sign => 16773184
+  | .sign => 16773168
   | .verify => 16320816
 
 def bodyPC : Program → Word
@@ -171,34 +171,34 @@ theorem at_station {s : MachineState} {pc sp : Word}
 
 def frameSize : Program → Word
   | .keygen => 112
-  | .sign => 4096
+  | .sign => 3680
   | .verify => 464
 
 def frameSP (p : Program) := stack p - 16 - frameSize p
 
 def firstCall : Program → Word
   | .keygen => 0x119c
-  | .sign => 0x18fc
+  | .sign => 0x17a4
   | .verify => 0x18c4
 
 def firstReturn : Program → Word
   | .keygen => 0x10b4
-  | .sign => 0x10e4
+  | .sign => 0x10e0
   | .verify => 0x10dc
 
 def setupCost : Program → ℕ
   | .keygen => 6
-  | .sign => 19
+  | .sign => 18
   | .verify => 17
 
 def finalPC : Program → Word
   | .keygen => 0x118c
-  | .sign => 0x18b0
+  | .sign => 0x175c
   | .verify => 0x1888
 
 def restoreCost : Program → ℕ
   | .keygen => 4
-  | .sign => 17
+  | .sign => 16
   | .verify => 15
 
 def Frame (p : Program) (s : MachineState) : Prop :=
@@ -263,8 +263,7 @@ def setupOps : Program → List Instr
     .SD .x2 .x20 1984, .SD .x2 .x21 1976, .SD .x2 .x22 1968,
     .SD .x2 .x23 1960, .SD .x2 .x24 1952, .SD .x2 .x25 1944,
     .SD .x2 .x26 1936, .SD .x2 .x27 1928, .ADDI .x8 .x2 2032,
-    .ADDI .x2 .x2 2048, .ADDI .x2 .x2 4080, .AUIPC .x1 1,
-    .JALR .x1 .x1 2080]
+    .ADDI .x2 .x2 2448, .AUIPC .x1 0, .JALR .x1 .x1 1740]
   | .verify => [
     .ADDI .x2 .x2 3632, .SD .x2 .x1 456, .SD .x2 .x8 448,
     .SD .x2 .x9 440, .SD .x2 .x18 432, .SD .x2 .x19 424,
@@ -292,36 +291,31 @@ private theorem setup_code (p : Program) : Straight p (bodyPC p) (stack p - 16) 
     exact lastStep rfl rfl (fun _ => rfl)
   | sign =>
     rw [setupOps]
-    refine consStep 16771136 rfl rfl (fun _ _ => rfl) (by
+    refine consStep 16771120 rfl rfl (fun _ _ => rfl) (by
       intro s hs
       refine ⟨rfl,?_⟩
       change s.getReg .x2 + signExtend12 2064 = _
       rw [hs]; decide) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => saveWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ _ => rfl) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16769088 rfl rfl (fun _ _ => rfl) (by
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => saveWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ _ => rfl) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16769472 rfl rfl (fun _ _ => rfl) (by
       intro s hs
       refine ⟨rfl,?_⟩
-      change s.getReg .x2 + signExtend12 2048 = _
+      change s.getReg .x2 + signExtend12 2448 = _
       rw [hs]; decide) ?_
-    refine consStep 16769072 rfl rfl (fun _ _ => rfl) (by
-      intro s hs
-      refine ⟨rfl,?_⟩
-      change s.getReg .x2 + signExtend12 4080 = _
-      rw [hs]; decide) ?_
-    refine consStep 16769072 rfl rfl (fun _ _ => rfl) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16769472 rfl rfl (fun _ _ => rfl) (fun _ hs => ⟨rfl,hs⟩) ?_
     exact lastStep rfl rfl (fun _ => rfl)
   | verify =>
     rw [setupOps]
@@ -359,7 +353,7 @@ def restoreOps : Program → List Instr
     .LD .x1 .x2 104, .LD .x8 .x2 96, .ADDI .x2 .x2 112,
     .JALR .x0 .x1 0]
   | .sign => [
-    .ADDI .x2 .x2 2032, .ADDI .x2 .x2 32, .LD .x1 .x2 2024,
+    .ADDI .x2 .x2 1648, .LD .x1 .x2 2024,
     .LD .x8 .x2 2016, .LD .x9 .x2 2008, .LD .x18 .x2 2000,
     .LD .x19 .x2 1992, .LD .x20 .x2 1984, .LD .x21 .x2 1976,
     .LD .x22 .x2 1968, .LD .x23 .x2 1960, .LD .x24 .x2 1952,
@@ -389,30 +383,25 @@ private theorem restore_code (p : Program) : Straight p (finalPC p) (frameSP p) 
     exact lastStep rfl rfl (fun _ => rfl)
   | sign =>
     rw [restoreOps]
-    refine consStep 16771104 rfl rfl (fun _ _ => rfl) (by
+    refine consStep 16771120 rfl rfl (fun _ _ => rfl) (by
       intro s hs
       refine ⟨rfl,?_⟩
-      change s.getReg .x2 + signExtend12 2032 = _
+      change s.getReg .x2 + signExtend12 1648 = _
       rw [hs]; decide) ?_
-    refine consStep 16771136 rfl rfl (fun _ _ => rfl) (by
-      intro s hs
-      refine ⟨rfl,?_⟩
-      change s.getReg .x2 + signExtend12 32 = _
-      rw [hs]; decide) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16771136 rfl rfl (fun _ hs => loadWord 16771136 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
-    refine consStep 16773168 rfl rfl (fun _ _ => rfl) (by
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16771120 rfl rfl (fun _ hs => loadWord 16771120 hs (by decide)) (fun _ hs => ⟨rfl,hs⟩) ?_
+    refine consStep 16773152 rfl rfl (fun _ _ => rfl) (by
       intro s hs
       refine ⟨rfl,?_⟩
       change s.getReg .x2 + signExtend12 2032 = _
@@ -554,9 +543,9 @@ theorem restore_steps (p : Program) (s : MachineState) (pc : s.pc = finalPC p) (
   unfold restore
   cases p with
   | sign =>
-    rw [restoreOps,List.foldl_cons,List.foldl_cons]
+    rw [restoreOps,List.foldl_cons]
     refine loadHead .sign s _ _ _ ?_ hf.2 rfl rfl ?_
-    · change frameSP .sign + signExtend12 2032 + signExtend12 32 + signExtend12 2024 = _
+    · change frameSP .sign + signExtend12 1648 + signExtend12 2024 = _
       decide
     repeat refine loadTailStep (by decide) (by decide) ?_
     exact loadEnd _
@@ -578,11 +567,11 @@ theorem early_fail (p : Program) (hp : p ≠ .keygen) (s : MachineState)
   cases p with
   | keygen => contradiction
   | sign =>
-    let t := s.setPC 0x18ac
+    let t := s.setPC 0x1758
     refine ⟨execInstrBr t (.ADDI .x10 .x0 1),?_,rfl,rfl,hf.1,hf.2⟩
-    refine unitStep (n := 1) 0x10e4 (.BEQ .x10 .x0 0x7c8) pc rfl rfl rfl ?_
+    refine unitStep (n := 1) 0x10e0 (.BEQ .x10 .x0 0x678) pc rfl rfl rfl ?_
     rw [take,pc]
-    exact unitStep 0x18ac (.ADDI .x10 .x0 1) rfl rfl rfl rfl (.refl _)
+    exact unitStep 0x1758 (.ADDI .x10 .x0 1) rfl rfl rfl rfl (.refl _)
   | verify =>
     let t := s.setPC 0x1884
     refine ⟨execInstrBr t (.ADDI .x10 .x0 1),?_,rfl,rfl,hf.1,hf.2⟩
@@ -1089,7 +1078,7 @@ shrincs_block kgRun := symRun {} kgCode 0x1000#64 19
 theorem verify_at : CodeAt verifyImage 0x30a0#64 sharedCode :=
   CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
 
-theorem sign_at : CodeAt signImage 0x3368#64 sharedCode :=
+theorem sign_at : CodeAt signImage 0x37a8#64 sharedCode :=
   CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
 
 theorem keygen_at : CodeAt keygenImage 0x1be0#64 kgCode :=
@@ -1198,7 +1187,7 @@ shrincs_block kgIncRun := symRun {} kgInc 0x1000#64 3
 
 def start : Program → Word
   | .verify => 0x3068
-  | .sign => 0x3330
+  | .sign => 0x3770
   | .keygen => 0x1ba8
 
 def choose (p : Program) {α : Type} (kg normal : α) : α :=
