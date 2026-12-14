@@ -1865,3 +1865,227 @@ theorem unpack_low {s : MachineState} {sig : Sig} (h : BeforeLow s sig) :
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def streamLoopCode : List (BitVec 32) := [
+  0xff853683#32, 0x00053703#32, 0x0396d693#32, 0x00771713#32, 0x00d766b3#32,
+  0x00d5b023#32, 0x00858593#32, 0x00850513#32, 0xfec590e3#32]
+
+shrincs_block streamLoopRun := symRun {noAlias := true} streamLoopCode 0x1000#64 9
+
+theorem streamLoop_at : CodeAt verifyImage 0x19b0#64 streamLoopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 15 instructions, 15 ordinary cycles. -/
+def streamFinalCode : List (BitVec 32) := [
+  0x000115b7#32, 0x2485b603#32, 0x00000513#32, 0x02d61613#32, 0x02d65613#32,
+  0x24c5b423#32, 0x000015b7#32, 0xf0c5859b#32, 0x03100613#32, 0x000104b7#32,
+  0x01048493#32, 0x00011937#32, 0x29890913#32, 0x08600693#32, 0x0380006f#32]
+
+shrincs_block streamFinalRun := symRun {noAlias := true} streamFinalCode 0x1000#64 15
+
+theorem streamFinal_at : CodeAt verifyImage 0x19d4#64 streamFinalCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def wireStream (n : ℕ) := n / 2^121 % 2^3667
+def streamPC (i : ℕ) : Word := if i=58 then 0x19d4 else 0x19b0
+def streamPtr (i : ℕ) := cell streamBase i
+def offStream (a : Word) := a.toNat < 69760 ∨ 70224 ≤ a.toNat
+def keepStream (s u : MachineState) := ∀ a, offStream a → u.getMem a = s.getMem a
+
+theorem stream_room : room streamBase 62 := by unfold room;decide
+theorem stream_addr {i : ℕ} (hi : i ≤ 62) :
+    (streamPtr i).toNat = 69760 + 8*i := cell_nat stream_room hi
+
+theorem stream_join (n i : ℕ) :
+    (limbAt n (i+2) <<< 7) ||| (limbAt n (i+1) >>> 57) = limbAt (n/2^121) i := by
+  have hh : limbAt n (i+2) = hi64 (chunk n (i+1)) := by rw [limbAt,chunk_next];rfl
+  rw [hh,limbAt,show 7 = 64-57 by rfl,join_slice _ _ (by decide),chunk,slice_add,
+    limbAt,chunk,Nat.div_div_eq_div_mul,← pow_add]
+  change slice n _ = slice n _
+  congr 1;omega
+
+structure StreamState (s : MachineState) (n i : ℕ) : Prop where
+  pc : s.pc = streamPC i
+  src : s.getReg .x10 = wireCell (i+2)
+  dst : s.getReg .x11 = streamPtr i
+  limit : s.getReg .x12 = streamPtr 58
+  frame : UnpackFrame s
+  copy : WireCopy s n
+  done : ∀ j, j < i → s.getMem (streamPtr j) = limbAt (n/2^121) j
+
+theorem keepStream.frame {s u : MachineState} (hm : keepStream s u) (h : UnpackFrame s)
+    (hs : u.getReg .x2 = s.getReg .x2) (hf : u.getReg .x8 = s.getReg .x8) : UnpackFrame u :=
+  ⟨hs.trans h.sp,hf.trans h.fp,(hm _ (Or.inr (by decide))).trans h.link,
+    (hm _ (Or.inr (by decide))).trans h.saved,(hm _ (Or.inr (by decide))).trans h.outer⟩
+
+theorem keepStream.wire {s u : MachineState} {n : ℕ} (hm : keepStream s u)
+    (h : WireCopy s n) : WireCopy u n := by
+  intro i hi
+  rw [hm _ (Or.inr (by rw [wire_cell hi.le];omega)),h _ hi]
+
+theorem stream_step {s : MachineState} {n i : ℕ} (hi : i < 58) (h : StreamState s n i) :
+    ∃ u, Steps verifyImage s 9 9 u ∧ StreamState u n (i+1) ∧ keepStream s u := by
+  have he : wireCell (i+2) + 18446744073709551608#64 = wireCell (i+1) := cell_prev _ _
+  have hl := wire_valid (i:=i+1) (by omega)
+  have hr := wire_valid (i:=i+2) (by omega)
+  have hd : accessValid (streamPtr i) 8 = true := source_valid i (by omega)
+  have ho : streamLoopRun.res.obligs s := by
+    simp only [Result.obligs,streamLoopRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.src,h.dst,
+      he,show 0#64 = (0 : Word) by rfl,add_zero,hl,hr,hd,and_self]
+  have hu := symRun_reloc streamLoopRun rfl streamLoop_at s (h.pc.trans (if_neg hi.ne)) ho
+  let u := streamLoopRun.res.st.toState s (streamPC (i+1))
+  have pc : E.eval s streamLoopRun.res.pc + (0x19b0#64 - 0x1000#64) = streamPC (i+1) := by
+    have hn : s.getReg .x11 + 8#64 = s.getReg .x12 ↔ i+1 = 58 := by
+      rw [h.dst,h.limit,streamPtr,cell_next]
+      change streamPtr (i+1) = streamPtr 58 ↔ _
+      rw [BitVec.toNat_eq,stream_addr (by omega),stream_addr (by decide)];omega
+    simp only [streamLoopRun.res,E.eval,BinOp.eval,CmpOp.eval,bne_iff_ne,ne_eq,hn,streamPC]
+    by_cases e : i+1 = 58
+    · rw [if_neg (not_not.mpr e),if_pos e];rfl
+    · rw [if_pos e,if_neg e];rfl
+  rw [pc] at hu
+  have hm (a : Word) : u.getMem a =
+      if a = streamPtr i then limbAt (n/2^121) i else s.getMem a := by
+    simp only [u,SymState.toState_getMem,streamLoopRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      h.src,h.dst,he,show 0#64 = (0 : Word) by rfl,add_zero,h.copy (i+1) (by omega),
+      h.copy (i+2) (by omega),show (7#64).toNat%64=7 by rfl,show (57#64).toNat%64=57 by rfl,
+      stream_join]
+  have hg : keepStream s u := by
+    intro a ha
+    rw [hm,if_neg]
+    intro eq
+    unfold offStream at ha
+    rw [eq,stream_addr (by omega)] at ha;omega
+  refine ⟨u,hu,⟨rfl,?_,?_,h.limit,hg.frame h.frame rfl rfl,hg.wire h.copy,?_⟩,hg⟩
+  · change s.getReg .x10+8#64 = _
+    rw [h.src,wireCell,cell_next];rfl
+  · change s.getReg .x11+8#64 = _
+    rw [h.dst,streamPtr,cell_next];rfl
+  · intro j hj
+    rw [hm]
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+    · rw [if_neg (show streamPtr j ≠ streamPtr i from cell_ne stream_room (by omega : j ≤ 62) (by omega : i ≤ 62) lt.ne),h.done j lt]
+    · rw [if_pos rfl]
+
+
+theorem stream_loop {s : MachineState} {n : ℕ} (h : StreamState s n 0)
+    (i : ℕ) (hi : i ≤ 58) :
+    ∃ u, Steps verifyImage s (9*i) (9*i) u ∧ StreamState u n i ∧ keepStream s u := by
+  induction i with
+  | zero => exact ⟨s,.refl _,h,fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,hv,cv,mv⟩ := ih (by omega)
+    obtain ⟨u,hu,cu,mu⟩ := stream_step hi cv
+    exact ⟨_,(hv.trans hu).of_eq (by omega) (by omega),cu,
+      fun a ha => (mu a ha).trans (mv a ha)⟩
+
+set_option exponentiation.threshold 5000
+theorem stream_full (n i : ℕ) (hi : i < 57) :
+    limbAt (n/2^121) i = limbAt (wireStream n) i := by
+  have h : (2:ℕ)^3667 = 2^(64*i)*2^(3667-64*i) := by rw [← pow_add];congr 1;omega
+  rw [limbAt,limbAt,BitVec.toNat_eq,lo_nat,lo_nat,wireStream,chunk,chunk,h,
+    Nat.mod_mul_right_div_self,Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ (by omega))]
+
+theorem stream_last (n : ℕ) :
+    (limbAt (n/2^121) 57 <<< 45) >>> 45 = limbAt (wireStream n) 57 := by
+  rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,BitVec.toNat_shiftLeft,
+    Nat.shiftLeft_eq,limbAt,limbAt,lo_nat,lo_nat,chunk,chunk,wireStream,
+    show (2:ℕ)^3667 = 2^(64*57)*2^19 by rw [← pow_add],Nat.mod_mul_right_div_self]
+  generalize n/2^121/2^(64*57) = x
+  omega
+
+theorem stream_ext (n i : ℕ) (hi : 58 ≤ i) : limbAt (wireStream n) i = 0 := by
+  exact zero_limb (k:=58) (lt_of_lt_of_le (Nat.mod_lt _ (by decide : 0 < 2^3667))
+    (by decide +kernel)) hi
+
+def StreamWords (s : MachineState) (n : ℕ) :=
+  ∀ j, j < 62 → s.getMem (streamPtr j) = limbAt (wireStream n) j
+
+def zeroExt (s : MachineState) :=
+  ∀ j, 58 ≤ j → j < 62 → s.getMem (streamPtr j) = 0
+
+theorem stream_finish {s : MachineState} {n : ℕ} (h : StreamState s n 58)
+    (hz : zeroExt s) :
+    ∃ u, Steps verifyImage s 15 15 u ∧ LowState u n 0 ∧ UnpackFrame u ∧
+      StreamWords u n ∧ keepStream s u := by
+  have ho : streamFinalRun.res.obligs s := by
+    simp only [Result.obligs,streamFinalRun.res,Oblig.all]
+  let u := streamFinalRun.res.st.toState s 0x1a44
+  have hu : Steps verifyImage s 15 15 u :=
+    symRun_reloc streamFinalRun rfl streamFinal_at s h.pc ho
+  have hm (a : Word) : u.getMem a = if a = streamPtr 57 then
+      limbAt (wireStream n) 57 else s.getMem a := by
+    rw [← stream_last,← h.done _ (by decide)]
+    simp only [u,SymState.toState_getMem,streamFinalRun.res,memEval,Addr.eval,E.eval]
+    rfl
+  have hg : keepStream s u := by
+    intro a ha
+    rw [hm,if_neg (by intro e;subst a;exact absurd ha (by unfold offStream;decide))]
+  refine ⟨u,hu,⟨⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,rfl,hg.wire h.copy,fun i hi =>
+    False.elim (by omega)⟩,hg.frame h.frame rfl rfl,?_,hg⟩
+  intro j hj
+  rw [hm]
+  by_cases he : j = 57
+  · subst j;rw [if_pos rfl]
+  rw [if_neg (show streamPtr j ≠ streamPtr 57 from cell_ne stream_room hj.le (by decide) he)]
+  by_cases hl : j < 57
+  · rw [h.done j (by omega),stream_full _ _ hl]
+  · rw [hz j (by omega) hj,stream_ext _ _ (by omega)]
+
+
+structure StreamStart (s : MachineState) (sig : Sig) : Prop extends StreamState s sig.toNat 0 where
+  pad : zeroExt s
+  tables : UnpackTables s
+
+theorem read_stream {s : MachineState} {sig : Sig} (h : StreamStart s sig) :
+    ∃ u, Steps verifyImage s 537 537 u ∧ BeforeLow u sig ∧
+      StreamWords u sig.toNat ∧ keepStream s u := by
+  obtain ⟨v,hv,cv,mv⟩ := stream_loop h.toStreamState 58 le_rfl
+  have hp : zeroExt v := by
+    intro j hj hk
+    rw [mv _ (Or.inr (by rw [stream_addr hk.le];omega)),h.pad _ hj hk]
+  obtain ⟨u,hu,cu,fu,xu,mu⟩ := stream_finish cv hp
+  have hm : keepStream s u := fun a ha => (mu a ha).trans (mv a ha)
+  exact ⟨_,hv.trans hu,⟨cu,fu,fun a ha => (hm a (Or.inr (by omega))).trans (h.tables a ha)⟩,xu,hm⟩
+
+structure RawDigits (s : MachineState) (sig : Sig) : Prop where
+  pc : s.pc = 0x10dc
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  valid : s.getReg .x10 ≠ 0 ↔ sig.toNat < layout.size
+  wide : WideData s sig.toNat 8
+  heads : HeadData s sig.toNat 166
+  path : StreamWords s sig.toNat
+  tables : UnpackTables s
+
+def fixedData (a : Word) := a.toNat < 65552 ∨ 70224 ≤ a.toNat ∧ a.toNat < 16319952
+
+theorem from_stream {s : MachineState} {sig : Sig} (h : StreamStart s sig) :
+    ∃ u k c, Steps verifyImage s k c u ∧ k ≤ 32339 ∧ c ≤ 46403 ∧ RawDigits u sig ∧
+      ∀ a, fixedData a → u.getMem a = s.getMem a := by
+  obtain ⟨v,hv,cv,xv,mv⟩ := read_stream h
+  obtain ⟨u,k,c,hu,hk,hc,pu,fu,gu,zu,dw,dh,mu⟩ := unpack_low cv
+  refine ⟨_,_,_,hv.trans hu,by omega,by omega,⟨pu,fu,gu,zu,dw,dh,?_,?_⟩,?_⟩
+  · intro i hi
+    have ha := stream_addr hi.le
+    rw [mu _ (by unfold initialFields;omega) (by unfold offWork;omega),xv _ hi]
+  · intro a ha
+    rw [mu _ (by unfold initialFields;omega) (by unfold offWork;omega),cv.tables _ ha]
+  · intro a ha
+    unfold fixedData at ha
+    rw [mu _ (by unfold initialFields;omega) (by unfold offWork;omega),mv _ (by unfold offStream;omega)]
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
