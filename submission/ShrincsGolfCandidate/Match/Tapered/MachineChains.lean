@@ -1684,3 +1684,511 @@ theorem folded {k : Caller} {s : MachineState} {p : Pos} {l j i last n : ℕ}
 
 end Chains
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathChains
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def dir0Code : List (BitVec 32) := [
+  0x00090513#32, 0xf6090ee3#32]
+
+shrincs_block dir0Run := symRun {noAlias := true} dir0Code 0x1000#64 2
+
+theorem dir0_at : CodeAt verifyImage 0x288c#64 dir0Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def dir1Code : List (BitVec 32) := [
+  0x000d8513#32, 0xf6991ae3#32]
+
+shrincs_block dir1Run := symRun {noAlias := true} dir1Code 0x1000#64 2
+
+theorem dir1_at : CodeAt verifyImage 0x2894#64 dir1Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def dir2Code : List (BitVec 32) := [
+  0x01400513#32, 0xf6dff06f#32]
+
+shrincs_block dir2Run := symRun {noAlias := true} dir2Code 0x1000#64 2
+
+theorem dir2_at : CodeAt verifyImage 0x289c#64 dir2Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 20 instructions, 20 ordinary cycles. -/
+def passCutCode : List (BitVec 32) := [
+  0x01650533#32, 0x00351593#32, 0x00551513#32, 0x40b50533#32, 0x01950533#32,
+  0x56853583#32, 0x000ab683#32, 0xf8b43423#32, 0x56053583#32, 0x55853503#32,
+  0x000d3603#32, 0x40db8733#32, 0xf8b43023#32, 0xf6a43c23#32, 0xf3840513#32,
+  0xd2840813#32, 0xf7840893#32, 0x00090593#32, 0x000b0693#32, 0x000b8793#32]
+
+shrincs_block passCutRun := symRun {noAlias := true} passCutCode 0x1000#64 20
+
+theorem passCut_at : CodeAt verifyImage 0x280c#64 passCutCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 10 instructions, 10 ordinary cycles. -/
+def bumpCutCode : List (BitVec 32) := [
+  0xf4843503#32, 0xf4043583#32, 0xf3843603#32, 0x00a9b823#32, 0x00b9b423#32,
+  0x00c9b023#32, 0x001b0b13#32, 0x008a8a93#32, 0x01898993#32, 0x016a0e63#32]
+
+shrincs_block bumpCutRun := symRun {noAlias := true} bumpCutCode 0x1000#64 10
+
+theorem bumpCut_at : CodeAt verifyImage 0x2864#64 bumpCutCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem jump_chain (s : MachineState) (hp : s.pc = 0x285c) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ u.pc = loc .verifier 0 ∧
+      u.getReg .x1 &&& ~~~1#64 = 0x2864 ∧ RegsPreserved [.x1] s u ∧ u.mem = s.mem := by
+  let v := execInstrBr s (.AUIPC .x1 0)
+  have hf : fetch verifyImage s = some (.base (.AUIPC .x1 0)) := by unfold fetch;rw [hp];rfl
+  have h : Steps verifyImage s 1 1 v := Steps.step hf rfl (.refl _)
+  have pv : v.pc = 0x2860 := by change s.pc + 4 = _; rw [hp]; rfl
+  have hv : fetch verifyImage v = some (.base (.JALR .x1 .x1 0x730)) := by unfold fetch;rw [pv];rfl
+  have h2 : Steps verifyImage v 1 1 (execInstrBr v (.JALR .x1 .x1 0x730)) :=
+    Steps.step hv rfl (.refl _)
+  refine ⟨_,h.trans h2,?_,?_,?_,rfl⟩
+  · simp only [v,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_eq (by decide : Reg.x1 ≠ .x0),hp]
+    rfl
+  · change (v.pc + 4) &&& ~~~1#64 = _
+    rw [pv];rfl
+  · intro r hr
+    have ne : r ≠ .x1 := by simpa using hr
+    simp only [v,execInstrBr,MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ (Ne.symm ne)]
+
+def startIndex (l : ℕ) : Word := if l = 2 then 42 else 63
+
+structure LoopRegs (s : MachineState) (l j : ℕ) : Prop where
+  sp : s.getReg .x2 = 16319456
+  fp : s.getReg .x8 = 16320336
+  one : s.getReg .x9 = 1
+  layer : s.getReg .x18 = BitVec.ofNat 64 l
+  out : s.getReg .x19 = endAddr 16319608 j
+  len : s.getReg .x20 = BitVec.ofNat 64 (L l)
+  digit : s.getReg .x21 = digs j
+  idx : s.getReg .x22 = BitVec.ofNat 64 j
+  width : s.getReg .x23 = BitVec.ofNat 64 (w l-1)
+  side : s.getReg .x24 = cell 69728 l
+  fields : s.getReg .x25 = 65552
+  leaf : s.getReg .x26 = cell 73104 l
+  off : s.getReg .x27 = startIndex l
+
+theorem LoopRegs.keep {u v : MachineState} {l j : ℕ} (h : LoopRegs u l j)
+    (hg : ∀ r ∈ FtsVerify.preserved, r ≠ .x1 → v.getReg r = u.getReg r) : LoopRegs v l j := by
+  constructor <;> rw [hg _ (by decide) (by decide)]
+  exacts
+    [h.sp,h.fp,h.one,h.layer,h.out,h.len,h.digit,h.idx,h.width,h.side,h.fields,h.leaf,h.off]
+
+theorem keep_move {s v : MachineState} {l j : ℕ} (h : LoopRegs s l j)
+    (hg : RegsPreserved [.x10] s v) : LoopRegs v l j := by
+  apply h.keep
+  intro r hr _
+  apply hg
+  simp only [List.mem_singleton]
+  intro he
+  subst r
+  exact absurd hr (by decide)
+
+theorem directions {s : MachineState} {l j : ℕ} (hl : l < 4) (hp : s.pc = 0x288c)
+    (h : LoopRegs s l j) :
+    ∃ t n, Steps verifyImage s n n t ∧ n ≤ 6 ∧ t.pc = 0x280c ∧
+      t.getReg .x10 = BitVec.ofNat 64 (HT.chainOff l) ∧ LoopRegs t l j ∧ t.mem = s.mem := by
+  have hh := symRun_reloc dir0Run rfl dir0_at s hp (by trivial)
+  obtain ⟨v,hv,pv,av,gv,mv⟩ : ∃ v, Steps verifyImage s 2 2 v ∧
+      v.pc = (if l = 0 then 0x280c else 0x2894) ∧ v.getReg .x10 = s.getReg .x18 ∧
+      RegsPreserved [.x10] s v ∧ v.mem = s.mem := by
+    refine ⟨_,hh,?_,rfl,SymState.regsPreserved rfl _ _,rfl⟩
+    simp only [SymState.toState_pc,dir0Run.res,E.eval,CmpOp.eval,h.layer]
+    interval_cases l <;> rfl
+  have cv := keep_move h gv
+  by_cases h0 : l = 0
+  · subst l
+    exact ⟨_,_,hv,by decide,pv,av.trans h.layer,cv,mv⟩
+  rw [if_neg h0] at pv
+  have ht := symRun_reloc dir1Run rfl dir1_at v pv (by trivial)
+  obtain ⟨u,hu,pu,au,gu,mu⟩ : ∃ u, Steps verifyImage v 2 2 u ∧
+      u.pc = (if l = 1 then 0x289c else 0x280c) ∧ u.getReg .x10 = v.getReg .x27 ∧
+      RegsPreserved [.x10] v u ∧ u.mem = v.mem := by
+    refine ⟨_,ht,?_,rfl,SymState.regsPreserved rfl _ _,rfl⟩
+    simp only [SymState.toState_pc,dir1Run.res,E.eval,CmpOp.eval,cv.layer,cv.one]
+    interval_cases l <;> rfl
+  have cu := keep_move cv gu
+  by_cases h1 : l = 1
+  · subst l
+    rw [if_pos rfl] at pu
+    have hz := symRun_reloc dir2Run rfl dir2_at u pu (by trivial)
+    exact ⟨_,_,(hv.trans hu).trans hz,by decide,rfl,rfl,
+      keep_move cu (SymState.regsPreserved rfl _ _),mu.trans mv⟩
+  rw [if_neg h1] at pu
+  refine ⟨_,_,hv.trans hu,by decide,pu,?_,cu,mu.trans mv⟩
+  rw [au,cv.off]
+  have : 2 ≤ l := by omega
+  interval_cases l <;> rfl
+
+def cutAddr (l j : ℕ) := FtsVerify.digit (57 + (HT.chainOff l + j))
+
+theorem chain_bound {l j : ℕ} (hl : l < 4) (hj : j < L l) :
+    HT.chainOff l + j < 85 := by
+  interval_cases l <;> norm_num [HT.chainOff,L] at * <;> omega
+
+theorem cut_addr {l j : ℕ} (hl : l < 4) (hj : j < L l) :
+    (cutAddr l j).toNat = 66920 + 24*(HT.chainOff l+j) := by
+  have := chain_bound hl hj
+  rw [cutAddr,FtsVerify.digit,BitVec.toNat_ofNat];omega
+
+theorem cut_access {l j : ℕ} (hl : l < 4) (hj : j < L l) :
+    accessible (cutAddr l j) := by
+  have := chain_bound hl hj
+  have := cut_addr hl hj
+  unfold accessible
+  refine ⟨?_,?_,?_⟩ <;> apply accessValid_of_nat
+  all_goals try simp only [BitVec.toNat_add,show (8#64).toNat=8 by rfl,show (16#64).toNat=16 by rfl]
+  all_goals try unfold MEMORY_BYTES
+  all_goals try rw [Nat.mod_eq_of_lt (by omega : (cutAddr l j).toNat + 8 < 2^64)]
+  all_goals try rw [Nat.mod_eq_of_lt (by omega : (cutAddr l j).toNat + 16 < 2^64)]
+  all_goals omega
+
+def cutBase (l j : ℕ) : Word :=
+  let r := BitVec.ofNat 64 (HT.chainOff l) + BitVec.ofNat 64 j
+  ((r <<< 5) - (r <<< 3)) + 65552
+
+theorem cut_base {l j : ℕ} (hl : l < 4) (hj : j < L l) :
+    cutBase l j + 1368#64 = cutAddr l j ∧
+    cutBase l j + 1376#64 = cutAddr l j + 8#64 ∧
+    cutBase l j + 1384#64 = cutAddr l j + 16#64 := by
+  unfold cutBase cutAddr FtsVerify.digit
+  dsimp only
+  have := chain_bound hl hj
+  refine ⟨?_,?_,?_⟩ <;> rw [BitVec.toNat_eq]
+  all_goals simp only [bv_ofNat_add,BitVec.toNat_add,BitVec.toNat_sub,BitVec.toNat_ofNat,
+    BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,show (65552 : Word).toNat = 65552 by rfl]
+  all_goals omega
+
+def cutIn : Word := 16320200
+def cutOut : Word := 16320136
+def endsBase : Word := 16319608
+def stack : Word := 16319456
+
+def passed (s : MachineState) :=
+  passCutRun.res.st.toState s 0x285c
+
+theorem pass_steps {s : MachineState} {l j : ℕ} (hl : l < 4) (hj : j < L l)
+    (h : LoopRegs s l j) (hp : s.pc = 0x280c) (hc : s.getReg .x10 = BitVec.ofNat 64 (HT.chainOff l)) :
+    Steps verifyImage s 20 20 (passed s) ∧ LoopRegs (passed s) l j := by
+  obtain ⟨a,b,c⟩ := cut_base hl hj
+  unfold cutBase at a b c
+  have hv := cut_access hl hj
+  have hu : accessValid (digs j) 8 = true :=
+    cell_valid digs_room (by have := smallL hl;omega)
+  have ho : passCutRun.res.obligs s := by
+    simp only [Result.obligs,passCutRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.fp,h.digit,h.fields,h.leaf,h.idx,hc,show 0#64 = (0 : Word) from rfl,add_zero,
+      show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,a,b,c]
+    have hx := cut_addr hl hj
+    have hh := chain_bound hl hj
+    have hn : cutAddr l j ≠ 16320336 + 18446744073709551496#64 := by
+      change cutAddr l j ≠ 16320216#64;rw [Ne,BitVec.toNat_eq,show (16320216#64).toNat = 16320216 by rfl];omega
+    have hn' : cutAddr l j+8#64 ≠ 16320336 + 18446744073709551496#64 := by
+      change cutAddr l j+8#64 ≠ 16320216#64;rw [Ne,BitVec.toNat_eq,BitVec.toNat_add,show (8#64).toNat = 8 by rfl,show (16320216#64).toNat = 16320216 by rfl];omega
+    exact ⟨by decide,by decide,by interval_cases l <;> decide,by interval_cases l <;> decide,
+      hn,hv.1,hn',hv.2.1,by decide,hu,hv.2.2⟩
+  have hh := symRun_reloc passCutRun rfl passCut_at s hp ho
+  have hg : RegsPreserved [.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17] s (passed s) :=
+    SymState.regsPreserved rfl _ _
+  refine ⟨hh,h.keep ?_⟩
+  intro r hr _
+  apply hg
+  simp only [FtsVerify.preserved,List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
+
+structure RawArgs (s : MachineState) (p : Pos) (l j d : ℕ) : Prop where
+  dst : s.getReg .x10 = cutOut
+  layer : s.getReg .x11 = BitVec.ofNat 64 l
+  leaf : (s.getReg .x12).toNat = HT.leaf p l
+  index : (s.getReg .x13).toNat = j
+  ctr : (s.getReg .x14).toNat = w l-1-d
+  stop : (s.getReg .x15).toNat = w l-1
+  ends : s.getReg .x16 = endsBase
+  src : s.getReg .x17 = cutIn
+
+theorem pass_args {s : MachineState} {p : Pos} {l j d : ℕ}
+    (h : LoopRegs s l j) (hl : l < 4) (hj : j < L l) (hd : d < w l)
+    (hc : Coordinates s p l) (he : (s.getMem (digs j)).toNat = d) :
+    RawArgs (passed s) p l j d := by
+  have := smallL hl
+  have hw : w l ≤ 128 := by interval_cases l <;> decide
+  constructor
+  all_goals simp only [passed,SymState.toState_getReg,passCutRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.fp,h.layer,h.leaf,h.digit,h.idx,h.width,show 0#64 = (0 : Word) by rfl]
+  · rfl
+  · exact hc.leaf
+  · exact bv_ofNat_toNat_of_lt (by omega)
+  · rw [BitVec.toNat_sub,BitVec.toNat_ofNat,he];omega
+  · exact bv_ofNat_toNat_of_lt (by omega)
+  · rfl
+  · rfl
+
+theorem pass_mem {s : MachineState} {l j : ℕ} (hl : l < 4) (hj : j < L l)
+    (h : LoopRegs s l j) (hc : s.getReg .x10 = BitVec.ofNat 64 (HT.chainOff l)) (a : Word) :
+    (passed s).getMem a = copiedTo s (cutAddr l j) cutIn a := by
+  obtain ⟨ha,hb,hd⟩ := cut_base hl hj
+  unfold cutBase at ha hb hd
+  rw [passed,SymState.toState_getMem]
+  simp only [passCutRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.fp,h.fields,h.idx,hc,
+    show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,ha,hb,hd]
+  rfl
+
+def constantAddr (a : Word) := a.toNat < 16319184 ∨ 16320336 ≤ a.toNat
+def constants (s u : MachineState) := ∀ a, constantAddr a → u.getMem a = s.getMem a
+
+theorem Meta_stable {s u : MachineState} {p : Pos} {l : ℕ} (hl : l < 4)
+    (h : Meta .verifier s p l) (hm : constants s u) : Meta .verifier u p l := by
+  constructor
+  · rw [hm _ (by interval_cases l <;> unfold constantAddr <;> decide)];exact h.len
+  · rw [hm _ (by interval_cases l <;> unfold constantAddr <;> decide)];exact h.width
+  · rw [hm _ (by interval_cases l <;> unfold constantAddr <;> decide)];exact h.tree
+
+theorem away_in {a : Word} (ha : constantAddr a) : untouched a cutIn := by
+  refine ⟨?_,?_,?_⟩ <;> intro he <;> subst a <;> exact absurd ha (by unfold constantAddr;decide)
+
+theorem prepare_cut {s : MachineState} {p : Pos} {l j d : ℕ} {x : Node}
+    (hl : l < 4) (hj : j < L l) (hd : d < w l) (hp : s.pc = 0x288c)
+    (h : LoopRegs s l j) (hc : Coordinates s p l) (ht : Parameters s l)
+    (he : (s.getMem (digs j)).toNat = d) (hx : NodeAt s (cutAddr l j) x) :
+    ∃ t n, Steps verifyImage s n n t ∧ n ≤ 28 ∧
+      Incoming .verifier t p l j (w l-1-d) (w l-1) x ∧ t.getReg .x16 = endsBase ∧
+      t.getReg .x17 = cutIn ∧ t.getReg .x10 = cutOut ∧ LoopRegs t l j ∧ t.getReg .x1 &&& ~~~1#64 = 0x2864 ∧
+      ∀ a, untouched a cutIn → t.getMem a = s.getMem a := by
+  obtain ⟨v,n,hv,hn,pv,av,cv,mv⟩ := directions hl hp h
+  have vm (a : Word) : v.getMem a = s.getMem a := congrFun mv a
+  obtain ⟨hu,cu⟩ := pass_steps hl hj cv pv av
+  have vc : Coordinates v p l := ⟨by rw [vm,hc.tree],by rw [vm,hc.leaf]⟩
+  have hu' := pass_args cv hl hj hd vc (by rw [vm,he])
+  obtain ⟨t,ht',pt,rt,gt,mt⟩ := jump_chain _ (show (passed v).pc = 0x285c from rfl)
+  have mx (a : Word) : t.getMem a = copiedTo v (cutAddr l j) cutIn a :=
+    (congrFun mt a).trans (pass_mem hl hj cv av a)
+  have keep (a : Word) (ha : untouched a cutIn) : t.getMem a = s.getMem a := by
+    rw [mx,copiedTo,if_neg ha.1,if_neg ha.2.1,if_neg ha.2.2,vm]
+  have ct := cu.keep (v:=t) (fun r _ hr => gt r (by simpa using hr))
+  have ht0 := Meta_stable hl (verifier_meta ht hc) (u:=t) (fun a ha => keep _ (away_in ha))
+  have hs := (gt _ (by decide)).trans hu'.src
+  have ho := (gt _ (by decide)).trans hu'.dst
+  have xt : NodeAt t cutIn x := by
+    rw [NodeAt,mx,mx,mx]
+    simp only [copiedTo,vm]
+    exact hx
+  refine ⟨_,_,(hv.trans hu).trans ht',by omega,⟨pt,?_,?_,?_,(gt _ (by decide)).trans hu'.layer,
+    ?_,?_,?_,?_,ht0,?_,?_,?_,?_,?_⟩,(gt _ (by decide)).trans hu'.ends,hs,ho,ct,rt,keep⟩
+  · rw [ct.sp];unfold Room;decide
+  · rw [ct.sp];decide
+  · rw [ct.sp];decide
+  · rw [gt _ (by decide),hu'.leaf]
+  · rw [gt _ (by decide),hu'.index]
+  · rw [gt _ (by decide),hu'.ctr]
+  · rw [gt _ (by decide),hu'.stop]
+  · rw [hs];unfold accessible;decide
+  · rw [ho];unfold accessible;decide
+  · rw [hs];exact xt
+  · rw [ct.sp,hs];unfold Far Distant;decide
+  · rw [ct.sp,ho];unfold Far Distant;decide
+
+def slot (j : ℕ) := endAddr endsBase j
+
+theorem slot_nat {j : ℕ} (hj : j ≤ 22) : (slot j).toNat = 16319608 + 24*j := by
+  rw [slot,endAddr,BitVec.toNat_add,BitVec.toNat_ofNat,show endsBase.toNat = 16319608 by rfl]
+  omega
+
+theorem slot_fits {j : ℕ} (hj : j < 22) :
+    accessible (slot j) ∧ Far stack (slot j) ∧ untouched (slot j) cutIn ∧
+      untouched (slot j + 8#64) cutIn ∧ untouched (slot j + 16#64) cutIn := by
+  have := slot_nat hj.le
+  have hu : (slot j + 8#64).toNat = 16319616 + 24*j := by
+    rw [BitVec.toNat_add,show (8#64).toNat = 8 by rfl];omega
+  have hv : (slot j + 16#64).toNat = 16319624 + 24*j := by
+    rw [BitVec.toNat_add,show (16#64).toNat = 16 by rfl];omega
+  have ha : accessible (slot j) := by
+    refine ⟨?_,?_,?_⟩ <;> apply accessValid_of_nat
+    all_goals try unfold MEMORY_BYTES
+    all_goals omega
+  refine ⟨ha,?_,?_,?_,?_⟩
+  · unfold Far Distant;rw [show stack.toNat = 16319456 by rfl];omega
+  all_goals
+    simp only [untouched,Ne,BitVec.toNat_eq,show cutIn.toNat = 16320200 by rfl,
+      show (cutIn+8#64).toNat = 16320208 by rfl,show (cutIn+16#64).toNat = 16320216 by rfl]
+    omega
+
+def next (l j : ℕ) : Word := if L l = j then 0x28a4 else 0x288c
+def bumped (s : MachineState) (l j : ℕ) :=
+  bumpCutRun.res.st.toState s (next l (j+1))
+
+theorem bump_steps {s : MachineState} {l j : ℕ} (hl : l < 4) (hj : j < L l)
+    (hp : s.pc = 0x2864) (h : LoopRegs s l j) :
+    Steps verifyImage s 10 10 (bumped s l j) ∧ LoopRegs (bumped s l j) l (j+1) := by
+  have := smallL hl
+  have hv := (slot_fits (by omega : j < 22)).1
+  have ho : bumpCutRun.res.obligs s := by
+    simp only [Result.obligs,bumpCutRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.fp,h.out,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨hv.1,hv.2.1,hv.2.2,by decide,by decide,by decide⟩
+  have hh := symRun_reloc bumpCutRun rfl bumpCut_at s hp ho
+  have ht : BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j+1) := bv_ofNat_add _ _
+  have he : BitVec.ofNat 64 (L l) = BitVec.ofNat 64 (j+1) ↔ L l = j+1 := by
+    rw [BitVec.toNat_eq,bv_ofNat_toNat_of_lt (by omega : L l < 2^64),
+      bv_ofNat_toNat_of_lt (by omega : j+1 < 2^64)]
+  have pc : bumpCutRun.res.pc.eval s + (0x2864#64 - 0x1000#64) = next l (j+1) := by
+    simp only [bumpCutRun.res,E.eval,BinOp.eval,CmpOp.eval,h.len,h.idx,ht,beq_iff_eq,he,next]
+    split <;> rfl
+  rw [pc] at hh
+  refine ⟨hh,h.sp,h.fp,h.one,h.layer,?_,h.len,?_,?_,h.width,h.side,h.fields,h.leaf,h.off⟩
+  all_goals simp only [bumped,SymState.toState_getReg,bumpCutRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.out,h.digit,h.idx]
+  · unfold endAddr
+    rw [add_assoc,bv_ofNat_add,Nat.mul_succ]
+  · exact cell_next _ _
+  · exact ht
+
+theorem bump_mem {s : MachineState} {l j : ℕ} (h : LoopRegs s l j) (a : Word) :
+    (bumped s l j).getMem a = copiedTo s cutOut (slot j) a := by
+  rw [bumped,SymState.toState_getMem]
+  simp only [bumpCutRun.res,memEval,Addr.eval,E.eval,h.fp,h.out,
+    show 0#64 = (0 : Word) by rfl,add_zero]
+  rfl
+
+def protectedAt (j : ℕ) (a : Word) :=
+  a.toNat < 16319184 ∨ (16319456 ≤ a.toNat ∧ a.toNat < 16319608+24*j) ∨ 16320224 ≤ a.toNat
+
+def Retains (s u : MachineState) (j : ℕ) := ∀ a, protectedAt j a → u.getMem a = s.getMem a
+
+theorem Retains.constant {s u : MachineState} {j : ℕ} (h : Retains s u j) : constants s u := by
+  intro a ha
+  apply h;unfold protectedAt;unfold constantAddr at ha;omega
+
+theorem Retains.trans {s u v : MachineState} {j k : ℕ}
+    (h : Retains s u j) (h' : Retains u v k) (hk : j ≤ k) : Retains s v j := by
+  intro a ha
+  exact (h' a (by unfold protectedAt at *;omega)).trans (h a ha)
+
+theorem protected_ok {j : ℕ} (hj : j < 22) {a : Word} (ha : protectedAt j a) :
+    Distant stack a ∧ untouched a cutIn ∧ untouched a cutOut ∧ untouched a (slot j) := by
+  have hs := slot_nat hj.le
+  have hu : (slot j+8#64).toNat = 16319616 + 24*j := by
+    rw [BitVec.toNat_add,show (8#64).toNat = 8 by rfl];omega
+  have hv : (slot j+16#64).toNat = 16319624 + 24*j := by
+    rw [BitVec.toNat_add,show (16#64).toNat = 16 by rfl];omega
+  unfold protectedAt at ha
+  refine ⟨?_,?_,?_,?_⟩
+  · unfold Distant;rw [show stack.toNat = 16319456 by rfl];omega
+  · simp only [untouched,Ne,BitVec.toNat_eq,show cutIn.toNat = 16320200 by rfl,
+      show (cutIn+8#64).toNat = 16320208 by rfl,show (cutIn+16#64).toNat = 16320216 by rfl];omega
+  · simp only [untouched,Ne,BitVec.toNat_eq,show cutOut.toNat = 16320136 by rfl,
+      show (cutOut+8#64).toNat = 16320144 by rfl,show (cutOut+16#64).toNat = 16320152 by rfl];omega
+  · simp only [untouched,Ne,BitVec.toNat_eq];omega
+
+theorem Retains.slot_node {s u : MachineState} {x : Node} {j d : ℕ}
+    (h : Retains s u j) (hj : j ≤ 22) (hd : d < j)
+    (hx : NodeAt s (slot d) x) : NodeAt u (slot d) x := by
+  have := slot_nat (by omega : d ≤ 22)
+  have ha : protectedAt j (slot d) := by unfold protectedAt;omega
+  have hb : protectedAt j (slot d+8#64) := by
+    unfold protectedAt;rw [BitVec.toNat_add,show (8#64).toNat = 8 by rfl,Nat.mod_eq_of_lt (by omega)];omega
+  have hc : protectedAt j (slot d+16#64) := by
+    unfold protectedAt;rw [BitVec.toNat_add,show (16#64).toNat = 16 by rfl,Nat.mod_eq_of_lt (by omega)];omega
+  rw [NodeAt,h _ ha,h _ hb,h _ hc];exact hx
+
+def KnownEnds (s : MachineState) (l j : ℕ) (ends : List Node) : Prop :=
+  L l-3 ≤ j → ends.length = L l-3 ∧ ∀ d, d < L l-3 → NodeAt s (slot d) (ends.getD d 0)
+
+theorem KnownEnds.transport {s u : MachineState} {l j : ℕ} {ends : List Node}
+    (h : KnownEnds s l j ends) (hj : j < 22) (hm : Retains s u j) :
+    KnownEnds u l j ends := by
+  intro ha
+  obtain ⟨hl,hp⟩ := h ha
+  exact ⟨hl,fun d hd => hm.slot_node hj.le (by omega : d < j) (hp d hd)⟩
+
+theorem table_ready {s u : MachineState} {l j : ℕ} {ends : List Node}
+    (h : KnownEnds s l j ends) (hj : j < 22) (ha : L l-3 ≤ j)
+    (hu : LoopRegs u l j) (hs : u.getReg .x17 = cutIn) (he : u.getReg .x16 = endsBase)
+    (hm : ∀ a, untouched a cutIn → u.getMem a = s.getMem a) : Endpoints u l ends := by
+  have hh : Retains s u j := fun a h => hm a (protected_ok hj h).2.1
+  obtain ⟨hl,hp⟩ := h.transport hj hh ha
+  refine ⟨hl,?_⟩
+  intro d hd
+  rw [he,hs,hu.sp]
+  obtain ⟨a,b,c,e,f⟩ := slot_fits (by omega : d < 22)
+  exact ⟨a,b,c,e,f,hp d hd⟩
+
+structure Chained (s u : MachineState) (l j : ℕ) (x : Node) : Prop where
+  pc : u.pc = next l (j+1)
+  regs : LoopRegs u l (j+1)
+  out : NodeAt u (slot j) x
+  mem : Retains s u j
+
+theorem after_call {s u v : MachineState} {l j : ℕ} {x : Node}
+    (hl : l < 4) (hj : j < L l) (hu : LoopRegs u l j)
+    (hs : u.getReg .x17 = cutIn) (hd : u.getReg .x10 = cutOut)
+    (hr : u.getReg .x1 &&& ~~~1#64 = 0x2864)
+    (hm : ∀ a, untouched a cutIn → u.getMem a = s.getMem a) (hv : FinishedChain u v x) :
+    ∃ t, Steps verifyImage v 10 10 t ∧ Chained s t l j x := by
+  have cv := hu.keep (v:=v) (fun r h _ => hv.regs r h)
+  obtain ⟨ht,ct⟩ := bump_steps hl hj (hv.pc.trans hr) cv
+  have hx := hv.out
+  rw [hd] at hx
+  have hy : NodeAt (bumped v l j) (slot j) x := by
+    rw [NodeAt,bump_mem cv,bump_mem cv,bump_mem cv]
+    simp [copiedTo]
+    exact ⟨hx.1,Nat.le_of_lt_succ hx.2⟩
+  refine ⟨_,ht,rfl,ct,hy,?_⟩
+  intro a ha
+  have := smallL hl
+  obtain ⟨had,hsi,hdo,hsl⟩ := protected_ok (by omega : j < 22) ha
+  rw [bump_mem cv,copiedTo,if_neg hsl.1,if_neg hsl.2.1,if_neg hsl.2.2]
+  exact (hv.mem a (by rw [hu.sp];exact had) (by rw [hs];exact hsi)
+    (by rw [hd];exact hdo)).trans (hm _ hsi)
+
+def rate (l j : ℕ) := if j < L l-3 then 171 else 226
+
+theorem one_chain {s : MachineState} {p : Pos} {l j d : ℕ} {z : HTFields} {ends : List Node}
+    (hl : l < 4) (hj : j < L l) (hd : d < w l) (hp : s.pc = 0x288c)
+    (h : LoopRegs s l j) (hc : Coordinates s p l) (ht : Parameters s l)
+    (he : (s.getMem (digs j)).toNat = d) (hx : NodeAt s (cutAddr l j) (HT.cut z l j))
+    (hy : KnownEnds s l j ends) :
+    SimRun verifyImage s (HT.walkM ask p l j ends d (w l-1-d) (HT.cut z l j)) (109+88*d)
+      (fun t x c => Chained s t l j x ∧ c.calls = d ∧ c.blocks = d ∧
+        c.cycles ≤ 109 + rate l j*d) := by
+  obtain ⟨u,n,hu,hn,cu,au,su,du,gu,ru,mu⟩ := prepare_cut hl hj hd hp h hc ht he hx
+  have := smallL hl
+  have hw : w l ≤ 128 := by interval_cases l <;> decide
+  have hh : SimRun verifyImage u (HT.walkM ask p l j ends d (w l-1-d) (HT.cut z l j))
+      (71+88*d) (WalkPost u d (71+rate l j*d)) := by
+    unfold rate
+    split
+    · rename_i ha
+      exact (ordinary cu hl ha (by omega) (by omega : w l-1-d+d = w l-1) ends).conseq
+        (by omega) (fun _ _ _ hc _ => hc)
+    · rename_i ha
+      have hy' := table_ready hy (by omega) (by omega) gu su au mu
+      refine (folded cu hl (by omega) hj le_rfl (by omega : w l-1-d+d = w l-1) hy').conseq
+        (by omega) ?_
+      rintro _ _ c ⟨hz,hc,hb,hf⟩ _
+      exact ⟨hz,hc,hb,by omega⟩
+  have hh' := hh.then_steps_var (M:=10)
+    (Q:=fun t x c => Chained s t l j x ∧ c.calls = d ∧ c.blocks = d ∧
+      c.cycles ≤ 81 + rate l j*d) (by
+      rintro v x fee ⟨hv,hc,hb,hf⟩ _
+      obtain ⟨t,ht,ct⟩ := after_call hl hj gu su du ru mu hv
+      refine ⟨10,10,t,le_rfl,ht,ct,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega)
+  refine (SimRun.steps_then hu hh').conseq (by omega) ?_
+  rintro t x c ⟨fee,⟨hz,hc,hb,hf⟩,_,rfl⟩ _
+  refine ⟨hz,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+end PathChains
+end ShrincsGolfCandidate.Match.Tapered.Native
