@@ -1239,4 +1239,1226 @@ theorem init_of_prefix {sk : SecretKey} {m : Message} {P : ℕ} (producer : Pref
       small 72 (by decide)]
     exact top.input
 
+/-! ### Prefix calculation by sliding sums of 128-bit integers -/
+
+namespace Prefix
+open CarryWord
+
+theorem plus128 (x y : ℕ) :
+    lo64 x + lo64 y = lo64 (x+y) ∧
+    hi64 x + hi64 y + borrow (lo64 x + lo64 y) (lo64 x) = hi64 (x+y) := by
+  constructor
+  · rw [BitVec.toNat_eq,BitVec.toNat_add,lo_nat,lo_nat,lo_nat];omega
+  · unfold borrow
+    split
+    · rename_i h
+      rw [BitVec.ult_iff_toNat_lt,BitVec.toNat_add,lo_nat,lo_nat] at h
+      rw [BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_add,hi_nat,hi_nat,hi_nat,
+        show (1:Word).toNat = 1 from rfl]
+      omega
+    · rename_i h
+      rw [BitVec.ult_iff_toNat_lt,BitVec.toNat_add,lo_nat,lo_nat] at h
+      rw [add_zero,BitVec.toNat_eq,BitVec.toNat_add,hi_nat,hi_nat,hi_nat]
+      omega
+
+theorem minus128 {x y r : ℕ} (he : y+r=x) (hr : r < 2^128) :
+    lo64 x - lo64 y = lo64 r ∧ hi64 x - (hi64 y + borrow (lo64 x) (lo64 y)) = hi64 r := by
+  rw [← sub_sub]
+  exact diff128 he hr
+
+theorem sliding {l n j : ℕ} (hl : l < 3) (hn : n+1 < L l) (hj : j ≤ V l) :
+    let r := pref l (n+1) (j+1)
+    let x := pref l n (j+1) + pref l (n+1) j
+    (j < w l → x = r) ∧ (w l ≤ j → pref l n (j-w l+1) + r = x) := by
+  have h : l < 4 := by omega
+  have hw : 0 < w l := by interval_cases l <;> decide
+  have hm := pref_mono (l := l) (i := j-(w l-1)) (j := j+1) n (by omega) (by omega)
+  dsimp only
+  rw [pref_step (n+1) hj,window h (by omega) hj]
+  constructor
+  · intro e
+    rw [show j-(w l-1) = 0 by omega,pref_zero];omega
+  · intro e
+    rw [show j-w l+1 = j-(w l-1) by omega];omega
+
+theorem size {l : ℕ} (hl : l < 3) :
+    1 < L l ∧ L l ≤ 22 ∧ V l ≤ 512 ∧ w l ≤ 66 ∧
+    16*((V l+1)*L l) ≤ 164160 ∧ tableBase l % 8 = 0 ∧ tableBase l + 164160 ≤ 12022128 := by
+  interval_cases l <;> decide
+
+theorem loc_nat {l n j : ℕ} (hl : l < 3) (hn : n < L l) (hj : j ≤ V l+1) :
+    (loc l n j).toNat = tableBase l + 16*((V l+1)*n + j) := by
+  rw [loc,iw,BitVec.toNat_ofNat]
+  have h := size hl
+  have he : (V l+1)*(n+1) ≤ (V l+1)*L l := Nat.mul_le_mul_left _ hn
+  rw [Nat.mul_succ] at he
+  omega
+
+theorem loc_inside {l n j : ℕ} (hl : l < 3) (hn : n < L l) (hj : j ≤ V l) :
+    tableBase l ≤ (loc l n j).toNat ∧ (loc l n j).toNat + 16 ≤ tableBase l + 164160 ∧
+    (loc l n j+8#64).toNat = (loc l n j).toNat + 8 ∧
+    accessValid (loc l n j) 8 = true ∧ accessValid (loc l n j+8#64) 8 = true := by
+  have a := loc_nat hl hn (Nat.le_succ_of_le hj)
+  have e := size hl
+  have he : (V l+1)*(n+1) ≤ (V l+1)*L l := Nat.mul_le_mul_left _ hn
+  rw [Nat.mul_succ] at he
+  have hb : (loc l n j+8#64).toNat = (loc l n j).toNat + 8 := by
+    rw [BitVec.toNat_add,show (8#64).toNat = 8 by rfl];omega
+  refine ⟨by omega,by omega,hb,?_,?_⟩
+  all_goals apply accessValid_of_nat <;> try unfold MEMORY_BYTES
+  all_goals omega
+
+theorem loc_before {l n j r t : ℕ} (hl : l < 3) (hn : n < L l)
+    (hj : j ≤ V l) (ht : t ≤ V l) (h : r < n ∨ r = n ∧ t < j) :
+    (loc l r t).toNat + 16 ≤ (loc l n j).toNat := by
+  rw [loc_nat hl (by omega) (by omega),loc_nat hl hn (by omega)]
+  rcases h with h|⟨rfl,h⟩
+  · have he : (V l+1)*(r+1) ≤ (V l+1)*n := Nat.mul_le_mul_left _ h
+    rw [Nat.mul_succ] at he
+    omega
+  · omega
+
+theorem loc_step (l n j : ℕ) : loc l n j + 16#64 = loc l n (j+1) := by
+  rw [loc,loc,iw,iw,bv_ofNat_add,← Nat.add_assoc,Nat.mul_succ,
+    ← Nat.add_assoc]
+
+theorem loc_row (l n j : ℕ) : loc l n j + iw (16*(V l+1)) = loc l (n+1) j := by
+  rw [loc,loc,iw,iw,iw,bv_ofNat_add]
+  congr 1;ring
+
+def backPtr (l n j : ℕ) := loc l n j - iw (16*w l)
+
+theorem back_current (l n j : ℕ) : backPtr l n j + iw (16*w l) = loc l n j := by
+  rw [backPtr,sub_add_cancel]
+
+theorem back_prev {l j : ℕ} (n : ℕ) (hj : w l ≤ j) :
+    backPtr l n j = loc l n (j-w l) := by
+  rw [backPtr,sub_eq_iff_eq_add,loc,loc,iw,iw,iw,bv_ofNat_add,
+    Nat.add_assoc (tableBase l),← Nat.mul_add,Nat.add_assoc,Nat.sub_add_cancel hj]
+
+theorem back_step (l n j : ℕ) : backPtr l n j + 16#64 = backPtr l n (j+1) := by
+  rw [backPtr,backPtr,← loc_step];abel
+
+theorem back_row (l n j : ℕ) :
+    backPtr l n j + iw (16*(V l+1)) = backPtr l (n+1) j := by
+  rw [backPtr,backPtr,← loc_row];abel
+
+theorem loc_end {l j : ℕ} (hl : l < 3) (hj : j ≤ V l) :
+    loc l 0 (j+1) = loc l 1 0 ↔ j = V l := by
+  have := size hl
+  rw [BitVec.toNat_eq,loc_nat hl (by omega) (by omega),loc_nat hl (by omega) (by omega),
+    Nat.mul_zero,Nat.mul_one];omega
+
+theorem inc (n : ℕ) : iw n + 1#64 = iw (n+1) := by rw [iw,iw,bv_ofNat_add]
+
+theorem small_lt {j a : ℕ} (hj : j < 2^64) (ha : a < 2^64) :
+    (iw j).ult (iw a) = true ↔ j < a := by
+  rw [BitVec.ult_iff_toNat_lt,iw,iw,BitVec.toNat_ofNat,BitVec.toNat_ofNat];omega
+
+theorem small_eq {j a : ℕ} (hj : j < 2^64) (ha : a < 2^64) :
+    iw j = iw a ↔ j = a := by
+  rw [BitVec.toNat_eq,iw,iw,BitVec.toNat_ofNat,BitVec.toNat_ofNat];omega
+
+structure Kept (s u : MachineState) : Prop where
+  sp : u.getReg .x2 = s.getReg .x2
+  base : u.getReg .x19 = s.getReg .x19
+
+structure Plain (s u : MachineState) : Prop extends Kept s u where
+  mem : u.mem = s.mem
+
+structure Put (s u : MachineState) (p : Word) (x : ℕ) : Prop extends Kept s u where
+  data : cellHolds u p x
+  mem : ∀ q, q ≠ p → q ≠ p+8#64 → u.getMem q = s.getMem q
+
+theorem put_two {s u : MachineState} {p : Word} {x : ℕ}
+    (h : Kept s u) (m : ∀ q, u.getMem q = if q = p then lo64 x else
+        if q = p+8#64 then hi64 x else s.getMem q) : Put s u p x := by
+  have ne : p+8#64 ≠ p := by rw [ne_eq,BitVec.toNat_eq,BitVec.toNat_add,
+    show (8#64).toNat = 8 by rfl];omega
+  exact ⟨h,⟨by rw [m,if_pos rfl],by rw [m,if_neg ne,if_pos rfl]⟩,
+    fun q a b => by rw [m,if_neg a,if_neg b]⟩
+
+theorem put_rev {s u : MachineState} {p : Word} {x : ℕ}
+    (h : Kept s u) (m : ∀ q, u.getMem q = if q = p+8#64 then hi64 x else
+        if q = p then lo64 x else s.getMem q) : Put s u p x := by
+  have ne : p ≠ p+8#64 := by rw [ne_eq,BitVec.toNat_eq,BitVec.toNat_add,
+    show (8#64).toNat = 8 by rfl];omega
+  exact ⟨h,⟨by rw [m,if_neg ne,if_pos rfl],by rw [m,if_pos rfl]⟩,
+    fun q a b => by rw [m,if_neg b,if_neg a]⟩
+
+structure Band (l : ℕ) (s u : MachineState) : Prop extends Kept s u where
+  mem : ∀ p : Word, p.toNat < tableBase l ∨ tableBase l + 164160 ≤ p.toNat →
+    u.getMem p = s.getMem p
+
+theorem Band.trans {l : ℕ} {s v u : MachineState} (a : Band l s v) (b : Band l v u) :
+    Band l s u :=
+  ⟨⟨b.sp.trans a.sp,b.base.trans a.base⟩,fun p ph => (b.mem p ph).trans (a.mem p ph)⟩
+
+theorem Plain.band {s u : MachineState} (a : Plain s u) {l : ℕ} : Band l s u :=
+  ⟨a.toKept,fun p _ => congrFun a.mem p⟩
+
+theorem Put.band {s u : MachineState} {l n j x : ℕ} (a : Put s u (loc l n j) x)
+    (hl : l < 3) (hn : n < L l) (hj : j ≤ V l) : Band l s u := by
+  refine ⟨a.toKept,?_⟩
+  intro p ph
+  have e := loc_inside hl hn hj
+  apply a.mem <;> rw [ne_eq,BitVec.toNat_eq] <;> omega
+
+def Partial (l n j : ℕ) (s : MachineState) : Prop :=
+  ∀ r t, t ≤ V l → r < n ∨ r = n ∧ t < j →
+    cellHolds s (loc l r t) (pref l r (t+1))
+
+theorem Partial.keep {s u : MachineState} {l n j : ℕ} (h : Partial l n j s)
+    (m : Plain s u) : Partial l n j u := by
+  intro r t ht hr
+  rw [cellHolds,show u.getMem = s.getMem from m.mem]
+  exact h _ _ ht hr
+
+theorem Partial.advance {s u : MachineState} {l n j : ℕ} (h : Partial l n j s)
+    (hl : l < 3) (hn : n < L l) (hj : j ≤ V l)
+    (m : Put s u (loc l n j) (pref l n (j+1))) : Partial l n (j+1) u := by
+  intro r t ht hr
+  by_cases eq : r = n ∧ t = j
+  · obtain ⟨rfl,rfl⟩ := eq;exact m.data
+  have b : r < n ∨ r = n ∧ t < j := by omega
+  have a := loc_before hl hn hj ht b
+  have e := loc_inside hl hn hj
+  have f := loc_inside hl (n := r) (by omega) ht
+  have q (p : Word) (hp : p.toNat < (loc l n j).toNat) : u.getMem p = s.getMem p := by
+    apply m.mem <;> rw [ne_eq,BitVec.toNat_eq] <;> omega
+  rw [cellHolds,q _ (by omega),q _ (by omega)]
+  exact h r t ht b
+
+theorem Partial.next {s : MachineState} {l n : ℕ} (h : Partial l n (V l+1) s) :
+    Partial l (n+1) 0 s :=
+  fun _ _ ht hr => h _ _ ht (by omega)
+
+/-- Register allocation changes between the three tables. The seven
+phase contracts use the same entry numbers and accumulator meaning. -/
+structure Plan where
+  seed : ℕ → MachineState → Prop
+  seeded : MachineState → Prop
+  row : ℕ → MachineState → Prop
+  col : ℕ → ℕ → ℕ → MachineState → Prop
+  sub : ℕ → ℕ → ℕ → MachineState → Prop
+  store : ℕ → ℕ → ℕ → MachineState → Prop
+  closing : ℕ → MachineState → Prop
+  done : MachineState → Prop
+
+def SeedStep (l : ℕ) (p : Plan) : Prop := ∀ j, j ≤ V l → ∀ s, p.seed j s →
+  ∃ u, Steps signImage s 4 4 u ∧ Put s u (loc l 0 j) 1 ∧
+    if j = V l then p.seeded u else p.seed (j+1) u
+
+def FirstRow (p : Plan) : Prop := ∀ s, p.seeded s →
+  ∃ u k, Steps signImage s k k u ∧ k ≤ 15 ∧ Plain s u ∧ p.row 0 u
+
+def BeginRow (l : ℕ) (p : Plan) : Prop := ∀ n, n+1 < L l → ∀ s, p.row n s →
+  ∃ u k, Steps signImage s k k u ∧ k ≤ 6 ∧ Plain s u ∧ p.col n 0 0 u
+
+def AddStep (l : ℕ) (p : Plan) : Prop := ∀ n j a x, n+1 < L l → j ≤ V l →
+  ∀ s, p.col n j a s → cellHolds s (loc l n j) x →
+  ∃ u, Steps signImage s 7 7 u ∧ Plain s u ∧
+    if j < w l then p.store n j (x+a) u else p.sub n j (x+a) u
+
+def SubStep (l : ℕ) (p : Plan) : Prop := ∀ n j a y r, n+1 < L l → j ≤ V l →
+  w l ≤ j → y + r = a → r < 2^128 →
+  ∀ s, p.sub n j a s → cellHolds s (loc l n (j-w l)) y →
+  ∃ u, Steps signImage s 7 7 u ∧ Plain s u ∧ p.store n j r u
+
+def StoreStep (l : ℕ) (p : Plan) : Prop := ∀ n j a, n+1 < L l → j ≤ V l →
+  ∀ s, p.store n j a s →
+  ∃ u, Steps signImage s 6 6 u ∧ Put s u (loc l (n+1) j) a ∧
+    if j = V l then p.closing n u else p.col n (j+1) a u
+
+def EndRow (l : ℕ) (p : Plan) : Prop := ∀ n, n+1 < L l → ∀ s, p.closing n s →
+  ∃ u k, Steps signImage s k k u ∧ k ≤ 4 ∧ Plain s u ∧
+    if n+2 = L l then p.done u else p.row (n+1) u
+
+structure Laws (l : ℕ) (p : Plan) : Prop where
+  seed : SeedStep l p
+  first : FirstRow p
+  beginRow : BeginRow l p
+  add : AddStep l p
+  sub : SubStep l p
+  store : StoreStep l p
+  finish : EndRow l p
+
+theorem repeat_steps {l N B : ℕ} {ready : ℕ → MachineState → Prop}
+    {done : MachineState → Prop} (hn : 0 < N)
+    (step : ∀ i, i < N → ∀ s, ready i s →
+      ∃ u k, Steps signImage s k k u ∧ k ≤ B ∧ Band l s u ∧
+        if i+1 = N then done u else ready (i+1) u)
+    {s : MachineState} (h : ready 0 s) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ N*B ∧ Band l s u ∧ done u := by
+  suffices aux : ∀ j ≤ N, ∃ u k, Steps signImage s k k u ∧ k ≤ j*B ∧ Band l s u ∧
+      if j = N then done u else ready j u by
+    simpa using aux N le_rfl
+  intro j hj
+  induction j with
+  | zero =>
+    refine ⟨_,_,Steps.refl s,by simp,⟨⟨rfl,rfl⟩,fun _ _ => rfl⟩,?_⟩
+    rw [if_neg hn.ne];exact h
+  | succ j ih =>
+    obtain ⟨v,k,hv,hk,mv,cv⟩ := ih (by omega)
+    rw [if_neg (by omega)] at cv
+    obtain ⟨u,d,hu,hd,mu,cu⟩ := step j hj v cv
+    exact ⟨_,_,hv.trans hu,by rw [Nat.succ_mul];omega,mv.trans mu,cu⟩
+
+section
+variable {l : ℕ} {p : Plan} (hl : l < 3) (a : Laws l p)
+include hl a
+
+theorem seed_row {s : MachineState} (h : p.seed 0 s) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ (V l+1)*4 + 15 ∧ Band l s u ∧
+      Partial l 1 0 u ∧ p.row 0 u := by
+  have e := size hl
+  have h' : p.seed 0 s ∧ Partial l 0 0 s := ⟨h,fun _ _ _ he => by omega⟩
+  obtain ⟨v,k,hv,hk,mv,dv,cv⟩ := repeat_steps (l := l) (N := V l+1) (B := 4)
+    (ready := fun j v => p.seed j v ∧ Partial l 0 j v)
+    (done := fun v => Partial l 1 0 v ∧ p.seeded v)
+    (by omega) (by
+      rintro j hj v ⟨hc,prev⟩
+      have hj' : j ≤ V l := by omega
+      obtain ⟨w,hw,mw,cw⟩ := a.seed j hj' v hc
+      refine ⟨_,_,hw,le_rfl,mw.band hl (by omega) hj',?_⟩
+      have incr := prev.advance hl (by omega) hj' (by rw [row_of_zero (by omega) hj'];exact mw)
+      split
+      · rename_i eq
+        have eq' : j = V l := by omega
+        subst j
+        exact ⟨incr.next,by simpa using cw⟩
+      · exact ⟨by rw [if_neg (by omega)] at cw;exact cw,incr⟩) h'
+  obtain ⟨u,d,hu,hd,mu,cu⟩ := a.first v cv
+  exact ⟨_,_,hv.trans hu,by omega,mv.trans mu.band,dv.keep mu,cu⟩
+
+theorem compute {s : MachineState} {n j : ℕ} (hn : n+1 < L l) (hj : j ≤ V l)
+    (h : p.col n j (pref l (n+1) j) s) (prev : Partial l (n+1) j s) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ 14 ∧ Band l s u ∧ Partial l (n+1) j u ∧
+      p.store n j (pref l (n+1) (j+1)) u := by
+  obtain ⟨v,hv,mv,cv⟩ := a.add n j _ _ hn hj s h (prev n j hj (Or.inl (by omega)))
+  obtain ⟨first,second⟩ := sliding hl hn hj
+  have dv := prev.keep mv
+  split at cv
+  · rename_i ht
+    rw [first ht] at cv
+    exact ⟨_,_,hv,by decide,mv.band,dv,cv⟩
+  · rename_i ht
+    have le := Nat.le_of_not_lt ht
+    obtain ⟨u,hu,mu,cu⟩ := a.sub n j _ _ _ hn hj le (second le)
+      (fits (by omega) hn hj) v cv (dv n _ (by omega) (Or.inl (by omega)))
+    exact ⟨_,_,hv.trans hu,le_rfl,mv.band.trans mu.band,dv.keep mu,cu⟩
+
+theorem next_row {s : MachineState} {n : ℕ} (hn : n+1 < L l) (h : p.row n s)
+    (prev : Partial l (n+1) 0 s) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ (V l+1)*20 + 10 ∧ Band l s u ∧
+      Partial l (n+2) 0 u ∧ if n+2 = L l then p.done u else p.row (n+1) u := by
+  obtain ⟨v,k,hv,hk,mv,cv⟩ := a.beginRow n hn s h
+  obtain ⟨w,d,hw,hd,mw,dw,cw⟩ := repeat_steps (l := l) (N := V l+1) (B := 20)
+    (ready := fun j z => p.col n j (pref l (n+1) j) z ∧ Partial l (n+1) j z)
+    (done := fun z => Partial l (n+2) 0 z ∧ p.closing n z)
+    (by omega) (by
+      rintro j hj t ⟨hc,old⟩
+      have hj' : j ≤ V l := by omega
+      obtain ⟨x,b,hx,hb,mx,dx,cx⟩ := compute hl a hn hj' hc old
+      obtain ⟨y,hy,my,cy⟩ := a.store n j _ hn hj' x cx
+      refine ⟨_,_,hx.trans hy,by omega,mx.trans (my.band hl hn hj'),?_⟩
+      have incr := dx.advance hl hn hj' my
+      split
+      · rename_i eq
+        have eq' : j = V l := by omega
+        subst j
+        exact ⟨incr.next,by simpa using cy⟩
+      · exact ⟨by rw [if_neg (by omega)] at cy;exact cy,incr⟩)
+    ⟨by rw [pref_zero];exact cv,prev.keep mv⟩
+  obtain ⟨u,b,hu,hb,mu,cu⟩ := a.finish n hn w cw
+  exact ⟨_,_,(hv.trans hw).trans hu,by omega,(mv.band.trans mw).trans mu.band,dw.keep mu,cu⟩
+
+def tableCost (l : ℕ) := (V l+1)*4+15 + (L l-1)*((V l+1)*20+10)
+
+theorem build {s : MachineState} (h : p.seed 0 s) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ tableCost l ∧ Band l s u ∧ Book u l ∧ p.done u := by
+  have e := size hl
+  obtain ⟨v,k,hv,hk,mv,dv,cv⟩ := seed_row hl a h
+  obtain ⟨u,b,hu,hb,mu,du,cu⟩ := repeat_steps (l := l) (N := L l-1) (B := (V l+1)*20+10)
+    (ready := fun n z => p.row n z ∧ Partial l (n+1) 0 z)
+    (done := fun z => Book z l ∧ p.done z)
+    (by omega) (by
+      rintro n hn t ⟨hc,old⟩
+      obtain ⟨x,b,hx,hb,mx,dx,cx⟩ := next_row hl a (by omega) hc old
+      refine ⟨_,_,hx,hb,mx,?_⟩
+      split
+      · exact ⟨fun n hn j hj => dx n j hj (Or.inl (by omega)),
+          by rw [if_pos (by omega)] at cx;exact cx⟩
+      · exact ⟨by rw [if_neg (by omega)] at cx;exact cx,dx⟩)
+    ⟨cv,dv⟩
+  exact ⟨_,_,hv.trans hu,by unfold tableCost;omega,mv.trans mu,du,cu⟩
+
+end
+
+namespace Tab0
+
+def seedCode : List (BitVec 32) := [
+  0x00053423#32, 0x00b53023#32, 0x01050513#32, 0xfec51ae3#32]
+
+shrincs_block seedRun := symRun {noAlias := true} seedCode 0x1854#64 4
+
+theorem seed_at : CodeAt signImage 0x1854#64 seedCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def firstCode : List (BitVec 32) := [
+  0x00aff537#32, 0xdb050513#32, 0x00100593#32, 0x04200613#32, 0x000026b7#32,
+  0x0106869b#32, 0x20100713#32, 0x01400793#32, 0x0100006f#32]
+
+shrincs_block firstRun := symRun {noAlias := true} firstCode 0x1864#64 9
+
+theorem first_at : CodeAt signImage 0x1864#64 firstCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def closeCode : List (BitVec 32) := [
+  0x00158593#32, 0x00d50533#32, 0x06f58463#32]
+
+shrincs_block closeRun := symRun {noAlias := true} closeCode 0x1888#64 3
+
+theorem close_at : CodeAt signImage 0x1888#64 closeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def beginRowCode : List (BitVec 32) := [
+  0x00000813#32, 0x00000893#32, 0x00000313#32, 0x00050293#32, 0x01c0006f#32]
+
+shrincs_block beginRowRun := symRun {noAlias := true} beginRowCode 0x1894#64 5
+
+theorem beginRow_at : CodeAt signImage 0x1894#64 beginRowCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def storeCode : List (BitVec 32) := [
+  0x00d283b3#32, 0x0063b423#32, 0x0113b023#32, 0x00180813#32, 0x01028293#32,
+  0xfce806e3#32]
+
+shrincs_block storeRun := symRun {noAlias := true} storeCode 0x18a8#64 6
+
+theorem store_at : CodeAt signImage 0x18a8#64 storeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def plusCode : List (BitVec 32) := [
+  0x0082b383#32, 0x0002be03#32, 0x00638333#32, 0x011e08b3#32, 0x01c8b3b3#32,
+  0x00730333#32, 0xfcc868e3#32]
+
+shrincs_block plusRun := symRun {noAlias := true} plusCode 0x18c0#64 7
+
+theorem plus_at : CodeAt signImage 0x18c0#64 plusCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def minusCode : List (BitVec 32) := [
+  0xbe02b383#32, 0xbe82be03#32, 0x0078beb3#32, 0x01de0e33#32, 0x41c30333#32,
+  0x407888b3#32, 0xfb5ff06f#32]
+
+shrincs_block minusRun := symRun {noAlias := true} minusCode 0x18dc#64 7
+
+theorem minus_at : CodeAt signImage 0x18dc#64 minusCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+def params (n : ℕ) (s : MachineState) : Prop :=
+    s.getReg .x10 = loc 0 n 0 ∧
+    s.getReg .x11 = iw (n+1) ∧
+    s.getReg .x12 = iw (w 0) ∧
+    s.getReg .x13 = iw (16*(V 0+1)) ∧
+    s.getReg .x14 = iw (V 0+1) ∧
+    s.getReg .x15 = iw (L 0)
+
+def cell (n j a : ℕ) (s : MachineState) : Prop :=
+  params n s ∧
+    s.getReg .x16 = iw j ∧
+    s.getReg .x5 = loc 0 n j ∧
+    s.getReg .x17 = lo64 a ∧
+    s.getReg .x6 = hi64 a
+
+def plan : Plan where
+  seed j s := s.pc = 0x1854 ∧ s.getReg .x10 = loc 0 0 j ∧
+    s.getReg .x11 = 1 ∧ s.getReg .x12 = loc 0 1 0
+  seeded s := s.pc = 0x1864
+  row n s := s.pc = 0x1894 ∧ params n s
+  col n j a s := s.pc = 0x18c0 ∧ cell n j a s
+  sub n j a s := s.pc = 0x18dc ∧ cell n j a s
+  store n j a s := s.pc = 0x18a8 ∧ cell n j a s
+  closing n s := s.pc = 0x1888 ∧ params n s
+  done s := s.pc = 0x18f8
+
+theorem seed_law : SeedStep 0 plan := by
+  rintro j hj s ⟨hp,ptr,one,stop⟩
+  have hj' : j ≤ 512 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 0) (n := 0) (by decide) (by decide) hj
+  have ho : seedRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,seedRun.res,
+      Addr.eval,E.eval,ptr,BitVec.add_zero]
+    exact ⟨av,bv⟩
+  have hu := symRun_sound seedRun seed_at s hp ho
+  let u := seedRun.res.toState s
+  have pc : u.pc = if j = V 0 then 0x1864 else 0x1854 := by
+    simp only [u,Result.toState,SymState.toState_pc,seedRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,ptr,stop,loc_step,bne_iff_ne,ne_eq,loc_end (by decide) hj]
+    split_ifs <;> rfl
+  refine ⟨_,hu,put_two ⟨rfl,rfl⟩ ?_,?_⟩
+  · intro q
+    simp only [Result.toState,SymState.toState_getMem,seedRun.res,
+      memEval,Addr.eval,E.eval,ptr,one,BitVec.add_zero]
+    rfl
+  · split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+    · exact pc
+    · refine ⟨pc,?_,one,stop⟩
+      simp only [Result.toState,SymState.toState_getReg,seedRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,loc_step]
+
+theorem first_law : FirstRow plan := by
+  intro s hp
+  have hu := symRun_sound firstRun first_at s hp (by trivial)
+  refine ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+theorem begin_law : BeginRow 0 plan := by
+  rintro n _ s ⟨hp,⟨pr,nr,width,stride,cols,rows⟩⟩
+  have hu := symRun_sound beginRowRun beginRow_at s hp (by trivial)
+  exact ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,rfl,⟨pr,nr,width,stride,cols,rows⟩,rfl,pr,rfl,rfl⟩
+
+theorem add_law : AddStep 0 plan := by
+  rintro n j a x hn hj s ⟨hp,⟨⟨pr,nr,width,stride,cols,rows⟩,ix,ptr,lo,hi⟩⟩ ⟨xlo,xhi⟩
+  have hj' : j ≤ 512 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 0) (n := n) (by decide) (by omega) hj
+  obtain ⟨al,ah⟩ := plus128 x a
+  have ho : plusRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,plusRun.res,
+      Addr.eval,E.eval,ptr,BitVec.add_zero]
+    exact ⟨av,bv⟩
+  have hu := symRun_sound plusRun plus_at s hp ho
+  let u := plusRun.res.toState s
+  have cell' : cell n j (x+a) u := by
+    refine ⟨⟨pr,nr,width,stride,cols,rows⟩,ix,ptr,?_,?_⟩
+    · simp only [u,Result.toState,SymState.toState_getReg,plusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,lo,xlo]
+      exact al
+    · simp only [u,Result.toState,SymState.toState_getReg,plusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,lo,hi,xlo,xhi]
+      exact ah
+  have pc : u.pc = if j < w 0 then 0x18a8 else 0x18dc := by
+    simp only [u,Result.toState,SymState.toState_pc,plusRun.res,
+      E.eval,CmpOp.eval,ix,width,small_lt (by omega : j < 2^64) (by decide : w 0 < 2^64)]
+    split <;> rfl
+  refine ⟨_,hu,⟨⟨rfl,rfl⟩,rfl⟩,?_⟩
+  split <;> rename_i he <;> simp only [he,↓reduceIte] at pc <;> exact ⟨pc,cell'⟩
+
+theorem sub_law : SubStep 0 plan := by
+  rintro n j a y r hn hj hw eq hr s ⟨hp,⟨⟨pr,nr,width,stride,cols,rows⟩,ix,ptr,lo,hi⟩⟩ ⟨xlo,xhi⟩
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 0) (n := n) (j := j-w 0)
+    (by decide) (by omega) (by omega)
+  obtain ⟨al,ah⟩ := minus128 eq hr
+  have ha : loc 0 n j + 0xfffffffffffffbe0#64 = loc 0 n (j-w 0) := by
+    rw [← back_prev n hw,backPtr,sub_eq_add_neg];rfl
+  have hb : loc 0 n j + 0xfffffffffffffbe8#64 = loc 0 n (j-w 0) + 8#64 := by
+    rw [← ha,add_assoc];rfl
+  have ho : minusRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,minusRun.res,
+      Addr.eval,E.eval,ptr,ha,hb]
+    exact ⟨bv,av⟩
+  have hu := symRun_sound minusRun minus_at s hp ho
+  let u := minusRun.res.toState s
+  have cell' : cell n j r u := by
+    refine ⟨⟨pr,nr,width,stride,cols,rows⟩,ix,ptr,?_,?_⟩
+    · simp only [u,Result.toState,SymState.toState_getReg,minusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,ha,lo,xlo]
+      exact al
+    · simp only [u,Result.toState,SymState.toState_getReg,minusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,ha,hb,lo,hi,xlo,xhi]
+      exact ah
+  exact ⟨_,hu,⟨⟨rfl,rfl⟩,rfl⟩,rfl,cell'⟩
+
+theorem store_law : StoreStep 0 plan := by
+  rintro n j a hn hj s ⟨hp,⟨⟨pr,nr,width,stride,cols,rows⟩,ix,ptr,lo,hi⟩⟩
+  have hj' : j ≤ 512 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 0) (by decide) hn hj
+  have ha : loc 0 n j + iw (16*(V 0+1)) = loc 0 (n+1) j := loc_row _ _ _
+  have ho : storeRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,storeRun.res,
+      Addr.eval,E.eval,BinOp.eval,ptr,stride,ha,BitVec.add_zero]
+    exact ⟨av,bv⟩
+  have hu := symRun_sound storeRun store_at s hp ho
+  let u := storeRun.res.toState s
+  have pc : u.pc = if j = V 0 then 0x1888 else 0x18c0 := by
+    simp only [u,Result.toState,SymState.toState_pc,storeRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,ix,cols,inc,beq_iff_eq,small_eq (by omega : j+1 < 2^64) (by decide : V 0+1 < 2^64),Nat.add_right_cancel_iff]
+    split <;> rfl
+  refine ⟨_,hu,put_two ⟨rfl,rfl⟩ ?_,?_⟩
+  · intro q
+    simp only [Result.toState,SymState.toState_getMem,storeRun.res,
+      memEval,Addr.eval,E.eval,BinOp.eval,ptr,stride,ha,BitVec.add_zero,lo,hi]
+  · split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+    · exact ⟨pc,⟨pr,nr,width,stride,cols,rows⟩⟩
+    · refine ⟨pc,⟨pr,nr,width,stride,cols,rows⟩,?_,?_,lo,hi⟩
+      · simp only [Result.toState,SymState.toState_getReg,storeRun.res,
+      RegFile.get,E.eval,BinOp.eval,ix,inc]
+      · simp only [Result.toState,SymState.toState_getReg,storeRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,loc_step]
+
+theorem end_law : EndRow 0 plan := by
+  rintro n hn s ⟨hp,⟨pr,nr,width,stride,cols,rows⟩⟩
+  have hn' : n+1 < 20 := hn
+  have hu := symRun_sound closeRun close_at s hp (by trivial)
+  let u := closeRun.res.toState s
+  have pc : u.pc = if n+2 = L 0 then 0x18f8 else 0x1894 := by
+    simp only [u,Result.toState,SymState.toState_pc,closeRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,nr,rows,inc,beq_iff_eq,small_eq (by omega : n+2 < 2^64) (by decide : L 0 < 2^64)]
+    split <;> rfl
+  refine ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,?_⟩
+  split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+  · exact pc
+  · refine ⟨pc,?_,?_,width,stride,cols,rows⟩
+    · simp only [Result.toState,SymState.toState_getReg,closeRun.res,
+      RegFile.get,E.eval,BinOp.eval,pr,stride,loc_row]
+    · simp only [Result.toState,SymState.toState_getReg,closeRun.res,
+      RegFile.get,E.eval,BinOp.eval,nr,inc]
+
+theorem laws : Laws 0 plan :=
+  ⟨seed_law,first_law,begin_law,add_law,sub_law,store_law,end_law⟩
+
+end Tab0
+
+namespace Tab1
+
+def seedCode : List (BitVec 32) := [
+  0x0005b423#32, 0x00c5b023#32, 0x01058593#32, 0xfed59ae3#32]
+
+shrincs_block seedRun := symRun {noAlias := true} seedCode 0x191c#64 4
+
+theorem seed_at : CodeAt signImage 0x191c#64 seedCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def firstCode : List (BitVec 32) := [
+  0x000285b7#32, 0xe905859b#32, 0x00b505b3#32, 0x0002a637#32, 0xa206061b#32,
+  0x00c50633#32, 0x00100693#32, 0x02b00713#32, 0x18e00793#32, 0x00002837#32,
+  0x8e08081b#32, 0x01600893#32, 0x0140006f#32]
+
+shrincs_block firstRun := symRun {noAlias := true} firstCode 0x192c#64 13
+
+theorem first_at : CodeAt signImage 0x192c#64 firstCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def closeCode : List (BitVec 32) := [
+  0x00168693#32, 0x010585b3#32, 0x01060633#32, 0x07168663#32]
+
+shrincs_block closeRun := symRun {noAlias := true} closeCode 0x1960#64 4
+
+theorem close_at : CodeAt signImage 0x1960#64 closeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def beginRowCode : List (BitVec 32) := [
+  0x00000293#32, 0x00000313#32, 0x00000e93#32, 0x00060393#32, 0x00058e13#32,
+  0x01c0006f#32]
+
+shrincs_block beginRowRun := symRun {noAlias := true} beginRowCode 0x1970#64 6
+
+theorem beginRow_at : CodeAt signImage 0x1970#64 beginRowCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def storeCode : List (BitVec 32) := [
+  0x0063b023#32, 0x01d3b423#32, 0x00128293#32, 0x010e0e13#32, 0x01038393#32,
+  0xfcf282e3#32]
+
+shrincs_block storeRun := symRun {noAlias := true} storeCode 0x1988#64 6
+
+theorem store_at : CodeAt signImage 0x1988#64 storeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def plusCode : List (BitVec 32) := [
+  0x2b8e3f03#32, 0x2b0e3f83#32, 0x01df0eb3#32, 0x006f8333#32, 0x01f33f33#32,
+  0x01ee8eb3#32, 0xfce2e8e3#32]
+
+shrincs_block plusRun := symRun {noAlias := true} plusCode 0x19a0#64 7
+
+theorem plus_at : CodeAt signImage 0x19a0#64 plusCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def minusCode : List (BitVec 32) := [
+  0x000e3f03#32, 0x008e3f83#32, 0x01e334b3#32, 0x009f8fb3#32, 0x41fe8eb3#32,
+  0x41e30333#32, 0xfb5ff06f#32]
+
+shrincs_block minusRun := symRun {noAlias := true} minusCode 0x19bc#64 7
+
+theorem minus_at : CodeAt signImage 0x19bc#64 minusCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+def params (n : ℕ) (s : MachineState) : Prop :=
+    s.getReg .x10 = 11529648 ∧
+    s.getReg .x11 = backPtr 1 n 0 ∧
+    s.getReg .x12 = loc 1 (n+1) 0 ∧
+    s.getReg .x13 = iw (n+1) ∧
+    s.getReg .x14 = iw (w 1) ∧
+    s.getReg .x15 = iw (V 1+1) ∧
+    s.getReg .x16 = iw (16*(V 1+1)) ∧
+    s.getReg .x17 = iw (L 1)
+
+def cell (n j a : ℕ) (s : MachineState) : Prop :=
+  params n s ∧
+    s.getReg .x5 = iw j ∧
+    s.getReg .x28 = backPtr 1 n j ∧
+    s.getReg .x7 = loc 1 (n+1) j ∧
+    s.getReg .x6 = lo64 a ∧
+    s.getReg .x29 = hi64 a
+
+def plan : Plan where
+  seed j s := s.pc = 0x191c ∧ s.getReg .x11 = loc 1 0 j ∧
+    s.getReg .x12 = 1 ∧ s.getReg .x13 = loc 1 1 0 ∧ s.getReg .x10 = 11529648
+  seeded s := s.pc = 0x192c ∧ s.getReg .x10 = 11529648
+  row n s := s.pc = 0x1970 ∧ params n s
+  col n j a s := s.pc = 0x19a0 ∧ cell n j a s
+  sub n j a s := s.pc = 0x19bc ∧ cell n j a s
+  store n j a s := s.pc = 0x1988 ∧ cell n j a s
+  closing n s := s.pc = 0x1960 ∧ params n s
+  done s := s.pc = 0x19d8 ∧ s.getReg .x10 = 11529648
+
+theorem seed_law : SeedStep 1 plan := by
+  rintro j hj s ⟨hp,ptr,one,stop,anchor⟩
+  have hj' : j ≤ 397 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 1) (n := 0) (by decide) (by decide) hj
+  have ho : seedRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,seedRun.res,
+      Addr.eval,E.eval,ptr,BitVec.add_zero]
+    exact ⟨av,bv⟩
+  have hu := symRun_sound seedRun seed_at s hp ho
+  let u := seedRun.res.toState s
+  have pc : u.pc = if j = V 1 then 0x192c else 0x191c := by
+    simp only [u,Result.toState,SymState.toState_pc,seedRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,ptr,stop,loc_step,bne_iff_ne,ne_eq,loc_end (by decide) hj]
+    split_ifs <;> rfl
+  refine ⟨_,hu,put_two ⟨rfl,rfl⟩ ?_,?_⟩
+  · intro q
+    simp only [Result.toState,SymState.toState_getMem,seedRun.res,
+      memEval,Addr.eval,E.eval,ptr,one,BitVec.add_zero]
+    rfl
+  · split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+    · exact ⟨pc,anchor⟩
+    · refine ⟨pc,?_,one,stop,anchor⟩
+      simp only [Result.toState,SymState.toState_getReg,seedRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,loc_step]
+
+theorem first_law : FirstRow plan := by
+  rintro s ⟨hp,anchor⟩
+  have hu := symRun_sound firstRun first_at s hp (by trivial)
+  refine ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,rfl,anchor,?_,?_,rfl,rfl,rfl,rfl,rfl⟩
+  all_goals
+    simp only [Result.toState,SymState.toState_getReg,firstRun.res,
+      RegFile.get,E.eval,BinOp.eval,anchor]
+    rfl
+
+theorem begin_law : BeginRow 1 plan := by
+  rintro n _ s ⟨hp,⟨anchor,pr,nx,nr,width,cols,stride,rows⟩⟩
+  have hu := symRun_sound beginRowRun beginRow_at s hp (by trivial)
+  exact ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,rfl,⟨anchor,pr,nx,nr,width,cols,stride,rows⟩,rfl,pr,nx,rfl,rfl⟩
+
+theorem add_law : AddStep 1 plan := by
+  rintro n j a x hn hj s ⟨hp,⟨⟨anchor,pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,lo,hi⟩⟩ ⟨xlo,xhi⟩
+  have hj' : j ≤ 397 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 1) (n := n) (by decide) (by omega) hj
+  obtain ⟨al,ah⟩ := plus128 x a
+  have ha : backPtr 1 n j + 688#64 = loc 1 n j := back_current _ _ _
+  have hb : backPtr 1 n j + 696#64 = loc 1 n j + 8#64 := by
+    rw [← ha,add_assoc];rfl
+  have ho : plusRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,plusRun.res,
+      Addr.eval,E.eval,ptr,ha,hb]
+    exact ⟨av,bv⟩
+  have hu := symRun_sound plusRun plus_at s hp ho
+  let u := plusRun.res.toState s
+  have cell' : cell n j (x+a) u := by
+    refine ⟨⟨anchor,pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,?_,?_⟩
+    · simp only [u,Result.toState,SymState.toState_getReg,plusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,ha,lo,xlo]
+      exact al
+    · simp only [u,Result.toState,SymState.toState_getReg,plusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,ha,hb,lo,hi,xlo,xhi]
+      exact ah
+  have pc : u.pc = if j < w 1 then 0x1988 else 0x19bc := by
+    simp only [u,Result.toState,SymState.toState_pc,plusRun.res,
+      E.eval,CmpOp.eval,ix,width,small_lt (by omega : j < 2^64) (by decide : w 1 < 2^64)]
+    split <;> rfl
+  refine ⟨_,hu,⟨⟨rfl,rfl⟩,rfl⟩,?_⟩
+  split <;> rename_i he <;> simp only [he,↓reduceIte] at pc <;> exact ⟨pc,cell'⟩
+
+theorem sub_law : SubStep 1 plan := by
+  rintro n j a y r hn hj hw eq hr s ⟨hp,⟨⟨anchor,pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,lo,hi⟩⟩ ⟨xlo,xhi⟩
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 1) (n := n) (j := j-w 1)
+    (by decide) (by omega) (by omega)
+  obtain ⟨al,ah⟩ := minus128 eq hr
+  have ho : minusRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,minusRun.res,
+      Addr.eval,E.eval,ptr,BitVec.add_zero,back_prev n hw]
+    exact ⟨bv,av⟩
+  have hu := symRun_sound minusRun minus_at s hp ho
+  let u := minusRun.res.toState s
+  have cell' : cell n j r u := by
+    refine ⟨⟨anchor,pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,?_,?_⟩
+    · simp only [u,Result.toState,SymState.toState_getReg,minusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,back_prev n hw,lo,xlo]
+      exact al
+    · simp only [u,Result.toState,SymState.toState_getReg,minusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,back_prev n hw,lo,hi,xlo,xhi]
+      exact ah
+  exact ⟨_,hu,⟨⟨rfl,rfl⟩,rfl⟩,rfl,cell'⟩
+
+theorem store_law : StoreStep 1 plan := by
+  rintro n j a hn hj s ⟨hp,⟨⟨anchor,pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,lo,hi⟩⟩
+  have hj' : j ≤ 397 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 1) (by decide) hn hj
+  have ho : storeRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,storeRun.res,
+      Addr.eval,E.eval,dst,BitVec.add_zero]
+    exact ⟨bv,av⟩
+  have hu := symRun_sound storeRun store_at s hp ho
+  let u := storeRun.res.toState s
+  have pc : u.pc = if j = V 1 then 0x1960 else 0x19a0 := by
+    simp only [u,Result.toState,SymState.toState_pc,storeRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,ix,cols,inc,beq_iff_eq,small_eq (by omega : j+1 < 2^64) (by decide : V 1+1 < 2^64),Nat.add_right_cancel_iff]
+    split <;> rfl
+  refine ⟨_,hu,put_rev ⟨rfl,rfl⟩ ?_,?_⟩
+  · intro q
+    simp only [Result.toState,SymState.toState_getMem,storeRun.res,
+      memEval,Addr.eval,E.eval,dst,BitVec.add_zero,lo,hi]
+  · split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+    · exact ⟨pc,⟨anchor,pr,nx,nr,width,cols,stride,rows⟩⟩
+    · refine ⟨pc,⟨anchor,pr,nx,nr,width,cols,stride,rows⟩,?_,?_,?_,lo,hi⟩
+      · simp only [Result.toState,SymState.toState_getReg,storeRun.res,
+      RegFile.get,E.eval,BinOp.eval,ix,inc]
+      · simp only [Result.toState,SymState.toState_getReg,storeRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,back_step]
+      · simp only [Result.toState,SymState.toState_getReg,storeRun.res,
+      RegFile.get,E.eval,BinOp.eval,dst,loc_step]
+
+theorem end_law : EndRow 1 plan := by
+  rintro n hn s ⟨hp,⟨anchor,pr,nx,nr,width,cols,stride,rows⟩⟩
+  have hn' : n+1 < 22 := hn
+  have hu := symRun_sound closeRun close_at s hp (by trivial)
+  let u := closeRun.res.toState s
+  have pc : u.pc = if n+2 = L 1 then 0x19d8 else 0x1970 := by
+    simp only [u,Result.toState,SymState.toState_pc,closeRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,nr,rows,inc,beq_iff_eq,small_eq (by omega : n+2 < 2^64) (by decide : L 1 < 2^64)]
+    split <;> rfl
+  refine ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,?_⟩
+  split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+  · exact ⟨pc,anchor⟩
+  · refine ⟨pc,anchor,?_,?_,?_,width,cols,stride,rows⟩
+    · simp only [Result.toState,SymState.toState_getReg,closeRun.res,
+      RegFile.get,E.eval,BinOp.eval,pr,stride,back_row]
+    · simp only [Result.toState,SymState.toState_getReg,closeRun.res,
+      RegFile.get,E.eval,BinOp.eval,nx,stride,loc_row]
+    · simp only [Result.toState,SymState.toState_getReg,closeRun.res,
+      RegFile.get,E.eval,BinOp.eval,nr,inc]
+
+theorem laws : Laws 1 plan :=
+  ⟨seed_law,first_law,begin_law,add_law,sub_law,store_law,end_law⟩
+
+end Tab1
+
+namespace Tab2
+
+def seedCode : List (BitVec 32) := [
+  0x0005b423#32, 0x00c5b023#32, 0x01058593#32, 0xfed59ae3#32]
+
+shrincs_block seedRun := symRun {noAlias := true} seedCode 0x19f4#64 4
+
+theorem seed_at : CodeAt signImage 0x19f4#64 seedCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def firstCode : List (BitVec 32) := [
+  0x000505b7#32, 0xf205859b#32, 0x00b505b3#32, 0x00052637#32, 0xe206061b#32,
+  0x00c50533#32, 0x00100613#32, 0x03600693#32, 0x1ba00713#32, 0x000027b7#32,
+  0xba07879b#32, 0x01500813#32, 0x0140006f#32]
+
+shrincs_block firstRun := symRun {noAlias := true} firstCode 0x1a04#64 13
+
+theorem first_at : CodeAt signImage 0x1a04#64 firstCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def closeCode : List (BitVec 32) := [
+  0x00160613#32, 0x00f585b3#32, 0x00f50533#32, 0x07060663#32]
+
+shrincs_block closeRun := symRun {noAlias := true} closeCode 0x1a38#64 4
+
+theorem close_at : CodeAt signImage 0x1a38#64 closeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def beginRowCode : List (BitVec 32) := [
+  0x00000893#32, 0x00000293#32, 0x00000e13#32, 0x00050313#32, 0x00058393#32,
+  0x01c0006f#32]
+
+shrincs_block beginRowRun := symRun {noAlias := true} beginRowCode 0x1a48#64 6
+
+theorem beginRow_at : CodeAt signImage 0x1a48#64 beginRowCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def storeCode : List (BitVec 32) := [
+  0x00533023#32, 0x01c33423#32, 0x00188893#32, 0x01038393#32, 0x01030313#32,
+  0xfce882e3#32]
+
+shrincs_block storeRun := symRun {noAlias := true} storeCode 0x1a60#64 6
+
+theorem store_at : CodeAt signImage 0x1a60#64 storeCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def plusCode : List (BitVec 32) := [
+  0x3683be83#32, 0x3603bf03#32, 0x01ce8e33#32, 0x005f02b3#32, 0x01e2beb3#32,
+  0x01de0e33#32, 0xfcd8e8e3#32]
+
+shrincs_block plusRun := symRun {noAlias := true} plusCode 0x1a78#64 7
+
+theorem plus_at : CodeAt signImage 0x1a78#64 plusCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def minusCode : List (BitVec 32) := [
+  0x0003be83#32, 0x0083bf03#32, 0x01d2bfb3#32, 0x01ff0f33#32, 0x41ee0e33#32,
+  0x41d282b3#32, 0xfb5ff06f#32]
+
+shrincs_block minusRun := symRun {noAlias := true} minusCode 0x1a94#64 7
+
+theorem minus_at : CodeAt signImage 0x1a94#64 minusCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+def params (n : ℕ) (s : MachineState) : Prop :=
+    s.getReg .x11 = backPtr 2 n 0 ∧
+    s.getReg .x10 = loc 2 (n+1) 0 ∧
+    s.getReg .x12 = iw (n+1) ∧
+    s.getReg .x13 = iw (w 2) ∧
+    s.getReg .x14 = iw (V 2+1) ∧
+    s.getReg .x15 = iw (16*(V 2+1)) ∧
+    s.getReg .x16 = iw (L 2)
+
+def cell (n j a : ℕ) (s : MachineState) : Prop :=
+  params n s ∧
+    s.getReg .x17 = iw j ∧
+    s.getReg .x7 = backPtr 2 n j ∧
+    s.getReg .x6 = loc 2 (n+1) j ∧
+    s.getReg .x5 = lo64 a ∧
+    s.getReg .x28 = hi64 a
+
+def plan : Plan where
+  seed j s := s.pc = 0x19f4 ∧ s.getReg .x11 = loc 2 0 j ∧
+    s.getReg .x12 = 1 ∧ s.getReg .x13 = loc 2 1 0 ∧ s.getReg .x10 = 11529648
+  seeded s := s.pc = 0x1a04 ∧ s.getReg .x10 = 11529648
+  row n s := s.pc = 0x1a48 ∧ params n s
+  col n j a s := s.pc = 0x1a78 ∧ cell n j a s
+  sub n j a s := s.pc = 0x1a94 ∧ cell n j a s
+  store n j a s := s.pc = 0x1a60 ∧ cell n j a s
+  closing n s := s.pc = 0x1a38 ∧ params n s
+  done s := s.pc = 0x1ab0
+
+theorem seed_law : SeedStep 2 plan := by
+  rintro j hj s ⟨hp,ptr,one,stop,anchor⟩
+  have hj' : j ≤ 441 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 2) (n := 0) (by decide) (by decide) hj
+  have ho : seedRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,seedRun.res,
+      Addr.eval,E.eval,ptr,BitVec.add_zero]
+    exact ⟨av,bv⟩
+  have hu := symRun_sound seedRun seed_at s hp ho
+  let u := seedRun.res.toState s
+  have pc : u.pc = if j = V 2 then 0x1a04 else 0x19f4 := by
+    simp only [u,Result.toState,SymState.toState_pc,seedRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,ptr,stop,loc_step,bne_iff_ne,ne_eq,loc_end (by decide) hj]
+    split_ifs <;> rfl
+  refine ⟨_,hu,put_two ⟨rfl,rfl⟩ ?_,?_⟩
+  · intro q
+    simp only [Result.toState,SymState.toState_getMem,seedRun.res,
+      memEval,Addr.eval,E.eval,ptr,one,BitVec.add_zero]
+    rfl
+  · split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+    · exact ⟨pc,anchor⟩
+    · refine ⟨pc,?_,one,stop,anchor⟩
+      simp only [Result.toState,SymState.toState_getReg,seedRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,loc_step]
+
+theorem first_law : FirstRow plan := by
+  rintro s ⟨hp,anchor⟩
+  have hu := symRun_sound firstRun first_at s hp (by trivial)
+  refine ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,rfl,?_,?_,rfl,rfl,rfl,rfl,rfl⟩
+  all_goals
+    simp only [Result.toState,SymState.toState_getReg,firstRun.res,
+      RegFile.get,E.eval,BinOp.eval,anchor]
+    rfl
+
+theorem begin_law : BeginRow 2 plan := by
+  rintro n _ s ⟨hp,⟨pr,nx,nr,width,cols,stride,rows⟩⟩
+  have hu := symRun_sound beginRowRun beginRow_at s hp (by trivial)
+  exact ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,rfl,⟨pr,nx,nr,width,cols,stride,rows⟩,rfl,pr,nx,rfl,rfl⟩
+
+theorem add_law : AddStep 2 plan := by
+  rintro n j a x hn hj s ⟨hp,⟨⟨pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,lo,hi⟩⟩ ⟨xlo,xhi⟩
+  have hj' : j ≤ 441 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 2) (n := n) (by decide) (by omega) hj
+  obtain ⟨al,ah⟩ := plus128 x a
+  have ha : backPtr 2 n j + 864#64 = loc 2 n j := back_current _ _ _
+  have hb : backPtr 2 n j + 872#64 = loc 2 n j + 8#64 := by
+    rw [← ha,add_assoc];rfl
+  have ho : plusRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,plusRun.res,
+      Addr.eval,E.eval,ptr,ha,hb]
+    exact ⟨av,bv⟩
+  have hu := symRun_sound plusRun plus_at s hp ho
+  let u := plusRun.res.toState s
+  have cell' : cell n j (x+a) u := by
+    refine ⟨⟨pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,?_,?_⟩
+    · simp only [u,Result.toState,SymState.toState_getReg,plusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,ha,lo,xlo]
+      exact al
+    · simp only [u,Result.toState,SymState.toState_getReg,plusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,ha,hb,lo,hi,xlo,xhi]
+      exact ah
+  have pc : u.pc = if j < w 2 then 0x1a60 else 0x1a94 := by
+    simp only [u,Result.toState,SymState.toState_pc,plusRun.res,
+      E.eval,CmpOp.eval,ix,width,small_lt (by omega : j < 2^64) (by decide : w 2 < 2^64)]
+    split <;> rfl
+  refine ⟨_,hu,⟨⟨rfl,rfl⟩,rfl⟩,?_⟩
+  split <;> rename_i he <;> simp only [he,↓reduceIte] at pc <;> exact ⟨pc,cell'⟩
+
+theorem sub_law : SubStep 2 plan := by
+  rintro n j a y r hn hj hw eq hr s ⟨hp,⟨⟨pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,lo,hi⟩⟩ ⟨xlo,xhi⟩
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 2) (n := n) (j := j-w 2)
+    (by decide) (by omega) (by omega)
+  obtain ⟨al,ah⟩ := minus128 eq hr
+  have ho : minusRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,minusRun.res,
+      Addr.eval,E.eval,ptr,BitVec.add_zero,back_prev n hw]
+    exact ⟨bv,av⟩
+  have hu := symRun_sound minusRun minus_at s hp ho
+  let u := minusRun.res.toState s
+  have cell' : cell n j r u := by
+    refine ⟨⟨pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,?_,?_⟩
+    · simp only [u,Result.toState,SymState.toState_getReg,minusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,back_prev n hw,lo,xlo]
+      exact al
+    · simp only [u,Result.toState,SymState.toState_getReg,minusRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,back_prev n hw,lo,hi,xlo,xhi]
+      exact ah
+  exact ⟨_,hu,⟨⟨rfl,rfl⟩,rfl⟩,rfl,cell'⟩
+
+theorem store_law : StoreStep 2 plan := by
+  rintro n j a hn hj s ⟨hp,⟨⟨pr,nx,nr,width,cols,stride,rows⟩,ix,ptr,dst,lo,hi⟩⟩
+  have hj' : j ≤ 441 := hj
+  obtain ⟨_,_,_,av,bv⟩ := loc_inside (l := 2) (by decide) hn hj
+  have ho : storeRun.res.obligs s := by
+    simp only [Result.obligs,Oblig.all,Oblig.holds,storeRun.res,
+      Addr.eval,E.eval,dst,BitVec.add_zero]
+    exact ⟨bv,av⟩
+  have hu := symRun_sound storeRun store_at s hp ho
+  let u := storeRun.res.toState s
+  have pc : u.pc = if j = V 2 then 0x1a38 else 0x1a78 := by
+    simp only [u,Result.toState,SymState.toState_pc,storeRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,ix,cols,inc,beq_iff_eq,small_eq (by omega : j+1 < 2^64) (by decide : V 2+1 < 2^64),Nat.add_right_cancel_iff]
+    split <;> rfl
+  refine ⟨_,hu,put_rev ⟨rfl,rfl⟩ ?_,?_⟩
+  · intro q
+    simp only [Result.toState,SymState.toState_getMem,storeRun.res,
+      memEval,Addr.eval,E.eval,dst,BitVec.add_zero,lo,hi]
+  · split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+    · exact ⟨pc,⟨pr,nx,nr,width,cols,stride,rows⟩⟩
+    · refine ⟨pc,⟨pr,nx,nr,width,cols,stride,rows⟩,?_,?_,?_,lo,hi⟩
+      · simp only [Result.toState,SymState.toState_getReg,storeRun.res,
+      RegFile.get,E.eval,BinOp.eval,ix,inc]
+      · simp only [Result.toState,SymState.toState_getReg,storeRun.res,
+      RegFile.get,E.eval,BinOp.eval,ptr,back_step]
+      · simp only [Result.toState,SymState.toState_getReg,storeRun.res,
+      RegFile.get,E.eval,BinOp.eval,dst,loc_step]
+
+theorem end_law : EndRow 2 plan := by
+  rintro n hn s ⟨hp,⟨pr,nx,nr,width,cols,stride,rows⟩⟩
+  have hn' : n+1 < 21 := hn
+  have hu := symRun_sound closeRun close_at s hp (by trivial)
+  let u := closeRun.res.toState s
+  have pc : u.pc = if n+2 = L 2 then 0x1ab0 else 0x1a48 := by
+    simp only [u,Result.toState,SymState.toState_pc,closeRun.res,
+      E.eval,BinOp.eval,CmpOp.eval,nr,rows,inc,beq_iff_eq,small_eq (by omega : n+2 < 2^64) (by decide : L 2 < 2^64)]
+    split <;> rfl
+  refine ⟨_,_,hu,by decide,⟨⟨rfl,rfl⟩,rfl⟩,?_⟩
+  split <;> rename_i he <;> simp only [he,↓reduceIte] at pc
+  · exact pc
+  · refine ⟨pc,?_,?_,?_,width,cols,stride,rows⟩
+    · simp only [Result.toState,SymState.toState_getReg,closeRun.res,
+      RegFile.get,E.eval,BinOp.eval,pr,stride,back_row]
+    · simp only [Result.toState,SymState.toState_getReg,closeRun.res,
+      RegFile.get,E.eval,BinOp.eval,nx,stride,loc_row]
+    · simp only [Result.toState,SymState.toState_getReg,closeRun.res,
+      RegFile.get,E.eval,BinOp.eval,nr,inc]
+
+theorem laws : Laws 2 plan :=
+  ⟨seed_law,first_law,begin_law,add_law,sub_law,store_law,end_law⟩
+
+end Tab2
+
+def enterCode : List (BitVec 32) := [
+  0xfe010113#32, 0x00113c23#32, 0x00813823#32, 0x00913423#32, 0x02010413#32,
+  0x00aff537#32, 0xdb050513#32, 0x00100593#32, 0x00002637#32, 0x0106061b#32,
+  0x00c50633#32]
+
+shrincs_block enterRun := symRun {noAlias := true} enterCode 0x1828#64 11
+
+theorem enter_at : CodeAt signImage 0x1828#64 enterCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def secondCode : List (BitVec 32) := [
+  0x00aff537#32, 0xdb050513#32, 0x000285b7#32, 0x1405859b#32, 0x00b505b3#32,
+  0x00100613#32, 0x0002a6b7#32, 0xa206869b#32, 0x00d506b3#32]
+
+shrincs_block secondRun := symRun {noAlias := true} secondCode 0x18f8#64 9
+
+theorem second_at : CodeAt signImage 0x18f8#64 secondCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def thirdCode : List (BitVec 32) := [
+  0x000505b7#32, 0x2805859b#32, 0x00b505b3#32, 0x00100613#32, 0x000526b7#32,
+  0xe206869b#32, 0x00d506b3#32]
+
+shrincs_block thirdRun := symRun {noAlias := true} thirdCode 0x19d8#64 7
+
+theorem third_at : CodeAt signImage 0x19d8#64 thirdCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def finishCode : List (BitVec 32) := [
+  0x01813083#32, 0x01013403#32, 0x00813483#32, 0x02010113#32, 0x00008067#32]
+
+shrincs_block finishRun := symRun {noAlias := true} finishCode 0x1ab0#64 5
+
+theorem finish_at : CodeAt signImage 0x1ab0#64 finishCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+structure Spill (s : MachineState) : Prop where
+  sp : s.getReg .x2 = 16769440
+  base : s.getReg .x19 = 16769544
+  link : s.getMem 16769464 = 0x10f4
+  fp : s.getMem 16769456 = 16773152
+
+theorem Spill.keep {s u : MachineState} {l : ℕ} (h : Spill s)
+    (hl : l < 3) (m : Band l s u) : Spill u := by
+  have := (size hl).2.2.2.2.2.2
+  exact ⟨m.sp.trans h.sp,m.base.trans h.base,
+    (m.mem _ (Or.inr (by change _ ≤ 16769464;omega))).trans h.link,
+    (m.mem _ (Or.inr (by change _ ≤ 16769456;omega))).trans h.fp⟩
+
+theorem Band.out {s u : MachineState} {l : ℕ}
+    (m : Band l s u) (hl : l < 3) : prefixChanged s u := by
+  have := (size hl).2.2.2.2.2.2
+  have low : 11529648 ≤ tableBase l := by interval_cases l <;> decide
+  intro p hp
+  exact m.mem p (by simp at hp;omega)
+
+theorem Band.previous {s u : MachineState} {l k : ℕ}
+    (m : Band l s u) (hl : l < 3) (hk : k < l) (h : Book s k) : Book u k := by
+  have sep : tableBase k + 164160 ≤ tableBase l := by
+    interval_cases l <;> interval_cases k <;> decide
+  intro n hn j hj
+  have e := loc_inside (by omega : k < 3) hn hj
+  rw [cellHolds,m.mem _ (Or.inl (by omega)),m.mem _ (Or.inl (by omega))]
+  exact h n hn j hj
+
+def pushed (s : MachineState) (p : Word) :=
+  if p = 16769448 then s.getReg .x9 else if p = 16769456 then s.getReg .x8
+  else if p = 16769464 then s.getReg .x1 else s.getMem p
+
+theorem entry {s : MachineState} (hp : s.pc = 0x1828) (hr : s.getReg .x1 = 0x10f4)
+    (hs : s.getReg .x2 = 16769472) (hf : s.getReg .x8 = 16773152)
+    (hb : s.getReg .x19 = 16769544) :
+    ∃ u, Steps signImage s 11 11 u ∧ Tab0.plan.seed 0 u ∧ Spill u ∧ prefixChanged s u := by
+  have ho : enterRun.res.obligs s := by
+    simp only [Result.obligs,enterRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    decide
+  have hu := symRun_sound enterRun enter_at s hp ho
+  have m (p : Word) : (enterRun.res.toState s).getMem p = pushed s p := by
+    simp only [Result.toState,SymState.toState_getMem,enterRun.res,memEval,Addr.eval,E.eval,hs]
+    rfl
+  refine ⟨_,hu,⟨rfl,rfl,rfl,rfl⟩,⟨?_,hb,?_,?_⟩,?_⟩
+  · simp only [Result.toState,SymState.toState_getReg,enterRun.res,RegFile.get,E.eval,
+      BinOp.eval,hs]
+    rfl
+  · rw [m,pushed,if_neg (by decide),if_neg (by decide),if_pos rfl];exact hr
+  · rw [m,pushed,if_neg (by decide),if_pos rfl];exact hf
+  · intro p ph
+    have hw : p.toNat < 16769440 ∨ 16769472 ≤ p.toNat := ph (16769440,16769472) (by simp)
+    rw [m,pushed]
+    split_ifs <;> first | rfl | (exfalso;subst p;revert hw;decide)
+
+theorem next_table {s : MachineState} (h : Tab0.plan.done s) :
+    ∃ u, Steps signImage s 9 9 u ∧ Tab1.plan.seed 0 u ∧ Plain s u := by
+  have hu := symRun_sound secondRun second_at s h (by trivial)
+  exact ⟨_,hu,⟨rfl,rfl,rfl,rfl,rfl⟩,⟨rfl,rfl⟩,rfl⟩
+
+theorem last_table {s : MachineState} (h : Tab1.plan.done s) :
+    ∃ u, Steps signImage s 7 7 u ∧ Tab2.plan.seed 0 u ∧ Plain s u := by
+  obtain ⟨hp,anchor⟩ := h
+  have hu := symRun_sound thirdRun third_at s hp (by trivial)
+  refine ⟨_,hu,⟨rfl,?_,rfl,?_,anchor⟩,⟨rfl,rfl⟩,rfl⟩
+  all_goals
+    simp only [Result.toState,SymState.toState_getReg,thirdRun.res,RegFile.get,E.eval,
+      BinOp.eval,anchor]
+    rfl
+
+theorem leave {s : MachineState} (hp : Tab2.plan.done s) (h : Spill s) :
+    ∃ u, Steps signImage s 5 5 u ∧ u.pc = 0x10f4 ∧ u.getReg .x2 = 16769472 ∧
+      u.getReg .x8 = 16773152 ∧ u.getReg .x19 = 16769544 ∧ u.mem = s.mem := by
+  have ho : finishRun.res.obligs s := by
+    simp only [Result.obligs,finishRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.sp]
+    decide
+  have hu := symRun_sound finishRun finish_at s hp ho
+  refine ⟨_,hu,?_,?_,?_,h.base,rfl⟩
+  · simp only [Result.toState,SymState.toState_pc,finishRun.res,E.eval,BinOp.eval,h.sp]
+    change s.getMem 16769464 &&& _ = _
+    rw [h.link];rfl
+  · simp only [Result.toState,SymState.toState_getReg,finishRun.res,RegFile.get,E.eval,
+      BinOp.eval,h.sp]
+    rfl
+  · simp only [Result.toState,SymState.toState_getReg,finishRun.res,RegFile.get,E.eval,h.sp]
+    exact h.fp
+
+theorem producer : PrefixSpec 544989 := by
+  intro s hp hr hs hf hb
+  obtain ⟨v,hv,cv,sv,mv⟩ := entry hp hr hs hf hb
+  obtain ⟨x,k,hx,hk,mx,bx,cx⟩ := build (by decide) Tab0.laws cv
+  obtain ⟨y,hy,cy,my⟩ := next_table cx
+  obtain ⟨z,d,hz,hd,mz,bz,cz⟩ := build (by decide) Tab1.laws cy
+  obtain ⟨t,ht,ct,mt⟩ := last_table cz
+  obtain ⟨r,f,hr,hf,mr,br,cr⟩ := build (by decide) Tab2.laws ct
+  have m1 := my.band.trans mz
+  have m2 := mt.band.trans mr
+  have sx := sv.keep (by decide) mx
+  have sz := sx.keep (by decide) m1
+  have sr := sz.keep (by decide) m2
+  obtain ⟨u,hu,pu,su,fu,bu,mu⟩ := leave cr sr
+  have b1 := m1.previous (by decide) (by decide) bx
+  have b2 := m2.previous (by decide) (by decide) b1
+  have b3 := m2.previous (by decide) (by decide) bz
+  have books : Books r := by
+    intro l hl
+    interval_cases l
+    · exact b2
+    · exact b3
+    · exact br
+    · exact b3
+  refine ⟨_,_,(((((hv.trans hx).trans hy).trans hz).trans ht).trans hr).trans hu,
+    ?_,pu,su,fu,bu,books.keep (fun p _ _ => congrFun mu p),?_⟩
+  · change k ≤ 197197 at hk
+    change d ≤ 168977 at hd
+    change f ≤ 178783 at hf
+    omega
+  · intro p ph
+    exact (congrFun mu p).trans (((m2.out (by decide)) p ph).trans
+      (((m1.out (by decide)) p ph).trans (((mx.out (by decide)) p ph).trans (mv p ph))))
+
+end Prefix
+
+theorem initialization (sk : SecretKey) (m : Message) :
+    InitSpec (TopData sk m) (region (skSeedOf sk)) sk m 673138 :=
+  init_of_prefix Prefix.producer
+
+theorem signer {sk : SecretKey} {m : Message} {T A : ℕ}
+    (top : TopSpec (TopData sk m) sk m T)
+    (att : ∀ t, AttemptSpec (region (skSeedOf sk) t) (skSeedOf sk) t m A)
+    (bound : T + 673138 + 190 + scanLimit A + 42 < CYCLE_LIMIT) :
+    Body .sign (sk,m) := sign_body top (initialization sk m) att bound
+
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Init
