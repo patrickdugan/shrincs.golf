@@ -1960,7 +1960,8 @@ private theorem flagStep (s : MachineState) (rd rs : Reg) (hd : rd ≠ .x0)
     (hv : accessValid (s.getReg rs) 1 = true) :
     ∃ u, Steps signImage s 2 2 u ∧
       u.pc = (if s.getByte (s.getReg rs) = 0 then s.pc + 8 else s.pc + 4 + signExtend13 off) ∧
-      RegsPreserved [rd] s u ∧ u.mem = s.mem := by
+      RegsPreserved [rd] s u ∧ u.mem = s.mem ∧
+      u.getReg rd = (s.getByte (s.getReg rs)).zeroExtend 64 := by
   have h0 : s.getReg rs + signExtend12 0 = s.getReg rs := by
     rw [show signExtend12 0 = (0 : Word) from rfl,add_zero]
   have h := Steps.of_lbu hf (by rw [h0]; exact hv)
@@ -1970,7 +1971,7 @@ private theorem flagStep (s : MachineState) (rd rs : Reg) (hd : rd ≠ .x0)
   have hf' : fetch signImage t = some (.base (.BNE rd .x0 off)) := hb
   have h2 : Steps signImage t 1 1 (execInstrBr t (.BNE rd .x0 off)) :=
     Steps.step hf' rfl (.refl _)
-  refine ⟨_,h.trans h2,?_,?_,?_⟩
+  refine ⟨_,h.trans h2,?_,?_,?_,?_⟩
   · have he : v = 0 ↔ s.getByte (s.getReg rs) = 0 := by
       rw [BitVec.toNat_eq, BitVec.toNat_eq (x := s.getByte _)]
       simp [v]
@@ -1988,6 +1989,9 @@ private theorem flagStep (s : MachineState) (rd rs : Reg) (hd : rd ≠ .x0)
     simp only [t,MachineState.getReg_setPC]
     exact MachineState.getReg_setReg_ne s _ _ _ (fun h => hr (by simp [h]))
   · simp only [execInstrBr,t,MachineState.setPC,MachineState.setReg]; split <;> rfl
+  · have hr : t.getReg rd = v := by
+      unfold t; rw [MachineState.getReg_setPC,MachineState.getReg_setReg_eq hd]
+    simp only [execInstrBr]; split <;> exact hr
 
 def test3Code : List (BitVec 32) := [0x0001f7b7#32, 0x4b078793#32, 0x01b78db3#32]
 
@@ -2000,7 +2004,7 @@ theorem test3_steps (s : MachineState) (x : Answer) (hs : s.pc = 0x1440)
     (hi : s.getReg .x27 = top x) :
     ∃ u, Steps signImage s 5 5 u ∧
       u.pc = (if s.getByte (addr3 (top x)) = 0 then 0x1454 else 0x12d0) ∧
-      RegsPreserved [.x15,.x27] s u ∧ u.mem = s.mem := by
+      RegsPreserved [.x15,.x27] s u ∧ u.mem = s.mem ∧ u.getReg .x27 = addr3 (top x) := by
   have hv : accessValid (addr3 (top x)) 1 = true := by
     have hx := (indices x).2.1
     apply accessValid_of_nat
@@ -2016,8 +2020,8 @@ theorem test3_steps (s : MachineState) (x : Answer) (hs : s.pc = 0x1440)
     exact add_comm _ _
   have hr : RegsPreserved [.x15,.x27] s t :=
     SymState.regsPreserved (st := test3Run.res.st) rfl s _
-  obtain ⟨u,hu,hp,hru,hmu⟩ := flagStep t .x15 .x27 (by decide) 7808 (by unfold fetch; rw [show t.pc = 0x144c from rfl]; rfl) (by rw [show t.pc = 0x144c from rfl]; rfl) (by rw [ha]; exact hv)
-  refine ⟨u,h.trans hu,?_,hr.trans hru (by simp) (by simp),hmu⟩
+  obtain ⟨u,hu,hp,hru,hmu,_⟩ := flagStep t .x15 .x27 (by decide) 7808 (by unfold fetch; rw [show t.pc = 0x144c from rfl]; rfl) (by rw [show t.pc = 0x144c from rfl]; rfl) (by rw [ha]; exact hv)
+  refine ⟨u,h.trans hu,?_,hr.trans hru (by simp) (by simp),hmu,(hru _ (by decide)).trans ha⟩
   rw [ha, show t.pc = 0x144c from rfl, show t.getByte = s.getByte from rfl] at hp
   rw [hp]; split <;> rfl
 
@@ -2032,7 +2036,9 @@ theorem test2_steps (s : MachineState) (x : Answer) (hs : s.pc = 0x1454)
     (hi : s.getReg .x14 = bucket x) :
     ∃ u, Steps signImage s 5 5 u ∧
       u.pc = (if s.getByte (addr2 (bucket x)) = 0 then 0x1468 else 0x12d0) ∧
-      RegsPreserved [.x15,.x14] s u ∧ u.mem = s.mem := by
+      RegsPreserved [.x15,.x14] s u ∧ u.mem = s.mem ∧
+      u.getReg .x15 = addr2 (bucket x) ∧
+      u.getReg .x14 = (s.getByte (addr2 (bucket x))).zeroExtend 64 := by
   have hv : accessValid (addr2 (bucket x)) 1 = true := by
     have hx := (indices x).1
     apply accessValid_of_nat
@@ -2048,10 +2054,12 @@ theorem test2_steps (s : MachineState) (x : Answer) (hs : s.pc = 0x1454)
     exact add_comm _ _
   have hr : RegsPreserved [.x15] s t :=
     SymState.regsPreserved (st := test2Run.res.st) rfl s _
-  obtain ⟨u,hu,hp,hru,hmu⟩ := flagStep t .x14 .x15 (by decide) 7788 (by unfold fetch; rw [show t.pc = 0x1460 from rfl]; rfl) (by rw [show t.pc = 0x1460 from rfl]; rfl) (by rw [ha]; exact hv)
-  refine ⟨u,h.trans hu,?_,hr.trans hru (by simp) (by simp),hmu⟩
-  rw [ha, show t.pc = 0x1460 from rfl, show t.getByte = s.getByte from rfl] at hp
-  rw [hp]; split <;> rfl
+  obtain ⟨u,hu,hp,hru,hmu,hrd⟩ := flagStep t .x14 .x15 (by decide) 7788 (by unfold fetch; rw [show t.pc = 0x1460 from rfl]; rfl) (by rw [show t.pc = 0x1460 from rfl]; rfl) (by rw [ha]; exact hv)
+  refine ⟨u,h.trans hu,?_,hr.trans hru (by simp) (by simp),hmu,(hru _ (by decide)).trans ha,?_⟩
+  · rw [ha, show t.pc = 0x1460 from rfl, show t.getByte = s.getByte from rfl] at hp
+    rw [hp]; split <;> rfl
+  rw [ha,show t.getByte = s.getByte from rfl] at hrd
+  exact hrd
 
 open Contest
 
@@ -2079,12 +2087,17 @@ private theorem bytes {s u : MachineState} (hm : u.mem = s.mem) :
 
 def scratch : List Reg := [.x14,.x15,.x16,.x17,.x27]
 
+/-- The selected path preserves all answer words. It leaves a zero accumulator
+and both exclusion byte addresses for the attempt and retry code. -/
+def Pointers (s : MachineState) (x : Answer) : Prop :=
+  s.getReg .x14 = 0 ∧ s.getReg .x15 = addr2 (bucket x) ∧ s.getReg .x27 = addr3 (top x)
+
 theorem select_steps (s : MachineState) (x : Answer) (t : Top)
     (bad3 : List ℕ) (bad2 : List (ℕ × ℕ)) (ht : ReadyTables s t bad3 bad2)
     (hs : s.pc = 0x1370) (hl : Loaded s x) (hx : inRange x)
     (h1 : s.getReg .x1 = 16769744) (h31 : s.getReg .x31 = -154000) :
     ∃ u k c, Steps signImage s k c u ∧ c ≤ 92 ∧ selected t bad3 bad2 x u.pc ∧
-      RegsPreserved scratch s u ∧ u.mem = s.mem := by
+      RegsPreserved scratch s u ∧ u.mem = s.mem ∧ (eligible t bad3 bad2 x → Pointers u x) := by
   obtain ⟨v,hv,pv,h15,h16,h14,h27,rv,mv⟩ := reduce_steps s x hs hl
   obtain ⟨w,hw,pw,rw',mw⟩ := compare_steps v x pv ((rv _ (by decide)).trans h1)
     ((rv _ (by decide)).trans h31) h15 h16 h27
@@ -2096,28 +2109,32 @@ theorem select_steps (s : MachineState) (x : Answer) (t : Top)
   have ec := choices s t bad3 bad2 ht x
   by_cases h : carry x = s.getMem (neededAddr (top x))
   · rw [if_pos h] at pw
-    obtain ⟨z,hz,pz,rz,mz⟩ := test3_steps w x pw ((rw' _ (by decide)).trans h27)
+    obtain ⟨z,hz,pz,rz,mz,z27⟩ := test3_steps w x pw ((rw' _ (by decide)).trans h27)
     have regs' : RegsPreserved scratch s z :=
       regs.trans rz (fun _ h => h) (by simp [scratch])
     have mem' := mz.trans mem
     rw [bytes mem] at pz
     by_cases h3 : s.getByte (addr3 (top x)) = 0
     · rw [if_pos h3] at pz
-      obtain ⟨u,hu,pu,ru,mu⟩ := test2_steps z x pz
+      obtain ⟨u,hu,pu,ru,mu,u15,u14⟩ := test2_steps z x pz
         ((rz _ (by decide)).trans ((rw' _ (by decide)).trans h14))
       refine ⟨u,_,_,((hv.trans hw).trans hz).trans hu,by decide,?_,
-        regs'.trans ru (fun _ h => h) (by simp [scratch]),mu.trans mem'⟩
-      rw [bytes mem'] at pu
-      by_cases h2 : s.getByte (addr2 (bucket x)) = 0
-      · rw [if_pos h2] at pu
-        exact .inl ⟨pu,ec.mpr ⟨hx,h,h3,h2⟩⟩
-      · rw [if_neg h2] at pu
-        exact .inr ⟨pu,fun e => h2 (ec.mp e).2.2.2⟩
+        regs'.trans ru (fun _ h => h) (by simp [scratch]),mu.trans mem',?_⟩
+      · rw [bytes mem'] at pu
+        by_cases h2 : s.getByte (addr2 (bucket x)) = 0
+        · rw [if_pos h2] at pu
+          exact .inl ⟨pu,ec.mpr ⟨hx,h,h3,h2⟩⟩
+        · rw [if_neg h2] at pu
+          exact .inr ⟨pu,fun e => h2 (ec.mp e).2.2.2⟩
+      · intro e
+        rw [bytes mem',(ec.mp e).2.2.2] at u14
+        exact ⟨u14,u15,(ru _ (by decide)).trans z27⟩
     · rw [if_neg h3] at pz
       exact ⟨z,_,_,(hv.trans hw).trans hz,by decide,
-        .inr ⟨pz,fun e => h3 (ec.mp e).2.2.1⟩,regs',mem'⟩
+        .inr ⟨pz,fun e => h3 (ec.mp e).2.2.1⟩,regs',mem',fun e => (h3 (ec.mp e).2.2.1).elim⟩
   · rw [if_neg h] at pw
-    exact ⟨w,_,_,hv.trans hw,by decide,.inr ⟨pw,fun e => h (ec.mp e).2.1⟩,regs,mem⟩
+    exact ⟨w,_,_,hv.trans hw,by decide,.inr ⟨pw,fun e => h (ec.mp e).2.1⟩,regs,mem,
+      fun e => (h (ec.mp e).2.1).elim⟩
 
 /-- Branches comparing the three high words against the exact endpoint
 of the full copies of the digest space. -/
@@ -2306,7 +2323,8 @@ theorem after_hash (s : MachineState) (x : Answer) (t : Top)
     (hs : s.pc = 0x1340) (hd : s.getReg .x12 = 16769616) (h : Constants s) :
     ∃ u k c, Steps signImage (writeHash s x) k c u ∧ c ≤ 100 ∧
       selected t bad3 bad2 x u.pc ∧ RegsPreserved touched s u ∧
-      u.mem = (writeHash s x).mem ∧ ReadyTables u t bad3 bad2 := by
+      u.mem = (writeHash s x).mem ∧ ReadyTables u t bad3 bad2 ∧
+      (eligible t bad3 bad2 x → Loaded u x ∧ Pointers u x) := by
   obtain ⟨v,n,hv,hn,hr,rv,mv⟩ := check_range s x hs hd h
   have keep (u : MachineState) (hu : u.mem = (writeHash s x).mem) : ReadyTables u t bad3 bad2 := by
     apply ht.keep
@@ -2317,12 +2335,18 @@ theorem after_hash (s : MachineState) (x : Answer) (t : Top)
     rw [he]
     exact saved_hash s x hd a ha
   rcases hr with ⟨hx,hp,hl⟩ | ⟨hx,hp⟩
-  · obtain ⟨u,k,c,hu,hc,hs',ru,mu⟩ := select_steps v x t bad3 bad2 (keep v mv) hp hl hx
+  · obtain ⟨u,k,c,hu,hc,hs',ru,mu,ptr⟩ := select_steps v x t bad3 bad2 (keep v mv) hp hl hx
       ((rv _ (by decide)).trans h.stackBase) ((rv _ (by decide)).trans h.negTarget)
-    exact ⟨u,_,_,hv.trans hu,by omega,hs',
-      rv.trans ru (fun _ h => h) (by simp [scratch,touched]),mu.trans mv, keep u (mu.trans mv)⟩
+    refine ⟨u,_,_,hv.trans hu,by omega,hs',
+      rv.trans ru (fun _ h => h) (by simp [scratch,touched]),mu.trans mv, keep u (mu.trans mv),?_⟩
+    intro he
+    refine ⟨?_,ptr he⟩
+    unfold Loaded
+    rw [ru .x11 (by decide),ru .x10 (by decide),ru .x12 (by decide),ru .x13 (by decide),
+      ru .x23 (by decide),ru .x18 (by decide),ru .x20 (by decide),ru .x30 (by decide)]
+    exact hl
   · exact ⟨v,_,_,hv,by omega,.inr ⟨hp,fun e => hx ((choices s t bad3 bad2 ht x).mp e).1⟩,
-      rv,mv,keep v mv⟩
+      rv,mv,keep v mv,fun e => (hx ((choices s t bad3 bad2 ht x).mp e).1).elim⟩
 
 end Scan
 end ShrincsGolfCandidate.Match.Tapered.Native
@@ -2514,6 +2538,7 @@ structure Decision (s u : MachineState) (t : Top) (bad3 : List ℕ)
   blocks : cost.blocks = 1
   calls : cost.calls = 1
   answerMem : u.mem = (writeHash (queryState s) x).mem
+  ready : eligible t bad3 bad2 x → Loaded u x ∧ Pointers u x
 
 /-- From the first nonce addition to the branch into the signing attempt
 or the retry increment. No assumption on the answer supplied by HASH. -/
@@ -2538,11 +2563,11 @@ theorem trial (s : MachineState) (r : Salt) (m : Answer) (i : Trial) (t : Top)
   have hrun := hh.then_steps_var (M := 100)
     (Q := fun u x cost => Decision s u t bad3 bad2 x (ExecCost.add ⟨25,25,0,0⟩ cost)) (by
       rintro _ x _ ⟨rfl,rfl⟩ _
-      obtain ⟨u,k,c,hu,hc,hs,ru,mu,_⟩ := after_hash (queryState s) x _ _ _
+      obtain ⟨u,k,c,hu,hc,hs,ru,mu,_,ready⟩ := after_hash (queryState s) x _ _ _
         (ht.keep hm) rfl hd hq.toConstants
       refine ⟨k,c,u,(count hu).trans hc,hu,hs,
         hr.trans ru (by simp [volatileRegs]) (by simp [volatileRegs,touched]),
-        (ru _ (by decide)).trans (hr _ (by decide)),?_,?_,rfl,rfl,mu⟩
+        (ru _ (by decide)).trans (hr _ (by decide)),?_,?_,rfl,rfl,mu,ready⟩
       · exact MemEqOutside.trans hm (MemEqOutside.trans (saved_hash _ _ hd) (mem_same mu))
       · change 25 + (130+c) ≤ 255; omega)
   refine (SimRun.steps_then hpre hrun).conseq le_rfl ?_
@@ -2629,6 +2654,7 @@ def exitState (u : MachineState) (m : Answer) (r : Salt) (t : Top)
   | some h =>
     u.pc = 0x1468 ∧ h.rest < fuel ∧ Loop u r m (2^26 - (h.rest+1)) ∧
       chooseDigest t bad3 bad2 h.answer = some h.digest ∧
+      (Loaded u h.answer ∧ Pointers u h.answer) ∧
       ∃ prev, Loop prev r m (2^26-(h.rest+1)) ∧
         u.mem = (writeHash (queryState prev) h.answer).mem
 
@@ -2669,7 +2695,7 @@ private theorem Decision.hit {s u : MachineState} {m : Answer} {r : Salt} {t : T
   have he := (choose_spec _ _ _ _).mpr ⟨_,hx⟩
   have hp : u.pc = 0x1468 := h.destination.elim And.left (fun e => (e.2 he).elim)
   have hc := h.cycles
-  refine ⟨⟨hp,Nat.lt_succ_self _,hl.kept h.regs h.mem (by rw [h.counter,hl.trial]),hx,s,hl,h.answerMem⟩,
+  refine ⟨⟨hp,Nat.lt_succ_self _,hl.kept h.regs h.mem (by rw [h.counter,hl.trial]),hx,h.ready he,s,hl,h.answerMem⟩,
     h.regs,h.mem,ht.keep h.mem,?_,?_,?_⟩
   all_goals simp only [ExecCost.add,unused,h.calls,h.blocks] <;> omega
 
@@ -2741,7 +2767,7 @@ theorem hit_payload {s u : MachineState} {m : Answer} {r : Salt} {t : Top}
     u.getMem 16769632 = c hit.answer ∧ u.getMem 16769640 = d hit.answer ∧
     (u.getMem 128160).toNat + (u.getMem 128168).toNat * 2^64 =
       nonceNum (trialNonce r (current (hit.rest+1))) := by
-  obtain ⟨_,_,_,_,v,hv,hm⟩ := h.done
+  obtain ⟨_,_,_,_,_,v,hv,hm⟩ := h.done
   have em : u.getMem = (writeHash (queryState v) hit.answer).getMem := by
     unfold MachineState.getMem; rw [hm]
   have hd := (query_regs _ _ _ _ hv).2.2.1
