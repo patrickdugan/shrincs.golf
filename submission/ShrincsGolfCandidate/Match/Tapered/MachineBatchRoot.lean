@@ -974,3 +974,681 @@ end BatchRoot
 end Search
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace BatchJoin
+open Init (word rowAddr row_valid row_offset row_nat)
+open S2769 (VT pairs agree)
+open Batch
+set_option maxHeartbeats 1200000
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def cjInitCode : List (BitVec 32) := [
+  0x0589b503#32, 0x28050263#32]
+
+shrincs_block cjInitRun := symRun {noAlias := true} cjInitCode 0x25cc#64 2
+
+theorem cjInit_at : CodeAt keygenImage 0x25cc#64 cjInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def cjSetupCode : List (BitVec 32) := [
+  0x00000593#32, 0xf9043883#32, 0x00289693#32, 0x007e2637#32, 0xd6860613#32,
+  0x00d606b3#32, 0x00592737#32, 0x0a870713#32, 0x0bc0006f#32]
+
+shrincs_block cjSetupRun := symRun {noAlias := true} cjSetupCode 0x25d4#64 9
+
+theorem cjSetup_at : CodeAt keygenImage 0x25d4#64 cjSetupCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def cjNextCode : List (BitVec 32) := [
+  0xfff50513#32, 0x00468693#32, 0x1a050663#32]
+
+shrincs_block cjNextRun := symRun {noAlias := true} cjNextCode 0x26a4#64 3
+
+theorem cjNext_at : CodeAt keygenImage 0x26a4#64 cjNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def cjIdCode : List (BitVec 32) := [
+  0x0006e783#32]
+
+shrincs_block cjIdRun := symRun {noAlias := true} cjIdCode 0x26b0#64 1
+
+theorem cjId_at : CodeAt keygenImage 0x26b0#64 cjIdCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def cjAddCode : List (BitVec 32) := [
+  0x00f70833#32]
+
+shrincs_block cjAddRun := symRun {noAlias := true} cjAddCode 0x26b4#64 1
+
+theorem cjAdd_at : CodeAt keygenImage 0x26b4#64 cjAddCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def cjFlagCode : List (BitVec 32) := [
+  0x00084803#32]
+
+shrincs_block cjFlagRun := symRun {noAlias := true} cjFlagCode 0x26b8#64 1
+
+theorem cjFlag_at : CodeAt keygenImage 0x26b8#64 cjFlagCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def cjSkipCode : List (BitVec 32) := [
+  0xfe0814e3#32]
+
+shrincs_block cjSkipRun := symRun {noAlias := true} cjSkipCode 0x26bc#64 1
+
+theorem cjSkip_at : CodeAt keygenImage 0x26bc#64 cjSkipCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def cjAddrCode : List (BitVec 32) := [
+  0x01158833#32, 0x00158593#32, 0x00281813#32, 0x01060833#32]
+
+shrincs_block cjAddrRun := symRun {noAlias := true} cjAddrCode 0x26c0#64 4
+
+theorem cjAddr_at : CodeAt keygenImage 0x26c0#64 cjAddrCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def cjWriteCode : List (BitVec 32) := [
+  0x00f82023#32]
+
+shrincs_block cjWriteRun := symRun {noAlias := true} cjWriteCode 0x26d0#64 1
+
+theorem cjWrite_at : CodeAt keygenImage 0x26d0#64 cjWriteCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def cjJumpCode : List (BitVec 32) := [
+  0xfd1ff06f#32]
+
+shrincs_block cjJumpRun := symRun {noAlias := true} cjJumpCode 0x26d4#64 1
+
+theorem cjJump_at : CodeAt keygenImage 0x26d4#64 cjJumpCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def cjZeroCode : List (BitVec 32) := [
+  0x00000593#32]
+
+shrincs_block cjZeroRun := symRun {noAlias := true} cjZeroCode 0x2854#64 1
+
+theorem cjZero_at : CodeAt keygenImage 0x2854#64 cjZeroCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def cjEndCode : List (BitVec 32) := [
+  0x00000513#32, 0x04b9bc23#32]
+
+shrincs_block cjEndRun := symRun {noAlias := true} cjEndCode 0x2858#64 2
+
+theorem cjEnd_at : CodeAt keygenImage 0x2858#64 cjEndCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+private theorem add_word (a b : ℕ) : word a + word b = word (a+b) := bv_ofNat_add _ _
+
+private theorem ptr_word (b j : ℕ) : (word j <<< 2) + word b = ptr32 b j := by
+  change (word j <<< 2) + word b = word (b+4*j)
+  rw [add_comm,← add_word]
+  congr 1
+  rw [BitVec.toNat_eq,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,word,word,BitVec.toNat_ofNat,
+    BitVec.toNat_ofNat]
+  change (j % 2^64 * 4) % 2^64 = (4*j)%2^64
+  simp only [Nat.mul_comm 4 j]
+  calc
+    (j % 2^64 * 4) % 2^64 = (j % 2^64 * (4%2^64)) % 2^64 := by rfl
+    _ = (j*4)%2^64 := (Nat.mul_mod _ _ _).symm
+
+private theorem ptr_succ (b j : ℕ) : ptr32 b j + 4#64 = ptr32 b (j+1) := by
+  change word (b+4*j) + word 4 = word (b+4*(j+1))
+  rw [add_word,Nat.mul_succ,Nat.add_assoc]
+
+private theorem zero_extend_test (b : BitVec 8) : b.zeroExtend 64 = 0#64 ↔ b = 0#8 := by
+  rw [BitVec.toNat_eq,BitVec.toNat_setWidth,BitVec.toNat_zero,
+    BitVec.toNat_eq,BitVec.toNat_zero]
+  have h := b.isLt
+  omega
+
+
+structure Cursor (s : MachineState) (p : Word) (t m k d n : ℕ) : Prop where
+  sp : s.getReg .x2 = p
+  row : s.getReg .x19 = rowAddr t 0
+  todo : s.getReg .x10 = word n
+  taken : s.getReg .x11 = word k
+  base : s.getReg .x12 = word cleanBase
+  src : s.getReg .x13 = ptr32 cleanBase (m+d)
+  flags : s.getReg .x14 = word 5841064
+  start : s.getReg .x17 = word m
+
+theorem test {s : MachineState} {p : Word} {t m k d n i : ℕ}
+    (hp : s.pc = 0x26b0) (h : Cursor s p t m k d n)
+    (hd : m+d < 86000) (hi : i < 160000)
+    (hv : s.getWord32 (ptr32 cleanBase (m+d)) = BitVec.ofNat 32 i) :
+    ∃ u, Steps keygenImage s 4 4 u ∧
+      u.pc = (if usable s i then 0x26c0 else 0x26a4) ∧
+      Cursor u p t m k d n ∧ u.getReg .x15 = word i ∧ u.mem = s.mem := by
+  let v := (s.setReg .x15 (word i)).setPC 0x26b4
+  have hf : fetch keygenImage s = some (.base (.LWU .x15 .x13 0)) :=
+    CodeAt.fetch_at cjId_at 0 0x0006e783#32 rfl s hp
+  have hs : Steps keygenImage s 1 1 v := by
+    have a := lwu_step hf h.src (ptr32_valid cleanRoom hd)
+    have he : (BitVec.ofNat 32 i).zeroExtend 64 = word i := by
+      rw [BitVec.toNat_eq,BitVec.toNat_setWidth,BitVec.toNat_ofNat,word,BitVec.toNat_ofNat]
+      omega
+    rw [hv,he,hp] at a
+    exact a
+  let w := cjAddRun.res.toState v
+  have ha := symRun_sound cjAddRun cjAdd_at v rfl (by trivial)
+  have addr : w.getReg .x16 + signExtend12 0 = Seen.flag i := by
+    change s.getReg .x14 + word i + (0 : Word) = _
+    rw [h.flags,add_zero]
+    rfl
+  have hf' : fetch keygenImage w = some (.base (.LBU .x16 .x16 0)) :=
+    CodeAt.fetch_at cjFlag_at 0 0x00084803#32 rfl w rfl
+  have hstep := Steps.of_lbu hf' (by rw [addr];exact Seen.valid_flag hi)
+  rw [addr] at hstep
+  let b := s.getByte (Seen.flag i)
+  let z := (w.setReg .x16 (b.zeroExtend 64)).setPC 0x26bc
+  have hz : Steps keygenImage w 1 1 z := hstep
+  have hr := symRun_sound cjSkipRun cjSkip_at z rfl (by trivial)
+  refine ⟨_,hs.trans (ha.trans (hz.trans hr)),?_,
+    ⟨h.sp,h.row,h.todo,h.taken,h.base,h.src,h.flags,h.start⟩,rfl,rfl⟩
+  change (if b.zeroExtend 64 != 0#64 then 0x26a4#64 else 0x26c0#64) = _
+  simp only [usable,keepId,decide_eq_true_eq]
+  by_cases he : b = 0#8
+  · rw [if_pos (show s.getByte (Seen.flag i) = 0#8 from he),(zero_extend_test b).mpr he];rfl
+  · have hn : (b.zeroExtend 64 != 0#64) = true :=
+      bne_iff_ne.mpr (fun g => he ((zero_extend_test b).mp g))
+    rw [if_neg (show ¬ s.getByte (Seen.flag i) = 0#8 from he),hn];rfl
+
+theorem copy {s : MachineState} {p : Word} {t m k d n i : ℕ}
+    (hp : s.pc = 0x26c0) (h : Cursor s p t m k d n)
+    (hk : m+k < 86000) (hi : s.getReg .x15 = word i) :
+    ∃ u, Steps keygenImage s 6 6 u ∧ u.pc = 0x26a4 ∧
+      Cursor u p t m (k+1) d n ∧
+      u.mem = (s.setWord32 (ptr32 cleanBase (m+k)) (BitVec.ofNat 32 i)).mem := by
+  let v := cjAddrRun.res.toState s
+  have ha := symRun_sound cjAddrRun cjAddr_at s hp (by trivial)
+  have addr : v.getReg .x16 + signExtend12 0 = ptr32 cleanBase (m+k) := by
+    change s.getReg .x12 + ((s.getReg .x11 + s.getReg .x17) <<< 2) + (0 : Word) = _
+    rw [h.base,h.taken,h.start,add_zero,add_comm (word k),add_word,add_comm,ptr_word]
+  have hf : fetch keygenImage v = some (.base (.SW .x16 .x15 0)) :=
+    CodeAt.fetch_at cjWrite_at 0 0x00f82023#32 rfl v rfl
+  have hw := sw_step hf addr (show v.getReg .x15 = word i from hi) (ptr32_valid cleanRoom hk)
+  rw [trunc_word] at hw
+  let w := (v.setWord32 (ptr32 cleanBase (m+k)) (BitVec.ofNat 32 i)).setPC 0x26d4
+  have hj := symRun_sound cjJumpRun cjJump_at w rfl (by trivial)
+  refine ⟨_,ha.trans (hw.trans hj),rfl,⟨h.sp,h.row,h.todo,?_,h.base,h.src,h.flags,h.start⟩,rfl⟩
+  change s.getReg .x11 + word 1 = _
+  rw [h.taken,add_word]
+
+theorem next {s : MachineState} {p : Word} {t m k d n : ℕ}
+    (hp : s.pc = 0x26a4) (h : Cursor s p t m k d (n+1)) (hn : n < 86000) :
+    ∃ u, Steps keygenImage s 3 3 u ∧ u.pc = (if n = 0 then 0x2858 else 0x26b0) ∧
+      Cursor u p t m k (d+1) n ∧ u.mem = s.mem := by
+  have hr := symRun_sound cjNextRun cjNext_at s hp (by trivial)
+  have sub : s.getReg .x10 + 0xffffffffffffffff#64 = word n := by
+    rw [h.todo,← add_word]
+    simp only [add_assoc,show word 1 + 0xffffffffffffffff#64 = (0:Word) by decide,add_zero]
+  refine ⟨_,hr,?_,⟨h.sp,h.row,sub,h.taken,h.base,?_,h.flags,h.start⟩,rfl⟩
+  · simp only [Result.toState,cjNextRun.res,SymState.toState, E.eval, BinOp.eval]
+    have he : word n = 0#64 ↔ n = 0 := by
+      rw [BitVec.toNat_eq,word,BitVec.toNat_ofNat,BitVec.toNat_zero];omega
+    simp only [sub,CmpOp.eval,beq_iff_eq,he]
+    rfl
+  · change s.getReg .x13 + 4#64 = _
+    rw [h.src,ptr_succ,Nat.add_assoc]
+
+
+
+
+open Search.Insert
+
+/-- Cells before and after this row can share a doubleword with its endpoints. -/
+structure Kept (s u : MachineState) (m stop : ℕ) : Prop where
+  stable : Stable s u cleanBase (cleanBase + 4*86000)
+  other : ∀ j, j < 86000 → (j < m ∨ stop ≤ j) →
+    u.getWord32 (ptr32 cleanBase j) = s.getWord32 (ptr32 cleanBase j)
+
+theorem Kept.same {s u : MachineState} {m stop : ℕ} (hm : u.mem = s.mem) :
+    Kept s u m stop := by
+  constructor
+  · intro q _
+    simp only [MachineState.getMem,hm]
+  · intro j _ _
+    simp only [MachineState.getWord32,MachineState.getMem,hm]
+
+theorem Kept.trans {s u v : MachineState} {m stop : ℕ} (h : Kept s u m stop)
+    (g : Kept u v m stop) : Kept s v m stop :=
+  ⟨h.stable.trans g.stable,fun j hj hr => (g.other j hj hr).trans (h.other j hj hr)⟩
+
+theorem Kept.filter {s u : MachineState} {m stop : ℕ} (h : Kept s u m stop)
+    {xs : List ℕ} (hx : ∀ i ∈ xs, i < 160000) :
+    xs.filter (usable u) = xs.filter (usable s) := by
+  apply List.filter_congr
+  intro j hj
+  simp only [usable,keepId,byte_unchanged (hx _ hj) (s:=s) (u:=u)
+    (fun q _ hr => h.stable q (Or.inl (by unfold cleanBase;omega)))]
+
+theorem seg_mem {s u : MachineState} {b m : ℕ} {xs : List ℕ} (h : Batch.Segment s b m xs)
+    (hm : u.mem = s.mem) : Batch.Segment u b m xs := by
+  intro j hj
+  exact Eq.trans (by simp only [MachineState.getWord32,MachineState.getMem,hm]) (h _ hj)
+
+
+theorem advance {s : MachineState} {p : Word} {t m d i : ℕ} {xs ys : List ℕ}
+    (hp : s.pc = 0x26b0) (h : Cursor s p t m ys.length d (xs.length+1))
+    (hd : m+d+(xs.length+1) ≤ 86000) (hk : ys.length ≤ d) (hi : i < 160000)
+    (src : Batch.Segment s cleanBase (m+d) (i::xs)) (dst : Batch.Segment s cleanBase m ys) :
+    let zs := if usable s i then ys++[i] else ys
+    ∃ u c, Steps keygenImage s c c u ∧ c ≤ 13 ∧
+      u.pc = (if xs.length = 0 then 0x2858 else 0x26b0) ∧
+      Cursor u p t m zs.length (d+1) xs.length ∧
+      Batch.Segment u cleanBase (m+(d+1)) xs ∧ Batch.Segment u cleanBase m zs ∧
+      Kept s u m (m+d+(xs.length+1)) := by
+  have head : s.getWord32 (ptr32 cleanBase (m+d)) = BitVec.ofNat 32 i :=
+    src 0 (by simp)
+  have tail : Batch.Segment s cleanBase (m+(d+1)) xs := by
+    intro j hj
+    have a := src (j+1) (by simpa using hj)
+    rw [show m+d+(j+1) = m+(d+1)+j by omega] at a
+    exact a
+  obtain ⟨v,sv,hv,cv,iv,mv⟩ := test hp h (by omega) hi head
+  dsimp only
+  by_cases keep : usable s i = true
+  · rw [if_pos keep] at hv ⊢
+    obtain ⟨w,vw,hw,cw,mw⟩ := copy hv cv (by omega) iv
+    obtain ⟨u,wu,hu,cu,mu⟩ := next hw cw (by omega)
+    let z := s.setWord32 (ptr32 cleanBase (m+ys.length)) (BitVec.ofNat 32 i)
+    have mz : u.mem = z.mem := by
+      rw [mu,mw]
+      simp only [z,MachineState.setWord32,MachineState.setMem,MachineState.getMem,mv]
+    have kt : Kept s z m (m+d+(xs.length+1)) :=
+      ⟨write32_range cleanRoom (by omega) _,fun _ hj out =>
+        word_away cleanRoom (by omega) hj (by omega) _⟩
+    refine ⟨_,_,sv.trans (vw.trans wu),by decide,hu,by simpa using cu,
+      seg_mem (s:=z) ?_ mz,seg_mem (dst.extend cleanRoom (by omega)) mz,kt.trans (.same mz)⟩
+    intro j hj
+    exact (word_away cleanRoom (by omega) (by omega) (by omega) _).trans (tail j hj)
+  · rw [if_neg keep] at hv ⊢
+    obtain ⟨u,vu,hu,cu,mu⟩ := next hv cv (by omega)
+    have g := mu.trans mv
+    exact ⟨_,_,sv.trans vu,by decide,hu,cu,seg_mem tail g,seg_mem dst g,.same g⟩
+
+
+theorem compact {s : MachineState} {p : Word} {t m d : ℕ} {xs ys : List ℕ}
+    (hp : s.pc = (if xs.length = 0 then 0x2858 else 0x26b0))
+    (h : Cursor s p t m ys.length d xs.length)
+    (hd : m+d+xs.length ≤ 86000) (hk : ys.length ≤ d) (hi : ∀ i ∈ xs, i < 160000)
+    (src : Batch.Segment s cleanBase (m+d) xs) (dst : Batch.Segment s cleanBase m ys) :
+    let zs := ys ++ xs.filter (usable s)
+    ∃ u c, Steps keygenImage s c c u ∧ c ≤ 13*xs.length ∧
+      u.pc = 0x2858 ∧ Cursor u p t m zs.length (d+xs.length) 0 ∧
+      Batch.Segment u cleanBase m zs ∧ Kept s u m (m+d+xs.length) := by
+  induction xs generalizing s d ys with
+  | nil =>
+    simp only [List.length_nil,if_true] at hp
+    simp only [List.filter_nil,List.append_nil,List.length_nil]
+    exact ⟨_,_,Steps.refl s,by decide,hp,h,dst,.same rfl⟩
+  | cons i xs ih =>
+    simp only [List.length_cons,Nat.succ_ne_zero,if_false] at hp hd h
+    obtain ⟨v,a,sv,ha,hv,cv,ts,tv,k⟩ := advance hp h hd hk (hi _ (by simp)) src dst
+    have lt : ∀ j ∈ xs, j < 160000 := fun j hj => hi j (List.mem_cons_of_mem i hj)
+    obtain ⟨u,b,vu,hb,hu,cu,tu,k'⟩ := ih hv cv (by omega)
+      (by split
+          · simp only [List.length_append,List.length_singleton];omega
+          · omega) lt ts tv
+    have eq : (if usable s i then ys++[i] else ys) ++ xs.filter (usable v) =
+        ys ++ (i::xs).filter (usable s) := by
+      rw [k.filter lt,List.filter_cons]
+      split <;> simp
+    rw [eq,show d+1+xs.length = d+(i::xs).length by simp;omega] at cu
+    rw [eq] at tu
+    rw [show m+(d+1)+xs.length = m+d+(xs.length+1) by omega] at k'
+    exact ⟨_,_,sv.trans vu,by simp;omega,hu,cu,tu,k.trans k'⟩
+
+
+
+structure Start (s : MachineState) (p : Word) (t m : ℕ) (xs : List ℕ) : Prop where
+  range : t < 1024
+  fit : room p 16
+  pc : s.pc = 0x25cc
+  sp : s.getReg .x2 = p
+  fp : s.getReg .x8 = cell p 16
+  row : s.getReg .x19 = rowAddr t 0
+  count : s.getMem (rowAddr t 11) = word xs.length
+  slot : s.getMem (cell p 2) = word m
+  size : m+xs.length ≤ 86000
+  valid : ∀ i ∈ xs, i < 160000
+  stored : Batch.Segment s cleanBase m xs
+
+theorem load {s : MachineState} {p : Word} {t m : ℕ} {xs : List ℕ}
+    (h : Start s p t m xs) :
+    ∃ v, Steps keygenImage s 2 2 v ∧ v.pc = (if xs.length = 0 then 0x2854 else 0x25d4) ∧
+      v.getReg .x10 = word xs.length ∧ v.getReg .x8 = cell p 16 ∧
+      v.getReg .x19 = rowAddr t 0 ∧ v.getReg .x2 = p ∧ v.mem = s.mem := by
+  have hf : s.getReg .x19 + 88#64 = rowAddr t 11 := by rw [h.row];exact row_offset t 11
+  have ob : cjInitRun.res.obligs s := by
+    simp only [Result.obligs,cjInitRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    exact row_valid h.range (by decide)
+  refine ⟨_,symRun_sound cjInitRun cjInit_at s h.pc ob,?_,?_,h.fp,h.row,h.sp,rfl⟩
+  · change (if s.getMem (s.getReg .x19 + 88#64) == 0#64 then 0x2854#64 else 0x25d4#64) = _
+    have he : word xs.length = 0#64 ↔ xs.length = 0 := by
+      have := h.size
+      rw [BitVec.toNat_eq,word,BitVec.toNat_ofNat,BitVec.toNat_zero];omega
+    simp only [hf,h.count,beq_iff_eq,he]
+    rfl
+  · change s.getMem (s.getReg .x19 + 88#64) = _
+    rw [hf,h.count]
+
+private theorem saveOff (p : Word) (j : ℕ) (off : Word)
+    (he : off = word (2^64-128+8*j)) :
+    cell p 16 + off = cell p j := by
+  rw [he]
+  simp only [cell,word,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat]
+  omega
+theorem setup {s : MachineState} {p : Word} {t m n : ℕ}
+    (hp : s.pc = 0x25d4) (hr : room p 16) (hc : s.getReg .x10 = word n)
+    (hf : s.getReg .x8 = cell p 16) (ht : s.getReg .x19 = rowAddr t 0)
+    (hs : s.getReg .x2 = p) (hm : s.getMem (cell p 2) = word m) :
+    ∃ u, Steps keygenImage s 9 9 u ∧ u.pc = 0x26b0 ∧ Cursor u p t m 0 0 n ∧
+      u.mem = s.mem := by
+  have addr : s.getReg .x8 + 0xffffffffffffff90#64 = cell p 2 := by
+    rw [hf,saveOff p 2 18446744073709551504#64 rfl]
+  have ob : cjSetupRun.res.obligs s := by
+    simp only [Result.obligs,cjSetupRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,addr]
+    exact cell_valid hr (by decide)
+  refine ⟨_,symRun_sound cjSetupRun cjSetup_at s hp ob,rfl,
+    ⟨hs,ht,hc,rfl,rfl,?_,rfl,?_⟩,rfl⟩
+  · simp only [Result.toState,SymState.toState_getReg,cjSetupRun.res,RegFile.get,E.eval,BinOp.eval,addr,hm]
+    rw [add_comm];exact index_shift cleanBase m
+  · change s.getMem (s.getReg .x8 + 0xffffffffffffff90#64) = _
+    rw [addr,hm]
+
+theorem finish {s : MachineState} {p : Word} {t k : ℕ}
+    (hp : s.pc = 0x2858) (ht : t < 1024) (hs : s.getReg .x2 = p)
+    (hr : s.getReg .x19 = rowAddr t 0) (hk : s.getReg .x11 = word k) :
+    ∃ u, Steps keygenImage s 2 2 u ∧ u.pc = 0x2860 ∧ u.getReg .x2 = p ∧
+      u.getReg .x10 = 0 ∧ u.mem = (s.setMem (rowAddr t 11) (word k)).mem := by
+  have hf : s.getReg .x19 + 88#64 = rowAddr t 11 := by rw [hr];exact row_offset t 11
+  have ob : cjEndRun.res.obligs s := by
+    simp only [Result.obligs,cjEndRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    exact row_valid ht (by decide)
+  refine ⟨_,symRun_sound cjEndRun cjEnd_at s hp ob,rfl,hs,rfl,?_⟩
+  funext q
+  change (cjEndRun.res.toState s).getMem q = (s.setMem (rowAddr t 11) (word k)).getMem q
+  simp only [Result.toState,SymState.toState_getMem,cjEndRun.res,memEval,Addr.eval,E.eval,hf,hk]
+  by_cases hq : q = rowAddr t 11
+  · rw [hq,if_pos rfl,MachineState.getMem_setMem_eq]
+  · rw [if_neg hq,MachineState.getMem_setMem_ne hq]
+
+
+
+
+
+
+theorem scan {s : MachineState} {p : Word} {t m : ℕ} {xs : List ℕ}
+    (h : Start s p t m xs) :
+    let ys := xs.filter (usable s)
+    ∃ v c, Steps keygenImage s c c v ∧ c ≤ 11+13*xs.length ∧ v.pc = 0x2858 ∧
+      v.getReg .x2 = p ∧ v.getReg .x19 = rowAddr t 0 ∧ v.getReg .x11 = word ys.length ∧
+      Batch.Segment v cleanBase m ys ∧ Kept s v m (m+xs.length) := by
+  obtain ⟨v,sv,hv,cv,fv,rv,pv,mv⟩ := load h
+  dsimp only
+  by_cases z : xs.length = 0
+  · rw [if_pos z] at hv
+    have st := symRun_sound cjZeroRun cjZero_at v hv (by trivial)
+    have eq : xs.filter (usable s) = [] := by rw [List.length_eq_zero_iff.mp z];rfl
+    rw [eq]
+    exact ⟨_,_,sv.trans st,by change 2+1 ≤ _;omega,rfl,pv,rv,rfl,by simp [Batch.Segment],.same mv⟩
+  · rw [if_neg z] at hv
+    have av : v.getMem (cell p 2) = word m := (congrFun mv _).trans h.slot
+    obtain ⟨w,vw,hw,cw,mw⟩ := setup hv h.fit cv fv rv pv av
+    have kw : Kept s w m (m+xs.length) := .same (mw.trans mv)
+    obtain ⟨u,c,wu,hc,hu,cu,tu,ku⟩ := compact (s:=w) (xs:=xs) (ys:=[])
+      (by rw [if_neg z];exact hw) cw h.size le_rfl h.valid
+      (seg_mem h.stored (mw.trans mv)) (by simp [Batch.Segment])
+    simp only [List.nil_append,kw.filter h.valid] at cu tu
+    exact ⟨_,_,sv.trans (vw.trans wu),by omega,hu,cu.sp,cu.row,cu.taken,tu,kw.trans ku⟩
+
+structure ResultAt (s u : MachineState) (t m n : ℕ) (ys : List ℕ) : Prop where
+  entries : Batch.Segment u cleanBase m ys
+  count : u.getMem (rowAddr t 11) = word ys.length
+  status : u.getReg .x10 = 0
+  frame : ∀ q : Word, q ≠ rowAddr t 11 →
+    (q.toNat < cleanBase ∨ cleanBase+4*86000 ≤ q.toNat) → u.getMem q = s.getMem q
+  other : ∀ j, j < 86000 → (j < m ∨ m+n ≤ j) →
+    u.getWord32 (ptr32 cleanBase j) = s.getWord32 (ptr32 cleanBase j)
+
+theorem run {e s : MachineState} {p : Word} {t m : ℕ} {xs : List ℕ}
+    (h : Start s p t m xs) (he : Batch.Saved e s p)
+    (hs : e.getReg .x2 = cell p 16) (hl : Batch.Link (e.getReg .x1))
+    (space : 8609064 ≤ p.toNat) :
+    ∃ u c, Steps keygenImage s c c u ∧ c ≤ 28+13*xs.length ∧
+      Batch.Returned e u ∧ ResultAt s u t m xs.length (xs.filter (usable s)) := by
+  let ys := xs.filter (usable s)
+  obtain ⟨v,c,sv,hc,hv,pv,rv,cv,tv,kv⟩ := scan h
+  obtain ⟨w,vw,hw,pw,aw,mw⟩ := finish hv h.range pv rv cv
+  let z := v.setMem (rowAddr t 11) (word ys.length)
+  have hz : Stable v z 1246360 1361064 := row_store h.range (by decide) _
+  have hwk : Batch.Saved e w p := by
+    apply he.move h.fit
+    intro q hq
+    exact (congrFun mw q).trans ((hz q (Or.inr (by omega))).trans
+      (kv.stable q (Or.inr (by unfold cleanBase;omega))))
+  obtain ⟨wu,ret,au,mu⟩ := pop_steps hw pw h.fit hwk hl hs
+  have muz : (popped w).mem = z.mem := mu.trans mw
+  have len : m+ys.length ≤ 86000 := Nat.le_trans
+    (Nat.add_le_add_left (List.length_filter_le _ _) _) h.size
+  have kp : Kept z (popped w) m (m+xs.length) := .same muz
+  refine ⟨_,_,sv.trans (vw.trans wu),by omega,ret,⟨seg_mem
+    (tv.stable cleanRoom len hz (by decide)) muz,?_,au.trans aw,?_,?_⟩⟩
+  · exact (congrFun muz _).trans MachineState.getMem_setMem_eq
+  · intro q hq outside
+    exact (congrFun muz q).trans
+      ((MachineState.getMem_setMem_ne hq).trans (kv.stable q outside))
+  · intro j hj out
+    exact (kp.other j hj out).trans ((hz.read32 cleanRoom hj (by decide)).trans
+      (kv.other j hj out))
+
+
+
+
+open Search.Insert
+
+def Matches (s : MachineState) (lo n i : ℕ) (x : VT) : Prop :=
+  lo ≤ i ∧ i < lo+n ∧ value s i = x.val
+
+theorem unique {s : MachineState} {t lo i : ℕ} {vs : List Node} {x : VT}
+    (l : Ledger s t lo vs) (h : Matches s lo vs.length i x) :
+    usable s i = (vs.count x.val == 1) := by
+  obtain ⟨a,b,c⟩ := h
+  have hj : i-lo < vs.length := by omega
+  have hv := l.slot _ hj
+  have hk := l.keep _ hj
+  rw [Nat.add_sub_of_le a] at hv hk
+  rw [← hv,c] at hk
+  exact Bool.eq_iff_iff.mpr (by simp only [usable,decide_eq_true_eq,beq_iff_eq,hk])
+
+theorem filter_matches {s : MachineState} {t lo : ℕ} {vs : List Node}
+    {is : List ℕ} {xs : List VT}
+    (l : Ledger s t lo vs) (h : List.Forall₂ (Matches s lo vs.length) is xs) :
+    List.Forall₂ (Matches s lo vs.length) (is.filter (usable s)) (S2769.lone vs xs) := by
+  unfold S2769.lone
+  induction h with
+  | nil => exact .nil
+  | cons h _ ih =>
+    rw [List.filter_cons,List.filter_cons,unique l h]
+    split
+    · exact .cons h ih
+    · exact ih
+
+theorem matched_at {s : MachineState} {lo n : ℕ} {is : List ℕ} {xs : List VT}
+    (h : List.Forall₂ (Matches s lo n) is xs) (j : ℕ) (hj : j < is.length)
+    (x : VT) (hx : xs[j]? = some x) : Matches s lo n is[j] x := by
+  induction h generalizing j with
+  | nil => simp at hj
+  | cons head _ ih =>
+    cases j with
+    | zero => simp only [List.getElem?_cons_zero,Option.some.injEq] at hx;subst x;exact head
+    | succ j => exact ih j (by simpa using hj) hx
+
+theorem ResultAt.move {s u : MachineState} {t m n : ℕ} {ys : List ℕ}
+    (h : ResultAt s u t m n ys) (ht : t < 1024) :
+    Stable s u 1246360 (cleanBase+4*86000) := by
+  intro q hq
+  have a := row_nat ht (show 11 < 14 by decide)
+  exact h.frame q (by rw [ne_eq,BitVec.toNat_eq,a];unfold cleanBase at *;omega)
+    (by unfold cleanBase at *;omega)
+
+theorem ResultAt.records {s u : MachineState} {t m n : ℕ} {ys : List ℕ}
+    (h : ResultAt s u t m n ys) (ht : t < 1024) (q : Word)
+    (a : 1361064 ≤ q.toNat) (b : q.toNat < cleanBase) :
+    u.getMem q = s.getMem q :=
+  h.frame q (by rw [ne_eq,BitVec.toNat_eq,row_nat ht (show 11 < 14 by decide)];omega) (.inl b)
+
+theorem ResultAt.value_eq {s u : MachineState} {t m n i : ℕ} {ys : List ℕ}
+    (h : ResultAt s u t m n ys) (ht : t < 1024) (hi : i < 160000) :
+    value u i = value s i := by
+  simp only [value,h.records ht _ (by rw [value_nat hi];omega)
+    (by rw [value_nat hi];unfold cleanBase;omega),
+    h.records ht _ (by rw [second_nat hi];omega)
+    (by rw [second_nat hi];unfold cleanBase;omega)]
+
+theorem ResultAt.first {s u : MachineState} {t m n : ℕ} {ys fs : List ℕ}
+    (h : ResultAt s u t m n ys) (ht : t < 1024)
+    (hf : Batch.Segment s firstBase m fs) (hs : m+fs.length ≤ 86000) :
+    Batch.Segment u firstBase m fs := by
+  intro j hj
+  rw [MachineState.getWord32,h.records ht _
+    (by rw [alignToDword_toNat,ptr32_nat firstRoom (by omega)];unfold firstBase;omega)
+    (by rw [alignToDword_toNat,ptr32_nat firstRoom (by omega)];unfold firstBase cleanBase;omega)]
+  exact hf j hj
+
+/-- The clean array returned by a non-root join is a valid input for its parent.
+The same value may occur at several IDs, so uniqueness is tested against the
+entire cache, including its lazy prefix. -/
+theorem result {e s : MachineState} {p : Word} {t m lo : ℕ} {is : List ℕ}
+    {vs : List Node} {xs : List VT}
+    (h : Start s p t m is) (he : Batch.Saved e s p)
+    (hs : e.getReg .x2 = cell p 16) (hl : Batch.Link (e.getReg .x1))
+    (space : 8609064 ≤ p.toNat) (mid : s.getMem (rowAddr t 5) >>> 1 = word m)
+    (ledger : Ledger s t lo vs) (pos : 0 < lo) (limit : lo+vs.length ≤ 160000)
+    (input : List.Forall₂ (Matches s lo vs.length) is xs) :
+    let live := is.filter (usable s)
+    ∃ u c, Steps keygenImage s c c u ∧ c ≤ 28+13*is.length ∧
+      Batch.Returned e u ∧ ResultAt s u t m is.length live ∧
+      BatchRoot.ListView u t m live (S2769.lone vs xs) := by
+  obtain ⟨u,c,su,hc,ret,out⟩ := run h he hs hl space
+  have hm := filter_matches ledger input
+  have size := h.size
+  have len := List.length_filter_le (usable s) is
+  have ht := h.range
+  refine ⟨_,_,su,hc,ret,out,hm.length_eq,by omega,?_,out.count,out.entries,?_⟩
+  · rw [out.frame _ (Init.row_distinct h.range h.range (by decide) (by decide)
+      (Or.inr (by decide))) (Or.inl (by rw [row_nat h.range (show 5 < 14 by decide)]
+                                        unfold cleanBase;omega)),mid]
+  · intro j hj x hx
+    obtain ⟨a,b,d⟩ := matched_at hm j hj x hx
+    have hi : (is.filter (usable s))[j] < 160000 := by omega
+    exact ⟨by omega,hi,(out.value_eq h.range hi).trans d,by change (0:Word).toNat < 2;decide⟩
+
+
+
+open Search.Insert
+
+structure Rows (s : MachineState) (t m : ℕ) (out : Batch.Cache.Output) : Prop where
+  first : ∃ fs : List ℕ, s.getMem (rowAddr t 10) = word fs.length ∧ m+fs.length ≤ 86000 ∧
+    Batch.Segment s firstBase m fs ∧ (∀ i ∈ fs, 0 < i ∧ i < 160000) ∧ fs.map (value s) = out.1
+  clean : ∃ is, BatchRoot.ListView s t m is out.2
+
+theorem tip_rows {e u : MachineState} {t lo : ℕ} {out : Batch.Cache.Output}
+    (size : out.2.length ≤ 12) (h : TipLists e u t lo out) (pos : 0 < lo) (lim : lo+12 ≤ 160000)
+    (mid : u.getMem (rowAddr t 5) >>> 1 = word (lo/2)) : Rows u t (lo/2) out := by
+  obtain ⟨_,_,cnt,live,a,incl,rfl⟩ := h
+  have len : (Ids lo).length = 12 := by simp [Ids]
+  have bounds (i : ℕ) (hi : i ∈ Ids lo) : 0 < i ∧ i < 160000 := by
+    have := List.mem_range'.mp hi
+    omega
+  have hc : live.length ≤ 12 := by
+    simpa using size
+  refine ⟨⟨Ids lo,by rw [len];exact cnt,by omega,a.first,bounds,rfl⟩,
+    live,by simp,by omega,mid,a.count,a.clean,?_⟩
+  intro j hj x hx
+  rw [List.getElem?_eq_getElem (by simpa using hj),List.getElem_map,Option.some.injEq] at hx
+  subst x
+  have ok := bounds _ (incl _ (List.getElem_mem hj))
+  exact ⟨ok.1,ok.2,rfl,by change (0:Word).toNat < 2;decide⟩
+
+open Replay (Entry lookupVal)
+open S2769 (dl)
+
+def lifted (b n : ℕ) (L R : Batch.Cache.Output) (z : List Entry) : List VT :=
+  ((pairs b L.2 R.2).take n).map fun p => .up (lookupVal z (nodes p)) p.1 p.2
+
+/-- Conditions at the end of the second enumeration. -/
+structure Pending (e s : MachineState) (p : Word) (t m lo b n : ℕ)
+    (L R : Batch.Cache.Output) (z : List Entry) (fs is : List ℕ) : Prop where
+  start : Start s p t m is
+  save : Batch.Saved e s p
+  stack : e.getReg .x2 = cell p 16
+  link : Batch.Link (e.getReg .x1)
+  space : 8609064 ≤ p.toNat
+  mid : s.getMem (rowAddr t 5) >>> 1 = word m
+  ledger : Ledger s t lo (z.map Prod.snd)
+  pos : 0 < lo
+  limit : lo+z.length ≤ 160000
+  count : s.getMem (rowAddr t 10) = word fs.length
+  fit : m+fs.length ≤ 86000
+  first : Batch.Segment s firstBase m fs
+  localIds : ∀ i ∈ fs, lo ≤ i ∧ i < lo+z.length
+  contents : fs.map (value s) = (dl b n L.1 R.1).map (lookupVal z)
+  clean : List.Forall₂ (Matches s lo z.length) is (lifted b n L R z)
+
+theorem output {e s : MachineState} {p : Word} {t m lo b n : ℕ}
+    {L R : Batch.Cache.Output} {z : List Entry} {fs is : List ℕ}
+    (h : Pending e s p t m lo b n L R z fs is) :
+    ∃ u c, Steps keygenImage s c c u ∧ c ≤ 28+13*n ∧
+      Batch.Returned e u ∧ u.getReg .x10 = 0 ∧ Rows u t m (Batch.Cache.output b n L R z) ∧
+      ResultAt s u t m is.length (is.filter (usable s)) := by
+  have ht := h.start.range
+  have hlim := h.limit
+  have pos := h.pos
+  have size : is.length ≤ n := by
+    rw [h.clean.length_eq,lifted,List.length_map,List.length_take]
+    exact Nat.min_le_left _ _
+  obtain ⟨u,c,st,hc,ret,out,view⟩ := result h.start h.save h.stack h.link h.space h.mid
+    h.ledger pos (by simpa using hlim) (by simpa using h.clean)
+  have bounds (i : ℕ) (hi : i ∈ fs) : 0 < i ∧ i < 160000 := by
+    have := h.localIds _ hi
+    omega
+  refine ⟨_,_,st,by omega,ret,out.status,⟨⟨fs,?_,h.fit,out.first ht h.first h.fit,bounds,?_⟩,
+    _,view⟩,out⟩
+  · rw [out.frame _ (Init.row_distinct ht ht (by decide) (by decide)
+      (Or.inr (by decide))) (Or.inl (by rw [row_nat ht (show 10 < 14 by decide)]
+                                        unfold cleanBase;omega)),h.count]
+  · exact (List.map_congr_left (fun i hi => out.value_eq ht (bounds _ hi).2)).trans h.contents
+
+
+end BatchJoin
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
