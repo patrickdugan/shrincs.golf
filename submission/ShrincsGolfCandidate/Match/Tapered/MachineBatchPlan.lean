@@ -1297,7 +1297,8 @@ structure Closed (c : Shape) (e : MachineState) (b : Schedule) (W : World)
   rows : Rows u c.t c.mid (Cache.output c.bits c.cap c.L c.R m)
   funds : ∃ j, j ≤ 2*b.limit ∧ m.length ≤ 2*b.limit ∧ b.funded j m.length r keep
   endState : ∃ (s v : MachineState) (is : List ℕ), W s m ∧ v.mem = s.mem ∧
-    ResultAt v u c.t c.mid is.length (is.filter (usable v))
+    ResultAt v u c.t c.mid is.length (is.filter (usable v)) ∧
+      ∃ fs, Complete c e s c.lo m fs is
 
 theorem run_row {c : Shape} {e s : MachineState} {a : Init.Args} {lo j fee d keep : ℕ}
     {ps : List (Node × Node)} {m : List Entry} {b : Schedule} {W : World}
@@ -1315,7 +1316,7 @@ theorem run_row {c : Shape} {e s : MachineState} {a : Init.Args} {lo j fee d kee
     obtain ⟨fs,is,complete⟩ := h.complete site probe.unique (by omega)
     obtain ⟨v,u,k,mv,st,hk,ret,status,rows,out⟩ := finish complete h.event
     have done : Closed c e b W keep u m (d-k) := by
-      refine ⟨ret,status,rows,⟨j,by omega,by omega,?_⟩,s,v,is,ws,mv,out⟩
+      refine ⟨ret,status,rows,⟨j,by omega,by omega,?_⟩,s,v,is,ws,mv,out,fs,site.base ▸ complete⟩
       unfold Schedule.funded at *
       omega
     have go := Reserves.prefix_steps st (Reserves.pure_result m done) le_rfl le_rfl

@@ -866,7 +866,7 @@ theorem Closed.family {x : Cut} {c : Shape} {e u : MachineState} {keep r : ℕ}
     {m : List Entry} {a : Init.Args} {owner : ℕ → ℕ}
     (h : Closed c e x.schedule (Global x c a owner) keep u m r) :
     Family u x.rows (x.fill m.length) owner c.lo := by
-  obtain ⟨s,v,is,⟨_,fam⟩,mem,out⟩ := h.endState
+  obtain ⟨s,v,is,⟨_,fam⟩,mem,out,_⟩ := h.endState
   apply fam.static
   intro d hd hi
   exact (untouched_result out c.toConfig.range d hd hi).trans (congrFun mem d)
@@ -1445,6 +1445,256 @@ theorem root_local_prefix {a : Init.Args} {n : ℕ} {counts : ℕ → ℕ}
   change i < r.first+counts a.t
   rwa [hn]
 
+/-- This range is enough to transport both physical pair arrays across the
+native trace. The final list-writing pass preserves them as well. -/
+private theorem installs_read32 {s u : MachineState} {p : Word} {a : Init.Args}
+    {lo n j b size i : ℕ} {ys : List Node}
+    (hp : Stack p) (ht : a.t < 1024) (hl : lo+12 < 160000) (hn : n+j ≤ 12)
+    (htrace : Batch.Installs s p a lo n j ys u) (hr : room32 b size) (hi : i < size)
+    (hbase : b+4*size ≤ 8609064) (hd0 : b+4*size ≤ 1361064 ∨ 6001064 ≤ b)
+    (hd1 : b+4*size ≤ 6641064 ∨ 7281064 ≤ b) (hd2 : b+4*size ≤ 984216 ∨ 1246360 ≤ b)
+    (hd3 : b+4*size ≤ 1246360 ∨ 1361064 ≤ b) :
+    u.getWord32 (ptr32 b i) = s.getWord32 (ptr32 b i) := by
+  have ha := cell_nat hp.insert le_rfl
+  have hb := hp.lower
+  induction htrace with
+  | start hm => exact hm.read32 hr hi (Or.inl (by omega))
+  | @next k zs w x out node _ hm _ he ih =>
+    obtain ⟨mid,hmem,_,_,before,hhash,hc⟩ := he
+    have hpost := pair_read_after_create hc ht (by omega) hr hi hd0 hd1 hd2 hd3
+    rw [hpost,hhash.mem.read32 hr hi (Or.inl (by omega)),hmem.read32 hr hi (Or.inl (by omega))]
+    exact (show x.getWord32 (ptr32 b i) = w.getWord32 (ptr32 b i) from by
+      simp only [MachineState.getWord32,MachineState.getMem,hm]).trans (ih (by omega))
+
+structure PairReads (s u : MachineState) : Prop where
+  head : ∀ z < 65536, u.getWord32 (ptr32 722072 z) = s.getWord32 (ptr32 722072 z)
+  next : ∀ i < 160000, u.getWord32 (ptr32 6001064 i) = s.getWord32 (ptr32 6001064 i)
+
+theorem done_pair_reads {s u : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf} {ys : List Node}
+    {lo n f : ℕ} (h : Batch.TipInput s p a xs lo n f) (hlim : lo+12 < 160000)
+    (hdone : Batch.TipDone s p a lo n f u ys) : PairReads s u := by
+  obtain ⟨_,_,w,filled,hm⟩ := hdone
+  obtain ⟨before,_,loop,_,hmem⟩ := filled.ready
+  have ht := Init.Args.tree h.ok
+  have hc : w.getMem (rowAddr a.t 11) = 0 :=
+    (congrFun hmem _).trans ((loop.rows _ (by decide) (by decide)).trans h.clean)
+  have hz : Batch.cleanCount w a.t = 0 := by rw [Batch.cleanCount,hc];rfl
+  have hr := Batch.tipState_rest ht h.limit hz
+  obtain ⟨_,_,hband⟩ := Batch.tip_segments ht h.limit hc
+  have hl (q : Word) (_ : 0 ≤ q.toNat) (hf : q.toNat < 1246360) :
+      (Batch.tipState w a.t lo).getMem q = w.getMem q := hr q (Or.inl hf)
+  have ha {b i : ℕ} : u.getWord32 (ptr32 b i) = (Batch.tipState w a.t lo).getWord32 (ptr32 b i) := by
+    simp only [MachineState.getWord32,MachineState.getMem,hm]
+  have hb {b i : ℕ} : w.getWord32 (ptr32 b i) = before.getWord32 (ptr32 b i) := by
+    simp only [MachineState.getWord32,MachineState.getMem,hmem]
+  have hs {b size i : ℕ} := installs_read32 (b:=b) (size:=size) (i:=i) ⟨h.insertRoom,h.batchRoom,h.lower,h.upper⟩ ht hlim
+    (show n+(12-n) ≤ 12 by have := h.count;omega) loop.trace
+  refine ⟨?_,?_⟩
+  · intro z hz
+    exact ha.trans ((read32_range Pairs.roomHead hz (by decide) (by decide) hl).trans
+      (hb.trans (hs Pairs.roomHead hz (by decide) (by decide) (by decide) (by decide) (by decide))))
+  · intro i hi
+    exact ha.trans ((read32_range Pairs.roomNext hi (by decide) (by decide) hband).trans
+      (hb.trans (hs Pairs.roomNext hi (by decide) (by decide) (by decide) (by decide) (by decide))))
+
+private theorem installs_old_record {s u : MachineState} {p : Word} {a : Init.Args}
+    {lo n k i : ℕ} {ys : List Node}
+    (hp : Stack p) (ht : a.t < 1024) (hl : lo+12 < 160000) (hn : n+k ≤ 12)
+    (htrace : Batch.Installs s p a lo n k ys u) (hi : i < 160000) (hne : i < lo+n ∨ lo+12 ≤ i)
+    (q : Word) (hlo : 1361064+24*i ≤ q.toNat) (hhi : q.toNat < 1361064+24*(i+1)) :
+    u.getMem q = s.getMem q := by
+  have ha := cell_nat hp.insert le_rfl
+  have hb := hp.lower
+  induction htrace with
+  | start hm => exact hm q (Or.inl (by omega))
+  | @next j zs w x out node _ hm _ he ih =>
+    obtain ⟨mid,hmem,_,_,hc⟩ := he
+    have hpub := completed_publication hc ht (by omega) (by omega)
+    have hr := row_nat ht (by decide : 7 < 14)
+    have hs : q ≠ rowAddr a.t 7 := by rw [ne_eq,BitVec.toNat_eq,hr];omega
+    exact (hpub.rest q (by omega) (by omega) hs (by omega)).trans
+      ((hmem q (Or.inl (by omega))).trans ((congrFun hm q).trans (ih (by omega))))
+
+/-- Node words and child pointers outside the new allocation are unchanged,
+including the records already allocated by the lazy phase of this tip. -/
+theorem done_old_record {s u : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf} {ys : List Node}
+    {lo n f i : ℕ} (h : Batch.TipInput s p a xs lo n f) (hl : lo+12 < 160000)
+    (hdone : Batch.TipDone s p a lo n f u ys) (hi : i < 160000) (hne : i < lo+n ∨ lo+12 ≤ i) :
+    KeyRoot.stored u i = KeyRoot.stored s i ∧ ∀ side, Pairs.child u i side = Pairs.child s i side := by
+  obtain ⟨_,_,w,filled,hm⟩ := hdone
+  obtain ⟨before,_,loop,_,hmem⟩ := filled.ready
+  have ht := Init.Args.tree h.ok
+  have hc : w.getMem (rowAddr a.t 11) = 0 :=
+    (congrFun hmem _).trans ((loop.rows _ (by decide) (by decide)).trans h.clean)
+  obtain ⟨_,_,hband⟩ := Batch.tip_segments ht h.limit hc
+  have keep (q : Word) (hlo : 1361064+24*i ≤ q.toNat) (hhi : q.toNat < 1361064+24*(i+1)) :
+      u.getMem q = s.getMem q := (congrFun hm q).trans ((hband q (by omega) (by omega)).trans
+        ((congrFun hmem q).trans (installs_old_record ⟨h.insertRoom,h.batchRoom,h.lower,h.upper⟩ ht hl
+          (by have := h.count;omega) loop.trace hi hne q hlo hhi)))
+  constructor
+  · unfold KeyRoot.stored
+    rw [keep _ (by rw [value_nat hi]) (by rw [value_nat hi];omega),
+      keep _ (by rw [second_nat hi];omega) (by rw [second_nat hi];omega)]
+  · intro side
+    unfold Pairs.child
+    rw [MachineState.getWord32,keep _ (by rw [child_align hi];omega) (by rw [child_align hi];omega)]
+    rfl
+
+theorem created_flag_outside {s v u : MachineState} {p : Word} {t lo id i : ℕ} {x : Node}
+    (ht : t < 1024) (hi : i < 160000) (hid : id < 160000) (horder : lo ≤ id) (hne : i < lo ∨ id < i)
+    (h : Insert.Created s v u p t lo id x) : u.getByte (Seen.flag i) = v.getByte (Seen.flag i) := by
+  obtain ⟨a,is,hlo,hidx,_,_,_,hm⟩ := h.effect
+  have hh : a.hi < 160000 := by rwa [hidx]
+  have hne' : i < a.lo ∨ a.hi < i := by simpa [hlo,hidx] using hne
+  let w := Batch.flaggedState v a is
+  let saved := Seen.save v a (v.getReg .x15) (v.getReg .x14)
+  have hm' : u.mem = (Seen.publish w t a.hi (Seen.hash a.x t) (headId is)).mem := hm
+  have hp : u.getByte (Seen.flag i) = (Seen.publish w t a.hi (Seen.hash a.x t) (headId is)).getByte (Seen.flag i) := by
+    simp only [MachineState.getByte,MachineState.getMem,hm']
+  have hs : Stable v saved (1361064+24*a.hi) (1361064+24*(a.hi+1)) := Seen.save_stable hh rfl
+  have hs' := Insert.byte_unchanged (i:=i) hi (fun q hl hu => hs q (by omega))
+  have he : Insert.checkedState v a = Seen.clear saved a.hi := rfl
+  have hh' : (Insert.checkedState v a).getByte (Seen.flag i) = saved.getByte (Seen.flag i) := by
+    rw [he,Seen.clear,getByte_setByte_ne _ _ _ _ (by
+      rw [ne_eq,BitVec.toNat_eq,Seen.flag_nat hh,Seen.flag_nat hi]
+      have hlohi : a.lo ≤ a.hi := by rw [hlo,hidx];omega
+      omega)]
+  have hf : w.getByte (Seen.flag i) = (Insert.checkedState v a).getByte (Seen.flag i) := by
+    change (Seen.marked (Insert.checkedState v a) a.hi
+      (is.find? (Seen.twin (Insert.checkedState v a) a))).getByte (Seen.flag i) = _
+    cases hj : is.find? (Seen.twin (Insert.checkedState v a) a) with
+    | none => rfl
+    | some j =>
+      have hlocal := (Batch.hit_info hj).1
+      have hji := hlocal.2.trans hh
+      have hne1 : i ≠ a.hi := by omega
+      have hne2 : i ≠ j := by omega
+      rw [Seen.marked,Seen.mark_byte _ hh hji hi,if_neg (not_or.mpr ⟨hne1,hne2⟩)]
+  rw [hp,Insert.byte_unchanged (i:=i) hi (fun q hl hu =>
+    Batch.published_range ht hh (Seen.hash_lt a.x t) _ q (by omega) hu),hf,hh',hs']
+
+private theorem installs_flags {s u : MachineState} {p : Word} {a : Init.Args} {lo n j i : ℕ}
+    {ys : List Node} (hp : Stack p) (ht : a.t < 1024) (hl : lo+12 < 160000) (hn : n+j ≤ 12)
+    (htrace : Batch.Installs s p a lo n j ys u) (hi : i < 160000) (hne : i < lo ∨ lo+12 ≤ i) :
+    u.getByte (Seen.flag i) = s.getByte (Seen.flag i) := by
+  have hb := hp.lower
+  induction htrace with
+  | start hm =>
+    have ha := cell_nat hp.insert le_rfl
+    exact Insert.byte_unchanged hi (fun q hl hu => hm q (Or.inl (by omega)))
+  | @next k zs w x out node _ hm _ he ih =>
+    obtain ⟨mid,hmem,_,_,before,hhash,hc⟩ := he
+    rw [created_flag_outside ht hi (by omega) (by omega) (by omega) hc,
+      Insert.byte_unchanged hi (fun q hl hu => hhash.mem q (Or.inl (by omega))),
+      Insert.byte_unchanged hi (fun q hl hu => hmem q (Or.inl (by omega)))]
+    exact (show x.getByte (Seen.flag i) = w.getByte (Seen.flag i) from by
+      simp only [MachineState.getByte,MachineState.getMem,hm]).trans (ih (by omega))
+
+/-- A successful or duplicate tip trial updates flags only inside its
+own record row. Other rows retain their individual flag bytes. -/
+theorem done_flags {s u : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf} {ys : List Node}
+    {lo n f i : ℕ} (h : Batch.TipInput s p a xs lo n f) (hlim : lo+12 < 160000)
+    (hdone : Batch.TipDone s p a lo n f u ys) (hi : i < 160000) (hne : i < lo ∨ lo+12 ≤ i) :
+    u.getByte (Seen.flag i) = s.getByte (Seen.flag i) := by
+  obtain ⟨_,_,w,filled,hm⟩ := hdone
+  obtain ⟨before,_,loop,_,hmem⟩ := filled.ready
+  have ht := Init.Args.tree h.ok
+  have hc : w.getMem (rowAddr a.t 11) = 0 :=
+    (congrFun hmem _).trans ((loop.rows _ (by decide) (by decide)).trans h.clean)
+  obtain ⟨_,_,hband⟩ := Batch.tip_segments ht h.limit hc
+  rw [show u.getByte (Seen.flag i) = (Batch.tipState w a.t lo).getByte (Seen.flag i) from by
+      simp only [MachineState.getByte,MachineState.getMem,hm],
+    Insert.byte_unchanged hi (fun q hl hu => hband q (by omega) (by omega)),
+    show w.getByte (Seen.flag i) = before.getByte (Seen.flag i) from by
+      simp only [MachineState.getByte,MachineState.getMem,hmem]]
+  exact installs_flags ⟨h.insertRoom,h.batchRoom,h.lower,h.upper⟩ ht hlim
+    (by have := h.count;omega) loop.trace hi hne
+
+private theorem item_previous_array {s : MachineState} {t m k i b j : ℕ} (ht : t < 1024)
+    (hb : b = Batch.firstBase ∨ b = Batch.cleanBase) (hj : j < m) (hk : m+k < 86000)
+    (hc : m+Batch.cleanCount s t < 86000) :
+    (Batch.listItem s t m k i).getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) := by
+  let w := Batch.writeFirst s m k i
+  have hw : w.getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) := by
+    rcases hb with rfl|rfl
+    · exact Batch.word_away Batch.firstRoom hk (by omega) (by omega) _
+    · exact (Batch.write32_range (s:=s) Batch.firstRoom hk (BitVec.ofNat 32 i)).read32
+        Batch.cleanRoom (by omega) (by decide)
+  unfold Batch.listItem
+  split
+  · let v := w.setMem (rowAddr t 11) (word (Batch.cleanCount s t+1))
+    have hv : v.getWord32 (ptr32 b j) = w.getWord32 (ptr32 b j) := by
+      have h := Batch.row_store (s:=w) ht (k:=11) (by decide) (word (Batch.cleanCount s t+1))
+      rcases hb with rfl|rfl
+      · exact h.read32 Batch.firstRoom (by omega) (by decide)
+      · exact h.read32 Batch.cleanRoom (by omega) (by decide)
+    have hu : (Batch.writeClean w t m (Batch.cleanCount s t) i).getWord32 (ptr32 b j) = v.getWord32 (ptr32 b j) := by
+      rcases hb with rfl|rfl
+      · exact (Batch.write32_range (s:=v) Batch.cleanRoom hc (BitVec.ofNat 32 i)).read32
+          Batch.firstRoom (by omega) (by decide)
+      · exact Batch.word_away Batch.cleanRoom hc (by omega) (by omega) _
+    exact hu.trans (hv.trans hw)
+  · exact hw
+
+private theorem items_previous_array {s : MachineState} {t m i n b j : ℕ} {xs ys : List ℕ}
+    (h : Batch.Arrays s t m xs ys) (ht : t < 1024)
+    (hb : b = Batch.firstBase ∨ b = Batch.cleanBase) (hj : j < m)
+    (hx : m+xs.length+n ≤ 86000) (hy : m+ys.length+n ≤ 86000) :
+    (Batch.listItems t m n xs.length i s).getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) := by
+  induction n generalizing s i xs ys with
+  | zero => rfl
+  | succ n ih =>
+    let w := Batch.listItem s t m xs.length i
+    let zs := ys++(if Batch.usable s i then [i] else [])
+    have he : Batch.cleanCount s t = ys.length := by
+      rw [Batch.cleanCount,h.count,word,BitVec.toNat_ofNat]
+      omega
+    have hw : w.getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) :=
+      item_previous_array ht hb hj (by omega) (by rw [he];omega)
+    have hz : zs.length ≤ ys.length+1 := by
+      unfold zs
+      split <;> simp
+    have ha : Batch.Arrays w t m (xs++[i]) zs := h.item ht (by omega) (by omega)
+    simpa only [Batch.listItems,List.length_append,List.length_singleton] using
+      (ih (i:=i+1) ha (by simp;omega) (by omega)).trans hw
+
+theorem tipState_previous_array {s : MachineState} {t lo b j : ℕ} (ht : t < 1024) (hlim : lo+12 ≤ 160000)
+    (hclean : s.getMem (rowAddr t 11) = 0) (hb : b = Batch.firstBase ∨ b = Batch.cleanBase)
+    (hj : j < lo/2) : (Batch.tipState s t lo).getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) := by
+  have ha : Batch.Arrays s t (lo/2) [] [] := ⟨hclean,by simp [Batch.Segment],by simp [Batch.Segment]⟩
+  have hmem := items_previous_array (i:=lo) (n:=12) ha ht hb hj (by simp;omega) (by simp;omega)
+  have hrow := Batch.row_store (s:=Batch.listItems t (lo/2) 12 0 lo s) ht (k:=10) (by decide) (word 12)
+  have hkeep : (Batch.tipState s t lo).getWord32 (ptr32 b j) =
+      (Batch.listItems t (lo/2) 12 0 lo s).getWord32 (ptr32 b j) := by
+    rcases hb with rfl|rfl
+    · exact hrow.read32 Batch.firstRoom (by omega) (by decide)
+    · exact hrow.read32 Batch.cleanRoom (by omega) (by decide)
+  exact hkeep.trans hmem
+
+/-- The write loop leaves all entries before this row's midpoint intact,
+including an adjacent entry in the same 64-bit word. -/
+theorem done_previous_array {s u : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf} {ys : List Node}
+    {lo n f b j : ℕ} (h : Batch.TipInput s p a xs lo n f) (hl : lo+12 < 160000)
+    (hdone : Batch.TipDone s p a lo n f u ys) (hb : b = Batch.firstBase ∨ b = Batch.cleanBase)
+    (hj : j < lo/2) : u.getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) := by
+  obtain ⟨_,_,w,filled,hm⟩ := hdone
+  obtain ⟨before,_,loop,_,hmem⟩ := filled.ready
+  have ht := Init.Args.tree h.ok
+  have hc : w.getMem (rowAddr a.t 11) = 0 :=
+    (congrFun hmem _).trans ((loop.rows _ (by decide) (by decide)).trans h.clean)
+  have h1 : u.getWord32 (ptr32 b j) = (Batch.tipState w a.t lo).getWord32 (ptr32 b j) := by
+    simp only [MachineState.getWord32,MachineState.getMem,hm]
+  have h2 : w.getWord32 (ptr32 b j) = before.getWord32 (ptr32 b j) := by
+    simp only [MachineState.getWord32,MachineState.getMem,hmem]
+  have hcap : n+(12-n) ≤ 12 := by have := h.count;omega
+  have hm' : before.getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) := by
+    rcases hb with rfl|rfl
+    · exact installs_read32 ⟨h.insertRoom,h.batchRoom,h.lower,h.upper⟩ ht hl hcap loop.trace
+        Batch.firstRoom (by omega) (by decide) (by decide) (by decide) (by decide) (by decide)
+    · exact installs_read32 ⟨h.insertRoom,h.batchRoom,h.lower,h.upper⟩ ht hl hcap loop.trace
+        Batch.cleanRoom (by omega) (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact h1.trans ((tipState_previous_array ht h.limit hc hb hj).trans (h2.trans hm'))
+
 /-- The finished native tip represents both ideal output lists in the
 batch row arrays. The budget couples to any reserved continuation. -/
 theorem reserves {s : MachineState} {p : Word} {a : Init.Args} {xs : List Leaf} {vs : List Node}
@@ -1561,6 +1811,16 @@ structure Result (s u : MachineState) (a : Init.Args) (out : Batch.Cache.Output)
   tables : Tables u RootOwner ⟨RootUsed (finishedCounts counts a.t),paired⟩
   otherRows : ∀ v k, v < 1024 → k < 14 → v ≠ a.t → u.getMem (rowAddr v k) = s.getMem (rowAddr v k)
   stack : Queue.KeepsAbove (s.getReg .x2).toNat s u
+  tipLists : Batch.TipLists s u a.t (Init.base (.tip 12) a) out
+  priorArray : ∀ b j, (b = Batch.firstBase ∨ b = Batch.cleanBase) → j < Init.base (.tip 12) a/2 →
+    u.getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j)
+  lowerMemory : ∀ q : Word, q.toNat < 722072 → u.getMem q = s.getMem q
+  pairReads : PairReads s u
+  oldRecord : ∀ i < 160000,
+    (i < Init.base (.tip 12) a+counts a.t ∨ Init.base (.tip 12) a+12 ≤ i) →
+    KeyRoot.stored u i = KeyRoot.stored s i ∧ ∀ side, Pairs.child u i side = Pairs.child s i side
+  otherFlags : ∀ i < 160000, (i < Init.base (.tip 12) a ∨ Init.base (.tip 12) a+12 ≤ i) →
+    u.getByte (Seen.flag i) = s.getByte (Seen.flag i)
 
 /-- A concrete tip from the lazy forest, record prefix and table world.
 The shared allocator owns the new records, and the exact batch rows are
@@ -1607,12 +1867,34 @@ theorem from_lazy {s : MachineState} {a : Init.Args} {xs : List Leaf} {vs : List
       omega
     have hsa := congrArg BitVec.toNat hsp
     rw [cell_nat hframe.batch le_rfl,cell_nat hframe.insert le_rfl] at hsa
-    refine ⟨rfl,hdone.1,hdone.2.1,hr,hL,hlen,hF,hT,?_,?_⟩
+    refine ⟨rfl,hdone.1,hdone.2.1,hr,hL,hlen,hF,hT,?_,?_,hex,?_,?_,done_pair_reads hin hlim hdone,?_,?_⟩
     · intro v k hv hk hn
       exact done_row hin hlim hdone hv hk (Or.inl hn) (Or.inl hn) (Or.inl hn)
     · intro q hq
-      exact done_static hin hdone q (Or.inr (by omega)))
+      exact done_static hin hdone q (Or.inr (by omega))
+    · intro b j hb hj
+      exact done_previous_array hin hlim hdone hb hj
+    · intro q hq
+      exact done_static hin hdone q (Or.inl hq)
+    · intro i hi hne
+      rw [h.localCount] at hne
+      exact done_old_record hin hlim hdone hi hne
+    · intro i hi hne
+      exact done_flags hin hlim hdone hi hne)
   exact hres.spend hcost (fun _ _ r hr => ⟨r,hr,by unfold charge at hcost;omega⟩)
+
+/-- Every record present in the incoming allocation retains its node and
+both child pointers. -/
+theorem Result.original_record {s u : MachineState} {a : Init.Args} {out : Batch.Cache.Output}
+    {counts : ℕ → ℕ} {paired : ℕ → Prop} {xs : List Leaf} {vs : List Node} {i : ℕ}
+    (h : Result s u a out counts paired) (before : Ready s a xs vs counts paired)
+    (hi : RootUsed counts i) : KeyRoot.stored u i = KeyRoot.stored s i ∧
+      ∀ side, Pairs.child u i side = Pairs.child s i side := by
+  have ha := root_allocation before.site (n:=counts a.t) rfl before.paired_used
+  apply h.oldRecord i (before.tables.seen.bounded i hi).2
+  by_cases hb : i < Init.base (.tip 12) a+counts a.t
+  · exact Or.inl hb
+  · exact Or.inr (Nat.le_of_not_gt (fun hc => ha.free i (Nat.le_of_not_gt hb) hc hi))
 
 end BatchTip
 end Search
