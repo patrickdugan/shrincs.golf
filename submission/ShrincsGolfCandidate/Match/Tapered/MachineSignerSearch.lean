@@ -11333,3 +11333,197 @@ theorem run_tip (start : TipAt s a.t vs.length n) (room : SignerInsert.Space sp)
 
 end Batch
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+open SignerFill (bucket bucketBounds)
+open Memory (Aligned writeH half_write)
+open PathRead (Linked)
+open Unwind (valueAt childrenAt)
+open S2769 (agree)
+open KeyRoot.Search (subTree ctx batchTop)
+open KeyRoot (origin)
+open TopBatch (Fallback Filled batching batch_mem batchPost)
+open SignerFill.Model (Data Buffer Book Examined Record Flags)
+open S2769 (lone)
+open SignerFill.Model (TipRange)
+open SignerFill.Model (Same Area)
+
+
+def batchBase (sp : ℕ) := cell (addr sp) 24
+
+structure BatchRoom (sp : ℕ) : Prop where
+  insert : SignerInsert.Space sp
+  high : sp + 416 ≤ 16773336
+
+theorem batch_nat {sp : ℕ} (h : BatchRoom sp) : (batchBase sp).toNat = sp+192 := by
+  rw [batchBase,cell_nat h.insert.stack le_rfl,h.insert.nat]
+
+theorem batch_room {sp : ℕ} (h : BatchRoom sp) : room (batchBase sp) 28 := by
+  have lo := h.insert.below.aligned
+  have hi := h.high
+  unfold room MEMORY_BYTES
+  rw [batch_nat h]
+  constructor <;> omega
+
+def allArea : Area := ⟨fun _ => True,fun _ => True,fun _ => True,fun _ => True,True⟩
+
+structure EnterTip (s u : MachineState) (sp : ℕ) (pos : Pos) (l : ℕ) (xs : List Node)
+    (a : KeyRoot.Search.Init.Args) (n : ℕ) (vs : List Node) : Prop where
+  ready : TipAt u a.t vs.length n
+  stack : u.getReg .x2 = batchBase sp
+  saved : Saved s u (batchBase sp)
+  mid : u.getReg .x21 = word (tipBase a n/2)
+  first : u.getMem (rowAddr a.t 10) = 0
+  clean : u.getMem (rowAddr a.t 11) = 0
+  buffer : Buffer u l xs
+  row : Data u pos l (.tip n) a (.tip vs)
+  mem : Stable s u (sp+312) (sp+416)
+
+variable {s u f : MachineState} {sp l n : ℕ} {a : KeyRoot.Search.Init.Args}
+  {xs vs : List Node} {pos : Pos} {link : Word}
+
+theorem enter_tip (call : Call s a.t link) (space : BatchRoom sp)
+    (stk : s.getReg .x2 = cell (batchBase sp) 28)
+    (site : SignerFill.Model.Site l (.tip n) a) (ne : a.t ≠ 1)
+    (buf : Buffer s l xs) (row : Data s pos l (.tip n) a (.tip vs)) (yes : vs.length ≤ n)
+    (fc : s.getMem (rowAddr a.t 10) = 0) (cc : s.getMem (rowAddr a.t 11) = 0) :
+    ∃ u, Steps signImage s 26 26 u ∧ EnterTip s u sp pos l xs a n vs := by
+  have low := space.insert.below.extra
+  have high := space.high
+  have room : Alloc.Room a.t (tipBase a n) n := site.room ne
+  obtain ⟨v,sv,pc,rsp,_,id,tree,_,middle,save,mem,_⟩ := enter_steps call.pc call.tree site.high
+    stk (batch_room space) (by rw [batch_nat space];omega)
+  rw [batch_nat space] at mem
+  have move : Stable s v (sp+312) (sp+416) := mem
+  have same : Same s v allArea := Same.stable move (by omega)
+  have d := row.move site yes same trivial (fun _ _ _ _ => trivial)
+  have flag : s.getMem (rowAddr a.t 4) = 1#64 := by rw [row_at];exact row.flag
+  rw [if_neg (by rw [flag];decide : s.getMem (rowAddr a.t 4) ≠ 0#64)] at pc
+  have ht := site.high
+  have cells (j : ℕ) (hj : j < 14) := move (rowAddr a.t j)
+    (.inl (by rw [row_nat site.high hj];omega))
+  refine ⟨v,sv,⟨pc,id,tree,?_,?_⟩,rsp,save,?_,(cells _ (by decide)).trans fc,
+    (cells _ (by decide)).trans cc,buf.stable site.layer move (by omega) high,d,move⟩
+  · rw [row_at]
+    exact (SignerFill.ofNat_addr _).symm.trans (congrArg addr d.header.count)
+  · rw [row_at];exact d.cap
+  · have b : s.getMem (rowAddr a.t 5) = word (tipBase a n) := by rw [row_at];exact row.base
+    have lim := room.last
+    rw [middle,mid,b,BitVec.toNat_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,
+      word,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat];omega
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+open S2769 (Tr)
+open KeyRoot.Search.Init (word rows fan values buckets mask Below)
+open Memory (addr half treeAt)
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1200000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+namespace Batch
+open ShrincsGolfCandidate.S2795 (skSeedOf skPrfOf)
+open S2769 (VT St Half Tr batchM pairs)
+open KeyRoot (Within)
+open KeyRoot.Search (Stable)
+open KeyRoot.Search (ptr32 room32 ptr32_nat ptr32_valid)
+open KeyRoot.Search (sw_step trunc_word)
+open SignerFill (bucket bucketBounds)
+open Memory (Aligned writeH half_write)
+open PathRead (Linked)
+open Unwind (valueAt childrenAt)
+open S2769 (agree)
+open KeyRoot.Search (subTree ctx batchTop)
+open KeyRoot (origin)
+open TopBatch (Fallback Filled batching batch_mem batchPost)
+open SignerFill.Model (Data Buffer Book Examined Record Flags)
+open S2769 (lone)
+open SignerFill.Model (TipRange)
+open SignerFill.Model (Same Area)
+
+
+variable {s u v f : MachineState} {sp l n t lo : ℕ} {a : KeyRoot.Search.Init.Args}
+  {xs vs : List Node} {pos : Pos} {link : Word} {z : Lists}
+
+theorem RowResult.same (h : RowResult s t lo n vs z) (mem : u.mem = s.mem) :
+    RowResult u t lo n vs z := by
+  have ar : ArrayFrame s u t 0 := .ofMem mem
+  refine ⟨h.high,h.limit,h.range,(mem_same mem _).trans h.base,(mem_same mem _).trans h.fc,
+    (mem_same mem _).trans h.cc,h.fs,h.cs,?_,?_⟩
+  · intro j hj
+    obtain ⟨g,rd,a,b,c⟩ := h.first j hj
+    refine ⟨g,?_,a,b,ar.child h.high c⟩
+    rw [MachineState.getWord32,mem_same mem];exact rd
+  · intro j hj
+    obtain ⟨g,rd,a,b,c,r⟩ := h.clean j hj
+    refine ⟨g,?_,a,b,ar.child h.high c,ar.archive h.high _ _ _ r⟩
+    rw [MachineState.getWord32,mem_same mem];exact rd
+
+structure TipPost (s : MachineState) (sp : ℕ) (pos : Pos) (l : ℕ) (xs : List Node)
+    (a : KeyRoot.Search.Init.Args) (n : ℕ) (f : MachineState) (z : Lists) : Prop where
+  returned : Returned s f
+  status : f.getReg .x10 = 0
+  length : z.1.length = n
+  rows : RowResult f a.t (tipBase a n) n z.1 z
+  effects : ∃ u w, Stable s u (sp+312) (sp+416) ∧ TipProgress u sp pos l xs a n z.1 w ∧
+    ArrayFrame w f a.t (tipBase a n/2)
+
+theorem tip_pop (h : EnterTip s u sp pos l xs a n vs)
+    (out : TipDone u sp pos l xs a n v z) (hr : BatchRoom sp)
+    (stk : s.getReg .x2 = cell (batchBase sp) 28) (ret : Link (s.getReg .x1)) :
+    ∃ f, Steps signImage v 15 15 f ∧ TipPost s sp pos l xs a n f z := by
+  obtain ⟨w,p,ar⟩ := out.trace
+  have saved : Saved s v (batchBase sp) := by
+    apply h.saved.move (batch_room hr)
+    intro q hq
+    rw [batch_nat hr] at hq
+    have low := hr.insert.below.extra
+    exact (ar.below out.rows.high q (.inr (by omega)) (.inr (by omega))).trans (p.stack q (by omega))
+  obtain ⟨st,r,reg,mem⟩ := pop_steps out.pc (out.stack.trans h.stack) (batch_room hr) saved ret stk
+  exact ⟨_,st,r,reg.trans out.status,out.length,out.rows.same mem,u,w,h.mem,p,
+    ar.trans (.ofMem mem)⟩
+
+def tipCost (n used : ℕ) := 26+((n-used)*1680+3+(21+18*n))+15
+
+/-- The whole batch call on a leaf row, starting at the shared entry and including return. -/
+theorem batch_tip (call : Call s a.t link) (ret : Link link) (space : BatchRoom sp)
+    (stk : s.getReg .x2 = cell (batchBase sp) 28)
+    (site : SignerFill.Model.Site l (.tip n) a) (ne : a.t ≠ 1) (range : TipRange l a)
+    (buf : Buffer s l xs) (row : Data s pos l (.tip n) a (.tip vs)) (yes : vs.length ≤ n)
+    (fc : s.getMem (rowAddr a.t 10) = 0) (cc : s.getMem (rowAddr a.t 11) = 0) :
+    Within signImage s (batchM (context pos l xs) (.tip n) a.k a.i (.tip vs))
+      (tipCost n vs.length) (TipPost s sp pos l xs a n) := by
+  obtain ⟨u,su,h⟩ := enter_tip call space stk site ne buf row yes fc cc
+  have high := space.high
+  have run := run_tip h.ready space.insert h.stack (by omega) site ne range h.buffer h.row yes
+    h.mid h.first h.clean
+  unfold tipCost
+  refine (Within.prefix_steps su run le_rfl le_rfl).suffix_steps ?_
+  intro v z out
+  obtain ⟨w,vw,post⟩ := tip_pop h out space stk (by rw [call.link];exact ret)
+  exact ⟨w,15,15,vw,le_rfl,le_rfl,post⟩
+
+end Batch
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.TreeInit
