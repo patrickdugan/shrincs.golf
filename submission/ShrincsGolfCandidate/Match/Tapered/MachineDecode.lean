@@ -1877,3 +1877,408 @@ theorem residual_return {s : MachineState} (hp : s.pc = 0x1d70) (hf : UnpackFram
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 210000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! The unpacker uses two descending multiword divisions. The 31-word loop
+extracts the mixed radices and the 20-word loop extracts groups of base-135
+digits. Both split each word in half before DIVU and REMU. -/
+
+def chunk (n i : ℕ) := n / 2^(64*i)
+def limbAt (n i : ℕ) := lo64 (chunk n i)
+def vectorAt (s : MachineState) (n k : ℕ) :=
+  ∀ i, i < k → s.getMem (limbCell i) = limbAt n i
+
+theorem chunk_next (n i : ℕ) : chunk n (i+1) = chunk n i / 2^64 := by
+  rw [chunk,chunk,Nat.mul_succ,pow_add,Nat.div_div_eq_div_mul]
+
+theorem chunk_div (n k i : ℕ) : chunk (n/k) i = chunk n i / k := by
+  rw [chunk,chunk,Nat.div_div_eq_div_mul,Nat.div_div_eq_div_mul,Nat.mul_comm]
+
+theorem limb_div (n i : ℕ) (r p : Word) (hp : 0 < p.toNat) (hs : p.toNat ≤ 2^32)
+    (hr : r.toNat = chunk n (i+1) % p.toNat) :
+    (Digits.part r (limbAt n i) p).1 = limbAt (n/p.toNat) i ∧
+      (Digits.part r (limbAt n i) p).2.toNat = chunk n i % p.toNat := by
+  have h := Digits.part_spec r (limbAt n i) p hp hs (hr.trans_lt (Nat.mod_lt _ hp))
+  rw [hr,chunk_next,limbAt,lo_nat,Nat.mul_comm (_ % p.toNat) (2^64),← Nat.mod_mul,
+    Nat.mul_comm (2^64) p.toNat] at h
+  unfold limbAt
+  rw [BitVec.toNat_eq,lo_nat,chunk_div,
+    ← Nat.mod_mul_right_div_self,← Nat.mod_mod_of_dvd (chunk n i) (dvd_mul_right p.toNat (2^64)),
+    eq_comm,eq_comm (a := (Digits.part ..).2.toNat),Nat.div_mod_unique hp]
+  exact h.symm
+
+def divPtr (i : ℕ) := cell 16319968 i
+theorem divPtr_step (i : ℕ) : divPtr (i+1) = limbCell i := by
+  rw [divPtr,cell,limbCell,show (16319968 : Word) = BitVec.ofNat 64 16319968 by rfl,
+    bv_ofNat_add,show 16319968+8*(i+1) = 16319976+8*i by omega]
+
+theorem limb_nat {i : ℕ} (hi : i < 34) : (limbCell i).toNat = 16319976+8*i := by
+  rw [limbCell,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+
+theorem limb_ne {i j : ℕ} (hi : i < 34) (hj : j < 34) (hne : i ≠ j) :
+    limbCell i ≠ limbCell j := by
+  rw [ne_eq,BitVec.toNat_eq,limb_nat hi,limb_nat hj];omega
+
+theorem limb_valid {i : ℕ} (hi : i < 34) : accessValid (limbCell i) 8 = true := by
+  apply accessValid_of_nat <;> rw [limb_nat hi]
+  · unfold MEMORY_BYTES;omega
+  · omega
+
+theorem divPtr_ne {i : ℕ} (hi : i ≤ 31) : divPtr i ≠ 16319968 ↔ i ≠ 0 := by
+  cases i with
+  | zero => simp [show divPtr 0 = 16319968 from rfl]
+  | succ i =>
+    rw [divPtr_step,ne_eq,BitVec.toNat_eq,limb_nat (by omega),
+      show (16319968 : Word).toNat = 16319968 from rfl]
+    omega
+
+/-- 16 instructions, 28 ordinary cycles. -/
+def divLongCode : List (BitVec 32) := [
+  0x000f3f83#32, 0x020a9a93#32, 0x020fd913#32, 0x012ae933#32, 0x034979b3#32,
+  0x02099993#32, 0x00afffb3#32, 0x01f9efb3#32, 0x03495933#32, 0x02091913#32,
+  0x034fd9b3#32, 0x01396933#32, 0x012f3023#32, 0xff8f0f13#32, 0x034ffab3#32,
+  0xfcbf12e3#32]
+
+shrincs_block divLongRun := symRun {noAlias := true} divLongCode 0x1000#64 16
+
+theorem divLong_at : CodeAt verifyImage 0x1bd4#64 divLongCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 16 instructions, 28 ordinary cycles. -/
+def divShortCode : List (BitVec 32) := [
+  0x000fb903#32, 0x020e9e93#32, 0x02095993#32, 0x013eeeb3#32, 0x03eef9b3#32,
+  0x02099993#32, 0x00a97933#32, 0x0129e933#32, 0x03eedeb3#32, 0x020e9e93#32,
+  0x03e959b3#32, 0x013eeeb3#32, 0x01dfb023#32, 0xff8f8f93#32, 0x03e97eb3#32,
+  0xfcbf92e3#32]
+
+shrincs_block divShortRun := symRun {noAlias := true} divShortCode 0x1000#64 16
+
+theorem divShort_at : CodeAt verifyImage 0x1cbc#64 divShortCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+def perPC (wide : Bool) : Word := if wide then 0x1bd4 else 0x1cbc
+def remReg (wide : Bool) : Reg := if wide then .x21 else .x29
+def ptrReg (wide : Bool) : Reg := if wide then .x30 else .x31
+def radixReg (wide : Bool) : Reg := if wide then .x20 else .x30
+def divWrites (wide : Bool) : List Reg :=
+  if wide then [.x18,.x19,.x21,.x30,.x31] else [.x18,.x19,.x29,.x31]
+
+structure DivState (wide : Bool) (s : MachineState) (i n : ℕ) (p : Word) : Prop where
+  pc : s.pc = if i = 0 then perPC wide + 64#64 else perPC wide
+  mask : s.getReg .x10 = 0xffffffff
+  base : s.getReg .x11 = 16319968
+  divisor : s.getReg (radixReg wide) = p
+  cursor : s.getReg (ptrReg wide) = divPtr i
+  carry : (s.getReg (remReg wide)).toNat = chunk n i % p.toNat
+
+def divMem (s : MachineState) (i n : ℕ) (p : Word) (a : Word) :=
+  if a = limbCell i then limbAt (n/p.toNat) i else s.getMem a
+
+
+theorem divPtr_sub (i : ℕ) : divPtr (i+1) + 18446744073709551608#64 = divPtr i :=
+  cell_prev _ _
+
+theorem div_changes {w : Bool} {s : MachineState} {n i : ℕ} {p : Word} (hi : i < 31)
+    (hp : 0 < p.toNat) (hs : p.toNat ≤ 2^32) (h : DivState w s (i+1) n p)
+    (hx : s.getMem (limbCell i) = limbAt n i) :
+    ∃ u, Steps verifyImage s 16 28 u ∧ DivState w u i n p ∧
+      RegsPreserved (divWrites w) s u ∧ ∀ a, u.getMem a = divMem s i n p a := by
+  obtain ⟨hq,hr⟩ := limb_div n i _ _ hp hs h.carry
+  have hv : accessValid (divPtr (i+1)) 8 = true := by
+    rw [divPtr_step];exact limb_valid (by omega)
+  have he := divPtr_ne (i:=i) (by omega)
+  have hm := h.mask
+  have hb := h.base
+  have hd := h.divisor
+  have hc := h.cursor
+  have hh := h.pc.trans (if_neg (Nat.succ_ne_zero _))
+  rw [← divPtr_step] at hx
+  cases w
+  · have ho : divShortRun.res.obligs s := by
+      change s.getReg .x31 = _ at hc
+      simp only [Result.obligs,divShortRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hc,
+        show 0#64 = (0 : Word) from rfl,add_zero,hv]
+    have hu := symRun_reloc divShortRun rfl divShort_at s hh ho
+    refine ⟨_,hu,⟨?_,hm,hb,hd,?_,?_⟩,SymState.regsPreserved rfl _ _,?_⟩
+    · change s.getReg .x31 = _ at hc
+      simp only [SymState.toState_pc,divShortRun.res,E.eval,BinOp.eval,CmpOp.eval,hc,hb,
+        divPtr_sub,bne_iff_ne,he]
+      by_cases h0 : i = 0
+      · rw [if_neg (not_not.mpr h0),if_pos h0];rfl
+      · rw [if_pos h0,if_neg h0];rfl
+    · change s.getReg .x31 + 18446744073709551608#64 = divPtr i
+      simp only [ptrReg,↓reduceIte,Bool.false_eq_true] at hc;rw [hc,divPtr_sub]
+    · change s.getReg .x31 = _ at hc
+      change s.getReg .x30 = p at hd
+      change (Digits.part (s.getReg .x29) _ _).2.toNat = _ at hr
+      simp only [show remReg false = Reg.x29 from rfl,SymState.toState_getReg,divShortRun.res,RegFile.get,E.eval,
+        BinOp.eval,hc,hm,hd,show 0#64 = (0 : Word) from rfl,hx]
+      exact hr
+    · intro a
+      change s.getReg .x31 = _ at hc
+      change s.getReg .x30 = p at hd
+      simp only [SymState.toState_getMem,divShortRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+        hc,hd,hm,show 0#64 = (0 : Word) from rfl,add_zero,hx,divMem,← divPtr_step]
+      rw [← hq]
+      rfl
+  · have ho : divLongRun.res.obligs s := by
+      change s.getReg .x30 = _ at hc
+      simp only [Result.obligs,divLongRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hc,
+        show 0#64 = (0 : Word) from rfl,add_zero,hv]
+    have hu := symRun_reloc divLongRun rfl divLong_at s hh ho
+    refine ⟨_,hu,⟨?_,hm,hb,hd,?_,?_⟩,SymState.regsPreserved rfl _ _,?_⟩
+    · change s.getReg .x30 = _ at hc
+      simp only [SymState.toState_pc,divLongRun.res,E.eval,BinOp.eval,CmpOp.eval,hc,hb,
+        divPtr_sub,bne_iff_ne,he]
+      by_cases h0 : i = 0
+      · rw [if_neg (not_not.mpr h0),if_pos h0];rfl
+      · rw [if_pos h0,if_neg h0];rfl
+    · change s.getReg .x30 + 18446744073709551608#64 = divPtr i
+      simp only [ptrReg,↓reduceIte] at hc;rw [hc,divPtr_sub]
+    · change s.getReg .x30 = _ at hc
+      change s.getReg .x20 = p at hd
+      change (Digits.part (s.getReg .x21) _ _).2.toNat = _ at hr
+      simp only [show remReg true = Reg.x21 from rfl,SymState.toState_getReg,divLongRun.res,RegFile.get,E.eval,
+        BinOp.eval,hc,hm,hd,show 0#64 = (0 : Word) from rfl,hx]
+      exact hr
+    · intro a
+      change s.getReg .x30 = _ at hc
+      change s.getReg .x20 = p at hd
+      simp only [SymState.toState_getMem,divLongRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+        hc,hd,hm,show 0#64 = (0 : Word) from rfl,add_zero,hx,divMem,← divPtr_step]
+      rw [← hq]
+      rfl
+
+def outBuffer (i : ℕ) (a : Word) := a.toNat < 16319976 ∨ 16319976 + 8*i ≤ a.toNat
+def beyond (s u : MachineState) (i : ℕ) := ∀ a, outBuffer i a → u.getMem a = s.getMem a
+
+theorem div_iterate {w : Bool} {n : ℕ} {p : Word} (hp : 0 < p.toNat) (hs : p.toNat ≤ 2^32)
+    (i : ℕ) (hi : i ≤ 31) {s : MachineState} (h : DivState w s i n p) (hx : vectorAt s n i) :
+    ∃ u, Steps verifyImage s (16*i) (28*i) u ∧ DivState w u 0 n p ∧
+      RegsPreserved (divWrites w) s u ∧ vectorAt u (n/p.toNat) i ∧ beyond s u i := by
+  induction i generalizing s with
+  | zero =>
+    exact ⟨s,.refl _,h,fun _ _ => rfl,fun _ hj => False.elim (by omega),fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,hv,cv,gv,mv⟩ := div_changes hi hp hs h (hx i (by omega))
+    have hm : vectorAt v n i := by
+      intro j hj
+      rw [mv,divMem,if_neg (limb_ne (by omega) (by omega) (by omega)),hx _ (by omega)]
+    obtain ⟨u,hu,cu,gu,xu,mu⟩ := ih (by omega) cv hm
+    refine ⟨u,(hv.trans hu).of_eq (by omega) (by omega),cu,
+      gv.trans gu (fun _ h => h) (fun _ h => h),?_,?_⟩
+    · intro j hj
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+      · exact xu _ lt
+      · rw [mu _ (Or.inr (by rw [limb_nat (by omega)])),mv,divMem,if_pos rfl]
+    · intro a ha
+      unfold outBuffer at ha
+      rw [mu a (by unfold outBuffer;omega),mv,divMem,if_neg]
+      intro he
+      rw [he,limb_nat (by omega)] at ha
+      omega
+
+theorem run_division {w : Bool} {n i : ℕ} {p : Word} (hi : 0 < i) (hk : i ≤ 31)
+    (hp : 0 < p.toNat) (hs : p.toNat ≤ 2^32) (hn : n < 2^(64*i)) {s : MachineState}
+    (pc : s.pc = perPC w) (hm : s.getReg .x10 = 0xffffffff) (hb : s.getReg .x11 = 16319968)
+    (hd : s.getReg (radixReg w) = p) (hc : s.getReg (ptrReg w) = divPtr i)
+    (hr : s.getReg (remReg w) = 0) (hx : vectorAt s n i) :
+    ∃ u, Steps verifyImage s (16*i) (28*i) u ∧ u.pc = perPC w + 64#64 ∧
+      (u.getReg (remReg w)).toNat = n % p.toNat ∧ RegsPreserved (divWrites w) s u ∧
+      vectorAt u (n/p.toNat) i ∧ beyond s u i := by
+  have h : DivState w s i n p :=
+    ⟨by rw [if_neg hi.ne',pc],hm,hb,hd,hc,by rw [hr,chunk,Nat.div_eq_of_lt hn,Nat.zero_mod];rfl⟩
+  obtain ⟨u,hu,cu,gu,xu,mu⟩ := div_iterate hp hs i hk h hx
+  exact ⟨u,hu,cu.pc.trans (if_pos rfl),by simpa [chunk] using cu.carry,gu,xu,mu⟩
+
+theorem zero_chunks {n k : ℕ} (ht : chunk n k = 0) (hw : ∀ i, i < k → limbAt n i = 0#64) :
+    n = 0 := by
+  induction k with
+  | zero => simpa [chunk] using ht
+  | succ k ih =>
+    have hh := congrArg BitVec.toNat (hw k (by omega))
+    rw [limbAt,lo_nat,show (0#64).toNat = 0 from rfl] at hh
+    rw [chunk_next] at ht
+    have h := Nat.mod_add_div (chunk n k) (2^64)
+    rw [hh,ht,Nat.mul_zero,Nat.add_zero] at h
+    exact ih h.symm (fun i hi => hw i (by omega))
+
+set_option exponentiation.threshold 24000 in
+theorem cleared_iff {s : MachineState} {r : ℕ}
+    (hr : r < 2^1280) (hw : vectorAt s r 20) :
+    cleared s ↔ r = 0 := by
+  constructor
+  · intro h
+    apply zero_chunks (k:=20) (Nat.div_eq_of_lt hr)
+    exact fun i hi => (hw i hi).symm.trans (h i hi)
+  · rintro rfl i hi
+    rw [hw _ hi,limbAt,chunk,Nat.zero_div];rfl
+
+/-- In order: other root, private cut, four packed salts, four
+authentication remainders and the final sibling. -/
+def wideBits : ℕ → ℕ
+  | 0 => 120 | 1 => 121 | 2 => 0 | 7 => 80 | _ => 104
+def wideFactor : ℕ → ℕ
+  | 0 => 135 | 1 => 143 | 2 => 13200 | 3 => 156 | 4 => 158 | 5 => 182 | 6 => 158 | _ => 1839
+def wideBase (j : ℕ) := 2^(wideBits j) * wideFactor j
+def wideProd : ℕ → ℕ
+  | 0 => 1
+  | j+1 => wideProd j * wideBase j
+
+def wideInput (n i : ℕ) := n / 2^20002 / wideProd i
+def headInput (n i : ℕ) := wideInput n 8 / 135^i
+
+set_option exponentiation.threshold 24000 in
+theorem unpack_size : layout.size = 2^20002 * wideProd 8 * 135^166 := by
+  rw [layout_same_size]
+  simp only [header,ftsFields,htFields,four,Radix.prod,Radix.digit,Radix.vec_size]
+  decide +kernel
+
+set_option exponentiation.threshold 24000 in
+theorem head_bound (sig : Sig) (i : ℕ) : headInput sig.toNat i < 2^1280 := by
+  apply lt_of_le_of_lt (Nat.div_le_self _ (135^i))
+  unfold wideInput
+  rw [Nat.div_div_eq_div_mul,Nat.div_lt_iff_lt_mul (by decide +kernel)]
+  exact lt_of_lt_of_le sig.isLt (by decide +kernel)
+
+set_option exponentiation.threshold 24000 in
+theorem canonical_iff (n : ℕ) : headInput n 166 = 0 ↔ n < layout.size := by
+  rw [headInput,wideInput,Nat.div_div_eq_div_mul,Nat.div_div_eq_div_mul,unpack_size]
+  exact Nat.div_eq_zero_iff_lt (by decide +kernel)
+
+theorem cleared_wire {s : MachineState} {sig : Sig}
+    (hw : vectorAt s (headInput sig.toNat 166) 20) : cleared s ↔ sig.toNat < layout.size :=
+  (cleared_iff (head_bound sig 166) hw).trans (canonical_iff _)
+
+def headSlot (i : ℕ) := if i < 49 then i+2 else i+8
+def headAddr (i : ℕ) := FtsVerify.digit (headSlot i)
+def headLow (n i : ℕ) := n / 2^(3788+121*i) % 2^121
+def headDigit (n i : ℕ) := headInput n i % 135
+def headNode (n i : ℕ) := BitVec.ofNat 129 (headLow n i + 2^121 * headDigit n i)
+
+theorem headAddr_nat {i : ℕ} (hi : i < 166) : (headAddr i).toNat = 65552 + 24*headSlot i := by
+  unfold headAddr FtsVerify.digit headSlot
+  rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt]
+  split <;> omega
+
+theorem headAddr_inc {i : ℕ} (hi : i < 166) (k : Word) (hk : k.toNat < 24) :
+    (headAddr i+k).toNat = 65552 + 24*headSlot i + k.toNat := by
+  rw [BitVec.toNat_add,headAddr_nat hi,Nat.mod_eq_of_lt]
+  unfold headSlot;split <;> omega
+
+theorem head_valid {i : ℕ} (hi : i < 166) (k : Word) (hk : k.toNat < 24)
+    (hm : k.toNat % 8 = 0) : accessValid (headAddr i+k) 8 = true := by
+  apply accessValid_of_nat <;> rw [headAddr_inc hi k hk]
+  · unfold headSlot MEMORY_BYTES;split <;> omega
+  · omega
+
+theorem head_ne {i j : ℕ} (hi : i < 166) (hj : j < 166) (hne : i ≠ j)
+    {a b : Word} (ha : a.toNat < 24) (hb : b.toNat < 24) : headAddr i+a ≠ headAddr j+b := by
+  rw [ne_eq,BitVec.toNat_eq,headAddr_inc hi _ ha,headAddr_inc hj _ hb]
+  unfold headSlot;split_ifs <;> omega
+
+def lowPair (s : MachineState) (n i : ℕ) :=
+  s.getMem (headAddr i) = lo64 (headLow n i) ∧
+    s.getMem (headAddr i+8#64) = hi64 (headLow n i)
+
+def digitDone (s : MachineState) (n i : ℕ) :=
+  if i < 134 then NodeAt s (headAddr i) (headNode n i)
+  else (s.getMem (headAddr i)).toNat = headDigit n i
+
+def HeadData (s : MachineState) (n j : ℕ) :=
+  ∀ i, i < 166 → (i < j → digitDone s n i) ∧ (j ≤ i → i < 134 → lowPair s n i)
+
+theorem head_join {x : ℕ} (hx : x < 2^121) {a : Word} (ha : a.toNat < 135) :
+    registers (lo64 x) ((a <<< 57) ||| hi64 x) (a >>> 7) =
+      BitVec.ofNat 129 (x + 2^121 * a.toNat) ∧ (a >>> 7).toNat < 2 := by
+  have hh : (hi64 x).toNat < 2^57 := by rw [hi_nat];omega
+  rw [registers,BitVec.or_comm,concatenate _ _ 57 7 rfl hh,hi_nat,lo_nat,
+    BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+  constructor
+  · congr 1;omega
+  · omega
+
+def putHead (s : MachineState) (i : ℕ) (x a : Word) : Word :=
+  if i < 134 then
+    if a = headAddr i + 16#64 then x >>> 7
+    else if a = headAddr i + 8#64 then (x <<< 57) ||| s.getMem (headAddr i + 8#64)
+    else s.getMem a
+  else if a = headAddr i then x else s.getMem a
+
+theorem put_done {s u : MachineState} {n i : ℕ} {x : Word}
+    (hi : i < 166) (hx : x.toNat = headDigit n i) (hd : HeadData s n i)
+    (hm : ∀ a, u.getMem a = putHead s i x a) : digitDone u n i := by
+  unfold digitDone
+  split
+  next h =>
+    obtain ⟨lo,mid⟩ := (hd i hi).2 le_rfl h
+    have hw := head_join (x:=headLow n i) (Nat.mod_lt _ (by decide))
+      (a:=x) (hx.trans_lt (Nat.mod_lt _ (by decide)))
+    have he (a : Word) : a ≠ a + 16#64 ∧ a ≠ a + 8#64 ∧ a + 8#64 ≠ a + 16#64 := by
+      simp only [ne_eq,BitVec.toNat_eq,BitVec.toNat_add,show (8#64).toNat = 8 by rfl,
+        show (16#64).toNat = 16 by rfl]
+      have := a.isLt;omega
+    obtain ⟨e,f,g⟩ := he (headAddr i)
+    simp only [NodeAt,hm,putHead,if_pos h,if_neg e,if_neg f,if_neg g,↓reduceIte,lo,mid]
+    rw [hx] at hw
+    exact hw
+  next h => rw [hm,putHead,if_neg h,if_pos rfl,hx]
+
+
+theorem HeadData.copy {s u : MachineState} {n i j : ℕ} (hi : i < 166)
+    (h : HeadData s n j) (hm : ∀ a : Word, a.toNat < 24 →
+      u.getMem (headAddr i+a) = s.getMem (headAddr i+a)) :
+    (i < j → digitDone u n i) ∧ (j ≤ i → i < 134 → lowPair u n i) := by
+  have he : u.getMem (headAddr i) = s.getMem (headAddr i) := by
+    simpa using hm 0 (by decide)
+  have ha := hm 8#64 (by decide)
+  have hb := hm 16#64 (by decide)
+  simp only [digitDone,NodeAt,lowPair,he,ha,hb]
+  exact h i hi
+
+theorem put_progress {s u : MachineState} {n i : ℕ} {x : Word}
+    (hi : i < 166) (hx : x.toNat = headDigit n i) (hd : HeadData s n i)
+    (hm : ∀ a, u.getMem a = putHead s i x a) : HeadData u n (i+1) := by
+  intro j hj
+  by_cases he : j = i
+  · subst j;exact ⟨fun _ => put_done hi hx hd hm,fun hf => False.elim (by omega)⟩
+  have hv : ∀ a : Word, a.toNat < 24 →
+      u.getMem (headAddr j+a) = s.getMem (headAddr j+a) := by
+    intro a ha
+    have h0 : headAddr j+a ≠ headAddr i := by
+      simpa using head_ne hj hi he ha (b:=0) (by decide)
+    rw [hm,putHead,if_neg (head_ne hj hi he ha (by decide : (16#64).toNat < 24)),
+      if_neg (head_ne hj hi he ha (by decide : (8#64).toNat < 24)),if_neg h0,ite_self]
+  obtain ⟨ha,hb⟩ := hd.copy hj hv
+  exact ⟨fun h => ha (by omega),fun h => hb (by omega)⟩
+
+def keepHead (a : Word) := a.toNat < 65600 ∨
+  66776 ≤ a.toNat ∧ a.toNat < 66920 ∨ 69728 ≤ a.toNat
+
+def sameHead (s u : MachineState) := ∀ a, keepHead a → u.getMem a = s.getMem a
+
+theorem head_keep {i : ℕ} (hi : i < 166) (a : Word) (ha : a.toNat < 24) :
+    ¬ keepHead (headAddr i+a) := by
+  unfold keepHead
+  rw [headAddr_inc hi _ ha]
+  unfold headSlot;split <;> omega
+
+theorem put_keeps {s u : MachineState} {i : ℕ} {x : Word} (hi : i < 166)
+    (hm : ∀ a, u.getMem a = putHead s i x a) : sameHead s u := by
+  intro a ha
+  have hn (b : Word) (hb : b.toNat < 24) : a ≠ headAddr i + b :=
+    fun h => head_keep hi b hb (h ▸ ha)
+  have hz : a ≠ headAddr i := by simpa using hn 0 (by decide)
+  rw [hm,putHead,if_neg (hn 16#64 (by decide)),if_neg (hn 8#64 (by decide)),if_neg hz,ite_self]
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native

@@ -60,7 +60,7 @@ private theorem narrow {r x p : Word} (hp : 0 < p.toNat) (hs : p.toNat ≤ 2^32)
   refine ⟨?_,Nat.mod_lt _ hp,Nat.mod_add_div ..⟩
   rw [Nat.div_lt_iff_lt_mul hp,Nat.mul_comm (2^32)]; omega
 
-private theorem part_spec (r x p : Word) (hp : 0 < p.toNat) (hs : p.toNat ≤ 2^32)
+theorem part_spec (r x p : Word) (hp : 0 < p.toNat) (hs : p.toNat ≤ 2^32)
     (hr : r.toNat < p.toNat) :
     (part r x p).2.toNat < p.toNat ∧
     (part r x p).2.toNat + p.toNat * (part r x p).1.toNat =
