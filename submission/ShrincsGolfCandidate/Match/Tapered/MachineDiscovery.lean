@@ -276,6 +276,7 @@ structure Config where
   mask : bits ≤ 64
   positive : 0 < cap
   fits : mid+cap ≤ 86000
+  lo : ℕ
 
 def Config.count (c : Config) := c.xs.length + c.ys.length
 def Config.X (c : Config) (d : ℕ) := if d%2 = 0 then c.xs else c.ys
@@ -389,42 +390,42 @@ theorem visible_at {c : Config} {d k : ℕ} {v : Node} (h : (visible c d)[k]? = 
   exact ⟨h,by omega⟩
 
 
-structure Side (s : MachineState) (t : ℕ) (xs : List Node) : Prop where
+structure Side (s : MachineState) (t lo : ℕ) (xs : List Node) : Prop where
   count : s.getMem (rowAddr t 10) = word xs.length
   bound : xs.length ≤ 86000
   data : ∀ j x, xs[j]? = some x → ∃ i,
-    0 < i ∧ i < 160000 ∧ (KeyRoot.stored s i).Holds x ∧
+    0 < i ∧ i < 160000 ∧ i < lo ∧ (KeyRoot.stored s i).Holds x ∧
     accessValid (word Batch.firstBase + (((s.getMem (rowAddr t 5) >>> 1) + word j) <<< 2)) 4 = true ∧
     (s.getWord32 (word Batch.firstBase + (((s.getMem (rowAddr t 5) >>> 1) + word j) <<< 2))).zeroExtend 64 =
       word i
 
-theorem side {s : MachineState} {t m : ℕ} {is : List ℕ}
+theorem side {s : MachineState} {t m lo : ℕ} {is : List ℕ}
     (count : s.getMem (rowAddr t 10) = word is.length)
     (mid : s.getMem (rowAddr t 5) >>> 1 = word m) (bound : m+is.length ≤ 86000)
-    (seg : Batch.Segment s Batch.firstBase m is) (ok : ∀ i ∈ is, 0 < i ∧ i < 160000) :
-    Side s t (is.map (Insert.value s)) := by
+    (seg : Batch.Segment s Batch.firstBase m is) (ok : ∀ i ∈ is, 0 < i ∧ i < 160000 ∧ i < lo) :
+    Side s t lo (is.map (Insert.value s)) := by
   refine ⟨by rw [List.length_map,count],by rw [List.length_map];omega,?_⟩
   intro j x h
   have hj := (List.getElem?_eq_some_iff.mp h).choose
   rw [List.getElem?_eq_getElem hj,List.getElem_map,Option.some.injEq] at h
   rw [List.length_map] at hj
-  obtain ⟨hn,hi⟩ := ok _ (List.getElem_mem hj)
-  refine ⟨is[j],hn,hi,⟨h,by change (0:Word).toNat < 2;decide⟩,?_,?_⟩
+  obtain ⟨hn,hi,low⟩ := ok _ (List.getElem_mem hj)
+  refine ⟨is[j],hn,hi,low,⟨h,by change (0:Word).toNat < 2;decide⟩,?_,?_⟩
   all_goals rw [mid,show word m + word j = word (m+j) from bv_ofNat_add _ _,index_shift]
   · exact ptr32_valid Batch.firstRoom (by omega)
   · rw [seg _ hj,BitVec.toNat_eq,BitVec.toNat_setWidth,BitVec.toNat_ofNat,
       word,BitVec.toNat_ofNat]
     omega
 
-theorem Side.move {s u : MachineState} {t : ℕ} {xs : List Node}
-    (h : Side s t xs) (hm : u.mem = s.mem) : Side u t xs := by
+theorem Side.move {s u : MachineState} {t lo : ℕ} {xs : List Node}
+    (h : Side s t lo xs) (hm : u.mem = s.mem) : Side u t lo xs := by
   obtain ⟨ha,hb,hc⟩ := h
   exact ⟨(congrFun hm _).trans ha,hb,by
     simpa only [KeyRoot.stored,MachineState.getWord32,MachineState.getMem,hm] using hc⟩
 
 structure Memory (c : Config) (s : MachineState) : Prop where
-  left : Side s (2*c.t) c.xs
-  right : Side s (2*c.t+1) c.ys
+  left : Side s (2*c.t) c.lo c.xs
+  right : Side s (2*c.t+1) c.lo c.ys
   mask : s.getMem (rowAddr c.t 1) = word (2^c.bits-1)
   cap : s.getMem (rowAddr c.t 0) = word c.cap
   ptr : s.getMem (cell c.p 1) = rowAddr (2*c.t) 0
@@ -436,10 +437,10 @@ theorem Memory.move {c : Config} {s u : MachineState} (h : Memory c s) (hm : u.m
     (congrFun hm _).trans h.ptr,(congrFun hm _).trans h.mid⟩
 
 theorem Memory.x {c : Config} {s : MachineState} (h : Memory c s) (d : ℕ) :
-    Side s (c.src d) (c.X d) := by unfold Config.src Config.X;split;exact h.left;exact h.right
+    Side s (c.src d) c.lo (c.X d) := by unfold Config.src Config.X;split;exact h.left;exact h.right
 
 theorem Memory.y {c : Config} {s : MachineState} (h : Memory c s) (d : ℕ) :
-    Side s (c.dst d) (c.Y d) := by unfold Config.dst Config.Y;split;exact h.right;exact h.left
+    Side s (c.dst d) c.lo (c.Y d) := by unfold Config.dst Config.Y;split;exact h.right;exact h.left
 
 
 structure Base (c : Config) (s : MachineState) : Prop where
@@ -483,9 +484,9 @@ theorem ptr_minus (m : Word) (j : ℕ) :
 theorem load {c : Config} {s : MachineState} {d a j : ℕ} {y : Node}
     (hp : s.pc = 0x2794) (h : Inner c s d a j) (hy : (c.Y d)[j]? = some y) :
     ∃ u b, Steps keygenImage s 7 7 u ∧ Loaded c u d a j ∧ u.pc = 0x27b0 ∧
-      u.mem = s.mem ∧ b < 160000 ∧ u.getReg .x10 = word b ∧
+      u.mem = s.mem ∧ b < 160000 ∧ b < c.lo ∧ u.getReg .x10 = word b ∧
       (KeyRoot.stored s b).Holds y ∧ u.getReg .x11 = s.getReg .x11 := by
-  obtain ⟨b,_,hb,stored,ok,val⟩ := (h.tables.y d).data _ _ hy
+  obtain ⟨b,_,hb,blow,stored,ok,val⟩ := (h.tables.y d).data _ _ hy
   let v := fDstRun.res.toState s
   have off : s.getReg .x27 + 40#64 = rowAddr (c.dst d) 5 := by rw [h.dst];exact row_offset _ 5
   have ob : fDstRun.res.obligs s := by
@@ -502,7 +503,7 @@ theorem load {c : Config} {s : MachineState} {d a j : ℕ} {y : Node}
   have hw := Pairs.lwu_offset hf ptr ok
   refine ⟨_,b,hs.trans hw,
     ⟨⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right⟩,h.stage,h.cells⟩,h.id,h.val,h.limit,h.parity,h.dst⟩,
-    h.tables.move rfl,h.values,h.index,h.count⟩,rfl,rfl,hb,val,stored,rfl⟩
+    h.tables.move rfl,h.values,h.index,h.count⟩,rfl,rfl,hb,blow,val,stored,rfl⟩
 
 
 theorem val_valid {i : ℕ} (h : i < 160000) : accessValid (valPtr i) 8 = true :=
@@ -693,17 +694,19 @@ structure Requested (c : Config) (s : MachineState) (d a b j : ℕ) (p : Node ×
   right : (order d a b).2 < 160000
   first : (KeyRoot.stored s (order d a b).1).Holds p.1
   second : (KeyRoot.stored s (order d a b).2).Holds p.2
+  priorA : a < c.lo
+  priorB : b < c.lo
   matchesKey : agree c.bits p.1 p.2 = true
 
 theorem requested {c : Config} {s : MachineState} {d a b j : ℕ} {x y : Node}
     (h : Push c s d a b j) (hm : Memory c s) (hj : j < (visible c d).length)
     (ha : a < 160000) (hb : b < 160000)
     (hx : (KeyRoot.stored s a).Holds x) (hy : (KeyRoot.stored s b).Holds y)
-    (hit : agree c.bits x y = true) : Requested c s d a b j (order d x y) := by
+    (alow : a < c.lo) (blow : b < c.lo) (hit : agree c.bits x y = true) : Requested c s d a b j (order d x y) := by
   have eq : agree c.bits y x = true := by
     rw [agree,beq_iff_eq] at hit ⊢
     exact hit.symm
-  refine ⟨h,hm,hj,?_,?_,?_,?_,?_⟩
+  refine ⟨h,hm,hj,?_,?_,?_,?_,alow,blow,?_⟩
   · unfold order;split;exact ha;exact hb
   · unfold order;split;exact hb;exact ha
   · unfold order;split;exact hx;exact hy
@@ -735,7 +738,7 @@ theorem Target.skip {c : Config} {d a j n m k v : ℕ} {x : Node} {u : MachineSt
     exact ⟨_,_,_,e,by omega,hy,hp,tail,by omega⟩
 
 theorem seek {c : Config} {s : MachineState} {d a j n : ℕ} {x : Node}
-    (hd : d < c.count) (hn : n < c.cap) (ha : a < 160000)
+    (hd : d < c.count) (hn : n < c.cap) (ha : a < 160000) (alow : a < c.lo)
     (h : More c s d a j n) (hx : (KeyRoot.stored s a).Holds x)
     (todo : List Node) (ne : todo ≠ []) (rem : (visible c d).drop j = todo) :
     ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
@@ -748,7 +751,7 @@ theorem seek {c : Config} {s : MachineState} {d a j n : ℕ} {x : Node}
     have rest : (visible c d).drop (j+1) = todo := by rw [← List.drop_drop,rem];rfl
     obtain ⟨v,sv,mv,gv⟩ := gate h hn.le
     rw [if_neg hn.ne] at gv
-    obtain ⟨w,b,vw,hw,pw,mw,hb,rb,hyb,gw⟩ := load gv.1 gv.2.1 (visible_at hy).1
+    obtain ⟨w,b,vw,hw,pw,mw,hb,blow,rb,hyb,gw⟩ := load gv.1 gv.2.1 (visible_at hy).1
     have mg := mw.trans mv
     obtain ⟨t,wt,ht,rt,mt,gt,pt⟩ := compare_load pw hw ha hb rb (stored_move hx mg)
       (stored_move hyb mw)
@@ -761,7 +764,7 @@ theorem seek {c : Config} {s : MachineState} {d a j n : ℕ} {x : Node}
       obtain ⟨u,zu,hu,mu⟩ := request pz gz ha hb
       have mem := mu.trans (mz.trans eq)
       have req := requested hu (h.tables.move mem) hj ha hb (stored_move hx mem)
-        (stored_move hyb (mu.trans (mz.trans (mt.trans mw)))) hit
+        (stored_move hyb (mu.trans (mz.trans (mt.trans mw)))) alow blow hit
       refine ⟨_,_,(st.trans tz).trans zu,mem,_,_,_,req,le_rfl,hy,rfl,?_,?_⟩
       · rw [rest];rfl
       · rw [rest,List.length_cons];omega
@@ -801,8 +804,8 @@ structure Source (c : Config) (s : MachineState) (d n : ℕ) : Prop extends Pick
 theorem read {c : Config} {s : MachineState} {d n : ℕ} {x : Node}
     (hp : s.pc = 0x2760) (h : Source c s d n) (hx : (c.X d)[d/2]? = some x) :
     ∃ u a, Steps keygenImage s 11 11 u ∧ u.mem = s.mem ∧ More c u d a 0 n ∧
-      a < 160000 ∧ (KeyRoot.stored u a).Holds x := by
-  obtain ⟨a,_,ha,stored,ok,val⟩ := (h.tables.x d).data _ _ hx
+      a < 160000 ∧ a < c.lo ∧ (KeyRoot.stored u a).Holds x := by
+  obtain ⟨a,_,ha,alow,stored,ok,val⟩ := (h.tables.x d).data _ _ hx
   let v := fSrcRun.res.toState s
   have off : s.getReg .x13 + 40#64 = rowAddr (c.src d) 5 := by
     rw [h.src];exact row_offset _ 5
@@ -827,7 +830,7 @@ theorem read {c : Config} {s : MachineState} {d n : ℕ} {x : Node}
   have wu := symRun_sound fHoldRun fHold_at w rfl (by trivial)
   refine ⟨_,a,(sv.trans vw).trans wu,rfl,⟨⟨⟨⟨⟨h.sp,h.fp,h.tree,h.row,h.right⟩,h.stage,
     h.cells⟩,rfl,?_,h.limit,h.parity,h.dst⟩,h.tables.move rfl,h.values,rfl,h.count⟩,
-    h.used,rfl⟩,ha,stored⟩
+    h.used,rfl⟩,ha,alow,stored⟩
   change s.getReg .x17 + ((word a <<< 5) - (word a <<< 3)) = _
   rw [h.values,val_index]
 
@@ -1065,9 +1068,9 @@ theorem stage {c : Config} {s : MachineState} {d n : ℕ}
     have stop : Stop c z d n := ⟨gz.toCursor,gz.tables,gz.values,gz.used,pz.trans (if_pos zero)⟩
     obtain ⟨u,zu,mu,hu,pu⟩ := restart stop hn
     exact ⟨_,_,sz.trans zu,mu.trans eq',hu,pu,by omega⟩
-  obtain ⟨r,a,zr,mr,gr,ha,hold⟩ := read (pz.trans (if_neg zero)) gz hx
+  obtain ⟨r,a,zr,mr,gr,ha,alow,hold⟩ := read (pz.trans (if_neg zero)) gz hx
   have ne : visible c d ≠ [] := by rw [ne_eq,← List.length_eq_zero_iff,visible_len];omega
-  obtain ⟨u,l,ru,mu,hit⟩ := seek hd hn ha gr hold _ ne (List.drop_zero)
+  obtain ⟨u,l,ru,mu,hit⟩ := seek hd hn ha alow gr hold _ ne (List.drop_zero)
   have su := (sz.trans zr).trans ru
   have eu := mu.trans (mr.trans eq')
   change ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
@@ -1350,7 +1353,7 @@ theorem advance_stage {c : Config} {s : MachineState} {d n : ℕ}
 theorem resume {c : Config} {s : MachineState} {d n a j : ℕ} {x : Node}
     (hd : d < c.count) (h : Next c s d a j n)
     (hx : (c.X d)[d/2]? = some x) (hj : j < (visible c d).length)
-    (ha : a < 160000) (val : (KeyRoot.stored s a).Holds x)
+    (ha : a < 160000) (alow : a < c.lo) (val : (KeyRoot.stored s a).Holds x)
     (count : s.getMem (rowAddr c.t 10) = word n) (hn : n < c.cap) :
     ∃ u k, Steps keygenImage s k k u ∧ u.mem = s.mem ∧
       Exit c u k (10+remaining c d j) (suffix c d j x) := by
@@ -1361,7 +1364,7 @@ theorem resume {c : Config} {s : MachineState} {d n a j : ℕ} {x : Node}
   · rw [if_pos fit] at gv
     have ne : (visible c d).drop (j+1) ≠ [] := by
       rw [ne_eq,← List.length_eq_zero_iff,List.length_drop];omega
-    obtain ⟨w,l,vw,mw,hw⟩ := seek hd hn ha gv (stored_move val mv) _ ne rfl
+    obtain ⟨w,l,vw,mw,hw⟩ := seek hd hn ha alow gv (stored_move val mv) _ ne rfl
     have eq := mw.trans mv
     cases he : row c d x ((visible c d).drop (j+1)) with
     | nil =>
@@ -1422,7 +1425,7 @@ theorem after {c : Config} {s w : MachineState} {p : Word}
     obtain ⟨u,k,vu,mu,eu,le⟩ := full_exit hd gv r.index
     rw [show c.cap-(n+1) = 0 by omega,List.take_zero]
     exact ⟨_,_,wv.trans vu,mu.trans mv,eu,by omega⟩
-  · obtain ⟨u,k,vu,mu,eu⟩ := resume hd gv hx r.index ha (saved_node mv lim ha value)
+  · obtain ⟨u,k,vu,mu,eu⟩ := resume hd gv hx r.index ha r.priorA (saved_node mv lim ha value)
       (written_count mv lim) (by omega)
     exact ⟨_,_,wv.trans vu,mu.trans mv,(eu.prefix (by omega)).take (by omega)⟩
 

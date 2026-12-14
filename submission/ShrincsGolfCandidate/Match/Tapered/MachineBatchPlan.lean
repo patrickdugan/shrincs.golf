@@ -25,8 +25,8 @@ structure Shape extends Discover.Config where
   l : List VT
   r : List VT
 
-def Shape.clean (c : Shape) : CleanScan.Config :=
-  ⟨c.p,c.t,c.bits,c.cap,c.mid,c.l,c.r,c.stack,c.branch,c.right,c.mask,c.positive,c.fits⟩
+abbrev Shape.clean (c : Shape) : CleanScan.Config :=
+  ⟨c.p,c.t,c.bits,c.cap,c.mid,c.l,c.r,c.stack,c.branch,c.right,c.mask,c.positive,c.fits,c.lo⟩
 def Shape.L (c : Shape) := (c.xs,c.l)
 def Shape.R (c : Shape) := (c.ys,c.r)
 def Shape.probes (c : Shape) := Replay.probes c.bits c.cap c.L c.R
@@ -436,6 +436,8 @@ def slot (c : Shape) := word (c.p.toNat-160)
 
 structure Context (c : Shape) (a : Init.Args) (lo : ℕ) : Prop where
   tree : a.t = c.t
+  base : lo = c.lo
+  floor : 8609064 ≤ (slot c).toNat
   ok : a.ok = true
   above : 8609064 ≤ c.p.toNat
   high : c.p.toNat ≤ 16776888
@@ -647,6 +649,304 @@ theorem hit_preserved {s w : MachineState} {p : Word} {i : ℕ} (h : HitResult s
   have hrow := row_nat ht (show 7 < 14 by decide)
   exact ⟨⟨fun d hd g => ok d g (by omega),fun d l r _ => ok d (by omega) (by omega),
     fun j hj _ => f j hj⟩,f i hi,ok _ (by omega) (by omega)⟩
+
+
+open Batch BatchJoin Search.Insert
+open Replay (Entry lookupVal Probe)
+open Cache
+
+def Recorded (s : MachineState) (lo : ℕ) (m : List Entry) (i : ℕ) (p : Node × Node) :=
+  lo ≤ i ∧ i < lo+m.length ∧ (p,value s i) ∈ m
+
+structure Added (c : Shape) (s w : MachineState) (lo : ℕ) (m z : List Entry)
+    (i : ℕ) (key : Node × Node) : Prop where
+  returned : Insert.Returned s w (slot c) i
+  old : m <+: z
+  count : w.getMem (rowAddr c.t 7) = word z.length
+  stored : Recorded w lo z i key
+  ledger : Ledger w c.t lo (z.map Prod.snd)
+  saved : Preserved s w (slot c) c.t (lo+m.length)
+
+theorem added {c : Shape} {a : Init.Args} {s w : MachineState}
+    {lo fee d r stop hold : ℕ} {m z : List Entry} {is : List ℕ}
+    (ct : Context c a lo) (h : Data c a s lo m.length fee)
+    (b : Ledger s c.t lo (m.map Prod.snd))
+    (sp : Spare s lo (lo+m.length) stop hold) (room : lo+m.length < stop)
+    (hv : ∃ g, View s (input s lo m.length) is m g)
+    (hw : Effect s (slot c) a (input s lo m.length) is m fee d w z r) :
+    ∃ i, Added c s w lo m z i (Pairs.key (input s lo m.length)) := by
+  have hp := (slot_eq ct.above).2.2
+  have ht : a.t < 1024 := by rw [ct.tree];exact c.toConfig.range
+  obtain ⟨i,ret,hi,hit|miss⟩ := hw
+  · obtain ⟨x,_,_,⟨hit,look⟩,hz,_⟩ := hit
+    subst z
+    obtain ⟨low,high,eq⟩ := hit_local look
+    obtain ⟨_,view⟩ := hv
+    have hin := view.entry _ low high
+    rw [eq] at hin
+    obtain ⟨fr,val,cnt⟩ := hit_preserved hit hp hi c.t (lo+m.length) c.toConfig.range
+    refine ⟨i,ret,List.prefix_rfl,cnt.trans h.size,⟨low,high,by rw [val];exact hin⟩,
+      (hit_shield hit hp hi).ledger b ?_,fr⟩
+    simpa using h.limit.le
+  · obtain ⟨x,_,rfl,hw,rfl,rfl⟩ := miss
+    obtain ⟨fr,val,cnt⟩ := miss_preserved hw hp ht hi
+    have hb : Ledger s a.t lo (m.map Prod.snd) := by rw [ct.tree];exact b
+    have he := miss_ledger hw hp ht hi ct.pos (vs:=m.map Prod.snd)
+      (by rw [List.length_map];rfl) room sp hb
+    rw [ct.tree] at cnt fr he
+    refine ⟨_,ret,List.prefix_append _ _,?_,⟨Nat.le_add_right _ _,?_,?_⟩,?_,fr⟩
+    · rw [cnt,h.size,List.length_append,List.length_singleton];exact bv_ofNat_add _ _
+    · change lo+m.length < _
+      rw [List.length_append,List.length_singleton];omega
+    · rw [val];simp
+    · rw [List.map_append,List.map_singleton];exact he
+
+theorem Added.preserve {c : Shape} {s w : MachineState} {lo id : ℕ} {m z : List Entry}
+    {key : Node × Node} (a : Added c s w lo m z id key)
+    {i : ℕ} {p : Node × Node} (h : Recorded s lo m i p) (size : lo+m.length < 160000) :
+    Recorded w lo z i p := by
+  obtain ⟨l,r,mem⟩ := h
+  have := a.old.length_le
+  refine ⟨l,by omega,?_⟩
+  rw [a.saved.values i (by omega) (by omega)]
+  exact a.old.subset mem
+
+
+
+open Batch BatchJoin Search.Insert
+open Replay (Entry lookupVal Probe)
+
+structure Log (c : Shape) (s : MachineState) (lo : ℕ) (m : List Entry) (j : ℕ)
+    (ps : List (Node × Node)) (fs is : List ℕ) : Prop where
+  size : fs.length + is.length = j
+  split : fs.length = min j c.first.length
+  done : ∃ qs, qs ++ ps = c.probes ∧ List.Forall₂ (Recorded s lo m) (fs++is) qs
+
+theorem Log.start (c : Shape) (s : MachineState) (lo : ℕ) (m : List Entry) :
+    Log c s lo m 0 c.probes [] [] := ⟨rfl,by simp,[],rfl,.nil⟩
+
+theorem Log.length {c : Shape} {s : MachineState} {lo j : ℕ} {m : List Entry}
+    {ps : List (Node × Node)} {fs is : List ℕ} (h : Log c s lo m j ps fs is) :
+    j+ps.length = c.first.length+c.pairs.length := by
+  obtain ⟨qs,e,f⟩ := h.done
+  have g := congrArg List.length e
+  rw [List.length_append,c.probes_eq,List.length_append,Replay.keys,List.length_map] at g
+  rw [← f.length_eq,List.length_append,h.size] at g
+  exact g
+
+theorem Log.step {c : Shape} {s w : MachineState} {lo j i : ℕ} {m z : List Entry}
+    {key : Node × Node} {ps : List (Node × Node)} {fs is xs ys : List ℕ}
+    (h : Log c s lo m j (key::ps) fs is) (a : Added c s w lo m z i key)
+    (size : lo+m.length < 160000) (ids : xs++ys = (fs++is)++[i])
+    (n : xs.length = min (j+1) c.first.length) :
+    Log c w lo z (j+1) ps xs ys := by
+  obtain ⟨qs,e,f⟩ := h.done
+  have len := congrArg List.length ids
+  simp only [List.length_append,List.length_singleton,h.size] at len
+  refine ⟨len,n,qs++[key],?_,?_⟩
+  · simpa only [List.append_assoc,List.singleton_append] using e
+  · rw [ids]
+    exact List.rel_append (f.imp (fun _ _ r => a.preserve r size)) (.cons a.stored .nil)
+
+theorem Log.first {c : Shape} {s w : MachineState} {lo j i : ℕ} {m z : List Entry}
+    {key : Node × Node} {ps : List (Node × Node)} {fs is : List ℕ}
+    (h : Log c s lo m j ((key::ps)++Replay.keys c.pairs) fs is)
+    (a : Added c s w lo m z i key) (size : lo+m.length < 160000) :
+    Log c w lo z (j+1) (ps++Replay.keys c.pairs) (fs++[i]) is := by
+  have g := h.length
+  rw [List.length_append,List.length_cons,Replay.keys,List.length_map] at g
+  have n := h.split
+  have m := h.size
+  have empty : is = [] := List.length_eq_zero_iff.mp (by omega)
+  exact h.step a size (by simp [empty]) (by rw [List.length_append,List.length_singleton];omega)
+
+theorem Log.clean {c : Shape} {s w : MachineState} {lo j i : ℕ} {m z : List Entry}
+    {p : VT × VT} {ps : List (VT × VT)} {fs is : List ℕ}
+    (h : Log c s lo m j (Replay.keys (p::ps)) fs is)
+    (a : Added c s w lo m z i (nodes p)) (size : lo+m.length < 160000)
+    (hl : ps.length < c.pairs.length) :
+    Log c w lo z (j+1) (Replay.keys ps) fs (is++[i]) := by
+  have g := h.length
+  rw [Replay.keys,List.length_map,List.length_cons] at g
+  have n := h.split
+  exact h.step a size (List.append_assoc _ _ _).symm (by omega)
+
+theorem Recorded.eq {s : MachineState} {lo i : ℕ} {m : List Entry} {p : Node × Node}
+    (h : Recorded s lo m i p) (unique : (m.map Prod.fst).Nodup) :
+    value s i = lookupVal m p := by
+  rw [lookupVal,Replay.lookup_of_unique unique h.2.2];rfl
+
+theorem records {s : MachineState} {lo : ℕ} {m : List Entry} {fs : List ℕ}
+    {ps : List (Node × Node)} (h : List.Forall₂ (Recorded s lo m) fs ps)
+    (unique : (m.map Prod.fst).Nodup) :
+    (∀ i ∈ fs, lo ≤ i ∧ i < lo+m.length) ∧ fs.map (value s) = ps.map (lookupVal m) := by
+  induction h with
+  | nil => exact ⟨by simp,rfl⟩
+  | cons r _ ih =>
+    refine ⟨?_,by rw [List.map_cons,List.map_cons,r.eq unique,ih.2]⟩
+    intro i hi
+    rcases List.mem_cons.mp hi with rfl|hi
+    · exact ⟨r.1,r.2.1⟩
+    · exact ih.1 i hi
+
+theorem Log.end_rows {c : Shape} {s : MachineState} {lo j : ℕ} {m : List Entry}
+    {fs is : List ℕ} (h : Log c s lo m j [] fs is) (unique : (m.map Prod.fst).Nodup) :
+    (∀ i ∈ fs, lo ≤ i ∧ i < lo+m.length) ∧ fs.map (value s) = c.first.map (lookupVal m) ∧
+      List.Forall₂ (Matches s lo m.length) is (lifted c.bits c.cap c.L c.R m) := by
+  have l := h.length
+  rw [List.length_nil] at l
+  have hn : c.first.length = fs.length := by have := h.split;omega
+  obtain ⟨qs,e,f⟩ := h.done
+  rw [List.append_nil,c.probes_eq] at e
+  subst qs
+  have hf := List.forall₂_take_append _ _ _ f
+  have hi := List.forall₂_drop_append _ _ _ f
+  rw [hn,List.take_left] at hf
+  rw [hn,List.drop_left,Replay.keys,List.forall₂_map_right_iff] at hi
+  have out := records hf unique
+  refine ⟨out.1,out.2,?_⟩
+  rw [lifted,List.forall₂_map_right_iff]
+  exact hi.imp fun i p r => ⟨r.1,r.2.1,r.eq unique⟩
+
+theorem Log.move {c : Shape} {s w : MachineState} {lo j : ℕ} {m : List Entry}
+    {ps : List (Node × Node)} {fs is : List ℕ} (h : Log c s lo m j ps fs is)
+    (size : lo+m.length ≤ 160000)
+    (keep : ∀ i, i < 160000 → value w i = value s i) : Log c w lo m j ps fs is := by
+  obtain ⟨qs,e,f⟩ := h.done
+  refine ⟨h.size,h.split,qs,e,f.imp ?_⟩
+  rintro i p ⟨hl,hr,hp⟩
+  exact ⟨hl,hr,by rw [keep i (by omega)];exact hp⟩
+
+
+open Batch Search.Insert
+open Replay (Entry Probe)
+
+theorem Shape.lengths (c : Shape) : c.first.length ≤ c.cap ∧ c.pairs.length ≤ c.cap := by
+  simp only [Shape.first,S2769.dl,Shape.pairs,CleanScan.candidates,List.length_take]
+  exact ⟨Nat.min_le_left _ _,Nat.min_le_left _ _⟩
+
+theorem Log.bounds {c : Shape} {s : MachineState} {lo j : ℕ} {m : List Entry}
+    {ps : List (Node × Node)} {fs is : List ℕ} (h : Log c s lo m j ps fs is) :
+    fs.length ≤ c.cap ∧ is.length ≤ c.cap := by
+  have a := h.length
+  have b := h.split
+  have d := h.size
+  have x := c.lengths
+  omega
+
+structure Lists (c : Shape) (s : MachineState) (fs is : List ℕ) : Prop where
+  count : s.getMem (rowAddr c.t 10) = word fs.length
+  total : s.getMem (rowAddr c.t 11) = word is.length
+  first : Batch.Segment s firstBase c.mid fs
+  clean : Batch.Segment s cleanBase c.mid is
+
+theorem Lists.empty {c : Shape} {s : MachineState}
+    (f : s.getMem (rowAddr c.t 10) = 0) (q : s.getMem (rowAddr c.t 11) = 0) :
+    Lists c s [] [] := ⟨f,q,fun _ h => by simp at h,fun _ h => by simp at h⟩
+
+theorem same_count {c : Shape} {m n : ℕ} {d : Word} (a : d = word m) (b : d = word n)
+    (f : m ≤ c.cap) (g : n < c.cap) : m = n := by
+  have sz := c.fits
+  have e := a.symm.trans b
+  rw [BitVec.toNat_eq,word,word,BitVec.toNat_ofNat,BitVec.toNat_ofNat] at e
+  omega
+
+theorem Preserved.row {c : Shape} {s w : MachineState} {idx k : ℕ}
+    (h : Preserved s w (slot c) c.t idx) (hk : k < 14) (ne : k ≠ 7) :
+    w.getMem (rowAddr c.t k) = s.getMem (rowAddr c.t k) := by
+  have ht := c.toConfig.range
+  have a := row_nat ht hk
+  exact h.rows _ (by omega) (by omega) (Init.row_distinct ht ht hk (by decide) (Or.inr ne))
+
+theorem Preserved.segment {c : Shape} {s w : MachineState} {idx b m : ℕ} {xs : List ℕ}
+    (h : Preserved s w (slot c) c.t idx) (hp : 8609064 ≤ (slot c).toNat)
+    (hxs : Batch.Segment s b m xs) (hb : b = firstBase ∨ b = cleanBase)
+    (fit : m+xs.length ≤ 86000) : Batch.Segment w b m xs := by
+  have rm : room32 b 86000 := hb.elim (fun e => e.symm ▸ firstRoom) (fun e => e.symm ▸ cleanRoom)
+  intro j hj
+  rw [MachineState.getWord32,h.common]
+  · exact hxs j hj
+  all_goals rw [alignToDword_toNat,ptr32_nat rm (by omega)]
+  all_goals unfold firstBase cleanBase at hb;omega
+
+theorem Lists.after {c : Shape} {s w : MachineState} {idx : ℕ} {fs is : List ℕ}
+    (h : Lists c s fs is) (p : Preserved s w (slot c) c.t idx)
+    (hp : 8609064 ≤ (slot c).toNat) (sf : fs.length ≤ c.cap) (si : is.length ≤ c.cap) :
+    Lists c w fs is := by
+  have sz := c.fits
+  exact ⟨(p.row (k:=10) (by decide) (by decide)).trans h.count,
+    (p.row (k:=11) (by decide) (by decide)).trans h.total,
+    p.segment hp h.first (.inl rfl) (by omega),p.segment hp h.clean (.inr rfl) (by omega)⟩
+
+def Write (c : Shape) (s u : MachineState) (j b : ℕ) :=
+  ∀ q : Word, q ≠ rowAddr c.t j → (q.toNat < b ∨ b+4*86000 ≤ q.toNat) →
+    u.getMem q = s.getMem q
+
+theorem Write.row {c : Shape} {s u : MachineState} {j b t k : ℕ} (h : Write c s u j b)
+    (hj : j < 14) (hb : 7281064 ≤ b) (ht : t < 1024) (hk : k < 14)
+    (ne : t ≠ c.t ∨ k ≠ j) : u.getMem (rowAddr t k) = s.getMem (rowAddr t k) := by
+  apply h _ (Init.row_distinct ht c.toConfig.range hk hj ne)
+  rw [row_nat ht hk]
+  omega
+
+theorem Write.segment {c : Shape} {s u : MachineState} {j b d m : ℕ} {xs : List ℕ}
+    (h : Write c s u j b) (hj : j < 14)
+    (hxs : Batch.Segment s d m xs) (rm : room32 d 86000)
+    (away : d+4*86000 ≤ b ∨ b+4*86000 ≤ d) (hi : 7281064 ≤ d)
+    (fit : m+xs.length ≤ 86000) : Batch.Segment u d m xs := by
+  intro k hk
+  rw [MachineState.getWord32,h]
+  · exact hxs k hk
+  · rw [ne_eq,BitVec.toNat_eq,row_nat c.toConfig.range hj,alignToDword_toNat,
+      ptr32_nat rm (by omega)]
+    have := c.toConfig.range
+    omega
+  · have := rm.1
+    rw [alignToDword_toNat,ptr32_nat rm (by omega)]
+    omega
+
+theorem Write.shield {c : Shape} {s u : MachineState} {j b : ℕ} (h : Write c s u j b)
+    (hj : j < 14) (hb : 7281064 ≤ b) : Shield s u := by
+  have ht := c.toConfig.range
+  have outside (d : Word) (l : d.toNat < 1246360 ∨ 1361064 ≤ d.toNat)
+      (r : d.toNat < 7281064) : u.getMem d = s.getMem d :=
+    h _ (by rw [ne_eq,BitVec.toNat_eq,row_nat ht hj];omega) (.inl (by omega))
+  refine ⟨fun d l r => outside d (by omega) (by omega),
+    fun d l r => outside d (by omega) (by omega),fun d l r => outside d (by omega) (by omega),?_,?_⟩
+  · intro i hi;apply outside <;> rw [value_nat hi] <;> omega
+  · intro i hi;apply outside <;> rw [second_nat hi] <;> omega
+
+theorem Write.stack {c : Shape} {s u : MachineState} {j b : ℕ} (h : Write c s u j b)
+    (hj : j < 14) (hb : b+4*86000 ≤ 8609064) (hp : 8609064 ≤ c.p.toNat)
+    (d : Word) (hd : c.p.toNat ≤ d.toNat) : u.getMem d = s.getMem d := by
+  have ht := c.toConfig.range
+  exact h _ (by rw [ne_eq,BitVec.toNat_eq,row_nat ht hj];omega) (.inr (by omega))
+
+theorem Shield.value_eq {s u : MachineState} (h : Shield s u) (i : ℕ) (hi : i < 160000) :
+    value u i = value s i := by
+  rw [value,h.low i hi,h.high i hi];rfl
+
+theorem Lists.first_write {c : Shape} {s u : MachineState} {i : ℕ} {fs is : List ℕ}
+    (h : Lists c s fs is) (sf : fs.length < c.cap) (si : is.length ≤ c.cap)
+    (hm : u.mem = (Discover.written s c.toConfig fs.length i).mem) :
+    Lists c u (fs++[i]) is := by
+  have f : Write c s u 10 firstBase := Discover.written_frame hm sf
+  have := c.fits
+  exact ⟨by rw [List.length_append,List.length_singleton];exact Discover.written_count hm sf,
+    (f.row (by decide) (by decide) c.toConfig.range (by decide) (.inr (by decide))).trans h.total,
+    Discover.written_segment hm sf h.first,
+    f.segment (by decide) h.clean cleanRoom (by decide) (by decide) (by omega)⟩
+
+theorem Lists.clean_write {c : Shape} {s u : MachineState} {i : ℕ} {fs is : List ℕ}
+    (h : Lists c s fs is) (sf : fs.length ≤ c.cap) (si : is.length < c.cap)
+    (hm : u.mem = (CleanScan.written s c.clean is.length i).mem) :
+    Lists c u fs (is++[i]) := by
+  have f : Write c s u 11 cleanBase := CleanScan.written_frame (c:=c.clean) (k:=is.length) (x:=i) (s:=s) hm si
+  have := c.fits
+  exact ⟨(f.row (by decide) (by decide) c.toConfig.range (by decide) (.inr (by decide))).trans h.count,
+    by rw [List.length_append,List.length_singleton];exact CleanScan.written_count (c:=c.clean) (k:=is.length) (x:=i) (s:=s) hm si,
+    f.segment (by decide) h.first firstRoom (by decide) (by decide) (by omega),
+    CleanScan.written_segment (c:=c.clean) (xs:=is) (x:=i) (s:=s) hm si h.clean⟩
 
 end BatchPlan
 end Search
