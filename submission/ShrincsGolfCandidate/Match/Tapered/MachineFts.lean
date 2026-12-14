@@ -1460,3 +1460,284 @@ theorem to_root {s : MachineState} {r : Route} {o : Opening} {y : Node}
 
 end FtsVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace FtsVerify
+open Routing Limbs Contest RingWalk
+
+/-- 10 instructions, 10 ordinary cycles. -/
+def rLeftCode : List (BitVec 32) := [
+  0xf3043503#32, 0xf2843583#32, 0xf2043603#32, 0xf0043683#32, 0x00a6b823#32,
+  0x00b6b423#32, 0x00c6b023#32, 0x00010637#32, 0x01060613#32, 0x02c0006f#32]
+
+shrincs_block rLeftRun := symRun {noAlias := true} rLeftCode 0x1000#64 10
+
+theorem rLeft_at : CodeAt verifyImage 0x2424#64 rLeftCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 10 instructions, 10 ordinary cycles. -/
+def rRightCode : List (BitVec 32) := [
+  0x00010537#32, 0x01053583#32, 0x01050513#32, 0x01053603#32, 0x00853503#32,
+  0xf0043683#32, 0x00b6b023#32, 0x00c6b823#32, 0x00a6b423#32, 0xf2040613#32]
+
+shrincs_block rRightRun := symRun {noAlias := true} rRightCode 0x1000#64 10
+
+theorem rRight_at : CodeAt verifyImage 0x244c#64 rRightCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def lastCopyCode : List (BitVec 32) := [
+  0x01063503#32, 0x00863583#32, 0x00063603#32, 0x02a6b423#32, 0x02b6b023#32,
+  0x00c6bc23#32]
+
+shrincs_block lastCopyRun := symRun {noAlias := true} lastCopyCode 0x1000#64 6
+
+theorem lastCopy_at : CodeAt verifyImage 0x2474#64 lastCopyCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def firstOut : Word := 16320456
+def nextOut : Word := 16320480
+
+theorem destination {s u : MachineState} (hs : s.getReg .x2 = 16320336)
+    (hd : s.getReg .x10 = firstOut) (h : Quiet (framed s) u) :
+    u.getMem (16320336 + 18446744073709551360#64) = firstOut := by
+  rw [h _ (by unfold Safe;decide),frame_word s hs,← hd]
+  rfl
+
+structure Copied (s u : MachineState) (src dst : Word) : Prop where
+  data : ∀ x, NodeAt s src x → NodeAt u dst x
+  keep : ∀ a, untouched a dst → u.getMem a = s.getMem a
+
+def copyNormal (s : MachineState) := rLeftRun.res.st.toState s 0x2474
+def copyReverse (s : MachineState) := rRightRun.res.st.toState s 0x2474
+def copySecond (s : MachineState) := lastCopyRun.res.st.toState s 0x248c
+
+theorem copied_normal {s : MachineState} (hf : s.getReg .x8 = 16320336)
+    (hd : s.getMem (16320336 + 18446744073709551360#64) = firstOut) :
+    Copied s (copyNormal s) workA firstOut := by
+  have hm (a : Word) : (copyNormal s).getMem a = copiedTo s workA firstOut a := by
+    rw [copyNormal,SymState.toState_getMem]
+    simp only [rLeftRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf,hd,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    rfl
+  constructor
+  · intro x hx
+    apply copy_node hx
+    rw [hm,hm,hm];exact ⟨rfl,rfl,rfl⟩
+  · intro a ha
+    rw [hm,copiedTo,if_neg ha.1,if_neg ha.2.1,if_neg ha.2.2]
+
+theorem copied_reverse {s : MachineState} (hf : s.getReg .x8 = 16320336)
+    (hd : s.getMem (16320336 + 18446744073709551360#64) = firstOut) :
+    Copied s (copyReverse s) (digit 0) firstOut := by
+  have hm (a : Word) : (copyReverse s).getMem a =
+      if a = firstOut+8#64 then s.getMem (digit 0+8#64) else
+      if a = firstOut+16#64 then s.getMem (digit 0+16#64) else
+      if a = firstOut then s.getMem (digit 0) else s.getMem a := by
+    rw [copyReverse,SymState.toState_getMem]
+    simp only [rRightRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf,hd,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    rfl
+  constructor
+  · intro x hx
+    apply copy_node hx
+    rw [hm,hm,hm];exact ⟨rfl,rfl,rfl⟩
+  · intro a ha
+    rw [hm,if_neg ha.2.1,if_neg ha.2.2,if_neg ha.1]
+
+theorem copied_second {s : MachineState} (hd : s.getReg .x13 = firstOut) :
+    Copied s (copySecond s) (s.getReg .x12) nextOut := by
+  have hm (a : Word) : (copySecond s).getMem a = copiedTo s (s.getReg .x12) nextOut a := by
+    rw [copySecond,SymState.toState_getMem]
+    simp only [lastCopyRun.res,memEval,Addr.eval,E.eval,hd,
+      show 0#64 = (0 : Word) by rfl]
+    rfl
+  constructor
+  · intro x hx
+    apply copy_node hx
+    rw [hm,hm,hm];exact ⟨rfl,rfl,rfl⟩
+  · intro a ha
+    rw [hm,copiedTo,if_neg ha.1,if_neg ha.2.1,if_neg ha.2.2]
+
+
+theorem Copied.other {s u : MachineState} {p t w : Word} {x : Node}
+    (c : Copied s u p t) (h : NodeAt s w x) (h0 : untouched w t)
+    (h1 : untouched (w+8#64) t) (h2 : untouched (w+16#64) t) : NodeAt u w x :=
+  copy_node h ⟨c.keep _ h0,c.keep _ h1,c.keep _ h2⟩
+
+structure HalfOut (s u : MachineState) (x y : Node) : Prop where
+  pc : u.pc = 0x2474
+  sp : u.getReg .x2 = 16320080
+  dst : u.getReg .x13 = firstOut
+  left : NodeAt u firstOut x
+  right : NodeAt u (u.getReg .x12) y
+  valid : accessible (u.getReg .x12)
+  keep : ∀ a, Safe a → untouched a firstOut → u.getMem a = (framed s).getMem a
+
+theorem first_copy {s u : MachineState} {x y : Node} {bit : Bool}
+    (h : AtRoot s u bit x) (hs : s.getReg .x2 = 16320336)
+    (hd : s.getReg .x10 = firstOut) (hy : NodeAt u (digit 0) y) :
+    ∃ v, Steps verifyImage u 10 10 v ∧ HalfOut s v (orient bit x y).1 (orient bit x y).2 := by
+  have hd' := destination hs hd h.keep
+  cases bit with
+  | false =>
+    have ho : rLeftRun.res.obligs u := by
+      simp only [Result.obligs,rLeftRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+        BinOp.eval,h.fp,hd']
+      decide
+    have hh := symRun_reloc rLeftRun rfl rLeft_at u h.pc ho
+    have hc := copied_normal h.fp hd'
+    have hv : (copyNormal u).getReg .x13 = firstOut := by
+      simp only [copyNormal,SymState.toState_getReg,rLeftRun.res,RegFile.get,E.eval,
+        BinOp.eval,h.fp,hd']
+    refine ⟨copyNormal u,hh,rfl,h.sp,hv,hc.data _ h.node,?_,?_,
+      fun a ha he => (hc.keep a he).trans (h.keep a ha)⟩
+    · rw [show (copyNormal u).getReg .x12 = digit 0 by rfl]
+      exact hc.other hy (by unfold untouched;decide) (by unfold untouched;decide)
+        (by unfold untouched;decide)
+    · rw [show (copyNormal u).getReg .x12 = digit 0 by rfl]
+      unfold accessible;decide
+  | true =>
+    have ho : rRightRun.res.obligs u := by
+      simp only [Result.obligs,rRightRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+        BinOp.eval,h.fp,hd']
+      decide
+    have hh := symRun_reloc rRightRun rfl rRight_at u h.pc ho
+    have hc := copied_reverse h.fp hd'
+    have hv : (copyReverse u).getReg .x13 = firstOut := by
+      simp only [copyReverse,SymState.toState_getReg,rRightRun.res,RegFile.get,E.eval,
+        BinOp.eval,h.fp,hd']
+    have hw : (copyReverse u).getReg .x12 = workA := by
+      simp only [copyReverse,SymState.toState_getReg,rRightRun.res,RegFile.get,E.eval,
+        BinOp.eval,h.fp]
+      rfl
+    refine ⟨copyReverse u,hh,rfl,h.sp,hv,hc.data _ hy,?_,?_,
+      fun a ha he => (hc.keep a he).trans (h.keep a ha)⟩
+    · rw [hw]
+      exact hc.other h.node (by unfold untouched;decide) (by unfold untouched;decide)
+        (by unfold untouched;decide)
+    · rw [hw];unfold accessible;decide
+
+structure Written (s u : MachineState) (x y : Node) : Prop where
+  pc : u.pc = 0x248c
+  sp : u.getReg .x2 = 16320080
+  left : NodeAt u firstOut x
+  right : NodeAt u nextOut y
+  keep : ∀ a, Safe a → untouched a firstOut → untouched a nextOut →
+    u.getMem a = (framed s).getMem a
+
+theorem second_copy {s u : MachineState} {x y : Node} (h : HalfOut s u x y) :
+    ∃ v, Steps verifyImage u 6 6 v ∧ Written s v x y := by
+  have ho : lastCopyRun.res.obligs u := by
+    simp only [Result.obligs,lastCopyRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.dst,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨by decide,by decide,by decide,h.valid.1,h.valid.2.1,h.valid.2.2⟩
+  have hh := symRun_reloc lastCopyRun rfl lastCopy_at u h.pc ho
+  have hc := copied_second h.dst
+  exact ⟨copySecond u,hh,rfl,h.sp,hc.other h.left (by unfold untouched;decide)
+      (by unfold untouched;decide) (by unfold untouched;decide),hc.data _ h.right,
+    fun a ha he ht => (hc.keep a ht).trans (h.keep a ha he)⟩
+
+/-- 14 instructions, 14 ordinary cycles. -/
+def popCode : List (BitVec 32) := [
+  0x0f813083#32, 0x0f013403#32, 0x0e813483#32, 0x0e013903#32, 0x0d813983#32,
+  0x0d013a03#32, 0x0c813a83#32, 0x0c013b03#32, 0x0b813b83#32, 0x0b013c03#32,
+  0x0a813c83#32, 0x0a013d03#32, 0x09813d83#32, 0x10010113#32]
+
+shrincs_block popRun := symRun {noAlias := true} popCode 0x1000#64 14
+
+theorem pop_at : CodeAt verifyImage 0x248c#64 popCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem ret_at : CodeAt verifyImage 0x24c4#64 [0x00008067#32] :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def popped (u : MachineState) := popRun.res.st.toState u 0x24c4
+
+def preserved : List Reg := [.x1,.x2,.x8,.x9,.x18,.x19,.x20,.x21,.x22,.x23,.x24,.x25,.x26,.x27]
+
+theorem restored {s u : MachineState} {x y : Node} (h : Written s u x y)
+    (hs : s.getReg .x2 = 16320336) (r : Reg) (hr : r ∈ preserved) :
+    (popped u).getReg r = s.getReg r := by
+  simp only [preserved,List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+  all_goals simp only [popped,SymState.toState_getReg,popRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.sp]
+  case inr.inl => rw [hs];rfl
+  all_goals
+    rw [h.keep _ (by unfold Safe;decide) (by unfold untouched;decide)
+      (by unfold untouched;decide),frame_word s hs]
+    rfl
+
+structure ResultAt (s u : MachineState) (pair : Node × Node) : Prop where
+  pc : u.pc = s.getReg .x1 &&& ~~~1#64
+  regs : ∀ r, r ∈ preserved → u.getReg r = s.getReg r
+  left : NodeAt u firstOut pair.1
+  right : NodeAt u nextOut pair.2
+  mem : ∀ a : Word, (a.toNat < 16319936 ∨ 16320336 ≤ a.toNat) →
+    untouched a firstOut → untouched a nextOut → u.getMem a = s.getMem a
+
+theorem restore_steps {s u : MachineState} {x y : Node} (h : Written s u x y)
+    (hs : s.getReg .x2 = 16320336) :
+    ∃ v, Steps verifyImage u 15 15 v ∧ ResultAt s v (x,y) := by
+  have ho : popRun.res.obligs u := by
+    simp only [Result.obligs,popRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.sp]
+    decide
+  have hu : Steps verifyImage u 14 14 (popped u) := symRun_reloc popRun rfl pop_at u h.pc ho
+  have hv := Steps.of_ret ret_at 0 rfl (popped u) rfl
+  refine ⟨_,hu.trans hv,?_,?_,?_,?_,?_⟩
+  · change (popped u).getReg .x1 &&& ~~~1#64 = _
+    rw [restored h hs _ (by decide)]
+  · intro r hr
+    rw [MachineState.getReg_setPC,restored h hs r hr]
+  · exact copy_node h.left ⟨rfl,rfl,rfl⟩
+  · exact copy_node h.right ⟨rfl,rfl,rfl⟩
+  · intro a ha ht hw
+    change u.getMem a = s.getMem a
+    rw [h.keep a (by unfold Safe;omega) ht hw,frame_keeps s hs a ha]
+
+theorem exit_steps {s u : MachineState} {r : Route} {o : Opening} {x y : Node}
+    (h : Given s r o y) (hs : s.getReg .x2 = 16320336) (hd : s.getReg .x10 = firstOut)
+    (hu : AtRoot s u r.root x) :
+    ∃ v, Steps verifyImage u 31 31 v ∧ ResultAt s v (orient r.root x y) := by
+  have gg := given_of_mem h (fun a ha => frame_keeps s hs a (.inl ha))
+  obtain ⟨t,ht,ct⟩ := first_copy hu hs hd (gg.keep hu.keep).peer
+  obtain ⟨w,hw,cw⟩ := second_copy ct
+  obtain ⟨v,hv,cv⟩ := restore_steps cw hs
+  exact ⟨_,(ht.trans hw).trans hv,cv⟩
+
+
+/-- Native FTS verification, including both output orderings and RET.
+This covers every sequence of oracle answers and every valid depth schedule. -/
+theorem run {s : MachineState} {r : Route} {o : Opening} {y : Node}
+    (h : Given s r o y) (hp : s.pc = 0x205c) (hs : s.getReg .x2 = 16320336)
+    (hd : s.getReg .x10 = firstOut) :
+    SimRun verifyImage s (ftsVerifyM ask r o y) 31410
+      (fun u pair cost => ResultAt s u pair ∧ cost.calls = 464 ∧
+        cost.blocks = 464 ∧ cost.cycles ≤ 95706) := by
+  have hh := (to_root h hp hs).then_steps_var (M := 31)
+    (Q := fun v x c => ResultAt s v (orient r.root x y) ∧
+      c.calls = 464 ∧ c.blocks = 464 ∧ c.cycles ≤ 95706) (by
+      rintro u x fee ⟨hu,hc,hb,hy⟩ _
+      obtain ⟨v,hv,cv⟩ := exit_steps h hs hd hu
+      refine ⟨31,31,v,le_rfl,hv,cv,?_,?_,?_⟩
+      · simp [ExecCost.add,hc]
+      · simp [ExecCost.add,hb]
+      · change fee.cycles + 31 ≤ _
+        omega)
+  have hv := hh.map (fun x => orient r.root x y)
+  rw [map_eq_bind_pure_comp] at hv
+  unfold ftsVerifyM
+  refine hv.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,hu,rfl⟩ _
+  exact hu
+
+end FtsVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
