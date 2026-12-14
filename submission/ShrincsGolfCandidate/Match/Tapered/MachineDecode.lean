@@ -698,3 +698,298 @@ theorem after_map {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Dige
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def posInitCode : List (BitVec 32) := [
+  0x00100713#32, 0x00f91837#32, 0xa0080813#32, 0x000128b7#32, 0xd9088893#32,
+  0x000122b7#32, 0x00080393#32]
+
+shrincs_block posInitRun := symRun {noAlias := true} posInitCode 0x1000#64 7
+
+theorem posInit_at : CodeAt verifyImage 0x12a4#64 posInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instructions, 1 ordinary cycles. -/
+def posRadCode : List (BitVec 32) := [
+  0x0003be03#32]
+
+shrincs_block posRadRun := symRun {noAlias := true} posRadCode 0x1000#64 1
+
+theorem posRad_at : CodeAt verifyImage 0x12c0#64 posRadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 46 instructions, 94 ordinary cycles. -/
+def posSplitCode : List (BitVec 32) := [
+  0x02035e93#32, 0x03ceff33#32, 0x020f1f13#32, 0x00d37333#32, 0x006f6f33#32,
+  0x03ced333#32, 0x02031313#32, 0x03cf5eb3#32, 0x01d36333#32, 0x03cf7eb3#32,
+  0x020e9e93#32, 0x0207df13#32, 0x01eeeeb3#32, 0x03ceff33#32, 0x020f1f13#32,
+  0x00d7f7b3#32, 0x00ff6f33#32, 0x03ced7b3#32, 0x02079793#32, 0x03cf5eb3#32,
+  0x01d7e7b3#32, 0x03cf7eb3#32, 0x020e9e93#32, 0x02065f13#32, 0x01eeeeb3#32,
+  0x03ceff33#32, 0x020f1f13#32, 0x00d67633#32, 0x00cf6f33#32, 0x03ced633#32,
+  0x02061613#32, 0x03cf5eb3#32, 0x01d66633#32, 0x03cf7eb3#32, 0x020e9e93#32,
+  0x0205df13#32, 0x01eeeeb3#32, 0x03ceff33#32, 0x020f1f13#32, 0x00d5f5b3#32,
+  0x00bf6f33#32, 0x03ced5b3#32, 0x02059593#32, 0x03cf5eb3#32, 0x01d5e5b3#32,
+  0x03cf7eb3#32]
+
+shrincs_block posSplitRun := symRun {noAlias := true} posSplitCode 0x1000#64 46
+
+theorem posSplit_at : CodeAt verifyImage 0x12c4#64 posSplitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 15 ordinary cycles. -/
+def posStoreCode : List (BitVec 32) := [
+  0x01d8b023#32, 0x02ee8eb3#32, 0x01d50533#32, 0xd8a2b423#32, 0x02ee0733#32,
+  0x00838393#32, 0x02080e13#32, 0x00888893#32, 0xf3c392e3#32]
+
+shrincs_block posStoreRun := symRun {noAlias := true} posStoreCode 0x1000#64 9
+
+theorem posStore_at : CodeAt verifyImage 0x137c#64 posStoreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def posRadix (i : ℕ) := cell 16321024 i
+
+theorem loaded_radix (i : ℕ) (hi : i < 4) :
+    Caller.verifier.loaded.getMem (posRadix i) = BitVec.ofNat 64 (N i) := by
+  apply image_word .verifier (26+i) _ _ (by interval_cases i <;> decide)
+    (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+  interval_cases i <;> decide +kernel
+
+def posPC (i : ℕ) : Word := if i=4 then 0x13a0 else 0x12c0
+def posChanged : List Reg := [.x6,.x7,.x10,.x11,.x12,.x14,.x15,.x17,.x28,.x29,.x30]
+structure PosRegs (s : MachineState) (n i : ℕ) : Prop where
+  pc : s.pc = posPC i
+  base : s.getReg .x5 = 73728
+  start : s.getReg .x16 = 16321024
+  rad : s.getReg .x7 = posRadix i
+  dst : s.getReg .x17 = leafCell i
+  mask : s.getReg .x13 = 0xffffffff
+  remaining : (rankRegs s).num = n / HT.span i
+  acc : (s.getReg .x10).toNat = n % HT.span i
+  multiple : (s.getReg .x14).toNat = HT.span i
+
+theorem init_pos {s : MachineState} {n : ℕ} (hp : s.pc = 0x12a4)
+    (hz : s.getReg .x10 = 0) (hm : s.getReg .x13 = 0xffffffff) (hr : (rankRegs s).num = n) :
+    ∃ u, Steps verifyImage s 7 7 u ∧ Same s u ∧ PosRegs u n 0 := by
+  have hh := symRun_reloc posInitRun rfl posInit_at s hp (by trivial)
+  refine ⟨_,hh,⟨rfl,rfl,rfl,rfl⟩,rfl,rfl,rfl,rfl,rfl,hm,?_,?_,rfl⟩
+  · rw [HT.span,Nat.div_one];exact hr
+  · change (s.getReg .x10).toNat = _
+    rw [hz,HT.span,Nat.mod_one];rfl
+
+theorem separate {s : MachineState} (hp : s.pc = 0x12c4)
+    (h : s.getReg .x13 = 0xffffffff) :
+    ∃ u, Steps verifyImage s 46 94 u ∧ u.pc = 0x137c ∧
+      rankRegs u = (Digits.divide (rankRegs s) (s.getReg .x28)).1 ∧
+      u.getReg .x29 = (Digits.divide (rankRegs s) (s.getReg .x28)).2 ∧
+      RegsPreserved [.x6,.x11,.x12,.x15,.x29,.x30] s u ∧ u.mem = s.mem := by
+  have hh := symRun_reloc posSplitRun rfl posSplit_at s hp
+    (by simp only [Result.obligs,posSplitRun.res,Oblig.all])
+  refine ⟨_,hh,rfl,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
+  all_goals simp only [rankRegs,SymState.toState_getReg,posSplitRun.res,RegFile.get,E.eval,
+    BinOp.eval,h,Digits.divide,Digits.part,Digits.join,BitVec.zero_shiftLeft,BitVec.zero_or,
+    show (32#64).toNat % 64 = 32 from rfl]
+
+
+theorem split_pos {s : MachineState} {n i : ℕ} (h : PosRegs s n i) (hi : i < 4)
+    (hd : s.getMem (posRadix i) = BitVec.ofNat 64 (N i)) :
+    ∃ u, Steps verifyImage s 47 95 u ∧ u.pc = 0x137c ∧
+      (rankRegs u).num = n / HT.span (i+1) ∧ (u.getReg .x29).toNat = Digits.digit n i ∧
+      u.getReg .x28 = BitVec.ofNat 64 (N i) ∧
+      RegsPreserved [.x6,.x11,.x12,.x15,.x28,.x29,.x30] s u ∧ u.mem = s.mem := by
+  have ho : posRadRun.res.obligs s := by
+    simp only [Result.obligs,posRadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.rad]
+    interval_cases i <;> decide
+  have hp := h.pc.trans (if_neg hi.ne)
+  have hh := symRun_reloc posRadRun rfl posRad_at s hp ho
+  obtain ⟨v,hv,pv,rv,bv,gv,kv,mv⟩ : ∃ v, Steps verifyImage s 1 1 v ∧ v.pc = 0x12c4 ∧
+      rankRegs v = rankRegs s ∧ v.getReg .x28 = BitVec.ofNat 64 (N i) ∧
+      RegsPreserved [.x28] s v ∧ v.getReg .x13 = 0xffffffff ∧ v.mem = s.mem := by
+    refine ⟨_,hh,rfl,rfl,?_,SymState.regsPreserved rfl _ _,h.mask,rfl⟩
+    simp only [SymState.toState_getReg,posRadRun.res,RegFile.get,E.eval,h.rad,
+      show 0#64 = (0 : Word) by rfl,hd]
+  obtain ⟨u,hu,pu,ru,du,gu,mu⟩ := separate pv kv
+  have gr : RegsPreserved [.x6,.x11,.x12,.x15,.x28,.x29,.x30] s u :=
+    gv.trans gu (by simp) (by simp)
+  obtain ⟨hn,hnp,hns,_⟩ := Digits.toNat_radix i hi
+  have he := Digits.divide_spec (rankRegs v) (v.getReg .x28)
+    (by rw [bv,hn];exact hnp) (by rw [bv,hn];exact hns)
+  rw [bv,hn,rv,h.remaining] at he
+  rw [bv,rv] at ru du
+  refine ⟨_,hv.trans hu,pu,?_,?_,(gu _ (by decide)).trans bv,gr,mu.trans mv⟩
+  · rw [ru,he.1,Nat.div_div_eq_div_mul,HT.span]
+  · rw [du,he.2];rfl
+
+def joinedPos (s : MachineState) := s.getReg .x10 + s.getReg .x29 * s.getReg .x14
+
+structure SplitAt (s : MachineState) (n i : ℕ) : Prop where
+  pc : s.pc = 0x137c
+  base : s.getReg .x5 = 73728
+  start : s.getReg .x16 = 16321024
+  rad : s.getReg .x7 = posRadix i
+  dst : s.getReg .x17 = leafCell i
+  mask : s.getReg .x13 = 0xffffffff
+  remaining : (rankRegs s).num = n / HT.span (i+1)
+  acc : (s.getReg .x10).toNat = n % HT.span i
+  multiple : (s.getReg .x14).toNat = HT.span i
+  factor : s.getReg .x28 = BitVec.ofNat 64 (N i)
+  digit : (s.getReg .x29).toNat = Digits.digit n i
+
+theorem after_division {s : MachineState} {n i : ℕ} (h : PosRegs s n i) (hi : i < 4)
+    (hd : s.getMem (posRadix i) = BitVec.ofNat 64 (N i)) :
+    ∃ u, Steps verifyImage s 47 95 u ∧ SplitAt u n i ∧
+      RegsPreserved posChanged s u ∧ u.mem = s.mem := by
+  obtain ⟨u,hu,pu,ru,du,fu,gu,mu⟩ := split_pos h hi hd
+  refine ⟨_,hu,⟨pu,?_,?_,?_,?_,?_,ru,?_,?_,fu,du⟩,
+    fun r hr => gu r (fun h => hr (by simp [posChanged] at h ⊢;tauto)),mu⟩
+  all_goals rw [gu _ (by decide)]
+  exacts [h.base,h.start,h.rad,h.dst,h.mask,h.acc,h.multiple]
+
+theorem pos_arithmetic {s : MachineState} {n i : ℕ} (hi : i < 4) (h : SplitAt s n i) :
+    (joinedPos s).toNat = n % HT.span (i+1) ∧
+    (s.getReg .x28 * s.getReg .x14).toNat = HT.span (i+1) := by
+  obtain ⟨hn,_,_,hsp⟩ := Digits.toNat_radix i hi
+  have hu : n % HT.span i + Digits.digit n i * HT.span i = n % HT.span (i+1) := by
+    rw [HT.span,Nat.mod_mul,Nat.mul_comm (Digits.digit n i)];rfl
+  have hv : n % HT.span (i+1) < 2^64 := lt_trans
+    (Nat.mod_lt _ (show 0 < HT.span (i+1) by interval_cases i <;> decide)) hsp
+  constructor
+  · rw [joinedPos,BitVec.toNat_add,BitVec.toNat_mul,h.acc,h.digit,h.multiple,
+      Nat.mod_eq_of_lt (show Digits.digit n i * HT.span i < 2^64 by omega),hu,Nat.mod_eq_of_lt hv]
+  · rw [BitVec.toNat_mul,h.factor,hn,h.multiple,Nat.mul_comm,← HT.span.eq_2,Nat.mod_eq_of_lt hsp]
+
+def storedDigit (s : MachineState) (i : ℕ) (a : Word) :=
+  if a = 73096 then joinedPos s else if a = leafCell i then s.getReg .x29 else s.getMem a
+
+theorem store_pos {s : MachineState} {n i : ℕ} (hi : i < 4) (h : SplitAt s n i) :
+    ∃ u, Steps verifyImage s 9 15 u ∧ PosRegs u n (i+1) ∧
+      RegsPreserved posChanged s u ∧ (∀ a, u.getMem a = storedDigit s i a) := by
+  have ho : posStoreRun.res.obligs s := by
+    simp only [Result.obligs,posStoreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.dst,h.base]
+    interval_cases i <;> decide
+  have hh := symRun_reloc posStoreRun rfl posStore_at s h.pc ho
+  obtain ⟨ha,hf⟩ := pos_arithmetic hi h
+  refine ⟨_,hh,⟨?_,h.base,h.start,?_,?_,h.mask,h.remaining,ha,hf⟩,
+    SymState.regsPreserved rfl s _,?_⟩
+  · simp only [SymState.toState_pc,posStoreRun.res,E.eval,BinOp.eval,CmpOp.eval,h.rad,h.start]
+    interval_cases i <;> decide
+  · change s.getReg .x7 + 8#64 = _
+    rw [h.rad,posRadix,cell_next];rfl
+  · change s.getReg .x17 + 8#64 = _
+    rw [h.dst,leafCell,cell_next];rfl
+  · intro a
+    simp only [SymState.toState_getMem,posStoreRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      h.dst,h.base,show 0#64 = (0 : Word) from rfl,add_zero]
+    rfl
+
+def outsidePos (a : Word) := a.toNat < 73096 ∨ 73136 ≤ a.toNat
+def OtherWords (s u : MachineState) := ∀ a, outsidePos a → u.getMem a = s.getMem a
+def radicesAt (s : MachineState) :=
+  ∀ i, i < 4 → s.getMem (posRadix i) = BitVec.ofNat 64 (N i)
+
+structure Extract (s : MachineState) (n i : ℕ) : Prop extends PosRegs s n i where
+  table : radicesAt s
+  written : ∀ j, j < i → (s.getMem (leafCell j)).toNat = Digits.digit n j
+  total : 0 < i → (s.getMem 73096).toNat = n % HT.span i
+
+theorem leaf_separate {i j : ℕ} (hi : i < 4) (hj : j < i) : leafCell j ≠ leafCell i := by
+  have hj' : j < 4 := by omega
+  interval_cases i <;> interval_cases j <;> decide
+
+theorem position_step {s : MachineState} {n i : ℕ} (hi : i < 4) (h : Extract s n i) :
+    ∃ u, Steps verifyImage s 56 110 u ∧ Extract u n (i+1) ∧
+      RegsPreserved posChanged s u ∧ OtherWords s u := by
+  obtain ⟨v,hv,cv,gv,mv⟩ := after_division h.toPosRegs hi (h.table _ hi)
+  obtain ⟨u,hu,cu,gu,mu⟩ := store_pos hi cv
+  have hm : OtherWords s u := by
+    intro a ha
+    rw [mu,storedDigit,if_neg (by intro he;subst a;exact absurd ha (by unfold outsidePos;decide)),
+      if_neg (by intro he;subst a;interval_cases i <;> exact absurd ha (by unfold outsidePos;decide))]
+    exact congrFun mv a
+  refine ⟨u,hv.trans hu,⟨cu,?_,?_,?_⟩,gv.trans gu (fun _ e => e) (fun _ e => e),hm⟩
+  · intro j hj
+    rw [hm _ (by interval_cases j <;> unfold outsidePos <;> decide),h.table j hj]
+  · intro j hj
+    have hj' : j < 4 := by omega
+    rw [mu,storedDigit,if_neg (by interval_cases j <;> decide)]
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+    · rw [if_neg (leaf_separate hi lt),show v.getMem (leafCell j) = s.getMem _ from congrFun mv _,
+        h.written _ lt]
+    · rw [if_pos rfl,cv.digit]
+  · intro _
+    rw [mu,storedDigit,if_pos rfl,(pos_arithmetic hi cv).1]
+
+theorem position_loop {s : MachineState} {n : ℕ} (h : Extract s n 0) (i : ℕ) (hi : i ≤ 4) :
+    ∃ u, Steps verifyImage s (56*i) (110*i) u ∧ Extract u n i ∧
+      RegsPreserved posChanged s u ∧ OtherWords s u := by
+  induction i with
+  | zero => exact ⟨s,.refl _,h,fun _ _ => rfl,fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,hv,cv,gv,mv⟩ := ih (by omega)
+    obtain ⟨u,hu,cu,gu,mu⟩ := position_step (by omega) cv
+    exact ⟨u,(hv.trans hu).of_eq (by omega) (by omega),cu,
+      gv.trans gu (fun _ e => e) (fun _ e => e),fun a ha => (mu a ha).trans (mv a ha)⟩
+
+
+structure AtPosition (s : MachineState) (pk : BitVec 128) (x : ParsedSig) (a : Answer) (top : ℕ) :
+    Prop where
+  pc : s.pc = 0x12a4
+  frame : Frame .verify s
+  fp : s.getReg .x8 = 16320800
+  fields : s.getReg .x20 = 65552
+  payload : Payload s pk x
+  topWord : TopData s top
+  bound : top*2^19 < merkleRadix
+  zero : s.getReg .x10 = 0
+  mask : s.getReg .x13 = 0xffffffff
+  num : (rankRegs s).num = a.toNat / HMSG_T
+
+theorem to_map {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
+    {a : Answer} {k : Carry} (h : AtPosition s pk x a top) (hd : decodeHMsg a = some (k,q)) :
+    ∃ u, Steps verifyImage s 231 447 u ∧ AtMap u pk x q top := by
+  obtain ⟨v,hv,mv,cv⟩ := init_pos h.pc h.zero h.mask h.num
+  have hv' : Extract v (a.toNat/HMSG_T) 0 := by
+    refine ⟨cv,?_,fun _ hi => by omega,fun he => by omega⟩
+    intro i hi
+    rw [show v.getMem (posRadix i) = s.getMem _ from congrFun mv.mem _,
+      h.payload.tables _ (by interval_cases i <;> decide),loaded_radix i hi]
+  obtain ⟨u,hu,cu,gu,mu⟩ := position_loop hv' 4 le_rfl
+  have hm : OtherWords s u := fun b hb => (mu b hb).trans (congrFun mv.mem b)
+  have hg : SavedInput s u := fun b hb => hm b (by unfold savedCell at hb;unfold outsidePos;omega)
+  obtain ⟨hp,hr⟩ := Digits.digest_exact a k q hd
+  have hr' := cu.remaining
+  rw [HT.span_top] at hr'
+  refine ⟨u,hv.trans hu,cu.pc,⟨(gu _ (by decide)).trans (mv.sp.trans h.frame.1),?_⟩,
+    (gu _ (by decide)).trans (mv.fp.trans h.fp),(gu _ (by decide)).trans (mv.fields.trans h.fields),
+    h.payload.keep hg,⟨?_,?_⟩,h.bound,?_,?_,?_,?_⟩
+  · rw [hg _ (by unfold savedCell;decide)];exact h.frame.2
+  · rw [hm _ (by unfold outsidePos;decide),h.topWord.lo]
+  · rw [hm _ (by unfold outsidePos;decide),h.topWord.hi]
+  · rw [cu.total (by decide),HT.span_top,hp]
+  · intro i hi
+    rw [cu.written i hi,Digits.digit_exact _ _ hp i hi]
+  · rw [hr']
+    have hh := a.isLt
+    rw [show positions = 107139301376 by decide,HMSG_T];omega
+  · rw [hr',hr]
+
+theorem after_position {s : MachineState} {pk : BitVec 128} {x : ParsedSig} {q : Digest} {top : ℕ}
+    {a : Answer} {k : Carry} (h : AtPosition s pk x a top) (hd : decodeHMsg a = some (k,q)) :
+    SimRun verifyImage s (afterTop pk x q top) 213065 (Verdict 2253 462112) := by
+  obtain ⟨u,hu,cu⟩ := to_map h hd
+  refine (SimRun.steps_then hu (after_map cu)).conseq le_rfl ?_
+  rintro v ok c ⟨b,⟨hv,ha,ba,ta⟩,_,rfl⟩ _
+  refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
