@@ -1872,3 +1872,406 @@ end KWalk
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 28 instructions, 34 ordinary cycles. -/
+def leafPrologueCode : List (BitVec 32) := [
+  0xd3010113#32, 0x2c113423#32, 0x2c813023#32, 0x2a913c23#32, 0x2b213823#32,
+  0x2b313423#32, 0x2b413023#32, 0x29513c23#32, 0x29613823#32, 0x29713423#32,
+  0x29813023#32, 0x27913c23#32, 0x27a13823#32, 0x2d010413#32, 0x00050493#32,
+  0x00000913#32, 0xfff00513#32, 0x00755993#32, 0x00c00513#32, 0x02a4f533#32,
+  0x01600a13#32, 0x03450ab3#32, 0x00014b37#32, 0xd3040b93#32, 0x00014c37#32,
+  0xe28c0c13#32, 0x08700c93#32, 0x19c0006f#32]
+
+shrincs_block leafPrologueRun := symRun {noAlias := true} leafPrologueCode 0x169c#64 28
+
+theorem leafPrologue_at : CodeAt keygenImage 0x169c#64 leafPrologueCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def endStoreCode : List (BitVec 32) := [
+  0xf4043503#32, 0xf4843583#32, 0xf5043603#32, 0x00391693#32, 0x00591913#32,
+  0x40d906b3#32, 0x00db86b3#32, 0x00a6b023#32, 0x00b6b423#32, 0x00c6b823#32,
+  0x000d0913#32, 0x134d0663#32]
+
+shrincs_block endStoreRun := symRun {noAlias := true} endStoreCode 0x1874#64 12
+
+theorem endStore_at : CodeAt keygenImage 0x1874#64 endStoreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 46 instructions, 46 ordinary cycles. -/
+def leafPacketCode : List (BitVec 32) := [
+  0x02f49493#32, 0x30648513#32, 0xef843583#32, 0xf0043603#32, 0xf0843683#32,
+  0xf1043703#32, 0xf1843783#32, 0xf2043803#32, 0xf2843883#32, 0xf3043283#32,
+  0xf3843303#32, 0xf4a43023#32, 0x02859513#32, 0xf4a43423#32, 0x0185d593#32,
+  0x02861513#32, 0x00b56533#32, 0xf4a43823#32, 0x01865613#32, 0x02869693#32,
+  0x00c6e633#32, 0x02971513#32, 0x00c56533#32, 0xf4a43c23#32, 0x01775713#32,
+  0x02979513#32, 0x00e56533#32, 0xf6a43023#32, 0x0177d793#32, 0x02981813#32,
+  0x00f86533#32, 0x02a89593#32, 0x00a5e533#32, 0xf6a43423#32, 0x0168d513#32,
+  0x02a29593#32, 0x00a5e533#32, 0xf6a43823#32, 0x0162d513#32, 0x02a31313#32,
+  0x00a36533#32, 0xf6a43c23#32, 0xf4040513#32, 0x04000593#32, 0xf8040613#32,
+  0x00000293#32]
+
+shrincs_block leafPacketRun := symRun {noAlias := true} leafPacketCode 0x19cc#64 46
+
+theorem leafPacket_at : CodeAt keygenImage 0x19cc#64 leafPacketCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 16 instructions, 25 ordinary cycles. -/
+def leafReduceCode : List (BitVec 32) := [
+  0xf8043503#32, 0xf9043583#32, 0xf8843603#32, 0xf9843683#32, 0x08700713#32,
+  0x02e5f5b3#32, 0x00859593#32, 0x03865793#32, 0x00f5e5b3#32, 0x02e6f6b3#32,
+  0x00d585b3#32, 0x02e5f5b3#32, 0x00861613#32, 0x00865613#32, 0x03859593#32,
+  0x00c5e5b3#32]
+
+shrincs_block leafReduceRun := symRun {noAlias := true} leafReduceCode 0x1a88#64 16
+
+theorem leafReduce_at : CodeAt keygenImage 0x1a88#64 leafReduceCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 14 instructions, 14 ordinary cycles. -/
+def leafReturnCode : List (BitVec 32) := [
+  0x2c813083#32, 0x2c013403#32, 0x2b813483#32, 0x2b013903#32, 0x2a813983#32,
+  0x2a013a03#32, 0x29813a83#32, 0x29013b03#32, 0x28813b83#32, 0x28013c03#32,
+  0x27813c83#32, 0x27013d03#32, 0x2d010113#32, 0x00008067#32]
+
+shrincs_block leafReturnRun := symRun {noAlias := true} leafReturnCode 0x1ac8#64 14
+
+theorem leafReturn_at : CodeAt keygenImage 0x1ac8#64 leafReturnCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace TopLeaf
+open KWalk
+
+def keep (s u : MachineState) :=
+  ∀ a : Word, a.toNat < 16775648 ∨ 16776544 ≤ a.toNat → u.getMem a = s.getMem a
+
+theorem keep_work {s u : MachineState} (h : Respects s u) : keep s u := by
+  intro a ha
+  apply h.mem a
+  have ne (x : Word) (hx : 16775648 ≤ x.toNat ∧ x.toNat < 16776544) : a ≠ x :=
+    fun e => by rw [e] at ha;omega
+  exact ⟨by rcases ha with hp|hp;exact Or.inl hp;exact Or.inr (show 16775920 ≤ a.toNat by omega),
+    ⟨ne _ (by decide),ne _ (by decide),ne _ (by decide)⟩,
+    ne _ (by decide),ne _ (by decide),ne _ (by decide)⟩
+
+structure Local (s u : MachineState) : Prop where
+  mem : ∀ a : Word, a.toNat < 16775648 ∨ 16776640 ≤ a.toNat → u.getMem a = s.getMem a
+  ra : u.getMem 16776632 = s.getReg .x1
+  index : u.getMem 16776616 = s.getReg .x9
+  left : u.getMem 16776608 = s.getReg .x18
+  base : u.getMem 16776600 = s.getReg .x19
+  inv : u.getMem 16776592 = s.getReg .x20
+  limit : u.getMem 16776584 = s.getReg .x21
+  first : u.getMem 16776576 = s.getReg .x22
+  stop : u.getMem 16776568 = s.getReg .x23
+  dest : u.getMem 16776560 = s.getReg .x24
+
+theorem Local.move {s u v : MachineState} (h : Local s u) (k : keep u v) : Local s v :=
+  ⟨fun a ha => (k a (by omega)).trans (h.mem _ ha),(k _ (by decide)).trans h.ra,
+    (k _ (by decide)).trans h.index,(k _ (by decide)).trans h.left,(k _ (by decide)).trans h.base,
+    (k _ (by decide)).trans h.inv,(k _ (by decide)).trans h.limit,(k _ (by decide)).trans h.first,
+    (k _ (by decide)).trans h.stop,(k _ (by decide)).trans h.dest⟩
+
+theorem Local.coeff {s u : MachineState} {co : List ℕ} (h : Local s u) (hc : CoeffAt s co) :
+    CoeffAt u co := by
+  refine ⟨hc.length,by rw [h.mem _ (by decide),hc.count],?_,hc.bounded⟩
+  intro i hi
+  have hb := hi.trans_le hc.length.2
+  have z := hc.data i hi
+  exact ⟨(h.mem _ (by rw [coeff_addr hb];omega)).trans z.low,
+    (h.mem _ (by rw [coeff_mid hb];omega)).trans z.mid,
+    by rw [h.mem _ (by rw [coeff_high hb];omega),z.high]⟩
+
+def pos (g j : ℕ) := atLeaf origin 3 (12*g+j)
+def nextPC (c : ℕ) : Word := if c=22 then 0x19cc else 0x18a4
+def Ends (u : MachineState) (es : List Node) :=
+  ∀ d, d < es.length → NodeAt u (endAddr KWalk.fp d) (es.getD d 0)
+
+structure RowRegs (u : MachineState) (g j c : ℕ) : Prop where
+  sp : u.getReg .x2 = KWalk.fp
+  frame : u.getReg .x8 = 16776640
+  leaf : u.getReg .x9 = BitVec.ofNat 64 (12*g+j)
+  chain : u.getReg .x18 = BitVec.ofNat 64 c
+  mask : u.getReg .x19 = Field.mask57
+  stop : u.getReg .x20 = 22#64
+  offset : u.getReg .x21 = BitVec.ofNat 64 (22*j)
+  len : u.getReg .x22 = 81920
+  table : u.getReg .x23 = KWalk.fp
+  coeff : u.getReg .x24 = 81448
+  modulus : u.getReg .x25 = 135#64
+
+structure RowAt (s u : MachineState) (g j c : ℕ) (es : List Node) : Prop where
+  pc : u.pc = nextPC c
+  regs : RowRegs u g j c
+  stack : Local s u
+  ends : Ends u es
+
+theorem leaf_ok {g j : ℕ} (hg : g < 35) (hj : j < S2769.grpLeaves 3 g) :
+    12*g+j < 412 ∧ j < 12 ∧ HT.leaf (pos g j) 3 = 12*g+j := by
+  have hi : 12*g+j < 412 := by have := (group_count g hg).2.2.2;omega
+  exact ⟨hi,by rw [group_size] at hj;omega,(atLeaf_spec origin 3 _ (by decide) hi).1⟩
+
+theorem offset_val {g j : ℕ} (hg : g < 35) (hj : j < S2769.grpLeaves 3 g) :
+    rv64_remu (BitVec.ofNat 64 (12*g+j)) 12#64 * 22#64 = BitVec.ofNat 64 (22*j) := by
+  have := leaf_ok hg hj
+  simp only [BitVec.toNat_eq,BitVec.toNat_mul,rv64_remu_toNat _ _ (by decide : 12#64 ≠ 0),
+    BitVec.toNat_ofNat]
+  rw [show 12 % (2:ℕ)^64 = 12 by decide,show 22 % (2:ℕ)^64 = 22 by decide]
+  rw [Nat.mod_eq_of_lt (by omega : 12*g+j < 2^64),show (12*g+j)%12 = j by omega,Nat.mul_comm j]
+
+def save (s : MachineState) (a : Word) : Word :=
+  if a = 16776544 then s.getReg .x26 else
+  if a = 16776552 then s.getReg .x25 else
+  if a = 16776560 then s.getReg .x24 else
+  if a = 16776568 then s.getReg .x23 else
+  if a = 16776576 then s.getReg .x22 else
+  if a = 16776584 then s.getReg .x21 else
+  if a = 16776592 then s.getReg .x20 else
+  if a = 16776600 then s.getReg .x19 else
+  if a = 16776608 then s.getReg .x18 else
+  if a = 16776616 then s.getReg .x9 else
+  if a = 16776624 then s.getReg .x8 else
+  if a = 16776632 then s.getReg .x1 else
+  s.getMem a
+
+theorem save_all {s u : MachineState} (hm : ∀ a, u.getMem a = save s a) : Local s u := by
+  constructor
+  · intro a ha
+    rw [hm,save]
+    repeat' rw [if_neg (by intro e;subst a;exact absurd ha (by decide))]
+  all_goals rw [hm];rfl
+
+theorem save_local {s : MachineState} (hs : s.getReg .x2 = 16776640) :
+    Local s (leafPrologueRun.res.toState s) := by
+  apply save_all
+  intro a
+  simp only [Result.toState,SymState.toState_getMem,leafPrologueRun.res,memEval,Addr.eval,E.eval,hs]
+  rfl
+
+theorem prologue {s : MachineState} {seed : Seed} {g j : ℕ} {co : List ℕ} {xs : List Leaf}
+    (hg : g < 35) (hj : j < S2769.grpLeaves 3 g) (h : LeafCall s seed g j co xs) :
+    ∃ u, Steps keygenImage s 28 34 u ∧ RowAt s u g j 0 [] := by
+  let u := leafPrologueRun.res.toState s
+  have ho : leafPrologueRun.res.obligs s := by
+    simp only [Result.obligs,leafPrologueRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.sp]
+    decide
+  have hm : Local s u := save_local h.sp
+  refine ⟨u,symRun_sound leafPrologueRun leafPrologue_at s h.pc ho,
+    ⟨rfl,⟨?_,?_,h.arg,rfl,rfl,rfl,?_,rfl,?_,rfl,rfl⟩,hm,fun _ hi => False.elim (by simp at hi)⟩⟩
+  · simp only [u,Result.toState,SymState.toState_getReg,leafPrologueRun.res,RegFile.get,E.eval,BinOp.eval,h.sp];rfl
+  · simp only [u,Result.toState,SymState.toState_getReg,leafPrologueRun.res,RegFile.get,E.eval,h.sp]
+  · simp only [u,Result.toState,SymState.toState_getReg,leafPrologueRun.res,RegFile.get,E.eval,BinOp.eval,h.arg]
+    exact offset_val hg hj
+  · simp only [u,Result.toState,SymState.toState_getReg,leafPrologueRun.res,RegFile.get,E.eval,BinOp.eval,h.sp];rfl
+
+end TopLeaf
+
+namespace TopLeaf
+open KWalk
+
+theorem RowRegs.move {s u : MachineState} {g j c : ℕ}
+    (h : RowRegs s g j c) (k : Respects s u) : RowRegs u g j c :=
+  ⟨(k.regs _ (by decide)).trans h.sp,(k.regs _ (by decide)).trans h.frame,
+    (k.regs _ (by decide)).trans h.leaf,(k.regs _ (by decide)).trans h.chain,
+    (k.regs _ (by decide)).trans h.mask,(k.regs _ (by decide)).trans h.stop,
+    (k.regs _ (by decide)).trans h.offset,(k.regs _ (by decide)).trans h.len,
+    (k.regs _ (by decide)).trans h.table,(k.regs _ (by decide)).trans h.coeff,
+    (k.regs _ (by decide)).trans h.modulus⟩
+
+theorem Ends.move {s u : MachineState} {es : List Node} (h : Ends s es)
+    (hn : es.length ≤ 22) (k : Respects s u) : Ends u es := by
+  intro i hi
+  have eq (a : Word) (ha : 16775920 ≤ a.toNat ∧ a.toNat < 16776448) :=
+    k.mem a ⟨Or.inr ha.1,away ha.2⟩
+  rw [NodeAt,eq _ (by rw [ep_addr (by omega)];omega),eq _ (by rw [ep_mid (by omega)];omega),
+    eq _ (by rw [ep_high (by omega)];omega)]
+  exact h i hi
+
+theorem untouched_end {a : Word} {c : ℕ} (hc : c < 22)
+    (ha : a.toNat < 16775920+24*c ∨ 16776448 ≤ a.toNat) : untouched a (endAddr KWalk.fp c) := by
+  refine ⟨?_,?_,?_⟩
+  · intro e;rw [e,ep_addr hc] at ha;omega
+  · intro e;rw [e,ep_mid hc] at ha;omega
+  · intro e;rw [e,ep_high hc] at ha;omega
+
+theorem Ends.append {s u : MachineState} {es : List Node} {c : ℕ} {x : Node}
+    (h : Ends s es) (hn : es.length = c) (hc : c < 22)
+    (hx : NodeAt u (endAddr KWalk.fp c) x)
+    (hm : ∀ a, untouched a (endAddr KWalk.fp c) → u.getMem a = s.getMem a) :
+    Ends u (es++[x]) := by
+  subst c
+  intro i hi
+  rw [List.length_append,List.length_singleton] at hi
+  rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with lt|rfl
+  · have eq (a : Word) (ha : a.toNat < 16775920+24*es.length) :=
+      hm a (untouched_end hc (Or.inl ha))
+    rw [NodeAt,eq _ (by rw [ep_addr (by omega)];omega),eq _ (by rw [ep_mid (by omega)];omega),
+      eq _ (by rw [ep_high (by omega)];omega),List.getD_eq_getElem?_getD,List.getElem?_append_left lt]
+    exact h i lt
+  · simpa [List.getD_eq_getElem?_getD] using hx
+
+def stored (s : MachineState) := endStoreRun.res.toState s
+
+theorem store_end {s : MachineState} {g j c : ℕ}
+    (hc : c < 22) (h : RowRegs s g j c) (a : Word) :
+    (stored s).getMem a = storeNode s (endAddr KWalk.fp c) (loadNode s dst) a := by
+  have hd : (s.getReg .x18).toNat = c := by
+    rw [h.chain,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  have he := end_offset hd hc.le
+  simp only [stored,Result.toState,SymState.toState_getMem,endStoreRun.res,memEval,Addr.eval,
+    E.eval,BinOp.eval,h.frame,h.table,show (3#64).toNat % 64 = 3 by rfl,
+    show (5#64).toNat % 64 = 5 by rfl,he,show 0#64 = (0:Word) by rfl,add_zero]
+  rfl
+
+theorem end_step {s u : MachineState} {g j c : ℕ} {es : List Node} {x : Node}
+    (hc : c < 22) (hl : es.length = c) (hp : u.pc = 0x1874)
+    (h : RowRegs u g j c) (hz : Local s u) (he : Ends u es) (hx : NodeAt u dst x)
+    (hn : u.getReg .x26 = BitVec.ofNat 64 (c+1)) :
+    Steps keygenImage u 12 12 (stored u) ∧ RowAt s (stored u) g j (c+1) (es++[x]) := by
+  have hd : (u.getReg .x18).toNat = c := by
+    rw [h.chain,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  have eq := end_offset hd hc.le
+  have hv := ep_valid hc
+  have ho : endStoreRun.res.obligs u := by
+    simp only [Result.obligs,endStoreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      h.frame,h.table,show (3#64).toNat % 64 = 3 by rfl,show (5#64).toNat % 64 = 5 by rfl,
+      eq,show 0#64 = (0:Word) by rfl,add_zero]
+    exact ⟨hv.2.2,hv.2.1,hv.1,by decide⟩
+  obtain ⟨hy,hm⟩ := store_spec (store_end hc h) (show (loadNode u dst).Holds x from hx)
+  have hk : keep u (stored u) := fun a ha => hm a (untouched_end hc (by omega))
+  refine ⟨symRun_sound endStoreRun endStore_at u hp ho,⟨?_,
+    ⟨h.sp,h.frame,h.leaf,hn,h.mask,h.stop,h.offset,h.len,h.table,h.coeff,h.modulus⟩,
+    hz.move hk,he.append hl hc hy hm⟩⟩
+  have hf : u.getReg .x26 = u.getReg .x20 ↔ c+1=22 := by
+    rw [hn,h.stop,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];rfl
+  simp only [stored,Result.toState,SymState.toState_pc,endStoreRun.res,E.eval,CmpOp.eval,
+    beq_iff_eq,hf,nextPC];rfl
+
+end TopLeaf
+
+namespace TopLeaf
+open KWalk
+open S2795.Scheme (seqM)
+
+theorem one {s u : MachineState} {co : List ℕ} {g j c : ℕ} {es vs : List Node}
+    (hg : g < 35) (hj : j < S2769.grpLeaves 3 g) (hc : c < 22) (hco : CoeffAt s co)
+    (hl : vs.length = c) (h : RowAt s u g j c vs) (ht : 19 ≤ c → EndTable u es) :
+    Within keygenImage u (chainM (pos g j) 3 co [] es c) 11977
+      (fun v a => RowAt s v g j (c+1) (vs++[a.last])) := by
+  have z := h.regs
+  obtain ⟨v,k,b,hv,hk,hb,pv,nv,xv,gv,mv⟩ := Horner.run hg hj hc (h.stack.coeff hco)
+    (h.pc.trans (if_neg hc.ne)) z.mask z.modulus z.len z.coeff z.offset z.chain
+  have zv : RowRegs v g j c :=
+    ⟨(gv _ (by decide)).trans z.sp,(gv _ (by decide)).trans z.frame,
+      (gv _ (by decide)).trans z.leaf,(gv _ (by decide)).trans z.chain,
+      (gv _ (by decide)).trans z.mask,(gv _ (by decide)).trans z.stop,
+      (gv _ (by decide)).trans z.offset,(gv _ (by decide)).trans z.len,
+      (gv _ (by decide)).trans z.table,(gv _ (by decide)).trans z.coeff,
+      (gv _ (by decide)).trans z.modulus⟩
+  have ht' (q : 19 ≤ c) : EndTable v es :=
+    Keep.table (s:=u) (fun a _ _ => congrFun mv a) (ht q)
+  have he : Ends v vs := by
+    intro d hd;unfold NodeAt MachineState.getMem;rw [mv];exact h.ends d hd
+  have hz := h.stack.move (v:=v) (fun a _ => congrFun mv a)
+  have hr : CallerRegs v (pos g j) c := by
+    refine ⟨zv.sp,zv.frame,?_,?_⟩
+    · have hi := leaf_ok hg hj
+      rw [zv.leaf,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega),hi.2.2]
+    · rw [zv.chain,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  have hd := sparse pv hr xv hc ht'
+  have ha := Within.prefix_steps hv hd (hk.trans (by decide : 1513 ≤ 2038)) hb
+  simp only [chainM,↓reduceIte]
+  refine ha.suffix_steps (e:=12)
+    (Q:=fun v a => RowAt s v g j (c+1) (vs++[a.last])) ?_
+  intro w a hw
+  have keep := hw.kept
+  have hw26 := (hw.kept.regs _ (by decide)).trans nv
+  obtain ⟨ht,ct⟩ := end_step hc hl hw.pc (zv.move keep) (hz.move (keep_work keep))
+    (he.move (by omega) keep) hw.out hw26
+  exact ⟨_,_,_,ht,le_rfl,le_rfl,ct⟩
+
+def Ready (c n : ℕ) (vs es : List Node) :=
+  c+n ≤ 19 ∨ (19 ≤ c ∧ es.length = 19 ∧ ∀ d, d < 19 → vs.getD d 0 = es.getD d 0)
+
+theorem Ready.snoc {c n : ℕ} {vs es : List Node}
+    (h : Ready c (n+1) vs es) (hl : vs.length = c) (x : Node) :
+    Ready (c+1) n (vs++[x]) es := by
+  rcases h with le|⟨h1,h2,h3⟩
+  · exact Or.inl (by omega)
+  · refine Or.inr ⟨by omega,h2,?_⟩
+    intro d hd
+    rw [List.getD_eq_getElem?_getD,List.getElem?_append_left (by omega)]
+    exact h3 d hd
+
+theorem batch {s : MachineState} {co : List ℕ} {g j : ℕ} {es : List Node}
+    (hg : g < 35) (hj : j < S2769.grpLeaves 3 g) (hco : CoeffAt s co)
+    (n c : ℕ) {u : MachineState} {vs : List Node} (hn : c+n ≤ 22) (hl : vs.length = c)
+    (h : RowAt s u g j c vs) (he : Ready c n vs es) :
+    Within keygenImage u (seqM (chainM (pos g j) 3 co [] es) n c) (n*11977)
+      (fun v ys => ys.length = n ∧ RowAt s v g j (c+n) (vs++ys.map Chain.last)) := by
+  induction n generalizing c u vs with
+  | zero =>
+    rw [seqM,Nat.zero_mul]
+    exact Within.ret [] ⟨rfl,by simpa using h⟩
+  | succ n ih =>
+    have ht : 19 ≤ c → EndTable u es := by
+      intro hc
+      rcases he with le|⟨_,h1,h2⟩
+      · omega
+      · exact ⟨h1,fun i hi => by rw [← h2 i hi];exact h.ends _ (by omega)⟩
+    rw [seqM,Nat.succ_mul,Nat.add_comm (n*11977)]
+    refine (one hg hj (by omega) hco hl h ht).bind ?_
+    intro v a hv
+    have hr := ih (c+1) (by omega) (by simp [hl]) hv (he.snoc hl a.last)
+    have hm := hr.map (List.cons a)
+      (Q:=fun w ys => ys.length = n+1 ∧ RowAt s w g j (c+(n+1)) (vs++ys.map Chain.last))
+      (by
+        rintro w ys ⟨len,k⟩
+        refine ⟨by simp [len],?_⟩
+        simpa only [List.map_cons,List.append_assoc,List.singleton_append,
+          show c+1+n=c+(n+1) by omega] using k)
+    rwa [map_eq_bind_pure_comp] at hm
+
+def Runs (co : List ℕ) (g j : ℕ) := do
+  let xs ← seqM (chainM (pos g j) 3 co [] []) 19 0
+  let ts ← seqM (chainM (pos g j) 3 co [] (xs.map Chain.last)) 3 19
+  pure (xs,ts)
+
+structure AllChains (s u : MachineState) (g j : ℕ) (xs ts : List Chain) : Prop where
+  first : xs.length = 19
+  last : ts.length = 3
+  row : RowAt s u g j 22 (xs.map Chain.last ++ ts.map Chain.last)
+
+theorem run_chains {s : MachineState} {seed : Seed} {g j : ℕ} {co : List ℕ} {xs : List Leaf}
+    (hg : g < 35) (hj : j < S2769.grpLeaves 3 g) (h : LeafCall s seed g j co xs) :
+    Within keygenImage s (Runs co g j) (34 + (19*11977 + 3*11977))
+      (fun v pair => AllChains s v g j pair.1 pair.2) := by
+  obtain ⟨u,hu,cu⟩ := prologue hg hj h
+  refine Within.prefix_steps hu ?_ (by decide) le_rfl
+  have a := batch (es:=[]) hg hj h.coeff 19 0 (by decide) rfl cu (Or.inl le_rfl)
+  unfold Runs
+  refine a.bind ?_
+  rintro v ys ⟨hy,hv⟩
+  simp only [List.nil_append] at hv
+  have ht : (ys.map Chain.last).length = 19 := by rw [List.length_map,hy]
+  have b := batch (es:=ys.map Chain.last) hg hj h.coeff 3 19 le_rfl ht hv
+    (Or.inr ⟨le_rfl,ht,fun _ _ => rfl⟩)
+  refine b.bind (e:=0) ?_
+  rintro w ts ⟨hs,hw⟩
+  exact Within.ret _ ⟨hy,hs,hw⟩
+
+end TopLeaf
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
