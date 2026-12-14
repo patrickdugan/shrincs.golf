@@ -1535,3 +1535,476 @@ theorem extract_sibling {s : MachineState} {p : Pos} {z : HTFields} {l j n : ℕ
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathVerify
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
+
+def skipAddr (l k : ℕ) := BitVec.ofNat 64 (16321088+(8*l+k))
+
+def skipWord : ℕ → Word
+  | 0 => 1412898329528326
+  | 1 => 289361799504529414
+  | 2 => 1131423352817925
+  | _ => 1130315234347027
+
+def Table (s : MachineState) (l : ℕ) := s.getMem (cell 16321088 l) = skipWord l
+
+theorem loaded_table {l : ℕ} (hl : l < 4) : Table Caller.verifier.loaded l := by
+  apply image_word .verifier (34+l) _ _ (by interval_cases l <;> decide)
+    (by change _ ≤ verifyData.length;rw [verifyData_length];omega)
+  interval_cases l <;> decide +kernel
+
+theorem skip_lookup {s : MachineState} {p : Pos} {l j : ℕ}
+    (hl : l < 4) (hj : j < HT.slotCount p l) (ht : Table s l) (hz : j ≠ 0) :
+    let a := skipAddr l (HT.pathLen p l-j-2)
+    accessValid a 1 = true ∧ ((s.getByte a).zeroExtend 64).toNat = HT.skip p l j := by
+  have := pathLen_bounds p hl
+  have hi : HT.pathLen p l-j-2 < 8 := by omega
+  dsimp only
+  rw [HT.skip,if_neg hz]
+  generalize HT.pathLen p l-j-2 = i at *
+  have he := getByte_aligned_eq s 16321088 (by decide) l i hi
+    (by rw [show (16321088 : Word).toNat=16321088 by rfl];omega)
+  change s.getByte (skipAddr l i) = extractByte (s.getMem (cell 16321088 l)) i at he
+  unfold Table at ht
+  rw [he,ht]
+  interval_cases l <;> interval_cases i <;> decide
+
+theorem load_skip {s : MachineState} {p : Pos} {l j : ℕ} (hl : l < 4)
+    (hj : j < HT.slotCount p l) (ht : Table s l) (hz : j ≠ 0)
+    (hp : s.pc = 0x2bcc) (ha : s.getReg .x31 = skipAddr l (HT.pathLen p l-j-2)) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ u.pc = 0x2bd8 ∧
+      (u.getReg .x12).toNat = HT.skip p l j ∧ RegsPreserved [.x12] s u ∧ u.mem = s.mem := by
+  have hf : fetch verifyImage s = some (.base (.LBU .x12 .x31 0)) := by unfold fetch;rw [hp];rfl
+  obtain ⟨hv,hm⟩ := skip_lookup hl hj ht hz
+  have he : s.getReg .x31 + signExtend12 0 = skipAddr l (HT.pathLen p l-j-2) := by
+    rw [show signExtend12 0 = (0 : Word) by rfl,add_zero,ha]
+  have hh := Steps.of_lbu hf (by rw [he];exact hv)
+  rw [he] at hh
+  obtain ⟨v,hv,pv,xv,gv,mv⟩ : ∃ v, Steps verifyImage s 1 1 v ∧ v.pc = 0x2bd0 ∧
+      (v.getReg .x12).toNat = HT.skip p l j ∧ RegsPreserved [.x12] s v ∧ v.mem = s.mem := by
+    refine ⟨_,hh,?_,?_,?_,rfl⟩
+    · change s.pc + 4#64 = _;rw [hp];rfl
+    · rw [MachineState.getReg_setPC,MachineState.getReg_setReg_eq (by decide : Reg.x12 ≠ .x0)]
+      exact hm
+    · intro r hr
+      have hn : r ≠ .x12 := by simpa using hr
+      rw [MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ hn.symm]
+  have hw := symRun_reloc skipJumpRun rfl skipJump_at v pv (by trivial)
+  exact ⟨_,hv.trans hw,rfl,xv,fun r hr =>
+    (SymState.regsPreserved (clob:=[.x12]) (st:=skipJumpRun.res.st) rfl v 0x2bd8 r hr).trans
+      (gv r hr),mv⟩
+
+theorem select_skip {s : MachineState} {p : Pos} {l j : ℕ} (hl : l < 4)
+    (hj : j < HT.slotCount p l) (ht : Table s l) (hp : s.pc = 0x2bc8)
+    (hj' : (s.getReg .x6).toNat = j) (ha : s.getReg .x31 = skipAddr l (HT.pathLen p l-j-2)) :
+    ∃ u n, Steps verifyImage s n n u ∧ n ≤ 3 ∧ u.pc = 0x2bd8 ∧
+      (u.getReg .x12).toNat = HT.skip p l j ∧ RegsPreserved [.x12] s u ∧ u.mem = s.mem := by
+  have hh := symRun_reloc testSkipRun rfl testSkip_at s hp (by trivial)
+  obtain ⟨v,hv,pv,gv,mv⟩ : ∃ v, Steps verifyImage s 1 1 v ∧
+      v.pc = (if j=0 then 0x2bd4 else 0x2bcc) ∧ (∀ r, v.getReg r = s.getReg r) ∧ v.mem = s.mem := by
+    refine ⟨_,hh,?_,fun r => SymState.regsPreserved (clob:=[]) rfl _ _ r (by simp),rfl⟩
+    have he : s.getReg .x6 = 0#64 ↔ j = 0 := by rw [BitVec.toNat_eq,hj'];rfl
+    simp only [SymState.toState_pc,testSkipRun.res,E.eval,CmpOp.eval,beq_iff_eq,he]
+    split <;> rfl
+  split at pv
+  · rename_i hz
+    subst hz
+    have hw := symRun_reloc skipZeroRun rfl skipZero_at v pv (by trivial)
+    refine ⟨_,_,hv.trans hw,by decide,rfl,rfl,?_,mv⟩
+    have hg : RegsPreserved [.x12] v (skipZeroRun.res.st.toState v 0x2bd8) :=
+      SymState.regsPreserved rfl _ _
+    exact fun r hr => (hg r hr).trans (gv r)
+  · rename_i hz
+    have vt : Table v l := (congrFun mv _).trans ht
+    obtain ⟨w,hw,pw,xw,gw,mw⟩ := load_skip hl hj vt hz pv ((gv _).trans ha)
+    exact ⟨_,_,hv.trans hw,le_rfl,pw,xw,fun r hr => (gw r hr).trans (gv r),mw.trans mv⟩
+
+def parentMiddle (x : Answer) : Word :=
+  (rv64_remu (c x) 135 <<< 56) ||| (b x &&& 0x00ffffffffffffff)
+
+theorem parent_value (x : Answer) :
+    FtsVerify.Triple.Holds ⟨x.extractLsb' 0 64,parentMiddle x,0⟩ (HT.parentNode x) := by
+  have hm : (b x &&& 0x00ffffffffffffff).toNat = (b x).toNat % 2^56 := by
+    rw [BitVec.toNat_and,show (0x00ffffffffffffff : Word).toNat = 2^56-1 by rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have hh : (b x &&& 0x00ffffffffffffff).toNat < 2^56 := by
+    rw [hm];exact Nat.mod_lt _ (Nat.two_pow_pos _)
+  refine ⟨?_,by change (0 : Word).toNat < 2;decide⟩
+  change registers _ (parentMiddle x) 0 = _
+  rw [registers,parentMiddle,BitVec.or_comm,concatenate _ _ 56 8 rfl hh,
+    hm,rv64_remu_toNat _ _ (by decide),show (135 : Word).toNat = 135 by rfl,
+    show (0 : Word).toNat = 0 by rfl,HT.parentNode,A]
+  congr 1
+  simp only [b,c,BitVec.extractLsb'_toNat,Nat.shiftRight_eq_div_pow];omega
+
+def climbPC (l : ℕ) : Word := if l = 3 then 0x2b94 else 0x2bc8
+def heightLeft (p : Pos) (l : ℕ) := HT.pathLen p l - 2
+def topLo (top : ℕ) := lo64 top <<< 19
+def topHi (top : ℕ) := (lo64 top >>> 45) ||| (hi64 top <<< 19)
+
+structure ClimbRegs (s : MachineState) (p : Pos) (l top j i : ℕ) : Prop extends Across s l i where
+  ctr : (s.getReg .x6).toNat = j
+  modulus : s.getReg .x7 = 135
+  lastLayer : s.getReg .x19 = 3
+  offBase : s.getReg .x20 = 73728
+  stream : s.getReg .x21 = streamBase
+  slotBase : s.getReg .x22 = 73728
+  stop : s.getReg .x28 = BitVec.ofNat 64 (heightLeft p l)
+  lo : s.getReg .x29 = topLo top
+  hi : s.getReg .x30 = topHi top
+  tab : s.getReg .x31 = skipAddr l (HT.pathLen p l-j-2)
+
+def currentParent (s : MachineState) : FtsVerify.Triple := ⟨s.getReg .x11,s.getReg .x10,0⟩
+
+structure Arrived (s : MachineState) (p : Pos) (l top j i : ℕ) (x : Node) :
+    Prop extends ClimbRegs s p l top j i where
+  pc : s.pc = climbPC l
+  cur : (currentParent s).Holds x
+
+def firstClimb (s : MachineState) (l : ℕ) := beforeClimbRun.res.st.toState s (climbPC l)
+
+theorem climb_begin {s : MachineState} {l i : ℕ} {ans : Answer} (hl : l < 4)
+    (h : ReplyAt s l i ans) :
+    Steps verifyImage s 32 35 (firstClimb s l) ∧ (firstClimb s l).mem = s.mem ∧
+      (currentParent (firstClimb s l)).Holds (HT.parentNode ans) := by
+  have ho : beforeClimbRun.res.obligs s := by
+    simp only [Result.obligs,beforeClimbRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.regs.fp]
+    repeat' apply And.intro
+    all_goals decide
+  have hh := symRun_reloc beforeClimbRun rfl beforeClimb_at s h.pc ho
+  have ep : beforeClimbRun.res.pc.eval s + (0x2b14#64 - 0x1000#64) = climbPC l := by
+    simp only [beforeClimbRun.res,E.eval,CmpOp.eval,h.regs.layer]
+    interval_cases l <;> rfl
+  rw [ep] at hh
+  refine ⟨hh,rfl,?_⟩
+  simp only [firstClimb,currentParent,SymState.toState_getReg,beforeClimbRun.res,RegFile.get,
+    E.eval,BinOp.eval,h.regs.fp,h.regs.mask,
+    show (16320336 : Word)+18446744073709550856#64 = 16319576 by rfl,
+    show (16320336 : Word)+18446744073709550864#64 = 16319584 by rfl,
+    show (16320336 : Word)+18446744073709550872#64 = 16319592 by rfl,
+    show 0#64 = (0 : Word) by rfl,h.low,h.mid,h.high]
+  exact parent_value ans
+
+theorem start_climb {s u : MachineState} {p : Pos} {l top i : ℕ} {ans : Answer}
+    (hl : l < 4) (h : ReplyAt u l i ans) (hs : StackInfo s u p l top) :
+    ∃ v, Steps verifyImage u 32 35 v ∧ Arrived v p l top 0 i (HT.parentNode ans) ∧
+      v.mem = u.mem := by
+  obtain ⟨hv,mv,hx⟩ := climb_begin hl h
+  have he : BitVec.ofNat 64 (HT.pathLen p l) + 18446744073709551614#64 =
+      BitVec.ofNat 64 (heightLeft p l) := by
+    unfold heightLeft HT.pathLen HT.shallow;split <;> interval_cases l <;> rfl
+  have ha : BitVec.ofNat 64 (ht l) + BitVec.ofNat 64 (8*l) -
+      BitVec.ofNat 64 (HT.shallow p l) + 16321086#64 =
+      skipAddr l (HT.pathLen p l-0-2) := by
+    unfold HT.pathLen HT.shallow;split <;> interval_cases l <;> rfl
+  have g := h.regs
+  refine ⟨_,hv,⟨⟨⟨g.sp,g.fp,g.side,g.mask,⟨g.parent.treePtr,g.parent.layerTag⟩,
+    g.layer,g.fields,g.idx⟩,rfl,rfl,rfl,rfl,rfl,rfl,?_,?_,?_,?_⟩,rfl,hx⟩,mv⟩
+  all_goals simp only [firstClimb,SymState.toState_getReg,beforeClimbRun.res,RegFile.get,
+    E.eval,BinOp.eval,h.regs.fp,h.off,
+    show (16320336 : Word)+18446744073709550768#64 = 16319488 by rfl,
+    show (16320336 : Word)+18446744073709550800#64 = 16319520 by rfl,
+    show (16320336 : Word)+18446744073709550808#64 = 16319528 by rfl,
+    show (16320336 : Word)+18446744073709550784#64 = 16319504 by rfl,
+    show (16320336 : Word)+18446744073709550776#64 = 16319496 by rfl,
+    hs.fields.args.lo,hs.fields.args.hi,hs.fields.height,hs.fields.sh,hs.fields.len]
+  · exact he
+  · rfl
+  · rfl
+  · exact ha
+
+def keepCell (a : Word) := (invariantAddr a ∨ (16319456 ≤ a.toNat ∧ a.toNat < 16319544)) ∧ a ≠ offPtr ∧ a ≠ slotPtr
+def Keep (s u : MachineState) := ∀ a, keepCell a → u.getMem a = s.getMem a
+
+theorem Keep.trans {s u v : MachineState} (h : Keep s u) (g : Keep u v) :
+    Keep s v := fun _ ha => (g _ ha).trans (h _ ha)
+
+theorem stable_keep {s u : MachineState} (h : Stable s u) : Keep s u :=
+  fun a ha => h a (by unfold keepCell at ha; unfold stable; rcases ha.1 with h₁|h₁;exact Or.inl h₁;right;omega)
+
+theorem same_keep {s u : MachineState} (h : u.mem = s.mem) : Keep s u :=
+  fun a _ => congrFun h a
+
+theorem Cursor.keep {s u : MachineState} {p : Pos} {i : ℕ} (h : Cursor s p i) (g : Stable s u) :
+    Cursor u p i := by
+  constructor <;> rw [g _ (by unfold stable invariantAddr;decide)]
+  exact h.slot
+  exact h.off
+
+structure PathTables (s : MachineState) (p : Pos) (z : HTFields) (l : ℕ) : Prop where
+  data : PackedPath s z
+  table : Table s l
+  tree : (s.getMem (cell 73136 l)).toNat = HT.tree p l
+  sh : s.getMem (shPtr l) = BitVec.ofNat 64 (HT.shallow p l)
+
+theorem keep_low {a : Word} (h : a.toNat < 74000) : keepCell a := by
+  unfold keepCell invariantAddr
+  exact ⟨Or.inl (Or.inl (by omega)),by intro he;rw [he] at h;exact absurd h (by decide),
+    by intro he;rw [he] at h;exact absurd h (by decide)⟩
+
+theorem PathTables.keep {s u : MachineState} {p : Pos} {z : HTFields} {l : ℕ}
+    (h : PathTables s p z l) (hl : l < 4) (hm : Keep s u) : PathTables u p z l := by
+  refine ⟨⟨?_,?_⟩,?_,?_,?_⟩
+  · intro i hi
+    rw [hm _ (keep_low ?_),h.data.src _ hi]
+    rw [cell_nat (by unfold room;decide : room streamBase 62) hi.le,
+      show streamBase.toNat = 69760 from rfl];omega
+  · intro i hi
+    rw [hm _ (keep_low ?_),h.data.high _ hi]
+    rw [(high_bounds hi).1];omega
+  · unfold Table
+    rw [hm _ (by interval_cases l <;> unfold keepCell invariantAddr <;> decide)]
+    exact h.table
+  · rw [hm _ (keep_low (by interval_cases l <;> decide)),h.tree]
+  · rw [hm _ (keep_low (by interval_cases l <;> decide)),h.sh]
+
+def scratchRegs : List Reg := .x10 :: .x11 :: extractRegs
+
+theorem ClimbRegs.keep {s u : MachineState} {p : Pos} {l top j i : ℕ}
+    (h : ClimbRegs s p l top j i) (hg : RegsPreserved scratchRegs s u) :
+    ClimbRegs u p l top j i := by
+  have hp : ParentRegs u l := by
+    constructor <;> rw [hg _ (by decide)]
+    exact h.parent.treePtr
+    exact h.parent.layerTag
+  refine ⟨⟨?_,?_,?_,?_,hp,?_,?_,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  all_goals rw [hg _ (by decide)]
+  exacts [h.sp,h.fp,h.side,h.mask,h.layer,h.fields,h.idx,h.ctr,h.modulus,h.lastLayer,
+    h.offBase,h.stream,h.slotBase,h.stop,h.lo,h.hi,h.tab]
+
+def atSlot (p : Pos) (l j : ℕ) := HT.startSlot p l + j
+def siblingOf (p : Pos) (z : HTFields) (l top j : ℕ) (x : Node) :=
+  if l = 3 ∧ j = heightLeft p l then HT.topSibling top x else HT.sibling p z l j x
+
+structure ToOrder (s u : MachineState) (p : Pos) (l top j i k : ℕ) (x y : Node) : Prop where
+  pc : u.pc = orderPC i
+  regs : ClimbRegs u p l top j i
+  cur : (currentParent u).Holds x
+  sib : (siblingPair u).Holds y
+  cursor : Cursor u p k
+  mem : Keep s u
+
+theorem regular_sibling {s : MachineState} {p : Pos} {z : HTFields} {l top j i : ℕ} {x : Node}
+    (hl : l < 4) (hj : j < HT.slotCount p l) (hp : s.pc = 0x2bc8)
+    (h : ClimbRegs s p l top j i) (hx : (currentParent s).Holds x)
+    (hr : Cursor s p (atSlot p l j)) (ht : PathTables s p z l) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 60 ∧
+      ToOrder s u p l top j i (atSlot p l j+1) x (HT.sibling p z l j x) := by
+  obtain ⟨v,n,hv,hn,pv,xv,gv,mv⟩ := select_skip hl hj ht.table hp h.ctr h.tab
+  have hm (a : Word) : v.getMem a = s.getMem a := congrFun mv a
+  have cv : Cursor v p (atSlot p l j) := hr.keep (fun a _ => hm a)
+  have vt := ht.keep hl (same_keep mv)
+  have gy : RegsPreserved scratchRegs s v := fun r hr =>
+    gv r (by simp only [scratchRegs,extractRegs,List.mem_cons,List.not_mem_nil] at hr ⊢;tauto)
+  have c := h.keep gy
+  have hx' : (v.getReg .x11).toNat = x.toNat%2^64 := by
+    rw [gv _ (by decide)]
+    exact low_of_triple (a:=s.getReg .x11) (b:=s.getReg .x10) (c:=0) hx
+  obtain ⟨u,m,hu,bm,cu⟩ := extract_sibling hl hj pv cv vt.data
+    c.offBase c.stream c.slotBase c.fields c.idx hx' xv
+  have gu := cu.regs
+  have gz : RegsPreserved scratchRegs v u := fun r hr =>
+    gu r (fun hr' => hr (by simp [scratchRegs,hr']))
+  refine ⟨_,_,hv.trans hu,by omega,cu.pc,c.keep gz,?_,cu.node,cu.cursor,?_⟩
+  · rw [currentParent,gu _ (by decide),gu _ (by decide),gv _ (by decide),gv _ (by decide)]
+    exact hx
+  · intro a ha
+    exact (cu.mem a ha.2.1 ha.2.2).trans (hm a)
+
+theorem check_top {s : MachineState} {p : Pos} {l top j i : ℕ} (hl : l < 4)
+    (hp : s.pc = 0x2b94) (h : ClimbRegs s p l top j i) :
+    ∃ v, Steps verifyImage s 1 1 v ∧
+      v.pc = (if j = heightLeft p l then 0x2b98 else 0x2bc8) ∧
+      (∀ r, v.getReg r = s.getReg r) ∧ v.mem = s.mem := by
+  have hn := pathLen_bounds p hl
+  have he : s.getReg .x28 = s.getReg .x6 ↔ j = heightLeft p l := by
+    rw [h.stop,BitVec.toNat_eq,h.ctr,bv_ofNat_toNat_of_lt (by unfold heightLeft;omega),eq_comm]
+  have hh := symRun_reloc testTopRun rfl testTop_at s hp (by trivial)
+  refine ⟨_,hh,?_,fun r => SymState.regsPreserved (clob:=[]) rfl _ _ r (by simp),rfl⟩
+  simp only [SymState.toState_pc,testTopRun.res,E.eval,CmpOp.eval,bne_iff_ne,ne_eq,he]
+  split_ifs <;> rfl
+
+theorem regular_pick {s : MachineState} {p : Pos} {z : HTFields} {l top j i : ℕ} {x : Node}
+    (hl : l < 4) (hj : j < HT.slotCount p l) (h : Arrived s p l top j i x)
+    (hr : Cursor s p (atSlot p l j)) (ht : PathTables s p z l) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 61 ∧
+      ToOrder s u p l top j i (atSlot p l j+1) x (HT.sibling p z l j x) := by
+  obtain ⟨v,n,hv,hn,pv,gv,mv⟩ : ∃ v n, Steps verifyImage s n n v ∧ n ≤ 1 ∧ v.pc = 0x2bc8 ∧
+      (∀ r, v.getReg r = s.getReg r) ∧ v.mem = s.mem := by
+    have hp := h.pc
+    unfold climbPC at hp
+    split at hp
+    · rename_i he
+      obtain ⟨v,hv,pv,gv,mv⟩ := check_top hl hp h.toClimbRegs
+      have hn : j ≠ heightLeft p l := by unfold heightLeft;rw [HT.slotCount,if_pos he] at hj;omega
+      rw [if_neg hn] at pv
+      exact ⟨_,_,hv,le_rfl,pv,gv,mv⟩
+    · exact ⟨_,_,Steps.refl _,by decide,hp,fun _ => rfl,rfl⟩
+  have gx : (currentParent v).Holds x := by rw [currentParent,gv,gv];exact h.cur
+  have hv' := h.toClimbRegs.keep (u:=v) (fun r _ => gv r)
+  obtain ⟨u,m,hu,bm,cu⟩ := regular_sibling hl hj pv hv' gx
+    (hr.keep (fun a _ => congrFun mv a)) (ht.keep hl (same_keep mv))
+  exact ⟨_,_,hv.trans hu,by omega,cu.pc,cu.regs,cu.cur,cu.sib,cu.cursor,(same_keep mv).trans cu.mem⟩
+
+theorem top_node {x : Node} {a : Word} {top : ℕ} (ht : top*2^19 < merkleRadix)
+    (ha : a.toNat = x.toNat%2^64) :
+    FtsVerify.Triple.Holds ⟨((a <<< 45) >>> 45) ||| topLo top,topHi top,0⟩ (HT.topSibling top x) := by
+  have he : ((a <<< 45) >>> 45).toNat = x.toNat % 2^19 := by
+    rw [bv_shl_shr_toNat _ _ (by decide),ha,Nat.mod_mod_of_dvd _ (by decide)]
+  have hb : ((a <<< 45) >>> 45).toNat < 2^19 := by rw [he];omega
+  have hh : (lo64 top >>> 45).toNat < 2^19 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,lo_nat];omega
+  refine ⟨?_,by change (0 : Word).toNat < 2;decide⟩
+  simp only [registers,topLo,topHi,show (0 : Word).toNat = 0 by rfl,zero_mul,add_zero]
+  rw [concatenate _ _ 19 45 rfl hb,he,concatenate _ _ 19 45 rfl hh,
+    BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,lo_nat,hi_nat,HT.topSibling]
+  unfold merkleRadix A at ht
+  congr 1;omega
+
+theorem special_pick {s : MachineState} {p : Pos} {top j i k : ℕ} {x : Node}
+    (ht : top*2^19 < merkleRadix) (hj : j = heightLeft p 3)
+    (h : Arrived s p 3 top j i x) (hr : Cursor s p k) :
+    ∃ u, Steps verifyImage s 7 7 u ∧ ToOrder s u p 3 top j i k x (HT.topSibling top x) := by
+  obtain ⟨v,hv,pv,gv,mv⟩ := check_top (by decide) h.pc h.toClimbRegs
+  rw [if_pos hj] at pv
+  have hh := symRun_reloc pickTopRun rfl pickTop_at v pv (by trivial)
+  have he := low_bit h.idx
+  obtain ⟨u,hu,pu,gu,mu,yu⟩ : ∃ u, Steps verifyImage v 6 6 u ∧ u.pc = orderPC i ∧
+      RegsPreserved [.x9,.x12,.x23] v u ∧ u.mem = v.mem ∧
+      siblingPair u = ⟨((s.getReg .x11 <<< 45) >>> 45) ||| topLo top,topHi top,0⟩ := by
+    refine ⟨_,hh,?_,SymState.regsPreserved rfl _ _,rfl,?_⟩
+    · simp only [SymState.toState_pc,pickTopRun.res,E.eval,BinOp.eval,CmpOp.eval,gv,
+        bne_iff_ne,ne_eq,he,orderPC]
+      cases i.testBit 0 <;> rfl
+    · simp only [siblingPair,SymState.toState_getReg,pickTopRun.res,RegFile.get,E.eval,
+        BinOp.eval,gv,h.lo,h.hi];rfl
+  have hg : RegsPreserved scratchRegs s u := by
+    intro r hne
+    refine (gu r ?_).trans (gv r)
+    intro hr
+    apply hne
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl <;> decide
+  have hm : Stable s u := fun a _ => congrFun (mu.trans mv) a
+  refine ⟨_,hv.trans hu,pu,h.toClimbRegs.keep hg,?_,?_,hr.keep hm,stable_keep hm⟩
+  · rw [currentParent,gu _ (by decide),gu _ (by decide),gv,gv];exact h.cur
+  · rw [yu]
+    exact top_node ht (low_of_triple (a:=s.getReg .x11) (b:=s.getReg .x10) (c:=0) h.cur)
+
+def following (p : Pos) (l j : ℕ) :=
+  if j = heightLeft p l then HT.startSlot p (l+1) else atSlot p l (j+1)
+
+theorem pick_sibling {s : MachineState} {p : Pos} {z : HTFields} {l top j i : ℕ} {x : Node}
+    (hl : l < 4) (hj : j ≤ heightLeft p l) (h : Arrived s p l top j i x)
+    (hr : Cursor s p (atSlot p l j)) (ht : PathTables s p z l)
+    (hb : top*2^19 < merkleRadix) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 61 ∧
+      ToOrder s u p l top j i (following p l j) x (siblingOf p z l top j x) := by
+  have hn := pathLen_bounds p hl
+  unfold siblingOf
+  split
+  · rename_i hs
+    obtain ⟨rfl,hj'⟩ := hs
+    have he : following p 3 j = atSlot p 3 j := by
+      rw [following,if_pos hj',atSlot,HT.startSlot,HT.slotCount,if_pos rfl,hj',heightLeft]
+      omega
+    rw [he]
+    obtain ⟨u,hu,cu⟩ := special_pick hb hj' h hr
+    exact ⟨_,_,hu,by decide,cu⟩
+  · rename_i hs
+    have he : following p l j = atSlot p l j+1 := by
+      rw [following]
+      split
+      · rename_i he
+        have h3 : l ≠ 3 := fun h3 => hs ⟨h3,he⟩
+        rw [atSlot,HT.startSlot,HT.slotCount,if_neg h3,he,heightLeft];omega
+      · unfold atSlot;omega
+    have hj' : j < HT.slotCount p l := by
+      unfold heightLeft at hj hs
+      unfold HT.slotCount;split <;> omega
+    rw [he]
+    exact regular_pick hl hj' h hr ht
+
+def decision (j last : ℕ) : Word := if j=last then 0x2d98 else 0x2cdc
+
+def orderedRight (u : MachineState) : FtsVerify.Triple :=
+  ⟨u.getReg .x5,u.getReg .x12,0⟩
+
+structure Ordered (s u : MachineState) (last j : ℕ) (a : Node × Node) : Prop where
+  pc : u.pc = decision j last
+  left : (siblingPair u).Holds a.1
+  right : (orderedRight u).Holds a.2
+  regs : RegsPreserved scratchRegs s u
+  mem : u.mem = s.mem
+
+theorem order_even {s : MachineState} {x y : Node} {j last : ℕ}
+    (hp : s.pc = 0x2bb0) (he : s.getReg .x28 = s.getReg .x6 ↔ j = last)
+    (hx : (currentParent s).Holds x) (hy : (siblingPair s).Holds y) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 6 ∧ Ordered s u last j (x,y) := by
+  have hh := symRun_reloc slotEvenRun rfl slotEven_at s hp (by trivial)
+  obtain ⟨v,hv,pv,lv,rv,gv,mv⟩ : ∃ v, Steps verifyImage s 5 5 v ∧
+      v.pc = (if j = last then 0x2bc4 else 0x2cdc) ∧ (siblingPair v).Holds x ∧
+      (orderedRight v).Holds y ∧ RegsPreserved scratchRegs s v ∧ v.mem = s.mem := by
+    refine ⟨_,hh,?_,hx,hy,SymState.regsPreserved rfl _ _,rfl⟩
+    simp only [SymState.toState_pc,slotEvenRun.res,E.eval,CmpOp.eval,bne_iff_ne,ne_eq,he]
+    split_ifs <;> rfl
+  by_cases hb : j = last
+  · rw [if_pos hb] at pv
+    have ht := symRun_reloc doneEvenRun rfl doneEven_at v pv (by trivial)
+    exact ⟨_,_,hv.trans ht,le_rfl,by rw [decision,if_pos hb];rfl,lv,rv,
+      fun r hr => (SymState.regsPreserved (st:=doneEvenRun.res.st)
+        (clob:=scratchRegs) rfl v 0x2d98 r hr).trans (gv r hr),mv⟩
+  · rw [if_neg hb] at pv
+    exact ⟨_,_,hv,by decide,by rw [decision,if_neg hb,pv],lv,rv,gv,mv⟩
+
+theorem order_odd {s : MachineState} {x y : Node} {j last : ℕ}
+    (hp : s.pc = 0x2cd0) (he : s.getReg .x28 = s.getReg .x6 ↔ j = last)
+    (hx : (currentParent s).Holds x) (hy : (siblingPair s).Holds y) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 6 ∧ Ordered s u last j (y,x) := by
+  have hh := symRun_reloc slotOddRun rfl slotOdd_at s hp (by trivial)
+  refine ⟨_,_,hh,by decide,?_,hy,hx,SymState.regsPreserved rfl _ _,rfl⟩
+  simp only [SymState.toState_pc,slotOddRun.res,E.eval,CmpOp.eval,beq_iff_eq,he,decision]
+  split <;> rfl
+
+structure Ready (s u : MachineState) (p : Pos) (l top j i k : ℕ) (a : Node × Node) : Prop where
+  pc : u.pc = decision j (heightLeft p l)
+  regs : ClimbRegs u p l top j i
+  left : (siblingPair u).Holds a.1
+  right : (orderedRight u).Holds a.2
+  cursor : Cursor u p k
+  mem : Keep s u
+
+theorem choose_order {s : MachineState} {p : Pos} {z : HTFields} {l top j i : ℕ} {x : Node}
+    (hl : l < 4) (hj : j ≤ heightLeft p l) (h : Arrived s p l top j i x)
+    (hr : Cursor s p (atSlot p l j)) (ht : PathTables s p z l)
+    (hb : top*2^19 < merkleRadix) :
+    ∃ u m, Steps verifyImage s m m u ∧ m ≤ 67 ∧ Ready s u p l top j i (following p l j)
+      (orient (i.testBit 0) x (siblingOf p z l top j x)) := by
+  obtain ⟨v,n,hv,hn,hc⟩ := pick_sibling hl hj h hr ht hb
+  have he : v.getReg .x28 = v.getReg .x6 ↔ j = heightLeft p l := by
+    rw [hc.regs.stop,BitVec.toNat_eq,hc.regs.ctr,
+      bv_ofNat_toNat_of_lt (by have := pathLen_bounds p hl;unfold heightLeft;omega),eq_comm]
+  obtain ⟨u,m,hu,hm,cu⟩ : ∃ u m, Steps verifyImage v m m u ∧ m ≤ 6 ∧
+      Ordered v u (heightLeft p l) j (orient (i.testBit 0) x (siblingOf p z l top j x)) := by
+    have hp := hc.pc
+    unfold orderPC at hp
+    unfold orient
+    split
+    · rename_i ho
+      exact order_odd (hp.trans (if_pos ho)) he hc.cur hc.sib
+    · rename_i ho
+      exact order_even (hp.trans (if_neg ho)) he hc.cur hc.sib
+  exact ⟨_,_,hv.trans hu,by omega,cu.pc,hc.regs.keep cu.regs,cu.left,cu.right,
+    hc.cursor.keep (fun a _ => congrFun cu.mem a),hc.mem.trans (same_keep cu.mem)⟩
+
+end PathVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
