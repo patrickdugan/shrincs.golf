@@ -2016,3 +2016,417 @@ end Batch
 end Search
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace Batch
+open Init (word rowAddr row_valid row_offset row_nat address_math)
+open Search.Insert
+
+namespace Cache
+open Replay (Entry Probe)
+open S2769 (addM)
+
+/-- The in-range records of this hash bucket in native link order. -/
+structure View (s : MachineState) (q : Pairs.Params) (is : List ℕ) (m : List Entry)
+    (g : Node × Node → Bool) : Prop where
+  right : g (Pairs.key q) = true
+  keys : (is.filter (Pairs.localId q)).map (Pairs.pairAt s) =
+    (m.map Prod.fst).reverse.filter g
+  entry : ∀ i, q.lo ≤ i → i < q.hi → (Pairs.pairAt s i,value s i) ∈ m
+
+theorem View.found {s : MachineState} {q : Pairs.Params} {is : List ℕ}
+    {m : List Entry} {g : Node × Node → Bool} (h : View s q is m g) :
+    (Pairs.lookup s q true is).isSome = true ↔ Pairs.key q ∈ m.map Prod.fst := by
+  rw [Pairs.lookup_batch,List.find?_isSome]
+  have he : Pairs.key q ∈ (is.filter (Pairs.localId q)).map (Pairs.pairAt s) ↔
+      Pairs.key q ∈ m.map Prod.fst := by
+    rw [h.keys,List.mem_filter,List.mem_reverse]
+    simp only [h.right,and_true]
+  rw [← he,List.mem_map]
+  simp only [List.mem_filter,Pairs.twin,Bool.and_eq_true,Pairs.match_spec,and_assoc]
+
+theorem View.hit {s : MachineState} {q : Pairs.Params} {is : List ℕ}
+    {m : List Entry} {g : Node × Node → Bool} {i : ℕ} (h : View s q is m g)
+    (hn : (m.map Prod.fst).Nodup) (hi : Pairs.lookup s q true is = some i) :
+    m.lookup (Pairs.key q) = some (value s i) := by
+  obtain ⟨hl,hr,hk⟩ := hit_local hi
+  have he := h.entry i hl hr
+  rw [hk] at he
+  exact Replay.lookup_of_unique hn he
+
+theorem View.miss {s : MachineState} {q : Pairs.Params} {is : List ℕ}
+    {m : List Entry} {g : Node × Node → Bool} (h : View s q is m g)
+    (hi : Pairs.lookup s q true is = none) : Pairs.key q ∉ m.map Prod.fst := by
+  intro hk
+  have := h.found.mpr hk
+  rw [hi] at this
+  contradiction
+
+theorem absent {m : List Entry} {p : Node × Node} (hn : p ∉ m.map Prod.fst) :
+    m.lookup p = none := by
+  induction m with
+  | nil => rfl
+  | cons a m ih =>
+    rcases a with ⟨q,x⟩
+    simp only [List.map_cons,List.mem_cons,not_or] at hn
+    rw [List.lookup,show (p == q) = false from Bool.eq_false_iff.mpr (fun h => hn.1 (beq_iff_eq.mp h))]
+    exact ih hn.2
+
+def action (xs : List Leaf) (a : Init.Args) (p : Node × Node) (m : List Entry) :=
+  if (m.lookup p).isSome then (pure m : OracleComp HashSpec (List Entry))
+  else (fun x => m++[(p,x)]) <$> fresh xs a.k a.i 0 p.1 p.2
+
+theorem add_cons (xs : List Leaf) (a : Init.Args) (p : Node × Node)
+    (ps : List (Node × Node)) (m : List Entry) :
+    addM (ctx xs) a.k a.i (p::ps) m =
+      action xs a p m >>= addM (ctx xs) a.k a.i ps := by
+  rw [addM,action]
+  split
+  · rw [pure_bind]
+  · simp only [fresh,map_eq_bind_pure_comp,bind_assoc,pure_bind,Function.comp_apply]
+
+/-- Each native probe has exactly one of two effects. A hit redirects child
+indices without hashing. A miss appends a hashed parent to the same history. -/
+def Effect (s : MachineState) (p : Word) (a : Init.Args) (q : Pairs.Params) (is : List ℕ)
+    (m : List Entry) (fee d : ℕ) (w : MachineState) (z : List Entry) (r : ℕ) : Prop :=
+  ∃ i, Insert.Returned s w p i ∧ i < 160000 ∧
+    ((∃ x, m.lookup (Pairs.key q) = some x ∧ value s i = x ∧
+      HitResult s w p i ∧ z = m ∧ r = d-(Pairs.charge s q is+86)) ∨
+     (∃ x, Pairs.key q ∉ m.map Prod.fst ∧ i = q.hi ∧ MissResult s p a q is w x ∧
+       z = m++[(Pairs.key q,x)] ∧ r = d-(Pairs.charge s q is+fee+308)))
+
+theorem run {s : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {fee d : ℕ} {m : List Entry} {g : Node × Node → Bool}
+    (h : Source s p a q.lo (q.hi-q.lo) fee false) (hl : q.lo ≤ q.hi)
+    (ht : PairTable s a q true is) (hv : View s q is m g)
+    (hn : (m.map Prod.fst).Nodup)
+    (hd : Pairs.charge s q is + fee + 308 ≤ d) (xs : List Leaf) :
+    Reserves keygenImage s (action xs a (Pairs.key q) m) d (Effect s p a q is m fee d) := by
+  have hi : q.hi < 160000 := by have := h.limit;omega
+  rw [action]
+  cases look : Pairs.lookup s q true is with
+  | some i =>
+    have hx := hv.hit hn look
+    rw [hx,Option.isSome_some,if_pos rfl]
+    obtain ⟨w,n,k,st,hn,hk,hw⟩ := hit_insert h hl ht look
+    rw [Pairs.cost_batch] at hk
+    have bound := (hit_local look).2.1.trans hi
+    let j := Pairs.charge s q is + 86
+    have post : Reserves keygenImage w (pure m) (d-j) (Effect s p a q is m fee d) :=
+      Reserves.pure_result _ ⟨i,hw.result,bound,Or.inl ⟨_,hx,rfl,hw,rfl,rfl⟩⟩
+    unfold j at post
+    have he := Reserves.prefix_steps st post (hn.trans hk) hk
+    rw [Nat.add_sub_of_le (by omega : Pairs.charge s q is + 86 ≤ d)] at he
+    exact he
+  | none =>
+    have hx := hv.miss look
+    rw [absent hx,if_neg (by decide : ¬ (none : Option Node).isSome = true)]
+    have hh := miss_insert h hl ht look xs
+    rw [Pairs.cost_batch] at hh
+    have he := Reserves.of_within (e:=d-(Pairs.charge s q is+fee+308))
+      (P:=Effect s p a q is m fee d)
+      (hh.map (fun x => m++[(Pairs.key q,x)])
+        (Q:=fun w m' => ∃ x, MissResult s p a q is w x ∧ m' = m++[(Pairs.key q,x)])
+        (by intro w x he;exact ⟨x,he,rfl⟩)) (by
+          rintro w m' ⟨x,hw,rfl⟩
+          have ret : Insert.Returned s w p q.hi := by
+            obtain ⟨_,_,_,_,_,_,hc⟩ := hw
+            exact hc.result
+          exact ⟨_,ret,hi,Or.inr ⟨x,hx,rfl,hw,rfl,rfl⟩⟩)
+    rw [Nat.add_sub_of_le hd] at he
+    exact he
+
+theorem Effect.probe {s w : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {fee d r L j : ℕ} {m z : List Entry} {ps : List (Node × Node)}
+    (h : Effect s p a q is m fee d w z r) (hp : Probe L j m (Pairs.key q::ps)) :
+    Probe L (j+1) z ps := by
+  obtain ⟨_,_,_,hit|miss⟩ := h
+  · obtain ⟨_,_,_,_,rfl,_⟩ := hit
+    exact hp.hit
+  · obtain ⟨x,hx,_,_,rfl,_⟩ := miss
+    exact hp.miss hx x
+
+def cap (pre post : Budget.Profile) (side : Bool) (b L j : ℕ) :=
+  Budget.mapFixed pre post side b + 32*Budget.localLimit L j
+
+structure Bounds (s : MachineState) (q : Pairs.Params) (is : List ℕ) (m : List Entry)
+    (pre post : Budget.Profile) (side : Bool) (b : ℕ) : Prop where
+  view : ∃ g, View s q is m g
+  earlier : (is.filter (Pairs.past q)).length ≤ Budget.compatible side b pre.tags
+  later : 2*(is.filter (Pairs.future q)).length ≤ Budget.compatible side b post.tags
+
+theorem Bounds.charge {s : MachineState} {q : Pairs.Params}
+    {is : List ℕ} {m : List Entry} {pre post : Budget.Profile} {side : Bool} {b L j : ℕ}
+    {ps : List (Node × Node)} (h : Bounds s q is m pre post side b)
+    (hl : q.lo ≤ q.hi) (hp : Probe L j m (Pairs.key q::ps)) :
+    Pairs.charge s q is ≤ cap pre post side b L j := by
+  obtain ⟨g,view⟩ := h.view
+  exact Pairs.charge_bound hl hp g view.right view.keys h.earlier h.later
+
+/-- Cumulative allowance for table lookups. Only records actually added
+are charged the additional seen-table and hashing costs. -/
+def spent (pre post : Budget.Profile) (side : Bool) (b L j : ℕ) :=
+  j * (Budget.mapFixed pre post side b + 86) + 32 * Budget.pairsSpent L j
+
+theorem spent_step (pre post : Budget.Profile) (side : Bool) (b L j : ℕ) :
+    spent pre post side b L (j+1) =
+      spent pre post side b L j + cap pre post side b L j + 86 := by
+  rw [spent,spent,Budget.pairs_next,Nat.succ_mul,cap]
+  omega
+
+theorem spent_full (pre post : Budget.Profile) (side : Bool) {b L n : ℕ}
+    (h : L ≤ n) :
+    spent pre post side b L (2*n) ≤
+      2*n * (Budget.mapFixed pre post side b + 86) + 32*(Budget.tri (2*n)+n) := by
+  unfold spent
+  exact Nat.add_le_add_left (Nat.mul_le_mul_left _ (Budget.pairs_total h)) _
+
+theorem Effect.budget {s w : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {fee d r L j b : ℕ} {pre post : Budget.Profile} {side : Bool}
+    {m z : List Entry} (h : Effect s p a q is m fee d w z r)
+    (hc : Pairs.charge s q is ≤ cap pre post side b L j) :
+    spent pre post side b L j + d ≤
+      spent pre post side b L (j+1) + (z.length-m.length)*(fee+222) + r := by
+  rw [spent_step]
+  obtain ⟨_,_,_,hit|miss⟩ := h
+  · obtain ⟨_,_,_,_,rfl,rfl⟩ := hit
+    omega
+  · obtain ⟨_,_,_,_,rfl,rfl⟩ := miss
+    rw [List.length_append,List.length_singleton,Nat.add_sub_cancel_left,one_mul]
+    omega
+
+theorem action_reserves {s : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {fee d L j b : ℕ} {m : List Entry} {ps : List (Node × Node)}
+    {pre post : Budget.Profile} {side : Bool}
+    (h : Source s p a q.lo (q.hi-q.lo) fee false) (hl : q.lo ≤ q.hi)
+    (ht : PairTable s a q true is) (bounds : Bounds s q is m pre post side b)
+    (hp : Probe L j m (Pairs.key q::ps))
+    (hd : cap pre post side b L j + fee + 308 ≤ d) (xs : List Leaf) :
+    Reserves keygenImage s (action xs a (Pairs.key q) m) d (fun w z r =>
+      Effect s p a q is m fee d w z r ∧ Probe L (j+1) z ps ∧
+      spent pre post side b L j + d ≤
+        spent pre post side b L (j+1) + (z.length-m.length)*(fee+222) + r) := by
+  have hc := bounds.charge hl hp
+  obtain ⟨g,hv⟩ := bounds.view
+  refine (run (d:=d) h hl ht hv hp.unique (by omega) xs).spend le_rfl ?_
+  intro w z r hw
+  exact ⟨r,⟨hw,hw.probe hp,hw.budget hc⟩,le_rfl⟩
+
+/-- Prefix and clean passes share one counter. The lookup counter advances
+on every probe, while the value count advances only on a miss. -/
+structure Schedule where
+  pre : Budget.Profile
+  post : Budget.Profile
+  side : Bool
+  bits : ℕ
+  limit : ℕ
+  prior : ℕ
+  other : ℕ
+
+def Schedule.fee (c : Schedule) (k : ℕ) :=
+  Budget.seenCharge (c.other+k) k c.post.lazySlots
+
+def Schedule.work (c : Schedule) (j k : ℕ) :=
+  spent c.pre c.post c.side c.bits c.prior j +
+    Budget.seenSpent (c.other+k) k c.post.lazySlots + 222*k
+
+def Schedule.full (c : Schedule) := c.work (2*c.limit) (2*c.limit)
+
+theorem Schedule.next (c : Schedule) (j k : ℕ) :
+    c.work (j+1) k = c.work j k + cap c.pre c.post c.side c.bits c.prior j + 86 := by
+  unfold work
+  rw [spent_step]
+  omega
+
+theorem Schedule.add (c : Schedule) (j k : ℕ) :
+    c.work j (k+1) = c.work j k + c.fee k + 222 := by
+  unfold work fee
+  rw [← Nat.add_assoc c.other k 1,Budget.seen_next]
+  omega
+
+theorem Schedule.mono (c : Schedule) {j k i l : ℕ} (hj : j ≤ i) (hk : k ≤ l) :
+    c.work j k ≤ c.work i l := by
+  calc
+    _ ≤ c.work i k := by
+      induction i, hj using Nat.le_induction with
+      | base => exact le_rfl
+      | succ i _ ih => rw [c.next];omega
+    _ ≤ c.work i l := by
+      induction l, hk using Nat.le_induction with
+      | base => exact le_rfl
+      | succ l _ ih => rw [c.add];omega
+
+theorem Schedule.fits (c : Schedule) (products : ℕ) (hL : c.prior ≤ c.limit) :
+    c.full + 95*products + 7692*(2*c.limit) ≤
+      Budget.share c.pre (Budget.record c.side c.bits c.limit products) c.post +
+        5*Budget.tri (c.other+2*c.limit) := by
+  have ht := spent_full c.pre c.post c.side (b:=c.bits) hL
+  rw [Nat.mul_add] at ht
+  rw [Budget.share_record,full,work,Budget.seenSpent]
+  omega
+
+def Schedule.funded (c : Schedule) (j k d floor : ℕ) :=
+  c.full + floor ≤ c.work j k + d
+
+theorem Schedule.enough {c : Schedule} {j d floor : ℕ} {m : List Entry}
+    {p : Node × Node} {ps : List (Node × Node)}
+    (hL : c.prior ≤ c.limit) (hj : j < 2*c.limit)
+    (h : Probe c.prior j m (p::ps)) (fund : c.funded j m.length d floor) :
+    cap c.pre c.post c.side c.bits c.prior j + c.fee m.length + 308 ≤ d := by
+  have := h.length
+  have ht : c.work (j+1) (m.length+1) ≤ c.full :=
+    c.mono (Nat.succ_le_of_lt hj) (by omega)
+  rw [c.add,c.next] at ht
+  unfold funded at fund
+  omega
+
+theorem Effect.funded {s w : MachineState} {p : Word} {a : Init.Args} {q : Pairs.Params}
+    {is : List ℕ} {d r j floor : ℕ} {c : Schedule} {m z : List Entry}
+    (h : Effect s p a q is m (c.fee m.length) d w z r)
+    (hc : Pairs.charge s q is ≤ cap c.pre c.post c.side c.bits c.prior j)
+    (fund : c.funded j m.length d floor) :
+    c.funded (j+1) z.length r floor := by
+  unfold Schedule.funded at *
+  obtain ⟨_,_,_,hit|miss⟩ := h
+  · obtain ⟨_,_,_,_,rfl,rfl⟩ := hit
+    rw [c.next]
+    omega
+  · obtain ⟨_,_,_,_,rfl,rfl⟩ := miss
+    rw [List.length_append,List.length_singleton,c.add,c.next]
+    omega
+
+/-- Costed interface at the two internal batch call sites. Only work
+outside insert (enumerating candidates and materializing the results) is
+charged to the caller's floor. -/
+abbrev Candidate := Node × Node
+
+structure Driver (a : Init.Args) (c : Schedule) where
+  state : ℕ → List Entry → List Candidate → MachineState → ℕ → Prop
+  done : MachineState → List Entry → ℕ → Prop
+  floor : ℕ → List Entry → List Candidate → ℕ
+  prior : c.prior ≤ c.limit
+  start : ∀ j m key ps s d, state j m (key::ps) s d →
+    ∃ u p q is k cycles,
+      Steps keygenImage s k cycles u ∧ k ≤ cycles ∧ cycles ≤ floor j m (key::ps) ∧
+      Pairs.key q = key ∧ q.lo ≤ q.hi ∧ Source u p a q.lo (q.hi-q.lo) (c.fee m.length) false ∧
+      PairTable u a q true is ∧ Bounds u q is m c.pre c.post c.side c.bits ∧
+      ∀ w z r, Effect u p a q is m (c.fee m.length) (d-cycles) w z r →
+        ∃ v l cost, Steps keygenImage w l cost v ∧ l ≤ cost ∧
+          cycles + cost + floor (j+1) z ps ≤ floor j m (key::ps) ∧
+          state (j+1) z ps v (r-cost)
+  stop : ∀ j m s d, state j m [] s d → floor j m [] ≤ d →
+    ∃ u l cost, Steps keygenImage s l cost u ∧ l ≤ cost ∧ cost ≤ d ∧ done u m (d-cost)
+
+theorem Schedule.remaining {c : Schedule} {j k d floor : ℕ}
+    (h : c.funded j k d floor) (hj : j ≤ 2*c.limit) (hk : k ≤ 2*c.limit) :
+    floor ≤ d := by
+  have he : c.work j k ≤ c.full := c.mono hj hk
+  unfold funded at h
+  omega
+
+theorem replay {a : Init.Args} {c : Schedule} (D : Driver a c)
+    {s : MachineState} {j d : ℕ} {m : List Entry} {ps : List Candidate}
+    (xs : List Leaf) (inv : D.state j m ps s d) (hp : Probe c.prior j m ps)
+    (hlim : j+ps.length ≤ 2*c.limit)
+    (fund : c.funded j m.length d (D.floor j m ps)) :
+    Reserves keygenImage s (addM (ctx xs) a.k a.i ps m) d D.done := by
+  have hl := D.prior
+  induction ps generalizing j m s d with
+  | nil =>
+    have hc := hp.length
+    obtain ⟨u,l,cost,st,hk,he,hd⟩ :=
+      D.stop _ _ _ _ inv (Schedule.remaining fund (by omega) (by omega))
+    rw [addM]
+    have done : Reserves keygenImage u (pure m) (d-cost) D.done := Reserves.pure_result _ hd
+    have h := Reserves.prefix_steps st done hk le_rfl
+    rw [Nat.add_sub_of_le he] at h
+    exact h
+  | cons key ps ih =>
+    rw [List.length_cons] at hlim
+    have hj : j < 2*c.limit := by omega
+    obtain ⟨u,p,q,is,k,cycles,st,hk,hcy,rfl,hq,src,table,bounds,back⟩ :=
+      D.start j m key ps s d inv
+    have hs := hp.length
+    have he := Schedule.remaining fund (by omega) (by omega)
+    have fr : c.funded j m.length (d-cycles) (D.floor j m (Pairs.key q::ps)-cycles) := by
+      unfold Schedule.funded at *
+      omega
+    have charge := bounds.charge hq hp
+    have full := Schedule.enough hl hj hp fr
+    obtain ⟨g,view⟩ := bounds.view
+    have call := run (d:=d-cycles) src hq table view hp.unique (by omega) xs
+    have start := Reserves.prefix_steps st call hk le_rfl
+    rw [Nat.add_sub_of_le (hcy.trans he)] at start
+    rw [add_cons]
+    refine start.bind ?_
+    intro w z r hw
+    have hnext := hw.probe hp
+    have funded := hw.funded charge fr
+    have length := hnext.length
+    have hf := Schedule.remaining funded (by omega) (by omega)
+    obtain ⟨v,l,cost,sv,hle,hcost,hv⟩ := back w z r hw
+    have hvf : c.funded (j+1) z.length (r-cost) (D.floor (j+1) z ps) := by
+      unfold Schedule.funded at *
+      omega
+    have hr := Reserves.prefix_steps sv (ih hv hnext (by omega) hvf) hle le_rfl
+    rw [Nat.add_sub_of_le (by omega : cost ≤ r)] at hr
+    exact hr
+
+open S2769 (Tr St VT dl batchM lone pairs)
+
+abbrev Output := List Node × List VT
+
+def output (b n : ℕ) (L R : Output) (m : List Entry) : Output :=
+  let g := Replay.lookupVal m
+  ((dl b n L.1 R.1).map g, lone (m.map Prod.snd) (((pairs b L.2 R.2).take n).map
+    fun p => .up (g (nodes p)) p.1 p.2))
+
+def merge (xs : List Leaf) (a : Init.Args) (b n : ℕ) (L R : Output) (es : List Entry) :=
+  output b n L R <$> addM (ctx xs) a.k a.i (Replay.probes b n L R) es
+
+theorem batch_eq (xs : List Leaf) (a : Init.Args) (b n : ℕ) (l r : Tr)
+    (es : List Entry) (u v : St) (X Y : List VT) (q : List (VT × VT)) :
+    batchM (ctx xs) (.join b n l r) a.k a.i (.join es u v X Y q) = (do
+      let L ← batchM (ctx xs) l (a.k-1) (2*a.i) u
+      let R ← batchM (ctx xs) r (a.k-1) (2*a.i+1) v
+      merge xs a b n L R es) := by
+  rw [batchM]
+  simp only [merge,map_eq_bind_pure_comp]
+  rfl
+
+theorem replay_rows {a : Init.Args} {c : Schedule} (D : Driver a c)
+    {s : MachineState} {d : ℕ} {es : List Entry} {l r : Tr} {u v : St}
+    {X Y : List VT} {q : List (VT × VT)} {live : Bool} {L R : Output}
+    (xs : List Leaf) (h : Replay.Well (.join c.bits c.limit l r) live (.join es u v X Y q))
+    (hl : Replay.Completed l u L) (hr : Replay.Completed r v R)
+    (length : c.prior = es.length)
+    (inv : D.state 0 es (Replay.probes c.bits c.limit L R) s d)
+    (fund : c.funded 0 es.length d (D.floor 0 es (Replay.probes c.bits c.limit L R))) :
+    Reserves keygenImage s (merge xs a c.bits c.limit L R es) d
+      (fun w out k => ∃ m, D.done w m k ∧ (m.map Prod.fst).Nodup ∧
+        m.length ≤ 2*c.limit ∧ out = output c.bits c.limit L R m) := by
+  have hp : Probe c.prior 0 es (Replay.probes c.bits c.limit L R) := by
+    rw [length]
+    exact Replay.probe_start (Replay.replay_order h hl hr).1 (Replay.probes_prefix h hl hr)
+  have st := replay D xs inv hp (by rw [zero_add];exact Replay.probes_length ..) fund
+  have hr' := SimRun.inv st (Replay.replay_budget h hl hr (ctx xs) a.k a.i)
+  refine SimRun.conseq (SimRun.map (output c.bits c.limit L R) hr') le_rfl ?_
+  rintro w z cost ⟨m,⟨⟨k,done,ss,sc⟩,uniq,bound⟩,rfl⟩ _
+  exact ⟨k,⟨m,done,uniq,bound,rfl⟩,ss,sc⟩
+
+end Cache
+end Batch
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
