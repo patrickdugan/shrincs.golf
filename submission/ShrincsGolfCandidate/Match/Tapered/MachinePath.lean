@@ -2518,3 +2518,301 @@ theorem path {r s : MachineState} {p : Pos} {z : HTFields} {l top : ℕ}
 
 end PathVerify
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathVerify
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains
+
+def fixedCell (a : Word) := a.toNat < 70256 ∨ (70288 ≤ a.toNat ∧ a.toNat < 74792) ∨
+    (16320336 ≤ a.toNat ∧ a.toNat < 16320392) ∨ 16320816 ≤ a.toNat
+
+def Fixed (s u : MachineState) := ∀ a, fixedCell a → u.getMem a = s.getMem a
+
+theorem Fixed.trans {s t u : MachineState} (h : Fixed s t) (g : Fixed t u) : Fixed s u :=
+  fun a ha => (g a ha).trans (h a ha)
+
+theorem fixed_upper {s u : MachineState} (h : Fixed s u) (a : Word) (ha : 16320816 ≤ a.toNat) :
+    u.getMem a = s.getMem a := h a (Or.inr (Or.inr (Or.inr ha)))
+
+theorem leaves_fixed {l : ℕ} (hl : l < 4) (a : Word) (ha : fixedCell a) : leavesWord l a := by
+  unfold fixedCell at ha
+  unfold leavesWord outsideWord away outsideStack
+  have he : a ≠ nonceAddr l := by
+    intro h;subst a
+    interval_cases l <;> exact absurd ha (by decide)
+  exact ⟨by omega,he,by omega⟩
+
+theorem Returned.fixed {s u : MachineState} {p : Pos} {z : HTFields} {l : ℕ} {a : Node × Node}
+    (h : Returned s u p z l a) : Fixed s u := by
+  intro b hb
+  apply h.mem
+  have offs : b ≠ offPtr := by intro he;subst b;exact absurd hb (by unfold fixedCell;decide)
+  have slot : b ≠ slotPtr := by intro he;subst b;exact absurd hb (by unfold fixedCell;decide)
+  unfold outsidePath constantAddr awayPair;unfold fixedCell at hb;exact ⟨by omega,by omega,offs,slot⟩
+
+def digitShape (l : ℕ) : Option (List ℕ × Node) → Prop
+  | none => True
+  | some (ds,_) => ds.length = L l ∧ ds.sum = V l
+
+theorem decoded_shape {l : ℕ} {ans : Answer} {ds : List ℕ} {c : ℕ}
+    (h : HT.decodeWord l ans = some (ds,c)) : ds.length = L l ∧ ds.sum = V l := by
+  refine ⟨?_,HT.decode_sum h⟩
+  simp only [HT.decodeWord] at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  rename_i hv
+  cases h
+  simp only [HT.validDigits,Bool.and_eq_true,beq_iff_eq] at hv
+  exact hv.1.1.1.1
+
+theorem read_shape (p : Pos) (z : HTFields) (l k : ℕ) (pair : Node × Node) :
+    PathInv (digitShape l) (readLayer p z l k pair) := by
+  change ∀ a : Answer, digitShape l (connect z l (HT.decodeWord l a))
+  intro a
+  cases h : HT.decodeWord l a with
+  | none => trivial
+  | some r =>
+    rcases r with ⟨ds,c⟩
+    simp only [connect]
+    cases HT.joinLeaf z l c
+    · trivial
+    · exact decoded_shape h
+
+structure LayerData (s : MachineState) (p : Pos) (z : HTFields) (l : ℕ) : Prop where
+  nonce : (s.getMem (nonceRad l)).toNat = R_nonce l
+  bounds : Bounds s l
+  constants : CarryWord.Constants s l
+  books : Books s l
+  auth : remData s z l
+  geom : Geometry s p l
+  coord : Coordinates s p l
+  table : Table s l
+  nodes : ∀ j, j < L l → NodeAt s (cutAddr l j) (HT.cut z l j)
+
+structure LevelData (s : MachineState) (pk : BitVec 128) (p : Pos) (z : HTFields) (k top : ℕ) :
+    Prop where
+  key : PublicKeyAt s pk
+  ctr : (s.getMem 70288).toNat = k
+  topWord : TopData s top
+  data : PackedPath s z
+  layer : ∀ l, l < 4 → LayerData s p z l
+
+theorem cut_fixed {l j : ℕ} (hl : l < 4) (hj : j < L l) :
+    fixedCell (cutAddr l j) ∧ fixedCell (cutAddr l j + 8#64) ∧
+      fixedCell (cutAddr l j + 16#64) := by
+  have := chain_bound hl hj
+  have := cut_addr hl hj
+  unfold fixedCell
+  rw [BitVec.toNat_add,BitVec.toNat_add,show (8#64).toNat = 8 by rfl,show (16#64).toNat = 16 by rfl]
+  exact ⟨Or.inl (by omega),Or.inl (by rw [Nat.mod_eq_of_lt (by omega)];omega),
+    Or.inl (by rw [Nat.mod_eq_of_lt (by omega)];omega)⟩
+
+theorem LayerData.keep {s u : MachineState} {p : Pos} {z : HTFields} {l : ℕ}
+    (h : LayerData s p z l) (hl : l < 4) (hm : Fixed s u) : LayerData u p z l := by
+  have hh := fixed_upper hm
+  refine ⟨?_,h.bounds.keep hl hh,h.constants.keep hl hh,h.books.keep hl hh,
+    ⟨?_,?_⟩,⟨?_,?_,?_⟩,⟨?_,?_⟩,?_,?_⟩
+  · rw [hh _ (by interval_cases l <;> decide),h.nonce]
+  · rw [hm _ (Or.inl (by interval_cases l <;> decide)),h.auth.1]
+  · rw [hm _ (Or.inl (by interval_cases l <;> decide)),h.auth.2]
+  · rw [hh _ (by interval_cases l <;> decide),h.geom.height]
+  · rw [hm _ (Or.inl (by interval_cases l <;> decide)),h.geom.sh]
+  · rw [hm _ (by interval_cases l <;> unfold fixedCell <;> decide),h.geom.idx]
+  · rw [hm _ (by interval_cases l <;> unfold fixedCell <;> decide),h.coord.tree]
+  · rw [hm _ (by interval_cases l <;> unfold fixedCell <;> decide),h.coord.leaf]
+  · unfold Table
+    rw [hh _ (by interval_cases l <;> decide)]
+    exact h.table
+  · intro j hj
+    obtain ⟨ha,hb,hc⟩ := cut_fixed hl hj
+    rw [NodeAt,hm _ ha,hm _ hb,hm _ hc];exact h.nodes j hj
+
+theorem LevelData.keep {s u : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields} {k top : ℕ}
+    (h : LevelData s pk p z k top) (hm : Fixed s u) : LevelData u pk p z k top := by
+  refine ⟨⟨?_,?_⟩,?_,⟨?_,?_⟩,⟨?_,?_⟩,fun l hl => (h.layer l hl).keep hl hm⟩
+  · rw [hm _ (Or.inl (by decide)),h.key.low]
+  · rw [hm _ (Or.inl (by decide)),h.key.high]
+  · rw [hm _ (by unfold fixedCell;decide),h.ctr]
+  · rw [hm _ (by unfold fixedCell;decide),h.topWord.lo]
+  · rw [hm _ (by unfold fixedCell;decide),h.topWord.hi]
+  · intro i hi
+    rw [hm _ (Or.inl ?_),h.data.src _ hi]
+    rw [cell_nat (by unfold room;decide : room streamBase 62) hi.le,
+      show streamBase.toNat = 69760 from rfl];omega
+  · intro i hi
+    rw [hm _ (Or.inl ?_),h.data.high _ hi]
+    rw [(high_bounds hi).1];omega
+
+/-- 8 instructions, 8 ordinary cycles. -/
+def nextLevelCode : List (BitVec 32) := [
+  0x00198993#32, 0x008b0b13#32, 0x018b8b93#32, 0x100a8a93#32, 0x018c0c13#32,
+  0x010d0d13#32, 0x02000513#32, 0xdaab1ee3#32]
+
+shrincs_block nextLevelRun := symRun {noAlias := true} nextLevelCode 0x1000#64 8
+
+theorem nextLevel_at : CodeAt verifyImage 0x1798#64 nextLevelCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def levelPC (l : ℕ) : Word := if l = 4 then 0x17b8 else 0x1570
+def advanced (s : MachineState) (l : ℕ) := nextLevelRun.res.st.toState s (levelPC (l+1))
+
+structure LevelAt (s : MachineState) (p : Pos) (z : HTFields) (l : ℕ) (pair : Node × Node) :
+    Prop where
+  pc : s.pc = levelPC l
+  frame : Frame .verify s
+  regs : LayerRegs s l
+  rest : (s.getReg .x25).toNat = salts z l
+  roots : CurrentPair s pair
+  cursor : Cursor s p (HT.startSlot p l)
+
+theorem next_regs {s : MachineState} {l : ℕ} (hl : l < 4) (h : LayerRegs s l) :
+    LayerRegs (advanced s l) (l+1) := by
+  refine ⟨h.sp,h.fp,?_,?_,?_,?_,?_,?_⟩
+  · change (s.getReg .x19 + 1#64).toNat = _
+    rw [BitVec.toNat_add,h.layer,show (1#64).toNat = 1 by rfl];omega
+  · change (s.getReg .x21 + 256#64).toNat = _
+    rw [BitVec.toNat_add,h.tag,show (256#64).toNat = 256 by rfl];omega
+  all_goals simp only [advanced,SymState.toState_getReg,nextLevelRun.res,RegFile.get,E.eval,
+    BinOp.eval,h.off,h.auth,h.bound,h.mul]
+  all_goals interval_cases l <;> rfl
+
+theorem next_level {s u : MachineState} {p : Pos} {z : HTFields} {l : ℕ} {a : Node × Node}
+    (hl : l < 4) (h : Returned s u p z l a) :
+    Steps verifyImage u 8 8 (advanced u l) ∧ LevelAt (advanced u l) p z (l+1) a ∧
+      Fixed s (advanced u l) := by
+  have hh := symRun_reloc nextLevelRun rfl nextLevel_at u h.pc (by trivial)
+  have ep : nextLevelRun.res.pc.eval u + (0x1798#64 - 0x1000#64) = levelPC (l+1) := by
+    simp only [nextLevelRun.res,E.eval,CmpOp.eval,BinOp.eval,h.regs.off]
+    interval_cases l <;> rfl
+  rw [ep] at hh
+  exact ⟨hh,⟨rfl,⟨h.frame.1,h.frame.2⟩,next_regs hl h.regs,h.rest,⟨h.roots.left,h.roots.right⟩,
+    ⟨h.cursor.slot,h.cursor.off⟩⟩,fun b hb => h.fixed b hb⟩
+
+def AfterLevel (s u : MachineState) (p : Pos) (z : HTFields) (l : ℕ) :
+    Option (Node × Node) → Prop
+  | none => Finished u false
+  | some a => LevelAt u p z (l+1) a ∧ Fixed s u
+
+def EndPost (s : MachineState) (p : Pos) (z : HTFields) (l : ℕ) (u : MachineState)
+    (a : Option (Node × Node)) (c : ExecCost) : Prop :=
+  AfterLevel s u p z l a ∧ c.calls = c.blocks ∧ c.blocks ≤ V l+ht l ∧ c.cycles ≤ pathTime l+8
+
+theorem run_tail {s u : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields} {l k top : ℕ}
+    {pair : Node × Node} {a : Option (List ℕ × Node)}
+    (h : LevelAt s p z l pair) (hl : l < 4) (hd : LevelData s pk p z k top)
+    (hb : top*2^19 < merkleRadix) (hu : PathStart s u z l top a) (ha : digitShape l a) :
+    SimRun verifyImage u (finishLayer p z l top a) (pathFuel l+8) (EndPost s p z l) := by
+  cases a with
+  | none =>
+    rw [finishLayer]
+    refine (SimRun.of_steps_val none (Steps.refl _)).conseq (by omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨hu,rfl,Nat.zero_le _,Nat.zero_le _⟩
+  | some a =>
+    rcases a with ⟨ds,sib⟩
+    change AtPath s u z l top ds sib at hu
+    have hm : Fixed s u := fun b hb => hu.mem b (leaves_fixed hl b hb)
+    have hd' := hd.keep hm
+    have d := hd'.layer l hl
+    have hc : Cursor u p (HT.startSlot p l) := by
+      constructor <;> rw [hu.mem _ (by interval_cases l <;> unfold leavesWord outsideWord away outsideStack <;> decide)]
+      exact h.cursor.slot
+      exact h.cursor.off
+    have hh := path hu hl ha.1 ha.2 ⟨d.coord,d.books.params,d.nodes⟩ d.geom d.constants
+      hb ⟨hd'.data,d.table,d.coord.tree,d.geom.sh⟩ hc
+    have hp := hh.then_steps_var (M:=8) (Q:=fun v b c => EndPost s p z l v (some b) c) (by
+      rintro t a c ⟨ht,ca,ba,ta⟩ _
+      obtain ⟨hv,cv,mv⟩ := next_level hl ht
+      refine ⟨_,_,_,le_rfl,hv,⟨cv,hm.trans mv⟩,?_,?_,?_⟩ <;>
+        simp only [ExecCost.add,HT.pathLen] at ba ca ⊢ <;> omega)
+    have hv := hp.map some
+    rw [map_eq_bind_pure_comp] at hv
+    refine hv.conseq le_rfl ?_
+    rintro _ _ _ ⟨_,post,rfl⟩ _
+    exact post
+
+
+def levelFuel (l : ℕ) := 2912+pathFuel l
+def levelTime (l : ℕ) := 3074+pathTime l
+def levelCalls (l : ℕ) := 1+V l+ht l
+
+/-- Complete layer. Both failed rank decoding and failure to join the first sibling
+return through the shared rejection code. -/
+theorem layer {s : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields} {l k top : ℕ}
+    {pair : Node × Node} (h : LevelAt s p z l pair) (hl : l < 4) (hd : LevelData s pk p z k top)
+    (hk : k < 2^24) (hb : top*2^19 < merkleRadix) :
+    SimRun verifyImage s (HT.layerM ask p z k top l pair) (levelFuel l) (fun u a c =>
+      AfterLevel s u p z l a ∧ c.calls = c.blocks ∧ c.blocks ≤ levelCalls l ∧
+        c.cycles ≤ levelTime l) := by
+  have start : AtLevel s z l pair :=
+    ⟨h.pc.trans (if_neg hl.ne),h.regs,h.rest,h.roots⟩
+  have d := hd.layer l hl
+  have hh := (read_layer start hl hk d.coord d.nonce hd.ctr h.frame d.bounds d.constants d.books
+    d.auth hd.topWord).inv (read_shape p z l k pair)
+  rw [layer_split]
+  refine (SimRun.bind (m₂:=pathFuel l+8) (P₂:=fun _ _ _ => EndPost s p z l) hh
+    ?_).conseq (by unfold levelFuel;omega) ?_
+  · rintro u a c ⟨⟨hu,_⟩,ha⟩ _
+    exact run_tail h hl hd hb hu ha
+  · rintro v a c ⟨u,b,c₁,c₂,⟨⟨_,ca,ba,ta⟩,_⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
+    refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add,levelTime,levelCalls] <;> omega
+
+def sequenceFrom (l : ℕ) : List ℕ → Prop
+  | [] => l = 4
+  | i :: rest => l = i ∧ i < 4 ∧ sequenceFrom (l+1) rest
+
+def AllDone (ls : List ℕ) (s : MachineState) (ok : Bool) (c : ExecCost) :=
+  Finished s ok ∧ c.calls = c.blocks ∧ c.blocks ≤ (ls.map levelCalls).sum + 1 ∧
+    c.cycles ≤ (ls.map levelTime).sum + 180
+
+theorem run_levels {pk : BitVec 128} {p : Pos} {z : HTFields} {k top : ℕ}
+    (hk : k < 2^24) (hb : top*2^19 < merkleRadix) (ls : List ℕ) (l : ℕ)
+    (s : MachineState) (pair : Node × Node) (hseq : sequenceFrom l ls)
+    (hd : LevelData s pk p z k top) (h : LevelAt s p z l pair) :
+    SimRun verifyImage s (HT.levelsM ask pk p z k top ls pair) ((ls.map levelFuel).sum+51)
+      (AllDone ls) := by
+  induction ls generalizing l s pair with
+  | nil =>
+    change l = 4 at hseq
+    subst l
+    have hz : s.getMem 0x11dc8 = 0 := by
+      have hh := (hd.layer 3 (by decide)).coord.tree
+      rw [HT.tree_top] at hh
+      exact BitVec.eq_of_toNat_eq hh
+    have hf : FinalPair s pk pair :=
+      ⟨h.pc,h.frame,h.regs.fp,hz,hd.key,h.roots.left,h.roots.right⟩
+    refine (last_level hf p z k top).conseq le_rfl ?_
+    rintro u ok c ⟨hu,ca,ba,ta⟩ _
+    exact ⟨hu,ca.trans ba.symm,ba.le,ta.le⟩
+  | cons i ls ih =>
+    obtain ⟨rfl,hl,hls⟩ := hseq
+    have hh := layer h hl hd hk hb
+    rw [HT.levelsM]
+    refine (SimRun.bind (m₂:=(ls.map levelFuel).sum+51)
+      (P₂:=fun _ _ _ => AllDone ls) hh ?_).conseq
+      (by simp only [List.map_cons,List.sum_cons];omega) ?_
+    · rintro u (_|a) c ⟨hu,_⟩ _
+      · refine (SimRun.of_steps_val false (Steps.refl _)).conseq (by omega) ?_
+        rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+        exact ⟨hu,rfl,Nat.zero_le _,Nat.zero_le _⟩
+      · exact ih _ _ a hls (hd.keep hu.2) hu.1
+    · rintro v ok c ⟨u,a,c₁,c₂,⟨_,ca,ba,ta⟩,_,⟨hv,cb,bb,tb⟩,_,rfl⟩ _
+      refine ⟨hv,?_,?_,?_⟩ <;> simp only [ExecCost.add,List.map_cons,List.sum_cons] <;> omega
+
+theorem four_levels {s : MachineState} {pk : BitVec 128} {p : Pos} {z : HTFields} {k top : ℕ}
+    {pair : Node × Node} (h : LevelAt s p z 0 pair) (hd : LevelData s pk p z k top)
+    (hk : k < 2^24) (hb : top*2^19 < merkleRadix) :
+    SimRun verifyImage s (HT.levelsM ask pk p z k top [0,1,2,3] pair) 179366 (fun u ok c =>
+      Finished u ok ∧ c.calls = c.blocks ∧ c.blocks ≤ 1789 ∧ c.cycles ≤ 363418) := by
+  have hh := run_levels hk hb [0,1,2,3] 0 s pair (by simp [sequenceFrom]) hd h
+  exact hh
+
+end PathVerify
+end ShrincsGolfCandidate.Match.Tapered.Native
