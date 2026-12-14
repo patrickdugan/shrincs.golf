@@ -1,4 +1,5 @@
 import ShrincsGolfCandidate.Match.Tapered.MachineFill
+import ShrincsGolfCandidate.Match.Tapered.MachineMore
 
 namespace ShrincsGolfCandidate.Match.Tapered.Native
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
@@ -633,6 +634,312 @@ theorem native_entry {World : Type} {s : MachineState} {p : Word} {t b n cur : �
   obtain ⟨u,hs,hf,hpc,hh,hm⟩ := setup
   obtain ⟨v,k,hv,hk,he⟩ := enter_dispatch hf hpc hh hbound hm
   exact Within.prefix_steps (hs.trans hv) (native D (boot v he)) (by omega) (by omega)
+
+
+set_option maxHeartbeats 240000
+
+def fillStack (p : Word) := word (p.toNat - 96)
+
+theorem fill_stack_room {p : Word} (hr : room p 4) (ha : 1361160 ≤ p.toNat) :
+    room (fillStack p) 12 ∧ cell (fillStack p) 12 = p ∧ 1361064 ≤ (fillStack p).toNat := by
+  have hm := p.isLt
+  have hp : (fillStack p).toNat = p.toNat - 96 := by
+    simp only [fillStack,word,BitVec.toNat_ofNat]
+    omega
+  have ho : room (fillStack p) 12 := by
+    unfold room
+    rw [hp]
+    obtain ⟨hb,hmod⟩ := hr
+    exact ⟨by omega,by omega⟩
+  refine ⟨ho,?_,by rw [hp];omega⟩
+  rw [BitVec.toNat_eq,cell_nat ho le_rfl,hp]
+  omega
+
+private theorem init_outer (s : MachineState) :
+    ∀ r ∈ [.x26,.x27], (Fill.initialized s).getReg r = s.getReg r := by
+  have hg : RegsPreserved [.x11,.x12,.x13,.x18,.x19,.x20,.x21,.x22,.x23,.x24,.x25]
+      s (Fill.initialized s) := SymState.regsPreserved (st:=Fill.initRun.res.st) rfl _ _
+  intro r hr
+  exact hg r (by cases r <;> simp at hr ⊢)
+
+private theorem frame_after_init {s v u : MachineState} {p : Word} {t : ℕ}
+    (hc : Fill.Control u p t) (hr : room p 12) (ha : 1361064 ≤ p.toNat)
+    (hl : Fill.callerLink (s.getReg .x1)) (hs : s.getReg .x2 = cell p 12)
+    (hvs : Fill.Saved s v p) (hvm : u.mem = v.mem)
+    (hvr : ∀ r ∈ [.x26,.x27], u.getReg r = s.getReg r) : Frame s u p t := by
+  exact ⟨hc,hr,ha,fun j hj ht => (congrFun hvm _).trans (hvs j hj ht),hl,hs,hvr⟩
+
+private theorem setup_prefix {s : MachineState} {p : Word} {t cur : ℕ}
+    (hp : s.pc = 0x20cc) (hs : s.getReg .x2 = cell p 12)
+    (ht : s.getReg .x10 = word t) (hu : t < 1024) (hr : room p 12)
+    (ha : 1361064 ≤ p.toNat)
+    (hcur : s.getMem (rowAddr t 8) = word cur) :
+    ∃ v, Steps keygenImage s 13 13 v ∧ v.pc = 0x2100 ∧ v.getReg .x2 = p ∧
+      v.getReg .x8 = cell p 12 ∧ v.getReg .x10 = word t ∧
+      Fill.Saved s v p ∧ Stable s v (p.toNat+8) (p.toNat+96) ∧
+      (∀ r ∈ [.x26,.x27], v.getReg r = s.getReg r) ∧
+      v.getMem (rowAddr t 8) = word cur := by
+  obtain ⟨hv,hsp,hfp,hg,hsv,hmv⟩ := Fill.push_steps hp hs hr
+  have hret : (Fill.pushed s).getMem (rowAddr t 8) = word cur := by
+    refine (hmv _ (Or.inl ?_)).trans hcur
+    rw [row_nat hu (by decide)]
+    omega
+  refine ⟨Fill.pushed s,hv,rfl,hsp,hfp,(hg .x10 (by decide)).trans ht,hsv,hmv,?_,hret⟩
+  intro r h
+  exact hg r (by cases r <;> simp at h ⊢)
+
+/-- Run the physical fill prologue through the initial cursor test. -/
+theorem fill_setup {s : MachineState} {p : Word} {t cur : ℕ}
+    (hp : s.pc = 0x20cc) (hs : s.getReg .x2 = cell p 12)
+    (ht : s.getReg .x10 = word t) (hu : t < 1024) (hr : room p 12)
+    (ha : 1361064 ≤ p.toNat) (hl : Fill.callerLink (s.getReg .x1))
+    (hcur : s.getMem (rowAddr t 8) = word cur) :
+    ∃ u, Steps keygenImage s 32 32 u ∧ Frame s u p t ∧
+      u.pc = Fill.initPC (word cur) ∧ u.getReg .x13 = word cur ∧
+      Stable s u (p.toNat+8) (p.toNat+96) := by
+  obtain ⟨v,hv,hpc,hsp,hfp,harg,hsv,hmv,hgr,hcv⟩ := setup_prefix hp hs ht hu hr ha hcur
+  obtain ⟨hw,hwpc,hcurw,hc,hm⟩ := Fill.init_steps hpc hsp hfp harg hu
+  have hframe := frame_after_init hc hr ha hl hs hsv hm
+    (fun r he => (init_outer v r he).trans (hgr r he))
+  refine ⟨Fill.initialized v,hv.trans hw,hframe,hwpc.trans (congrArg Fill.initPC hcv),
+    hcurw.trans hcv,?_⟩
+  intro q hq
+  exact (congrFun hm q).trans (hmv q hq)
+
+theorem setup_from_more {s u : MachineState} {p : Word} {t cur : ℕ}
+    (h : More.FillEntry s u p t) (ht : t < 1024) (hr : room p 4) (ha : 1361160 ≤ p.toNat)
+    (hc : u.getMem (rowAddr t 8) = word cur) :
+    ∃ v, Steps keygenImage u 32 32 v ∧ Frame u v (fillStack p) t ∧
+      v.pc = Fill.initPC (word cur) ∧ v.getReg .x13 = word cur ∧
+      Stable u v ((fillStack p).toNat+8) ((fillStack p).toNat+96) := by
+  obtain ⟨hf,he,hh⟩ := fill_stack_room hr ha
+  exact fill_setup h.pc (h.sp.trans he.symm) h.arg ht hf hh (Or.inl h.link) hc
+
+/-- A child with a full table is checked and returns independently of the oracle,
+including the extra native check made when the ideal fill has no fuel. -/
+theorem exhausted_child {entry s : MachineState} {p : Word} {t : ℕ} {h : Half}
+    (hc : Called entry s p t h) (ht : t < 512) (hf : ¬ More.available s (selected t h)) :
+    ∃ u, Steps keygenImage s 11 11 u ∧ Frame entry u p t ∧
+      u.pc = 0x2164 ∧ u.getReg .x10 = 0 ∧ u.mem = s.mem := by
+  have hh : selected t h < 1024 := by unfold selected;split <;> omega
+  obtain ⟨u,hu,hpc,hzero,hg,hm⟩ := More.exhausted_steps hc.pc hc.child hh hc.link hf
+  have hp : Fill.paused s u := by
+    refine ⟨hg .x2 (by decide),?_⟩
+    intro r he
+    exact hg r (by cases r <;> simp [Fill.callee] at he ⊢)
+  exact ⟨u,hu,hc.frame.withMemory (hc.frame.control.move hp)
+    (fun r he => hg r (by cases r <;> simp at he ⊢)) hm,hpc,hzero,hm⟩
+
+def KeepsAbove (base : ℕ) (s u : MachineState) : Prop :=
+  ∀ a : Word, base ≤ a.toNat → u.getMem a = s.getMem a
+
+theorem KeepsAbove.trans {base : ℕ} {s u v : MachineState}
+    (h : KeepsAbove base s u) (g : KeepsAbove base u v) : KeepsAbove base s v :=
+  fun a ha => (g a ha).trans (h a ha)
+
+theorem KeepsAbove.raise {base lim : ℕ} {s u : MachineState}
+    (h : KeepsAbove base s u) (g : base ≤ lim) : KeepsAbove lim s u :=
+  fun a ha => h a (g.trans ha)
+
+theorem cursor_keeps {s u : MachineState} {base t : ℕ}
+    (hm : Fill.CursorStable s u t) (ht : t < 1024) (hb : 1361064 ≤ base) :
+    KeepsAbove base s u := by
+  intro q hq
+  apply hm
+  right
+  rw [row_nat ht (by decide)]
+  omega
+
+theorem frame_keeps {entry s u : MachineState} {p : Word} {t : ℕ}
+    (hf : Frame entry s p t) (hc : Fill.Control u p t)
+    (hr : ∀ r ∈ [.x26,.x27], u.getReg r = s.getReg r)
+    (hm : KeepsAbove (p.toNat+8) s u) : Frame entry u p t := by
+  refine ⟨hc,hf.stack,hf.above,?_,hf.link,hf.caller,?_⟩
+  · intro j h1 h2
+    exact (hm _ (by rw [cell_nat hf.stack (by omega)];omega)).trans (hf.saved j h1 h2)
+  · intro r he
+    exact (hr r he).trans (hf.outer r he)
+
+private theorem call_preserved {s u : MachineState} (h : RegsPreserved More.callRegs s u) :
+    Fill.paused s u := by
+  refine ⟨h .x2 (by decide),?_⟩
+  intro r he
+  exact h r (by cases r <;> simp [More.callRegs,Fill.callee] at he ⊢)
+
+/-- Reconstruct the fill frame after a recursive more return. -/
+theorem called_frame {entry s u : MachineState} {pf : Word} {t id : ℕ} {h : Half}
+    (hc : Called entry s pf t h) (hr : More.Returned s u (word id))
+    (hm : KeepsAbove (pf.toNat+8) s u) :
+    Frame entry u pf t ∧ u.getReg .x9 = word (selected t h) := by
+  have houter : ∀ r ∈ [.x26,.x27], u.getReg r = s.getReg r := by
+    intro r he
+    exact hr.regs r (by cases r <;> simp [More.callRegs] at he ⊢)
+  exact ⟨frame_keeps hc.frame (hc.frame.control.move (call_preserved hr.regs)) houter hm,
+    (hr.regs .x9 (by decide)).trans hc.side⟩
+
+private theorem ptr_lt_keys {b base : ℕ} {q : Word} (hb : b < 8110)
+    (hs : 7313504 ≤ base) (hq : base ≤ q.toNat) :
+    q ≠ alignToDword (ptr32 Fill.keysBase b) := by
+  rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,show Fill.keysBase = 82072 from rfl,
+    ptr32_nat room_keys hb.le]
+  omega
+
+private theorem ptr_lt_hits {b base : ℕ} {q : Word} (hb : b < 8110)
+    (hs : 7313504 ≤ base) (hq : base ≤ q.toNat) :
+    q ≠ alignToDword (ptr32 Fill.hitsBase b) := by
+  rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Fill.roomHits hb.le]
+  unfold Fill.hitsBase at *
+  omega
+
+private theorem ptr_lt_next {i base : ℕ} {q : Word} (hi : i < 160000)
+    (hs : 7313504 ≤ base) (hq : base ≤ q.toNat) :
+    q ≠ alignToDword (ptr32 Fill.nextBase i) := by
+  rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat Fill.roomNext hi.le]
+  unfold Fill.nextBase at *
+  omega
+
+/-- Queue updates modify only the tree slots and the three bucket/link arrays,
+which all end below the caller's stack. -/
+theorem enqueue_keeps {s : MachineState} {t id b opp base : ℕ}
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110)
+    (htail : Fill.tailId s b < 160000) (hs : 7313504 ≤ base) :
+    KeepsAbove base s (Fill.enqueue s t id b opp) := by
+  intro q hq
+  have hrow (j : ℕ) (hj : j < 14) : q ≠ rowAddr t j := by
+    rw [ne_eq,BitVec.toNat_eq,row_nat ht hj]
+    omega
+  have had : q ≠ alignToDword (Fill.appendDest s b) := by
+    unfold Fill.appendDest
+    split
+    · exact ptr_lt_keys hb hs hq
+    · exact ptr_lt_next htail hs hq
+  rw [Fill.enqueue,Fill.bucketFinished,MachineState.getMem_setMem_ne (hrow 8 (by decide)),
+    MachineState.setWord32,MachineState.getMem_setMem_ne (ptr_lt_next hi hs hq),
+    Fill.setHits,MachineState.setWord32,MachineState.getMem_setMem_ne (ptr_lt_hits hb hs hq),
+    Fill.linked,MachineState.setWord32,MachineState.getMem_setMem_ne had,
+    Fill.bookkeep,MachineState.getMem_setMem_ne (hrow 9 (by decide)),
+    MachineState.getMem_setMem_ne (hrow 6 (by decide))]
+
+theorem append_keeps {entry s u : MachineState} {pf : Word} {t id base : ℕ}
+    {h : Half} {a : Option VT × St} (hd : Delivery entry s pf t id h a)
+    (ht : t < 1024) (hn : id ≠ 0) (hs : 7313504 ≤ base)
+    (hm : u.mem = (enqueueChild s t id h).mem) : KeepsAbove base s u := by
+  intro q hq
+  exact (congrFun hm q).trans (enqueue_keeps ht hd.limit (hd.own hn) (hd.tail hn) hs q hq)
+
+def PairBound (w : Word) : Prop := firstId w < 160000 ∧ secondId w < 160000
+
+private theorem pair_zero : PairBound 0 := by unfold PairBound; decide
+
+private theorem linked_mem_bound {s : MachineState} {b y : ℕ} {ys : List ℕ}
+    (hl : Links s b ys) (hy : y ∈ ys) : y < 160000 := by
+  induction ys with
+  | nil => simp at hy
+  | cons i ys ih =>
+    rw [List.mem_cons] at hy
+    rcases hy with rfl|hh
+    · exact hl.2.1
+    · exact ih hl.2.2.2 hh
+
+/-- Every ideal head encoded by a physical bucket fits the insert ABI. -/
+theorem pack_bound {s : MachineState} {t off : ℕ} {ids : List ℕ} {h : Half}
+    {pick : Pick} (hb : Bucket s t off ids h pick) (ok : Bool) : PairBound (packFill pick (ok,h)) := by
+  cases ok
+  · exact pair_zero
+  · cases hq : h.q with
+    | nil =>
+      rw [packFill,hq]
+      exact pair_zero
+    | cons a as =>
+      have he := head_matches s t off ids
+      rw [← hb.queue,hq] at he
+      cases hp : Fill.firstMatch s t off ids with
+      | none => simp [hp] at he
+      | some v =>
+        rcases v with ⟨y,ys⟩
+        have hy := linked_mem_bound hb.links (first_member hp)
+        have hval : pick h a = pairAt s t off y := by
+          rw [hp] at he
+          exact Option.some.inj he
+        rw [packFill,hq]
+        change PairBound (packedHead pick h a)
+        unfold packedHead
+        rw [hval]
+        split
+        · exact ⟨by decide,by decide⟩
+        · unfold pairAt
+          split
+          · have h := Fill.pair_ids hy hb.limit
+            exact ⟨h.1.symm ▸ hy,h.2.symm ▸ hb.limit⟩
+          · have h := Fill.pair_ids hb.limit hy
+            exact ⟨h.1.symm ▸ hb.limit,h.2.symm ▸ hy⟩
+
+private def NativeDriver.bounded {World : Type} {entry : MachineState} {p : Word}
+    {t b : ℕ} {pick : Pick} {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeDriver World entry p t b pick nl nr) : Driver World b nl nr :=
+  { D.driver with
+    finish w r u := D.driver.finish w r u ∧ PairBound (packFill pick r)
+    found := by
+      intro w n h s hs he
+      obtain ⟨u,k,hk,hd,hf⟩ := D.driver.found w n h s hs he
+      obtain ⟨x,ids,hb,hb'⟩ := (D.view w n h s hs).bucket
+      exact ⟨u,k,hk,hd,hf,pack_bound hb true⟩
+    outOfFuel := by
+      intro w h s hs he
+      obtain ⟨u,w',k,hk,hd,hf⟩ := D.driver.outOfFuel w h s hs he
+      exact ⟨u,w',k,hk,hd,hf,pair_zero⟩
+    rejected := by
+      intro w n h s a hs
+      obtain ⟨u,k,hk,hd,hf⟩ := D.driver.rejected w n h s a hs
+      exact ⟨u,k,hk,hd,hf,pair_zero⟩
+  }
+
+theorem native_bounded {World : Type} {entry s : MachineState} {p : Word} {t b n : ℕ} {h : Half}
+    {pick : Pick} {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeDriver World entry p t b pick nl nr) {w : World} (hs : D.state w n h s) :
+    Within keygenImage s (fillM b nl nr n h) (D.limit n h)
+      (fun u r => ∃ w', D.final w' r u ∧ Returned entry u (packFill pick r) ∧
+        PairBound (packFill pick r)) := by
+  refine (run D.bounded hs).weaken le_rfl ?_
+  rintro u r ⟨w',⟨hf,hr⟩,hb⟩
+  exact ⟨w',hf,hr,hb⟩
+
+theorem returned_to_more {entry u : MachineState} {p w : Word}
+    (hr : room p 4) (hl : entry.getReg .x1 = 0x28fc) (ht : Returned entry u w)
+    (hb : PairBound w) (hm : KeepsAbove (p.toNat+8) entry u) :
+    More.FillReturn entry u p w := by
+  exact ⟨More.CalleeReturn.of_frame hr ht.regs.1 ht.regs.2 hm,ht.pc.trans hl,
+    ht.result,hb.1,hb.2⟩
+
+/-- Fully enter fill from more, then return with its ABI contract and a
+reserve for the caller's failure or insertion continuation. -/
+theorem fill_for_more {World : Type} {s entry : MachineState} {p : Word} {t b n d cur reserve : ℕ}
+    {h : Half} {pick : Pick} {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeDriver World entry (fillStack p) t b pick nl nr) {w : World}
+    {F : MachineState → Bool × Half → ℕ → Prop}
+    (he : More.FillEntry s entry p t) (hr : room p 4) (ha : 1361160 ≤ p.toNat)
+    (hc : entry.getMem (rowAddr t 8) = word cur) (hb : cur < 160000)
+    (boot : ∀ u, Entered entry u (fillStack p) t cur → D.state w n h u)
+    (tail : ∀ u a w', D.final w' a u →
+      KeepsAbove (p.toNat+8) entry u ∧ F u a reserve ∧
+      (if firstId (packFill pick a) = 0 then 8 else 24) ≤ reserve)
+    (fee : 33 + D.limit n h + reserve ≤ d) :
+    Reserves keygenImage entry (fillM b nl nr n h) d
+      (fun v a r => More.FillReturn entry v p (packFill pick a) ∧ F v a r ∧
+        (if firstId (packFill pick a) = 0 then 8 else 24) ≤ r) := by
+  obtain ⟨u,hs,hf,hpc,hhead,hm⟩ := setup_from_more he (by have := D.tree;omega) hr ha hc
+  obtain ⟨v,k,hv,hk,hentry⟩ := enter_dispatch hf hpc hhead hb hm
+  have hc : Within keygenImage entry (fillM b nl nr n h) (33 + D.limit n h)
+      (fun u a => ∃ w', D.final w' a u ∧ Returned entry u (packFill pick a) ∧
+        PairBound (packFill pick a)) :=
+    Within.prefix_steps (hs.trans hv) (native_bounded D (boot v hentry)) (by omega) (by omega)
+  have hres := Reserves.of_within (e:=reserve) hc (P:=fun v a r =>
+    More.FillReturn entry v p (packFill pick a) ∧ F v a r ∧
+      (if firstId (packFill pick a) = 0 then 8 else 24) ≤ r) ?_
+  · exact hres.spend fee (fun _ _ r hp => ⟨r,hp,by omega⟩)
+  · rintro u a ⟨w',hworld,hreturn,hbounded⟩
+    obtain ⟨hsaved,hf,hallow⟩ := tail u a w' hworld
+    exact ⟨returned_to_more hr he.link hreturn hbounded hsaved,hf,hallow⟩
 
 end Queue
 end Search
