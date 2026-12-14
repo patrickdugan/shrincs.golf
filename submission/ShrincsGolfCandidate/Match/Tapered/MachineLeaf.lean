@@ -1620,3 +1620,255 @@ end KWalk
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def callFirstCode : List (BitVec 32) := [
+  0xf8f43023#32, 0xf8e43423#32, 0xf8d43823#32, 0xf4040513#32, 0x00800713#32,
+  0xd3040793#32, 0xf8040813#32, 0x00048593#32, 0x00090613#32, 0x00000693#32,
+  0x00000097#32, 0x3c0080e7#32]
+
+shrincs_block callFirstRun := symRun {noAlias := true} callFirstCode 0x1718#64 12
+
+theorem callFirst_at : CodeAt keygenImage 0x1718#64 callFirstCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def prepNextCode : List (BitVec 32) := [
+  0xf4043503#32, 0xf4843583#32, 0xf5043603#32, 0xf8a43023#32, 0xf8b43423#32,
+  0xf8c43823#32]
+
+shrincs_block prepNextRun := symRun {noAlias := true} prepNextCode 0x1000#64 6
+
+theorem prepNext_at : CodeAt keygenImage 0x1748#64 prepNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def callEightCode : List (BitVec 32) := [
+  0xf4040513#32, 0x00800693#32, 0x01000713#32, 0xd3040793#32, 0xf8040813#32,
+  0x00048593#32, 0x00090613#32, 0x00000097#32, 0x384080e7#32]
+
+shrincs_block callEightRun := symRun {noAlias := true} callEightCode 0x1760#64 9
+
+theorem callEight_at : CodeAt keygenImage 0x1760#64 callEightCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def call16Code : List (BitVec 32) := [
+  0xf4040513#32, 0x01000693#32, 0x01800713#32, 0xd3040793#32, 0xf8040813#32,
+  0x00048593#32, 0x00090613#32, 0x00000097#32, 0x348080e7#32]
+
+shrincs_block call16Run := symRun {noAlias := true} call16Code 0x179c#64 9
+
+theorem call16_at : CodeAt keygenImage 0x179c#64 call16Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def call24Code : List (BitVec 32) := [
+  0xf4040513#32, 0x01800693#32, 0x02000713#32, 0xd3040793#32, 0xf8040813#32,
+  0x00048593#32, 0x00090613#32, 0x00000097#32, 0x30c080e7#32]
+
+shrincs_block call24Run := symRun {noAlias := true} call24Code 0x17d8#64 9
+
+theorem call24_at : CodeAt keygenImage 0x17d8#64 call24Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def call32Code : List (BitVec 32) := [
+  0xf4040513#32, 0x02000693#32, 0x02800713#32, 0xd3040793#32, 0xf8040813#32,
+  0x00048593#32, 0x00090613#32, 0x00000097#32, 0x2d0080e7#32]
+
+shrincs_block call32Run := symRun {noAlias := true} call32Code 0x1814#64 9
+
+theorem call32_at : CodeAt keygenImage 0x1814#64 call32Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def call40Code : List (BitVec 32) := [
+  0xf4040513#32, 0x02800693#32, 0x02a00713#32, 0xd3040793#32, 0xf8040813#32,
+  0x00048593#32, 0x00090613#32, 0x00000097#32, 0x294080e7#32]
+
+shrincs_block call40Run := symRun {noAlias := true} call40Code 0x1850#64 9
+
+theorem call40_at : CodeAt keygenImage 0x1850#64 call40Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace KWalk
+
+/-- Calls can change the chain's input and output plus the stack frame.
+The table at the bottom of the caller's frame is preserved. -/
+def protectedAddr (a : Word) := Distant fp a ∧ untouched a src ∧ untouched a dst
+def working : List Reg := [.x2,.x8,.x9,.x18,.x19,.x20,.x21,.x22,.x23,.x24,.x25,.x26]
+structure Respects (s u : MachineState) : Prop where
+  regs : ∀ r ∈ working, u.getReg r = s.getReg r
+  mem : ∀ a, protectedAddr a → u.getMem a = s.getMem a
+
+theorem Respects.trans {s u v : MachineState} (h : Respects s u) (k : Respects u v) :
+    Respects s v :=
+  ⟨fun _ hr => (k.regs _ hr).trans (h.regs _ hr),fun _ ha => (k.mem _ ha).trans (h.mem _ ha)⟩
+
+theorem Respects.table {s u : MachineState} {es : List Node}
+    (h : Respects s u) (he : EndTable s es) : EndTable u es := by
+  refine ⟨he.1,?_⟩
+  intro i hi
+  have eq (a : Word) (ha : 16775920 ≤ a.toNat ∧ a.toNat < 16776448) :=
+    h.mem a ⟨Or.inr ha.1,away ha.2⟩
+  rw [NodeAt,eq _ (by rw [ep_addr (by omega)];omega),eq _ (by rw [ep_mid (by omega)];omega),
+    eq _ (by rw [ep_high (by omega)];omega)]
+  exact he.2 i hi
+
+structure CallerRegs (s : MachineState) (p : Pos) (j : ℕ) : Prop where
+  sp : s.getReg .x2 = fp
+  frame : s.getReg .x8 = 16776640
+  leaf : (s.getReg .x9).toNat = HT.leaf p 3
+  chain : (s.getReg .x18).toNat = j
+
+theorem CallerRegs.move {s u : MachineState} {p : Pos} {j : ℕ}
+    (h : CallerRegs s p j) (k : Respects s u) : CallerRegs u p j := by
+  refine ⟨(k.regs _ (by decide)).trans h.sp,(k.regs _ (by decide)).trans h.frame,?_,?_⟩
+  · rw [k.regs _ (by decide),h.leaf]
+  · rw [k.regs _ (by decide),h.chain]
+
+structure Invocation (s u : MachineState) (p : Pos) (j i last : ℕ) (ret : Word) (x : Node) : Prop where
+  args : Args u p j i last x
+  ra : u.getReg .x1 = ret
+  kept : Respects s u
+
+structure After (s u : MachineState) (ret : Word) (x : Node) : Prop where
+  pc : u.pc = ret
+  out : NodeAt u dst x
+  kept : Respects s u
+
+theorem invoke {s u : MachineState} {p : Pos} {j i last n : ℕ} {x : Node} {es : List Node}
+    {ret : Word} (h : Invocation s u p j i last ret x) (he : 19 ≤ j → EndTable s es)
+    (hr : ret &&& ~~~1#64 = ret) (hj : j < 22) (hi : i < last) (hb : last ≤ 42) (hs : i+n = last) :
+    Within keygenImage u (HT.walkM ask p 3 j es n i x) (58+226*n)
+      (fun v y => After s v ret y) := by
+  refine (run h.args hj hi hb hs (fun q => h.kept.table (he q))).weaken le_rfl ?_
+  intro v y hv
+  refine ⟨by rw [hv.pc,h.ra,hr],hv.out,h.kept.trans ⟨?_,fun a ha => hv.mem _ ha.1 ha.2.1 ha.2.2⟩⟩
+  intro r hx;apply hv.regs
+  cases r <;> simp [working] at hx <;> decide
+
+theorem first_call {s : MachineState} {p : Pos} {j : ℕ} {x : Node}
+    (hp : s.pc = 0x1718) (h : CallerRegs s p j) (hx : (Horner.output s).Holds x) :
+    ∃ u, Steps keygenImage s 12 12 u ∧ Invocation s u p j 0 8 0x1748 x := by
+  have ho : callFirstRun.res.obligs s := by
+    simp only [Result.obligs,callFirstRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.frame]
+    decide
+  let u := callFirstRun.res.toState s
+  have hu := symRun_sound callFirstRun callFirst_at s hp ho
+  have he : ∀ a, u.getMem a = storeNode s src (Horner.output s) a := by
+    intro a
+    simp only [u,Result.toState,SymState.toState_getMem,callFirstRun.res,memEval,Addr.eval,E.eval,h.frame]
+    rfl
+  obtain ⟨hy,mu⟩ := store_spec he hx
+  refine ⟨u,hu,⟨⟨rfl,h.sp,?_,h.leaf,h.chain,rfl,rfl,?_,?_,hy⟩,rfl,
+    ⟨?_,fun a ha => mu _ ha.2.1⟩⟩⟩
+  · simp only [u,Result.toState,SymState.toState_getReg,callFirstRun.res,RegFile.get,E.eval,BinOp.eval,h.frame];rfl
+  · simp only [u,Result.toState,SymState.toState_getReg,callFirstRun.res,RegFile.get,E.eval,BinOp.eval,h.frame];rfl
+  · simp only [u,Result.toState,SymState.toState_getReg,callFirstRun.res,RegFile.get,E.eval,BinOp.eval,h.frame];rfl
+  · intro r hr;cases r <;> simp [working] at hr <;> rfl
+
+inductive Part | b | c | d | e | f
+def Part.first : Part → ℕ | .b => 8 | .c => 16 | .d => 24 | .e => 32 | .f => 40
+def Part.last : Part → ℕ | .b => 16 | .c => 24 | .d => 32 | .e => 40 | .f => 42
+def Part.fromPC : Part → Word
+  | .b => 0x1748 | .c => 0x1784 | .d => 0x17c0 | .e => 0x17fc | .f => 0x1838
+def Part.ret : Part → Word
+  | .b => 0x1784 | .c => 0x17c0 | .d => 0x17fc | .e => 0x1838 | .f => 0x1874
+
+theorem prep_at (a : Part) : CodeAt keygenImage a.fromPC prepNextCode := by
+  cases a
+  · exact prepNext_at
+  all_goals exact CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem copy_next {s u : MachineState} {p : Pos} {j : ℕ} {x : Node} {a : Part}
+    (h : CallerRegs s p j) (hu : After s u a.fromPC x) :
+    ∃ v, Steps keygenImage u 6 6 v ∧ v.pc = a.fromPC+24 ∧ NodeAt v src x ∧ Respects s v := by
+  have hf := (h.move hu.kept).frame
+  have ho : prepNextRun.res.obligs u := by
+    simp only [Result.obligs,prepNextRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    decide
+  let v := prepNextRun.res.st.toState u (a.fromPC+24)
+  have hv : Steps keygenImage u 6 6 v := by
+    have ht := symRun_reloc prepNextRun rfl (prep_at a) u hu.pc ho
+    have he : prepNextRun.res.pc.eval u + (a.fromPC-0x1000#64) = a.fromPC + 24 := by cases a <;> rfl
+    rw [he] at ht;exact ht
+  have he : ∀ z, v.getMem z = storeNode u src (loadNode u dst) z := by
+    intro z
+    simp only [v,SymState.toState_getMem,prepNextRun.res,memEval,Addr.eval,E.eval,hf];rfl
+  obtain ⟨hy,mu⟩ := store_spec he (show (loadNode u dst).Holds x from hu.out)
+  refine ⟨v,hv,rfl,hy,hu.kept.trans ⟨?_,fun z hz => mu _ hz.2.1⟩⟩
+  intro r hr;cases r <;> simp [working] at hr <;> rfl
+
+end KWalk
+
+namespace KWalk
+
+theorem next_call {s v : MachineState} {p : Pos} {j : ℕ} {x : Node} (a : Part)
+    (h : CallerRegs s p j) (hp : v.pc = a.fromPC + 24) (hx : NodeAt v src x) (hm : Respects s v) :
+    ∃ t, Steps keygenImage v 9 9 t ∧ Invocation s t p j a.first a.last a.ret x := by
+  have g := h.move hm
+  cases a
+  case' b => refine ⟨_,symRun_sound callEightRun callEight_at v hp (by trivial),?_⟩
+  case' c => refine ⟨_,symRun_sound call16Run call16_at v hp (by trivial),?_⟩
+  case' d => refine ⟨_,symRun_sound call24Run call24_at v hp (by trivial),?_⟩
+  case' e => refine ⟨_,symRun_sound call32Run call32_at v hp (by trivial),?_⟩
+  case' f => refine ⟨_,symRun_sound call40Run call40_at v hp (by trivial),?_⟩
+  all_goals
+    refine ⟨⟨rfl,g.sp,?_,g.leaf,g.chain,rfl,rfl,?_,?_,hx⟩,rfl,hm.trans ⟨?_,fun _ _ => rfl⟩⟩
+    case refine_4 => intro r hr;cases r <;> simp [working] at hr <;> rfl
+    · change v.getReg .x8 + 18446744073709551424#64 = _;rw [g.frame];rfl
+    · change v.getReg .x8 + 18446744073709550896#64 = _;rw [g.frame];rfl
+    · change v.getReg .x8 + 18446744073709551488#64 = _;rw [g.frame];rfl
+
+theorem later {s u : MachineState} {p : Pos} {j : ℕ} {x : Node} {es : List Node}
+    (a : Part) (h : CallerRegs s p j) (hj : j < 22) (he : 19 ≤ j → EndTable s es)
+    (hu : After s u a.fromPC x) :
+    Within keygenImage u (HT.walkM ask p 3 j es (a.last-a.first) a.first x)
+      (73+226*(a.last-a.first)) (fun t y => After s t a.ret y) := by
+  obtain ⟨v,hv,pv,xv,mv⟩ := copy_next (a:=a) h hu
+  obtain ⟨t,ht,ct⟩ := next_call a h pv xv mv
+  have hs : a.first < a.last := by cases a <;> decide
+  have hw := invoke ct he (by cases a <;> decide) hj hs (by cases a <;> decide)
+    (Nat.add_sub_of_le hs.le)
+  exact (Within.prefix_steps (hv.trans ht) hw le_rfl le_rfl).weaken (by omega) (fun _ _ hh => hh)
+
+theorem sparse {s : MachineState} {p : Pos} {j : ℕ} {x : Node} {es : List Node}
+    (hp : s.pc = 0x1718) (h : CallerRegs s p j) (hx : (Horner.output s).Holds x)
+    (hj : j < 22) (he : 19 ≤ j → EndTable s es) :
+    Within keygenImage s (sparseM (HT.walkM ask p 3 j es) x) 9927
+      (fun u y => After s u 0x1874 y.last) := by
+  obtain ⟨v,hv,cv⟩ := first_call hp h hx
+  have ha := Within.prefix_steps hv (invoke (n:=8) cv he (by decide) hj
+    (by decide) (by decide) rfl) le_rfl le_rfl
+  rw [sparseM]
+  refine ha.bind (e:=8049) ?_
+  intro u a au
+  refine (later .b h hj he au).bind (e:=6168) ?_
+  intro v b bv
+  refine (later .c h hj he bv).bind (e:=4287) ?_
+  intro w c cw
+  refine (later .d h hj he cw).bind (e:=2406) ?_
+  intro t d dt
+  refine (later .e h hj he dt).bind (e:=525) ?_
+  intro z e ez
+  refine (later .f h hj he ez).bind (e:=0) ?_
+  intro r y yr
+  exact Within.ret _ yr
+
+end KWalk
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
