@@ -3318,4 +3318,84 @@ theorem strict_disclosure (p : Script) (he : MissingCut h t a f v seed P n p) :
   rw [hg' j hj,hfield]
   exact (forward_chain seed (Contest.run h) hj hsame.symm hlt.le).symm
 
+attribute [local irreducible] HT.layerM HT.rootM
+/-- Successful layer computations ending at the two words which are
+actually hashed by the verifier. -/
+def Ascent (x : ParsedSig) (p : Pos) (top : ℕ) (last : Node × Node) :
+    List ℕ → Node × Node → Prop
+  | [], a => a = last
+  | i :: is, a => ∃ b,
+    evalWithAnswerFn h (HT.layerM ask p x.2.2 x.1.2.2.val top i a) = some b ∧
+    Ascent x p top last is b
+
+theorem ascend (pk : PublicKey) (x : ParsedSig) (p : Pos) (top : ℕ)
+    (is : List ℕ) (a : Node × Node)
+    (he : evalWithAnswerFn h (HT.levelsM ask pk p x.2.2 x.1.2.2.val top is a) = true) :
+    ∃ last, Ascent h x p top last is a ∧ evalWithAnswerFn h (HT.rootM ask last) = pk := by
+  induction is generalizing a with
+  | nil =>
+    rw [HT.levelsM,evalWithAnswerFn_bind,evalWithAnswerFn_pure] at he
+    exact ⟨a,rfl,eq_of_beq he⟩
+  | cons i is ih =>
+    rw [HT.levelsM,evalWithAnswerFn_bind] at he
+    cases hl : evalWithAnswerFn h (HT.layerM ask p x.2.2 x.1.2.2.val top i a) with
+    | none =>
+      rw [hl,evalWithAnswerFn_pure] at he
+      cases he
+    | some b =>
+      rw [hl] at he
+      obtain ⟨last,hpath,hpk⟩ := ih b he
+      exact ⟨last,⟨b,hl,hpath⟩,hpk⟩
+
+def rootWire (b : Node × Node) := asQuery (HT.parent 3 0 0 8 0 b)
+
+theorem rootWire_inj : Function.Injective rootWire := by
+  intro a b he
+  unfold rootWire HT.parent at he
+  obtain ⟨-,-,-,-,-,-,-,hx,hy,-⟩ :=
+    Address.injective (t := 7) (l := 3) (tr := 0) (i := 0) (c := 8) (s := 0) (n := 0)
+      (t' := 7) (l' := 3) (tr' := 0) (i' := 0) (c' := 8) (s' := 0) (n' := 0)
+      (by unfold Address.Fits; decide) (by unfold Address.Fits; decide) he
+  exact Prod.ext hx hy
+
+theorem rootWire_tag (b : Node × Node) : TreeTag (rootWire b) := by
+  rw [TreeTag,rootWire,HT.parent,Budget.tag _ _ _ _ _ _ _ _ _ _ (by decide)]
+  decide
+
+theorem root_value (b : Node × Node) :
+    evalWithAnswerFn h (HT.rootM ask b) = (h (rootWire b)).extractLsb' 0 128 := by
+  rw [HT.rootM,evalWithAnswerFn_bind,evalWithAnswerFn_pure,ask,S2795.Scheme.evalWithAnswerFn_hQuery]
+  rfl
+
+theorem root_untouched (b : Node × Node) :
+    base h f v (rootWire b) = h (rootWire b) := by
+  apply base_none
+  cases he : address (rootWire b) with
+  | none => rfl
+  | some p =>
+    have ht := rootWire_tag b
+    rw [← (address_iff ..).mp he] at ht
+    exact False.elim (message_low _ ht)
+
+/-- The planted pair is recovered exactly unless the checked path ends
+at a distinct root query with the same 128-bit public-key value. This
+comparison is against the original oracle before HMsg substitution. -/
+theorem root_split {w : Forgery sizes} {x : ParsedSig} {c : Carry} {d : Digest}
+    (hk : CheckedPath (base h f v) (rootPK h t) w x c d) :
+    ∃ top last, HT.joinTop x.2.2 c = some top ∧
+      Ascent (base h f v) x d.1 top last [0,1,2,3]
+        (evalWithAnswerFn (base h f v) (ftsVerifyM ask d.route x.2.1.opening x.2.1.other)) ∧
+      (last = nodes t.pair ∨
+        (rootWire last ≠ rootWire (nodes t.pair) ∧
+        (h (rootWire last)).extractLsb' 0 128 =
+          (h (rootWire (nodes t.pair))).extractLsb' 0 128)) := by
+  obtain ⟨-,-,top,hj,-,he⟩ := hk
+  rw [HT.verifyPath,evalWithAnswerFn_bind] at he
+  obtain ⟨last,hl,hpk⟩ := ascend (base h f v) (rootPK h t) x d.1 top [0,1,2,3] _ he
+  refine ⟨top,last,hj,hl,?_⟩
+  by_cases hq : rootWire last = rootWire (nodes t.pair)
+  · exact Or.inl (rootWire_inj hq)
+  · rw [root_value,root_untouched,rootPK,root_value] at hpk
+    exact Or.inr ⟨hq,hpk⟩
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
