@@ -210,7 +210,7 @@ theorem half_value (a : Answer) (i : ℕ) : (halfTriple a i).Holds (halfAnswer a
   have c : i%2 = 0 ∨ i%2 = 1 := by omega
   rcases c with c|c <;>
     simp only [halfAnswer,halfTriple,c,replyWord,registers,BitVec.toNat_setWidth,BitVec.toNat_ofNat,
-      BitVec.extractLsb'_toNat,Nat.shiftRight_eq_div_pow,Nat.mul_zero,Nat.mul_one,Nat.add_zero,Nat.zero_add,
+      BitVec.extractLsb'_toNat,Nat.shiftRight_eq_div_pow,Nat.mul_zero,Nat.mul_one,Nat.zero_add,
       show (0:Word).toNat = 0 from rfl] <;> omega
 
 theorem mod_two_word {i : ℕ} (hi : i < 2203) :
@@ -228,8 +228,7 @@ theorem mask_five (a : Word) : a &&& 18446744073709551584#64 = (a >>> (5:ℕ)) <
   · simp [show ¬ 5 ≤ b by omega,b0]
   · have b5 : 5 ≤ b := by omega
     have bm : b-5 < 59 := by omega
-    simp only [b5,b0,decide_true,decide_false,Bool.true_and,Bool.and_true,↓reduceIte,
-      show b-5+5=b by omega,Nat.testBit_two_pow_sub_one,bm]
+    simp only [b5,b0,decide_true,decide_false,Bool.and_true,Nat.testBit_two_pow_sub_one,bm]
     simp [hb,show 5+(b-5)=b by omega]
 
 theorem prf_select_ptr {i : ℕ} (hi : i < 2203) :
@@ -250,7 +249,6 @@ theorem prf_select_ptr {i : ℕ} (hi : i < 2203) :
 
 theorem bottom_head_next (i : ℕ) :
     BitVec.ofNat 64 (201339200+16384*i)+16384#64 = BitVec.ofNat 64 (201339200+16384*(i+1)) := by
-  change BitVec.ofNat 64 (201339200+16384*i)+BitVec.ofNat 64 16384 = _
   rw [bv_ofNat_add,show 201339200+16384*i+16384 = 201339200+16384*(i+1) by omega]
 
 theorem depth_split (e : Fin 7) : 6-e.val+e.val=6 := by have := e.isLt;omega
@@ -456,8 +454,7 @@ def AwayWalk (fp q : Word) : Prop := q.toNat < fp.toNat-496 ∨ fp.toNat-352 ≤
 
 theorem idle_walk {fp q : Word} (sp : Room fp) (outside : AwayWalk fp q) :
     outsideFrame (ringStack fp) q := by
-  intro n hn hn'
-  intro eq
+  intro n hn hn' eq
   have r : RingWalk.FrameOK (ringStack fp) := by
     have a : (ringStack fp).toNat = fp.toNat-352 := slot_nat sp.toRoom (by decide)
     unfold RingWalk.FrameOK
@@ -700,10 +697,10 @@ theorem merge_load {s : MachineState} {r : Route} {l i : ℕ} {fp : Word} {side 
   have pos : (u.getReg .x7).toNat = r.pos.val := by rw [show u.getReg .x7 = s.getMem (s.getReg .x23+240#64) from rfl,h.posReg];exact h.pos
   refine ⟨u,hs,rfl,h.frame,pos,h.indexWord,h.layerWord,?_,?_,SymState.regsPreserved rfl _ _,rfl⟩
   · simp only [mergeLeft,u,Result.toState,SymState.toState_getReg,inspectMergeRun.res,RegFile.get,E.eval,BinOp.eval,
-      h.lp,h.row,ring_offset,la,show (0#64) = (0:Word) from rfl,add_zero]
+      h.lp,h.row,ring_offset,la,show (0#64) = (0:Word) from rfl]
     exact h.left
   · simp only [mergeRight,u,Result.toState,SymState.toState_getReg,inspectMergeRun.res,RegFile.get,E.eval,BinOp.eval,
-      h.rp,h.row,ring_offset,ra,show (0#64) = (0:Word) from rfl,add_zero]
+      h.rp,h.row,ring_offset,ra,show (0#64) = (0:Word) from rfl]
     exact h.right
 
 def mergePacket (s : MachineState) (l i : ℕ) :=
@@ -898,9 +895,9 @@ LowerLeaf.slot_access r'.toRoom (d:=288) (by decide) (by decide) (by decide),by 
       FtsVerify.payload,FtsVerify.loadNode,zeroNode,blend,blend9,storeBlock,bottomSource,back,add_assoc,
       show (12709888:Word)+240#64 = posAddr .signer from rfl,
       show (0:Word) <<< (9:ℕ) = 0 from rfl,show (0:Word) >>> (55:ℕ) = 0 from rfl,
-      BitVec.zero_or,BitVec.or_zero,show (32#64).toNat%64 = 32 from rfl,show (8#64).toNat%64 = 8 from rfl]
+      show (32#64).toNat%64 = 32 from rfl,show (8#64).toNat%64 = 8 from rfl]
     rw [BitVec.or_comm (s.getMem (fp+18446744073709551328#64) <<< 8)]
-    simp only [show (0:Word) = 0#64 from rfl,BitVec.zero_or,BitVec.or_zero,
+    simp only [show (0:Word) = 0#64 from rfl,BitVec.or_zero,
       show BitVec.ofNat 64 (2^64-200)+0#64 = 18446744073709551416#64 from rfl,
       show BitVec.ofNat 64 (2^64-200)+8#64 = 18446744073709551424#64 from rfl,
       show BitVec.ofNat 64 (2^64-200)+16#64 = 18446744073709551432#64 from rfl,
@@ -910,9 +907,7 @@ LowerLeaf.slot_access r'.toRoom (d:=288) (by decide) (by decide) (by decide),by 
       show BitVec.ofNat 64 (2^64-200)+48#64 = 18446744073709551464#64 from rfl,
       show BitVec.ofNat 64 (2^64-200)+56#64 = 18446744073709551472#64 from rfl,
       show BitVec.ofNat 64 (2^64-288) = 18446744073709551328#64 from rfl,
-      show (56#64).toNat%64 = 56 from rfl,
-      show BitVec.ofNat 64 (2^64-288)+8#64 = 18446744073709551336#64 from rfl,
-      show BitVec.ofNat 64 (2^64-288)+16#64 = 18446744073709551344#64 from rfl]
+      show (56#64).toNat%64 = 56 from rfl]
     rfl
 
 theorem bottom_hash {s : MachineState} {r : Route} {fp : Word} {i : ℕ} {x : Node}
@@ -1004,7 +999,7 @@ theorem bottom_store {v : MachineState} {fp : Word} {i : ℕ} {a : Answer}
   have p1 : (ringAt false i+8#64).toNat = 12747680+24*i+8 := ring_nat iBound (by decide : 1<3)
   have p2 : (ringAt false i+16#64).toNat = 12747680+24*i+16 := ring_nat iBound (by decide : 2<3)
   have ob : bottomReadRun.res.obligs v := by
-    simp only [Result.obligs,bottomReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,h.frame,addr,off0,off1,
+    simp only [Result.obligs,bottomReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.frame,addr,off0,off1,
       show (0#64) = (0:Word) from rfl,add_zero]
     refine ⟨?_,?_,?_,LowerLeaf.slot_access room.toRoom (d:=112) (by decide) (by decide) (by decide),
       LowerLeaf.slot_access room.toRoom (d:=128) (by decide) (by decide) (by decide),
@@ -1058,7 +1053,6 @@ theorem bottom_store {v : MachineState} {fp : Word} {i : ℕ} {a : Answer}
   · change v.getReg .x22+v.getReg .x23 = _
     rw [h.tag,h.step]
     unfold bottomHead
-    change BitVec.ofNat 64 (201339200+16384*i)+BitVec.ofNat 64 16384 = _
     rw [bv_ofNat_add,show 201339200+16384*i+16384 = 201339200+16384*(i+1) by omega]
   · intro q hq
     unfold WordRange at hq
@@ -1427,7 +1421,7 @@ theorem seed_emit {s : MachineState} {r : Route} {seed : Seed} {fp : Word} {j : 
       RegsPreserved SeedWrites s (seedQuery s) ∧
       ∀ q, (seedQuery s).getMem q = storeBlock s (seedSrc fp) (seedPacket s j) q := by
   have ob : seedQRun.res.obligs s := by
-    simp only [Result.obligs,seedQRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,h.frame,h.posReg,h.seedReg]
+    simp only [Result.obligs,seedQRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.frame,h.posReg,h.seedReg]
     exact ⟨LowerLeaf.slot_access r'.toRoom (d:=208) (by decide) (by decide) (by decide),
       LowerLeaf.slot_access r'.toRoom (d:=216) (by decide) (by decide) (by decide),
       LowerLeaf.slot_access r'.toRoom (d:=224) (by decide) (by decide) (by decide),
@@ -1449,7 +1443,7 @@ theorem seed_emit {s : MachineState} {r : Route} {seed : Seed} {fp : Word} {j : 
       show (56#64).toNat%64 = 56 from rfl,show (8#64).toNat%64 = 8 from rfl,
       show (32#64).toNat%64 = 32 from rfl,
       show (0:Word) <<< (8:ℕ) = 0 from rfl,show (0:Word) <<< (9:ℕ) = 0 from rfl,
-      show (0:Word) >>> (55:ℕ) = 0 from rfl,BitVec.zero_or,BitVec.or_zero]
+      show (0:Word) >>> (55:ℕ) = 0 from rfl]
     rw [BitVec.or_comm (s.getMem 339536 <<< 8)]
     simp only [show (0:Word) = 0#64 from rfl,BitVec.zero_or,BitVec.or_zero,
       show BitVec.ofNat 64 (2^64-264)+0#64 = 18446744073709551352#64 from rfl,
@@ -1612,7 +1606,7 @@ theorem choose_half {s : MachineState} {fp : Word} {i : ℕ} (hi : i < 2203) (h 
     rw [show i%2=1 by omega]
     rfl
 
-theorem source_table_ptr {i : ℕ} (hi : i < 2203) :
+theorem source_table_ptr {i : ℕ} (_hi : i < 2203) :
     let p := prfAt (i/2)
     let j := 2*(i%2)
     (p+(BitVec.ofNat 64 (i%2) <<< (4:ℕ)),p+BitVec.ofNat 64 (8+16*(i%2))) =
@@ -1664,7 +1658,7 @@ theorem call_first {s : MachineState} {fp : Word} {r : Route} {i : ℕ} {a : Ans
       LowerLeaf.slot_access space.toRoom (d:=136) (by decide) (by decide) (by decide),pv _ (by omega),pv _ (by omega)⟩
   have hu : Steps signImage t 27 27 u := symRun_sound initialWalkRun initialWalk_at t sel.pc ob
   have st : u.getReg .x19 = BitVec.ofNat 64 (6-(r.depth 49).val) := by
-    simp only [u,firstWalkState,Result.toState,SymState.toState_getReg,initialWalkRun.res,RegFile.get,E.eval,BinOp.eval,posD,dep]
+    simp only [u,firstWalkState,Result.toState,SymState.toState_getReg,initialWalkRun.res,RegFile.get,E.eval,BinOp.eval]
     rw [show 12711784#64 = Routing.cell routeBase 198 from rfl,dep]
     exact depth_stop_word (r.depth 49)
   have mem (q : Word) : u.getMem q =
@@ -1921,7 +1915,7 @@ theorem enter {s : MachineState} {r : Route} {seed : Seed} {fp dst : Word} (h : 
       slot_access h.space.toRoom (d:=8) (by decide) (by decide) (by decide)⟩
   have ht : Steps signImage s 15 15 t := symRun_sound ringPushRun ringPush_at s h.pc ob
   have tf : t.getReg .x8 = fp := by
-    simp only [t,pushed,Result.toState,SymState.toState_getReg,ringPushRun.res,RegFile.get,E.eval,BinOp.eval,h.sp]
+    simp only [t,pushed,Result.toState,SymState.toState_getReg,ringPushRun.res,RegFile.get,E.eval,h.sp]
   have of : ringArgsRun.res.obligs t := by
     simp only [Result.obligs,ringArgsRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,tf]
     exact slot_access h.space.toRoom (d:=344) (by decide) (by decide) (by decide)
@@ -1994,7 +1988,6 @@ theorem seed_ptr_next (j : ℕ) : prfAt j+32#64 = prfAt (j+1) := by
 
 theorem seed_tag_next (j : ℕ) : seedTag j+16384#64 = seedTag (j+1) := by
   unfold seedTag
-  change BitVec.ofNat 64 (268448064+16384*j)+BitVec.ofNat 64 16384 = _
   rw [bv_ofNat_add,show 268448064+16384*j+16384=268448064+16384*(j+1) by omega]
 
 structure SeedSaved (s u : MachineState) (j : ℕ) (a : Answer) : Prop where
@@ -2020,7 +2013,7 @@ theorem seed_save {s v : MachineState} {r : Route} {seed : Seed} {fp : Word} {j 
   have p2 : (prfAt j+16#64).toNat = 12712416+32*j+16 := prf_nat hj.le (by decide : 2<4)
   have p3 : (prfAt j+24#64).toNat = 12712416+32*j+24 := prf_nat hj.le (by decide : 3<4)
   have ob : seedSaveRun.res.obligs v := by
-    simp only [Result.obligs,seedSaveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,frame,addr,
+    simp only [Result.obligs,seedSaveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,frame,addr,
       show (0#64) = (0:Word) from rfl,add_zero]
     refine ⟨?_,?_,?_,?_,LowerLeaf.slot_access r'.toRoom (d:=200) (by decide) (by decide) (by decide),
       LowerLeaf.slot_access r'.toRoom (d:=192) (by decide) (by decide) (by decide),
@@ -2586,8 +2579,7 @@ theorem through_bottom_tabled {s : MachineState} {r : Route} {seed : Seed} {fp d
 
 theorem bottom_program_agrees (r : Route) (seed : Seed) :
     ftsRoundsM ask r seed 0 = bottomProgram r seed := by
-  simp only [ftsRoundsM,bottomProgram,map_eq_bind_pure_comp,Function.comp_apply,
-    show (2203+1)/2=1102 from rfl,show RING_M=2203 from rfl]
+  simp only [ftsRoundsM,bottomProgram,map_eq_bind_pure_comp,show (2203+1)/2=1102 from rfl,show RING_M=2203 from rfl]
   rfl
 
 theorem through_bottom {s : MachineState} {r : Route} {seed : Seed} {fp dst : Word} (h : Input s r seed fp dst) :
@@ -2745,8 +2737,8 @@ theorem incoming_first {s : MachineState} {r : Route} {fp : Word} {lane : Bool} 
   have mem (q : Word) : u.getMem q = writeNode s (back fp 136) (loadNode s (ringAt lane i)) q := by
     rw [← writeNode_reversed]
     simp only [u,Result.toState,SymState.toState_getMem,incomingFirstRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.frame,h.cell,
-      show 0#64 = (0:Word) from rfl,add_zero,FtsVerify.loadNode,
-      slot_add (d:=136) (k:=8) (by decide) (by decide),slot_add (d:=136) (k:=16) (by decide) (by decide),back_136,back_128,back_120]
+      show 0#64 = (0:Word) from rfl,FtsVerify.loadNode,
+      back_136]
     simp only [add_assoc,show 18446744073709551480#64+8#64 = 18446744073709551488#64 from rfl,
         show 18446744073709551480#64+16#64 = 18446744073709551496#64 from rfl]
   have pos : (u.getMem (posAddr .signer)).toNat = r.pos.val :=
@@ -2769,7 +2761,6 @@ theorem incoming_first {s : MachineState} {r : Route} {fp : Word} {lane : Bool} 
 
 theorem digit_word_next (i : ℕ) : digitAt i+24#64 = digitAt (i+1) := by
   unfold digitAt
-  change BitVec.ofNat 64 (1887488+24*i)+BitVec.ofNat 64 24 = _
   rw [bv_ofNat_add,show 1887488+24*i+24 = 1887488+24*(i+1) by omega]
 
 structure IncomingCut (s u : MachineState) (r : Route) (l i : ℕ) (x : Node) : Prop where
@@ -2794,8 +2785,8 @@ theorem incoming_cut {s : MachineState} {r : Route} {fp : Word} {lane : Bool} {l
   have eq : (s.getReg .x19 = s.getMem (Routing.cell routeBase (100+l))) ↔ i = r.sibling l := by
     rw [h.current,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega),sibling]
   have tp : t.pc = if i=r.sibling l then 0x5cb8 else 0x5c14 := by
-    simp only [t,Result.toState,SymState.toState_pc,incomingBranchRun.res,E.eval,CmpOp.eval,BinOp.eval,h.sibling,
-      show 0#64 = (0:Word) from rfl,add_zero,bne_iff_ne,ne_eq,eq,ite_not]
+    simp only [t,Result.toState,SymState.toState_pc,incomingBranchRun.res,E.eval,CmpOp.eval,h.sibling,
+      show 0#64 = (0:Word) from rfl,bne_iff_ne,ne_eq,eq,ite_not]
     rfl
   have regs : RegsPreserved IncomingLive s t := SymState.regsPreserved rfl _ _
   by_cases e : i = r.sibling l
@@ -2819,8 +2810,7 @@ theorem incoming_cut {s : MachineState} {r : Route} {fp : Word} {lane : Bool} {l
     have data (q : Word) : u.getMem q = writeNode t (digitAt (l+2)) (FtsVerify.loadNode t (back fp 200)) q := by
       rw [← writeNode_reversed]
       simp only [u,Result.toState,SymState.toState_getMem,incomingCutRun.res,memEval,Addr.eval,E.eval,BinOp.eval,th.frame,th.digit,
-        o0,o1,o2,FtsVerify.loadNode,slot_add (d:=200) (k:=8) (by decide) (by decide),
-        slot_add (d:=200) (k:=16) (by decide) (by decide),back_200,back_192,back_184,back_312,back_304,back_296]
+        o0,o1,o2,FtsVerify.loadNode,back_200]
       simp only [add_assoc,show 18446744073709551416#64+8#64 = 18446744073709551424#64 from rfl,
         show 18446744073709551416#64+16#64 = 18446744073709551432#64 from rfl]
     refine ⟨u,9,ht.trans hu,le_rfl,rfl,.inl (written_node data node),regs.trans
@@ -2854,8 +2844,7 @@ theorem incoming_last {s : MachineState} {r : Route} {fp : Word} {lane : Bool} {
   have mem (q : Word) : u.getMem q = writeNode s (back fp 312) (FtsVerify.loadNode s (back fp 200)) q := by
     rw [← writeNode_reversed]
     simp only [u,Result.toState,SymState.toState_getMem,incomingLastRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.frame,FtsVerify.loadNode,
-      slot_add (d:=312) (k:=8) (by decide) (by decide),slot_add (d:=312) (k:=16) (by decide) (by decide),
-      slot_add (d:=200) (k:=8) (by decide) (by decide),slot_add (d:=200) (k:=16) (by decide) (by decide),back_200,back_192,back_184,back_312,back_304,back_296]
+      back_200,back_312]
     simp only [add_assoc,show 18446744073709551304#64+8#64 = 18446744073709551312#64 from rfl,
         show 18446744073709551304#64+16#64 = 18446744073709551320#64 from rfl,
         show 18446744073709551416#64+8#64 = 18446744073709551424#64 from rfl,
@@ -2908,8 +2897,7 @@ theorem incoming_save {s : MachineState} {r : Route} {fp : Word} {lane : Bool} {
       if q = ringAt lane i+8#64 then (FtsVerify.loadNode s (back fp 136)).middle else
       if q = ringAt lane i+16#64 then (FtsVerify.loadNode s (back fp 136)).high else s.getMem q := by
     simp only [u,Result.toState,SymState.toState_getMem,incomingSaveRun.res,memEval,Addr.eval,E.eval,BinOp.eval,h.frame,h.cell,
-      FtsVerify.loadNode,slot_add (d:=136) (k:=8) (by decide) (by decide),slot_add (d:=136) (k:=16) (by decide) (by decide),
-      show 0#64 = (0:Word) from rfl,add_zero,back_136,back_128,back_120]
+      FtsVerify.loadNode,show 0#64 = (0:Word) from rfl,add_zero,back_136]
     simp only [add_assoc,show 18446744073709551480#64+8#64 = 18446744073709551488#64 from rfl,
         show 18446744073709551480#64+16#64 = 18446744073709551496#64 from rfl]
   have old := ring_limb_nat (b:=lane) small
@@ -3105,7 +3093,6 @@ theorem round_widths {s : MachineState} {fp : Word} {lane : Bool} {l : ℕ} (roo
   have tr : RegsPreserved RoundStartWrites s t := SymState.regsPreserved rfl _ _
   have tn : t.getReg .x18 = BitVec.ofNat 64 (l+1) := h.layer
   have b11 : ((BitVec.ofNat 64 (l+1)).toNat < (11#64).toNat) ↔ l+1 < 11 := by
-    change (BitVec.ofNat 64 (l+1)).toNat < (11#64).toNat ↔ _
     rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
     rfl
   have tp : t.pc = if l+1<11 then 0x5b9c else 0x5b94 := by
@@ -3143,11 +3130,10 @@ theorem round_widths {s : MachineState} {fp : Word} {lane : Bool} {l : ℕ} (roo
   have vr : RegsPreserved [.x10] w v := SymState.regsPreserved rfl _ _
   have live := tr.trans (wr.trans (c:=RoundStartWrites) vr (by decide) (by decide)) (fun _ hq => hq) (fun _ hq => hq)
   have vm (q : Word) : v.getMem q = if q=back fp 320 then cellsBase (!lane) else s.getMem q := by
-    simp only [v,Result.toState,SymState.toState_getMem,exchangeLanesRun.res,memEval,Addr.eval,E.eval,wf,spare,wm]
+    simp only [v,Result.toState,SymState.toState_getMem,exchangeLanesRun.res,memEval,Addr.eval,E.eval,wf,spare]
     rw [show fp+18446744073709551296#64 = back fp 320 from rfl,show w.getMem q = t.getMem q from congrFun wm q]
     rfl
   have vb : ((BitVec.ofNat 64 (l+1)).toNat < (12#64).toNat) ↔ l+1 < 12 := by
-    change (BitVec.ofNat 64 (l+1)).toNat < (12#64).toNat ↔ _
     rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
     rfl
   have vp : v.pc = if l+1<12 then 0x5bbc else 0x5bb0 := by
@@ -3178,7 +3164,7 @@ theorem round_widths {s : MachineState} {fp : Word} {lane : Bool} {l : ℕ} (roo
         exact LowerLeaf.slot_access room.toRoom (d:=336) (by decide) (by decide) (by decide)
       refine ⟨u,2,symRun_sound wideAboveRun wideAbove_at v (vp.trans (if_neg e)) puo,by decide,?_,?_,
         SymState.regsPreserved rfl _ _,rfl⟩
-      · simp only [u,Result.toState,SymState.toState_pc,wideAboveRun.res,E.eval,CmpOp.eval,bne_iff_ne,ne_eq,nz,not_false,if_true]
+      · simp only [u,Result.toState,SymState.toState_pc,wideAboveRun.res,E.eval,CmpOp.eval,bne_iff_ne,ne_eq,nz]
         rw [if_pos not_false]
         rfl
       · simp only [u,Result.toState,SymState.toState_getReg,wideAboveRun.res,RegFile.get,E.eval,BinOp.eval,vf]
@@ -3239,7 +3225,6 @@ theorem init_incoming {s w : MachineState} {r : Route} {fp : Word} {lane : Bool}
   have digit : u.getReg .x23 = digitAt (l+1) := by
     simp only [u,Result.toState,SymState.toState_getReg,initIncomingRun.res,RegFile.get,E.eval,BinOp.eval,h.level,ring_offset]
     unfold digitAt
-    change BitVec.ofNat 64 (24*(l+1))+BitVec.ofNat 64 1887488 = _
     rw [← BitVec.ofNat_add,Nat.add_comm]
   have sibReg : u.getReg .x22 = Routing.cell routeBase (100+l) := by
     simp only [u,Result.toState,SymState.toState_getReg,initIncomingRun.res,RegFile.get,E.eval,BinOp.eval,h.layer,sib]
@@ -3511,7 +3496,7 @@ theorem ring_disjoint {b b' : Bool} {i j : ℕ} {q : Word}
       q.toNat = (cellsBase b').toNat+24*j+16 := by rcases atJ with e|e|e <;> rw [e] <;> omega
   refine ⟨?_,?_,?_⟩ <;> rw [ne_eq,BitVec.toNat_eq] <;> cases b <;> cases b' <;>
     simp only [show (cellsBase false).toNat=12747680 from rfl,show (cellsBase true).toNat=12800552 from rfl,
-      ne_eq,Bool.false_eq_true,Bool.true_eq_false,not_false,not_true,false_or,true_or] at * <;> omega
+      ne_eq,Bool.false_eq_true,Bool.true_eq_false,not_true,false_or] at * <;> omega
 
 theorem ring_outside {b : Bool} {i : ℕ} {q : Word} (hi : i < 2203)
     (hq : q.toNat < (cellsBase b).toNat ∨ (cellsBase b).toNat+52872 ≤ q.toNat) : untouched q (ringAt b i) := by
@@ -4145,7 +4130,7 @@ theorem ring_copy {s : MachineState} {r : Route} {fp dst : Word} {lane : Bool} {
   have dn5 : (dst+40#64).toNat = dst.toNat+40 := dv 5 (by decide)
   have o : ringCopyRun.res.obligs s := by
     simp only [Result.obligs,ringCopyRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,frame,ptr,out',loc,rdir,pick,off,
-      pp,p0,p1,p2,p3,s1,s2,s3,sl,show 0#64 = (0:Word) from rfl,add_zero]
+      p0,s1,s2,s3,sl,show 0#64 = (0:Word) from rfl,add_zero]
     refine ⟨ac 3 (by decide),ac 4 (by decide),ac 5 (by decide),d0,?_,
       ?_,?_,?_,?_,a0 1 (by decide),
       ?_,?_,?_,?_,?_,
@@ -4156,7 +4141,7 @@ theorem ring_copy {s : MachineState} {r : Route} {fp dst : Word} {lane : Bool} {
       av 0 (by decide) 1 (by decide),?_,av 0 (by decide) 2 (by decide),?_,av (!r.root).toNat selected 2 (by decide),
       ?_,av (!r.root).toNat selected 1 (by decide),a0 (!r.root).toNat selected⟩
     all_goals rw [ne_eq,BitVec.toNat_eq]
-    all_goals simp only [zero0,zero1,zero2,one0,one1,one2,sel0,sel1,sel2,dn1,dn2,dn3,dn4,dn5,fpword,
+    all_goals simp only [zero0,zero1,zero2,one0,one1,one2,sel1,sel2,dn1,dn2,fpword,
         show (1887488#64).toNat=1887488 from rfl,show (1887496#64).toNat=1887496 from rfl,
         show (1887504#64).toNat=1887504 from rfl]
     all_goals omega
@@ -4171,7 +4156,7 @@ theorem ring_copy {s : MachineState} {r : Route} {fp dst : Word} {lane : Bool} {
     if q=digitAt 0+16#64 then other.high else if q=digitAt 0+8#64 then other.middle else
     if q=digitAt 0 then other.low else s.getMem q := by
     simp only [u,Result.toState,SymState.toState_getMem,ringCopyRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
-      frame,ptr,out',loc,rdir,pick,off,pp,p0,p1,p2,p3,s1,s2,s3,sl,show 0#64 = (0:Word) from rfl,add_zero,
+      frame,ptr,out',loc,rdir,pick,off,p0,s1,s2,s3,sl,show 0#64 = (0:Word) from rfl,add_zero,
       left,right,other,FtsVerify.loadNode,digitAt]
     rfl
   have cuts (j k : ℕ) (hj : j < 6) (hk : k < 6) (hne : j ≠ k) :
@@ -4188,8 +4173,7 @@ theorem ring_copy {s : MachineState} {r : Route} {fp dst : Word} {lane : Bool} {
   have selectedData : other.Holds (row.cells (!r.root).toNat).endpoint := data _ selected
   refine ⟨u,hu,rfl,stack,?_,?_,?_,?_⟩
   · rw [NodeAt,mem,mem,mem]
-    simp only [if_neg,if_true,if_false,if_pos rfl,
-      show dst ≠ (dst+8#64) from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using cuts 0 1 (by decide) (by decide) (by decide),
+    simp only [if_true,if_false,show dst ≠ (dst+8#64) from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using cuts 0 1 (by decide) (by decide) (by decide),
       show dst ≠ (dst+16#64) from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using cuts 0 2 (by decide) (by decide) (by decide),
       show dst ≠ (dst+24#64) from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using cuts 0 3 (by decide) (by decide) (by decide),
       show dst ≠ (dst+32#64) from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using cuts 0 4 (by decide) (by decide) (by decide),
@@ -4206,8 +4190,7 @@ theorem ring_copy {s : MachineState} {r : Route} {fp dst : Word} {lane : Bool} {
       show (dst+16#64) ≠ (dst+40#64) from cuts 2 5 (by decide) (by decide) (by decide)]
     exact leftData
   · rw [NodeAt,add_assoc,add_assoc,show 24#64+8#64=32#64 from rfl,show 24#64+16#64=40#64 from rfl,mem,mem,mem]
-    simp only [if_neg,if_true,if_false,if_pos rfl,
-      show (dst+24#64) ≠ dst from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using cuts 3 0 (by decide) (by decide) (by decide),
+    simp only [if_true,if_false,show (dst+24#64) ≠ dst from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using cuts 3 0 (by decide) (by decide) (by decide),
       show (dst+24#64) ≠ (dst+8#64) from cuts 3 1 (by decide) (by decide) (by decide),
       show (dst+24#64) ≠ (dst+16#64) from cuts 3 2 (by decide) (by decide) (by decide),
       show (dst+24#64) ≠ (dst+32#64) from cuts 3 4 (by decide) (by decide) (by decide),
@@ -4224,8 +4207,7 @@ theorem ring_copy {s : MachineState} {r : Route} {fp dst : Word} {lane : Bool} {
       show (dst+40#64) ≠ (dst+32#64) from cuts 5 4 (by decide) (by decide) (by decide)]
     exact rightData
   · rw [NodeAt,mem,mem,mem]
-    simp only [if_neg,if_true,if_false,if_pos rfl,
-      show digitAt 0 ≠ dst from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using away 0 0 (by decide) (by decide),
+    simp only [if_true,if_false,show digitAt 0 ≠ dst from by simpa only [show BitVec.ofNat 64 (8*0)=(0:Word) from rfl,add_zero] using away 0 0 (by decide) (by decide),
       show digitAt 0 ≠ (dst+8#64) from away 1 0 (by decide) (by decide),
       show digitAt 0 ≠ (dst+16#64) from away 2 0 (by decide) (by decide),
       show digitAt 0 ≠ (dst+24#64) from away 3 0 (by decide) (by decide),
@@ -4331,7 +4313,7 @@ theorem finish_row_steps {s u : MachineState} {r : Route} {seed : Seed} {fp dst 
 
 theorem fts_sign_finish (r : Route) (seed : Seed) :
     ftsSignM ask r seed = finishRow r <$> ftsRoundsM ask r seed 49 := by
-  simp only [ftsSignM,map_eq_bind_pure_comp,Function.comp_def,finishRow] <;> rfl
+  simp only [ftsSignM,map_eq_bind_pure_comp,Function.comp_def,finishRow]
 
 
 theorem build_ring {s : MachineState} {r : Route} {seed : Seed} {fp dst : Word} (h : Input s r seed fp dst) :
