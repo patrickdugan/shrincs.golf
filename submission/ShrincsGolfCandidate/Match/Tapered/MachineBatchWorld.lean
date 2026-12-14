@@ -1900,3 +1900,461 @@ end BatchTip
 end Search
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace BatchPlan
+open Init (word rowAddr row_valid row_offset row_nat)
+open S2769 (VT pairs agree)
+open Replay (Entry)
+open BatchRoot
+set_option maxHeartbeats 1200000
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin
+
+/-- Every ID actually returned in either array belongs to the advertised row. -/
+def LocalArray (s : MachineState) (t m b k lo hi : ℕ) :=
+  ∃ ids, s.getMem (rowAddr t k) = word ids.length ∧ ids.length ≤ 86000 ∧
+    Batch.Segment s b m ids ∧ ∀ i ∈ ids, lo ≤ i ∧ i < hi
+
+structure WithinRow (s : MachineState) (t m lo hi : ℕ) : Prop where
+  first : LocalArray s t m firstBase 10 lo hi
+  clean : LocalArray s t m cleanBase 11 lo hi
+
+theorem LocalArray.all {s : MachineState} {t m b k lo hi : ℕ} {ids : List ℕ}
+    (h : LocalArray s t m b k lo hi) (lim : hi ≤ 160000)
+    (cnt : s.getMem (rowAddr t k) = word ids.length) (size : m+ids.length ≤ 86000)
+    (seg : Batch.Segment s b m ids) (ok : ∀ i ∈ ids, i < 160000) :
+    ∀ i ∈ ids, lo ≤ i ∧ i < hi := by
+  obtain ⟨js,eq,sz,data,span⟩ := h
+  have len := cnt.symm.trans eq
+  rw [word,word,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat] at len
+  intro i hi'
+  obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp hi'
+  have hj' : j < js.length := by omega
+  have e := (seg j hj).symm.trans (data j hj')
+  rw [BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat] at e
+  have h1 := ok _ (List.getElem_mem hj)
+  have h2 := span _ (List.getElem_mem hj')
+  omega
+
+theorem tip_local {s u : MachineState} {t lo : ℕ} {out : Batch.Cache.Output}
+    (size : out.2.length ≤ 12) (h : TipLists s u t lo out) :
+    WithinRow u t (lo/2) lo (lo+12) := by
+  obtain ⟨_,_,cnt,live,a,incl,rfl⟩ := h
+  have len : (Ids lo).length = 12 := by simp [Ids]
+  have span (i : ℕ) (h : i ∈ Ids lo) : lo ≤ i ∧ i < lo+12 := by
+    have := List.mem_range'.mp h
+    omega
+  have hl : live.length ≤ 12 := by simpa using size
+  exact ⟨⟨Ids lo,by rw [len];exact cnt,by omega,a.first,span⟩,
+    ⟨live,a.count,by omega,a.clean,fun i hi => span i (incl _ hi)⟩⟩
+
+
+theorem WithinRow.child {s : MachineState} {t m lo hi : ℕ} {c : Shape}
+    {xs : List Node} {ys : List VT}
+    (h : WithinRow s t m lo hi) (rows : BatchJoin.Rows s t m (xs,ys))
+    (bound : hi ≤ 160000) (before : hi ≤ c.lo)
+    (first : m+xs.length ≤ c.mid) (clean : m+ys.length ≤ c.mid) :
+    ∃ fs is, Child c s t m fs is xs ys := by
+  obtain ⟨fs,cnt,fit,seg,ok,vals⟩ := rows.first
+  obtain ⟨is,view⟩ := rows.clean
+  have l : fs.length = xs.length := by rw [← List.length_map (f:=value s),vals]
+  have li : is.length = ys.length := view.len
+  have all := h.first.all bound cnt fit seg (fun i hi => (ok i hi).2)
+  have valid (i : ℕ) (hi : i ∈ is) : i < 160000 := by
+    obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp hi
+    exact (view.nodes j hj _ (List.getElem?_eq_getElem (by rw [← view.len];exact hj))).2.1
+  have allClean := h.clean.all bound view.count view.bound view.segment valid
+  exact ⟨fs,is,cnt,seg,vals,fun i hi => ⟨(ok i hi).1,(ok i hi).2,
+    (all _ hi).2.trans_le before⟩,by omega,view,
+    fun _ hi => (allClean _ hi).2.trans_le before,by omega⟩
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin
+
+/-- Footprint of a traversal. Rows not in the subtree, prior array
+entries and untouched record intervals are usable by its caller. -/
+structure Frame (s u : MachineState) (changed : ℕ → Prop) (lo hi mid sp : ℕ) : Prop where
+  lower : ∀ q : Word, q.toNat < 722072 → u.getMem q = s.getMem q
+  stack : Queue.KeepsAbove sp s u
+  rows : ∀ t k, t < 1024 → k < 14 → ¬ changed t →
+    u.getMem (rowAddr t k) = s.getMem (rowAddr t k)
+  arrays : ∀ b j, (b = firstBase ∨ b = cleanBase) → j < mid →
+    u.getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j)
+  values : ∀ i < 160000, i < lo ∨ hi ≤ i → value u i = value s i
+  children : ∀ i < 160000, i < lo ∨ hi ≤ i → ∀ side, Pairs.child u i side = Pairs.child s i side
+  flags : ∀ i < 160000, i < lo ∨ hi ≤ i → u.getByte (Seen.flag i) = s.getByte (Seen.flag i)
+
+section
+variable {s v u : MachineState} {lo hi mid sp : ℕ} {changed : ℕ → Prop}
+
+theorem Frame.ident (mem : u.mem = s.mem) : Frame s u changed lo hi mid sp := by
+  refine ⟨fun q _ => congrFun mem q,fun q _ => congrFun mem q,
+    fun _ _ _ _ _ => congrFun mem _,?_,?_,?_,?_⟩
+  all_goals intros; simp only [MachineState.getWord32,MachineState.getByte,Pairs.child,value,
+    MachineState.getMem,mem]
+
+theorem Frame.trans (a : Frame s v changed lo hi mid sp) (b : Frame v u changed lo hi mid sp) :
+    Frame s u changed lo hi mid sp :=
+  ⟨fun q h => (b.lower q h).trans (a.lower q h),a.stack.trans b.stack,
+    fun i j l r ne => (b.rows i j l r ne).trans (a.rows i j l r ne),
+    fun i j l r => (b.arrays i j l r).trans (a.arrays i j l r),
+    fun i l r => (b.values i l r).trans (a.values i l r),
+    fun i l r k => (b.children i l r k).trans (a.children i l r k),
+    fun i l r => (b.flags i l r).trans (a.flags i l r)⟩
+
+theorem Frame.expand {lo' hi' mid' sp' : ℕ} {touched : ℕ → Prop}
+    (a : Frame s u changed lo hi mid sp)
+    (rows : ∀ t, changed t → touched t)
+    (l : lo' ≤ lo) (r : hi ≤ hi') (arr : mid' ≤ mid) (stack : sp ≤ sp') :
+    Frame s u touched lo' hi' mid' sp' :=
+  ⟨a.lower,fun q h => a.stack q (stack.trans h),
+    fun i j v w ne => a.rows i j v w (fun c => ne (rows i c)),
+    fun i j v w => a.arrays i j v (w.trans_le arr),
+    fun i v w => a.values i v (by omega),
+    fun i v w => a.children i v (by omega),
+    fun i v w => a.flags i v (by omega)⟩
+
+theorem Frame.above (a : Frame s u changed lo hi mid sp) {b j : ℕ} {ids : List ℕ}
+    (base : b = firstBase ∨ b = cleanBase) (endPos : j+ids.length ≤ mid)
+    (h : Batch.Segment s b j ids) : Batch.Segment u b j ids :=
+  fun i hi => (a.arrays _ _ base (by omega)).trans (h i hi)
+end
+
+def Fixed (c : Shape) (s u : MachineState) :=
+  Frame s u (fun i => i = c.t) c.lo (c.lo+2*c.cap) c.mid c.p.toNat
+
+theorem Shield.byte {s u : MachineState} (h : Shield s u) {i : ℕ} (hi : i < 160000) :
+    u.getByte (Seen.flag i) = s.getByte (Seen.flag i) :=
+  byte_unchanged hi h.flags
+
+theorem write_prior {s u : MachineState} {t k n i m d : ℕ}
+    (ht : t < 1024) (hk : k < 14) (fit : m+n < 86000)
+    (hd : d = firstBase ∨ d = cleanBase)
+    (hu : u.mem = ((s.setMem (rowAddr t k) (word (n+1))).setWord32 (ptr32 d (m+n))
+      (BitVec.ofNat 32 i)).mem)
+    (b j : ℕ) (hb : b = firstBase ∨ b = cleanBase) (hj : j < m) :
+    u.getWord32 (ptr32 b j) = s.getWord32 (ptr32 b j) := by
+  have rb : room32 b 86000 := hb.elim (fun e => e.symm ▸ firstRoom) (fun e => e.symm ▸ cleanRoom)
+  have rd : room32 d 86000 := hd.elim (fun e => e.symm ▸ firstRoom) (fun e => e.symm ▸ cleanRoom)
+  have row : Stable s (s.setMem (rowAddr t k) (word (n+1))) 1246360 1361064 := by
+    intro q hq
+    have := row_nat ht hk
+    exact MachineState.getMem_setMem_ne (by rw [ne_eq,BitVec.toNat_eq];omega)
+  change (u.getWord32 _) = _
+  have replace : u.getWord32 (ptr32 b j) =
+      ((s.setMem (rowAddr t k) (word (n+1))).setWord32 (ptr32 d (m+n))
+        (BitVec.ofNat 32 i)).getWord32 (ptr32 b j) := by
+    simp only [MachineState.getWord32,MachineState.getMem,hu]
+  rw [replace]
+  have lower : 1361064 ≤ b := by unfold firstBase cleanBase at hb;omega
+  refine Eq.trans ?_ (row.read32 rb (show j < 86000 by omega) (.inr lower))
+  by_cases e : b = d
+  · subst d;exact Batch.word_away rb fit (by omega) (by omega) _
+  have keep := Batch.write32_range (s:=s.setMem (rowAddr t k) (word (n+1))) rd fit (BitVec.ofNat 32 i)
+  apply Stable.read32 keep rb (by omega)
+  unfold firstBase cleanBase at hb hd
+  omega
+
+theorem fixed_post {s u : MachineState} {c : Shape} (pub : Posted c s u)
+    (hp : 8609064 ≤ c.p.toNat) : Fixed c s u := by
+  obtain ⟨j,b,hj,_,hb,high,wr⟩ := pub.frame
+  have ht := c.toConfig.range
+  refine ⟨fun q h => wr q (by rw [ne_eq,BitVec.toNat_eq,row_nat ht hj];omega) (.inl (by omega)),
+    wr.stack hj high hp,fun t k l r ne => wr.row hj hb l r (.inl ne),?_,
+    fun i hi _ => pub.shield.value_eq i hi,fun i hi _ => pub.maps.2 i hi,
+    fun i hi _ => pub.shield.byte hi⟩
+  have fit := c.fits
+  cases pub with
+  | @first k i hk hm =>
+    exact write_prior (k:=10) (i:=i) (n:=k) ht (by decide) (by omega) (Or.inl rfl) hm
+  | @clean k i hk hm =>
+    exact write_prior (k:=11) (i:=i) (n:=k) ht (by decide) (by omega) (Or.inr rfl) hm
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin
+
+theorem fixed_result {s u : MachineState} {c : Shape} {n : ℕ} {ys : List ℕ}
+    (h : ResultAt s u c.t c.mid n ys) (hp : 8609064 ≤ c.p.toNat) : Fixed c s u := by
+  have ht := c.toConfig.range
+  have wr : Write c s u 11 cleanBase := h.frame
+  have shield := (untouched_result h ht).shield
+  have fit := c.fits
+  refine ⟨fun q hh => untouched_result h ht q (by omega) (by omega),
+    wr.stack (by decide) (by decide) hp,fun t k ht hk ne => wr.row (by decide) (by decide) ht hk (.inl ne),
+    ?_,fun i hi _ => shield.value_eq i hi,?_,fun _ hi _ => shield.byte hi⟩
+  · rintro b j (rfl|rfl) hj
+    · rw [MachineState.getWord32,h.records ht]
+      · rfl
+      all_goals rw [alignToDword_toNat,ptr32_nat firstRoom (by omega)]
+      all_goals unfold firstBase;try unfold cleanBase
+      all_goals omega
+    exact h.other _ (by omega) (.inl hj)
+  · intro i hi _ side
+    rw [Pairs.child,MachineState.getWord32,h.records ht]
+    · rfl
+    all_goals rw [child_align hi side];try unfold cleanBase
+    all_goals omega
+
+theorem fixed_effect {s w : MachineState} {c : Shape} {a : Init.Args}
+    {id i : ℕ} (ct : Context c a c.lo) (f : Preserved s w (slot c) c.t id)
+    (lo : c.lo ≤ i) (hi : i < c.lo+2*c.cap) (red : Redirect s w i)
+    (valueEq : ∀ j, j < 160000 → j ≠ i → value w j = value s j)
+    (flagEq : ∀ j, j < 160000 → j < c.lo ∨ i < j →
+      w.getByte (Seen.flag j) = s.getByte (Seen.flag j)) : Fixed c s w := by
+  have top := ct.floor
+  have ht := c.toConfig.range
+  refine ⟨fun q l => f.common q (.inl l) (by omega),f.stack ct.above,?_,?_,
+    fun j hj span => valueEq j hj (by omega),fun j hj span => red.old j hj (by omega),
+    fun j hj span => flagEq j hj (by omega)⟩
+  · intro t k lt lk ne
+    have := row_nat lt lk
+    exact f.rows _ (by omega) (by omega) (Init.row_distinct lt ht lk (by decide) (.inl ne))
+  · intro b j hb hj
+    have fit := c.fits
+    have rm : room32 b 86000 :=
+      hb.elim (fun e => e.symm ▸ firstRoom) (fun e => e.symm ▸ cleanRoom)
+    rw [MachineState.getWord32,f.common]
+    · rfl
+    all_goals rw [alignToDword_toNat,ptr32_nat rm (by omega)]
+    all_goals unfold firstBase cleanBase at hb;omega
+
+theorem fixed_hit {s w : MachineState} {c : Shape} {a : Init.Args} {i id : ℕ}
+    (ct : Context c a c.lo) (f : Preserved s w (slot c) c.t id)
+    (lo : c.lo ≤ i) (hi : i < c.lo+2*c.cap) (lim : i < 160000)
+    (hit : HitResult s w (slot c) i) : Fixed c s w := by
+  have hp := (slot_eq ct.above).2.2
+  have shield := hit_shield hit hp lim
+  exact fixed_effect ct f lo hi (redirect_hit hit hp lim).1
+    (fun j hj _ => shield.value_eq j hj) (fun _ hj _ => shield.byte hj)
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin
+theorem fixed_probe {s w u : MachineState} {c : Shape} {a : Init.Args}
+    {i d fee r : ℕ} {key : Node × Node} {is : List ℕ} {m z : List Entry}
+    (ct : Context c a c.lo) (add : Added c s w c.lo m z i key)
+    (effect : Effect s (slot c) a (input s c.lo m.length) is m fee d w z r)
+    (pub : Posted c w u) (size : z.length ≤ 2*c.cap) : Fixed c s u := by
+  refine Frame.trans ?_ (fixed_post pub ct.above)
+  obtain ⟨j,_,hj,hit|miss⟩ := effect
+  · obtain ⟨_,_,_,⟨hw,look⟩,eq,_⟩ := hit
+    subst z
+    have ⟨l,u,_⟩ := hit_local look
+    change j < c.lo + m.length at u
+    exact fixed_hit ct add.saved l (by omega) hj hw
+  · obtain ⟨x,_,rfl,hw,rfl,_⟩ := miss
+    have hp := (slot_eq ct.above).2.2
+    have ht : a.t < 1024 := by rw [ct.tree];exact c.toConfig.range
+    obtain ⟨red,_⟩ := redirect_miss hw ht hp hj
+    rw [List.length_append,List.length_singleton] at size
+    refine fixed_effect (i:=c.lo+m.length) ct add.saved (Nat.le_add_right _ _)
+      (by omega) red add.saved.values ?_
+    intro j hj' span
+    obtain ⟨v,pre,create⟩ := miss_before hw hj
+    exact (BatchTip.created_flag_outside ht hj' hj (Nat.le_add_right _ _) span create).trans
+      ((pre.shield hp).byte hj')
+
+theorem fixed_extra {c : Shape} {a : Init.Args} {x : Cut}
+    (ct : Context c a c.lo) (start : MachineState) :
+    Extra c a x (fun s _ => Fixed c start s) := by
+  intro s w u m z key ps fee d r is i h ev src add effect pub size
+  exact Frame.trans h (fixed_probe ct add effect pub size)
+
+theorem Closed.local_rows {c : Shape} {e u : MachineState} {keep r : ℕ}
+    {m : List Entry} {b : Schedule} {W : World}
+    (h : Closed c e b W keep u m r) :
+    WithinRow u c.t c.mid c.lo (c.lo+m.length) := by
+  obtain ⟨s,v,is,_,mem,res,fs,done⟩ := h.endState
+  have ht := c.toConfig.range
+  have sz := done.fit
+  refine ⟨⟨fs,?_,by omega,res.first ht (BatchJoin.seg_mem done.first mem) done.fit,done.localIds⟩,
+    ⟨_,res.count,?_,res.entries,?_⟩⟩
+  · rw [res.frame _ (Init.row_distinct ht ht (by decide) (by decide)
+      (Or.inr (by decide))) (Or.inl (by rw [row_nat ht (show 10 < 14 by decide)]
+                                        unfold cleanBase;omega))]
+    exact (congrFun mem _).trans done.count
+  · have size : is.length ≤ c.cap := by
+      rw [done.clean.length_eq,lifted,List.length_map,List.length_take]
+      exact Nat.min_le_left _ _
+    have := c.fits
+    have := List.length_filter_le (usable v) is
+    omega
+  · intro i hi
+    obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp (List.mem_filter.mp hi).1
+    have len := done.clean.length_eq
+    have he := matched_at done.clean j hj _ (List.getElem?_eq_getElem (by omega))
+    exact ⟨he.1,he.2.1⟩
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin
+open Queue.World (NodeRows RuntimeForest)
+open S2769 (Tr)
+
+def replaceCount (counts : ℕ → ℕ) (t n : ℕ) := fun j => if j = t then n else counts j
+
+def Fields (s u : MachineState) (t n : ℕ) :=
+  (∀ j, j < 14 → j ≤ 5 ∨ 12 ≤ j → u.getMem (rowAddr t j) = s.getMem (rowAddr t j)) ∧
+    u.getMem (rowAddr t 7) = word n
+
+theorem next_forest {s u : MachineState} {t n : ℕ} {counts : ℕ → ℕ} {tr : Tr} {a : Init.Args}
+    (layout : Init.layout tr a = true) (h : RuntimeForest s counts tr a)
+    (other : ∀ v k, v < 1024 → k < 14 → v ≠ t → u.getMem (rowAddr v k) = s.getMem (rowAddr v k))
+    (fields : Fields s u t n) :
+    RuntimeForest u (replaceCount counts t n) tr a := by
+  have row (r : Tr) (b : Init.Args) (hb : b.t < 1024)
+      (hs : NodeRows s r b (counts b.t)) :
+      NodeRows u r b (replaceCount counts t n b.t) := by
+    by_cases e : b.t = t
+    · subst t
+      exact ⟨fun j hj span => (fields.1 _ hj span).trans (hs.header j hj span),
+        by rw [replaceCount,if_pos rfl];exact fields.2⟩
+    · exact ⟨fun j hj span => (other _ _ hb hj e).trans (hs.header j hj span),
+        by rw [replaceCount,if_neg e];exact (other _ _ hb (by decide) e).trans hs.countWord⟩
+  induction tr generalizing a with
+  | tip n => exact row _ _ (Init.Args.tree (Init.layout_tip.mp layout).1) h
+  | join b n l r ihl ihr =>
+    obtain ⟨ha,_,_,_,hl,hr⟩ := Init.layout_join.mp layout
+    exact ⟨row _ _ (Init.Args.tree ha) h.1,ihl hl h.2.1,ihr hr h.2.2⟩
+
+structure Trace (c : Shape) (start s : MachineState) (m : List Entry) : Prop where
+  frame : Fixed c start s
+  header : Fields start s c.t m.length
+
+theorem Trace.begin {c : Shape} {s u : MachineState} {m : List Entry} (mem : u.mem = s.mem)
+    (cnt : s.getMem (rowAddr c.t 7) = word m.length) :
+    Trace c s u m :=
+  ⟨Frame.ident mem,fun _ _ _ => congrFun mem _,(congrFun mem _).trans cnt⟩
+
+theorem trace_extra {c : Shape} {a : Init.Args} {x : Cut}
+    (ct : Context c a c.lo) (start : MachineState) :
+    Extra c a x (Trace c start) := by
+  intro s w u m z key ps fee d r is i h ev src add effect pub size
+  obtain ⟨j,b,hj,low,hb,_,wr⟩ := pub.frame
+  have ht := c.toConfig.range
+  refine ⟨Frame.trans h.frame (fixed_probe ct add effect pub size),?_,
+    (wr.row hj hb ht (by decide) (.inr (by omega))).trans add.count⟩
+  intro k hk span
+  refine Eq.trans ?_ ((add.saved.row hk (by omega)).trans (h.header.1 k hk span))
+  cases pub with
+  | first hk' hm =>
+    have w : Write c w u 10 firstBase := Discover.written_frame hm hk'
+    exact w.row (by decide) (by decide) ht hk (.inr (by omega))
+  | clean hk' hm =>
+    have w : Write c w u 11 cleanBase := CleanScan.written_frame hm hk'
+    exact w.row (by decide) (by decide) ht hk (.inr (by omega))
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin
+open Queue.World (RuntimeForest)
+open S2769 (Tr St)
+
+theorem Trace.finish {c : Shape} {e s v u : MachineState} {m : List Entry} {n : ℕ}
+    {ys : List ℕ} (h : Trace c e s m) (hp : 8609064 ≤ c.p.toNat) (mem : v.mem = s.mem)
+    (res : ResultAt v u c.t c.mid n ys) : Trace c e u m := by
+  have wr : Write c v u 11 cleanBase := res.frame
+  have ht := c.toConfig.range
+  have row (j : ℕ) (hj : j < 14) (ne : j ≠ 11) :=
+    (wr.row (by decide) (by decide) ht hj (.inr ne)).trans (congrFun mem _)
+  exact ⟨Frame.trans (Frame.trans h.frame (Frame.ident mem)) (fixed_result res hp),
+    fun j hj span => (row j hj (by omega)).trans (h.header.1 j hj span),
+    (row 7 (by decide) (by decide)).trans h.header.2⟩
+
+structure Paid (x : Cut) (c : Shape) (owner : ℕ → ℕ) (e s u : MachineState)
+    (out : Batch.Cache.Output) (keep r n : ℕ) : Prop where
+  returned : Batch.Returned e u
+  status : u.getReg .x10 = 0
+  rows : Rows u c.t c.mid out
+  ids : WithinRow u c.t c.mid c.lo (c.lo+n)
+  frame : Fixed c (spillLeft s c) u
+  header : Fields (spillLeft s c) u c.t n
+  family : Family u x.rows (x.fill n) owner c.lo
+  cap : n ≤ 2*c.cap
+  residual : keep ≤ r
+  credit : keep + 5*Budget.tri (x.schedule.other+2*c.cap) ≤ r + 5*Budget.tri (x.schedule.other+n)
+
+theorem Position.paid {x : Cut} {c : Shape} {owner : ℕ → ℕ} {e s : MachineState}
+    {a : Init.Args} {d keep : ℕ} {m : List Entry} {l r : Tr} {u v : St} {live : Bool}
+    {X Y : List VT} {q : List (VT × VT)}
+    (atRow : Position x c owner) (site : Site c e a c.lo) (xs : List Leaf)
+    (layout : Init.layout (.join c.bits c.cap l r) a = true)
+    (well : Replay.Well (.join c.bits c.cap l r) live (.join m u v X Y q))
+    (left : Replay.Completed l u c.L) (right : Replay.Completed r v c.R)
+    (cl : c.l.length ≤ l.cap) (cr : c.r.length ≤ r.cap)
+    (ready : Ready c s) (row : Row c e (spillLeft s c) c.lo m)
+    (first : (spillLeft s c).getMem (rowAddr c.t 10) = 0)
+    (clean : (spillLeft s c).getMem (rowAddr c.t 11) = 0)
+    (initial : Index c a c.lo x.schedule (spillLeft s c) m)
+    (family : Family (spillLeft s c) x.rows x.count owner c.lo)
+    (prior : x.count x.here = m.length)
+    (funds : Budget.share x.schedule.pre
+      (Budget.record x.schedule.side x.schedule.bits x.schedule.limit (l.cap*r.cap)) x.schedule.post +
+      5*Budget.tri (x.schedule.other+2*x.schedule.limit) + keep ≤ x.schedule.work 0 m.length + d) :
+    Reserves keygenImage s (Cache.merge xs a c.bits c.cap c.L c.R m) d
+      (fun w out k => ∃ n, Paid x c owner e s w out keep k n) := by
+  have start : Entrance c e s c.lo m := ⟨ready,row,first,clean,
+    (Replay.replay_order well left right).1,Replay.probes_prefix well left right⟩
+  have limit : x.schedule.limit = c.cap := atRow.cap
+  have size : x.schedule.prior ≤ x.schedule.limit := x.active
+  have ok := cost_fits layout cl cr left.cap right.cap size limit
+  have paid : x.schedule.funded 0 m.length d (c.initialCost+keep) := by
+    unfold Schedule.funded;omega
+  have sup := atRow.with_extra site (trace_extra site.toContext (spillLeft s c))
+  have full := merged site sup xs start (fun _ hm =>
+    ⟨⟨initial.copy hm,by rw [← prior,x.start_fill];exact family.static (fun _ _ _ => congrFun hm _)⟩,
+     Trace.begin hm row.count⟩) prior paid
+  refine full.spend le_rfl ?_
+  rintro w out k ⟨z,h,_,rfl⟩
+  obtain ⟨j,hj,hz,hf⟩ := h.funds
+  obtain ⟨q,v,is,⟨⟨_,fam⟩,tr⟩,mem,res,_⟩ := h.endState
+  have finish := tr.finish site.above mem res
+  have frame : Untouched q w := fun d hd hu =>
+    (untouched_result res c.toConfig.range d hd hu).trans (congrFun mem d)
+  have credit := h.reserve
+  rw [limit] at credit hz
+  exact ⟨k,⟨z.length,h.returned,h.status,h.rows,h.local_rows,finish.frame,finish.header,
+    fam.static frame,hz,Schedule.remaining hf hj (by rw [limit];exact hz),credit⟩,le_rfl⟩
+
+
+end BatchPlan
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
