@@ -1229,3 +1229,458 @@ theorem pair_to_regs {k : Caller} {s u : MachineState} {l j i : ℕ} {ends : Lis
 
 end Chains
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace Chains
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord
+
+def mix42 (a b : Word) := (b <<< 42) ||| (a >>> 22)
+
+theorem mix42_spec (a b : Word) :
+    (mix42 a b).toNat = a.toNat / 2^22 + b.toNat % 2^22 * 2^42 := by
+  have h : (a >>> 22).toNat < 2^42 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow];have := a.isLt;omega
+  rw [mix42,BitVec.or_comm,concatenate _ _ 42 22 rfl h,BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow]
+
+def foldWords (head extra : Word) (a b c : FtsVerify.Triple) : ℕ → Word
+  | 0 => head
+  | 1 => (a.low <<< 40) ||| extra
+  | 2 => mix40 a.low a.middle
+  | 3 => mix40 a.middle a.high ||| (b.low <<< 41)
+  | 4 => mix41 b.low b.middle
+  | 5 => (c.low <<< 42) ||| mix41 b.middle b.high
+  | 6 => mix42 c.low c.middle
+  | _ => mix42 c.middle c.high
+
+/-- Eight consecutive stores pack three 129-bit nodes without a gap.
+The same layout is used by the leaf compression. -/
+theorem fold_block {head extra : Word} {a b c : FtsVerify.Triple} {x y z : Node}
+    (ha : a.Holds x) (hb : b.Holds y) (hc : c.Holds z) (he : extra.toNat < 2^40)
+    (tag l tr i j st ctr : ℕ)
+    (ht : head.toNat + extra.toNat * 2^64 =
+      tag + 256 * (l + 4 * (tr + 2^37 * (i + 1024 * (j + 32 * (st + 128 * ctr)))))) :
+    S2795.Wire.packWords 8 (foldWords head extra a b c) = HT.block tag l tr i j st ctr x y z := by
+  have hw : (S2795.Wire.packWords 8 (foldWords head extra a b c)).toNat =
+      head.toNat + ((a.low <<< 40) ||| extra).toNat * 2^64 +
+      (mix40 a.low a.middle).toNat * 2^128 +
+      (mix40 a.middle a.high ||| (b.low <<< 41)).toNat * 2^192 +
+      (mix41 b.low b.middle).toNat * 2^256 +
+      ((c.low <<< 42) ||| mix41 b.middle b.high).toNat * 2^320 +
+      (mix42 c.low c.middle).toNat * 2^384 + (mix42 c.middle c.high).toNat * 2^448 := by
+    simp only [S2795.Wire.packWords_toNat,Finset.sum_range_succ,Finset.sum_range_zero]
+    norm_num [foldWords]
+  have hh := ha.2
+  have hh' := hb.2
+  have hh'' := hc.2
+  have hm : (mix40 a.middle a.high).toNat < 2^41 := by
+    rw [mix40_spec];have := a.middle.isLt;omega
+  have hn : (mix41 b.middle b.high).toNat < 2^42 := by
+    rw [mix41_spec];have := b.middle.isLt;omega
+  have hp : (S2795.Wire.packWords 8 (foldWords head extra a b c)).toNat =
+      head.toNat + extra.toNat * 2^64 + 2^104*(x.toNat + 2^129*(y.toNat + 2^129*z.toNat)) := by
+    rw [hw,BitVec.or_comm _ extra,concatenate _ _ 40 24 rfl he,mix40_spec,
+      concatenate _ _ 41 23 rfl hm,mix40_spec,mix41_spec,
+      BitVec.or_comm _ (mix41 b.middle b.high),concatenate _ _ 42 22 rfl hn,mix41_spec,
+      mix42_spec,mix42_spec,FtsVerify.Triple.value ha,FtsVerify.Triple.value hb,FtsVerify.Triple.value hc]
+    omega
+  rw [ht] at hp
+  apply BitVec.eq_of_toNat_eq
+  rw [HT.block,BitVec.toNat_ofNat]
+  have := (S2795.Wire.packWords 8 (foldWords head extra a b c)).isLt
+  rw [Nat.mod_eq_of_lt (by omega)]
+  omega
+
+def payload (u : MachineState) :=
+  foldWords (u.getReg .x30 ||| u.getReg .x6) (u.getReg .x14 >>> 2)
+    (loadNode u (u.getReg .x17)) (firstEnd u) (secondEnd u)
+
+theorem payload_spec {u : MachineState} {p : Pos} {l j i : ℕ} {x : Node} {ends : List Node}
+    (hl : l < 4) (hj : L l-3 ≤ j) (hj' : j < L l) (hi : i < 128)
+    (hh : (u.getReg .x6).toNat = Fast.headerWord p l j 0)
+    (hc : (u.getReg .x14).toNat = i) (hs : u.getReg .x30 = u.getReg .x14 <<< 62)
+    (hx : NodeAt u (u.getReg .x17) x)
+    (hy : (firstEnd u).Holds (ends.getD (rowAt l j i) 0))
+    (hz : (secondEnd u).Holds (ends.getD (rowAt l j i+1) 0)) :
+    S2795.Wire.packWords 8 (payload u) = HT.step p l j i ends x := by
+  have hj'' : j < 32 := by have := smallL hl;omega
+  have ht : (u.getReg .x14 >>> 2).toNat = i/4 := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,hc]
+  simp only [HT.step,if_neg (not_lt_of_ge hj)]
+  apply fold_block (a := loadNode u (u.getReg .x17)) hx hy hz (by rw [ht];omega)
+  rw [hs,BitVec.or_comm,with_stage hl hj'' hh hc,BitVec.toNat_ofNat,ht,
+    Fast.header_split _ _ _ _ hl hj'']
+  simp [Fast.headerWord]
+
+def sentFold (k : Caller) (s : MachineState) :=
+  foldSendRun.res.st.toState s (loc k 652)
+def sendRegs : List Reg := [.x5,.x10,.x11,.x12,.x20,.x21,.x22,.x23,.x24]
+
+theorem fold_store (k : Caller) (s : MachineState) {fp : Word} (hf : s.getReg .x8 = fp)
+    (a : Word) :
+    (sentFold k s).getMem a = storeBlock s (back fp 272) (payload s) a := by
+  rw [sentFold,SymState.toState_getMem]
+  simp only [foldSendRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf,
+    show 0#64 = (0 : Word) from rfl]
+  unfold storeBlock
+  rw [back_plus fp 272 56 (by decide) (by decide)]
+  rw [back_plus fp 272 48 (by decide) (by decide)]
+  rw [back_plus fp 272 40 (by decide) (by decide)]
+  rw [back_plus fp 272 32 (by decide) (by decide)]
+  rw [back_plus fp 272 24 (by decide) (by decide)]
+  rw [back_plus fp 272 16 (by decide) (by decide)]
+  rw [back_plus fp 272 8 (by decide) (by decide)]
+  rw [back_plus fp 272 0 (by decide) (by decide)]
+  rfl
+
+theorem send_steps (k : Caller) {s : MachineState} {fp : Word}
+    (hp : s.pc = loc k 488) (hf : s.getReg .x8 = fp) (hr : Room fp)
+    (ha : accessible (s.getReg .x17)) :
+    Steps k.img s 41 41 (sentFold k s) ∧ RegsPreserved sendRegs s (sentFold k s) ∧
+    (sentFold k s).getReg .x10 = back fp 272 ∧ (sentFold k s).getReg .x11 = 64 ∧
+    (sentFold k s).getReg .x12 = back fp 208 ∧ (sentFold k s).getReg .x5 = 0 := by
+  have ho : foldSendRun.res.obligs s := by
+    simp only [Result.obligs,foldSendRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨hr.valid 216 (by decide) (by decide) rfl,
+      hr.valid 224 (by decide) (by decide) rfl,
+      hr.valid 232 (by decide) (by decide) rfl,
+      hr.valid 240 (by decide) (by decide) rfl,
+      hr.valid 248 (by decide) (by decide) rfl,
+      hr.valid 256 (by decide) (by decide) rfl,
+      hr.valid 264 (by decide) (by decide) rfl,
+      hr.valid 272 (by decide) (by decide) rfl,ha.2.2,ha.2.1,ha.1⟩
+  have hh := symRun_reloc foldSendRun rfl (foldSend_at k) s hp ho
+  have he : foldSendRun.res.pc.eval s + (loc k 488 - 0x1000#64) = loc k 652 := by
+    cases k <;> rfl
+  rw [he] at hh
+  refine ⟨hh,SymState.regsPreserved rfl _ _,?_,rfl,?_,rfl⟩
+  all_goals simp only [sentFold,SymState.toState_getReg,foldSendRun.res,RegFile.get,E.eval,
+    BinOp.eval,hf];rfl
+
+structure FoldReply (u : MachineState) (fp : Word) (ans : Answer) : Prop where
+  first : u.getMem (back fp 208) = ans.extractLsb' 0 64
+  second : u.getMem (back fp 200) = b ans
+  third : u.getMem (back fp 192) = c ans
+  fourth : u.getMem (back fp 184) = d ans
+
+theorem sent_safe {s v : MachineState} {fp : Word} {f : ℕ → Word}
+    (hr : Room fp) (h₃ : v.getReg .x12 = back fp 208)
+    (hm : ∀ a, v.getMem a = storeBlock s (back fp 272) f a) (ans : Answer) :
+    scratchOnly fp s (writeHash v ans) := by
+  intro a ha
+  have ne (i n : ℕ) (hi : i ≤ 272) (hh : n+88 ≤ i) : a ≠ back fp i + BitVec.ofNat 64 n := by
+    have := hr.1
+    intro he
+    rw [outsideScratch,he,back_plus fp i n (by omega) hi,hr.addr (by omega) (by omega)] at ha
+    omega
+  have hn : a ≠ back fp 208 := by simpa using ne 208 0 (by decide) (by decide)
+  rw [writeHash_getMem_ne,hm,storeBlock]
+  · repeat' rw [if_neg (ne _ _ (by decide) (by decide))]
+  · rw [h₃];exact hn
+  all_goals rw [h₃];exact ne _ _ (by decide) (by decide)
+
+structure SentAnswer (k : Caller) (s v : MachineState) (fp : Word) (ans : Answer) : Prop where
+  pc : v.pc = loc k 656
+  reply : FoldReply v fp ans
+  regs : RegsPreserved sendRegs s v
+  mem : scratchOnly fp s v
+
+theorem call_steps (k : Caller) {s : MachineState} {fp : Word} {q : Block}
+    (hp : s.pc = loc k 488) (hf : s.getReg .x8 = fp) (hr : Room fp)
+    (ha : accessible (s.getReg .x17)) (hq : S2795.Wire.packWords 8 (payload s) = q) :
+    SimRun k.img s (ask q) 42
+      (fun v ans c => SentAnswer k s v fp ans ∧ c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles = 171) := by
+  obtain ⟨hs,hg,h₁,h₂,h₃,h₅⟩ := send_steps k hp hf hr ha
+  have hm := fold_store k s hf
+  have ht := hr.addr (i:=272) (by decide) (by decide)
+  have hv : hashArgumentsValid (sentFold k s) = true := by
+    have := hr.addr (i:=208) (by decide) (by decide)
+    apply hashArgumentsValid_of _ _ _ 1 h₁ h₂ h₃ (by decide) <;> unfold Room at hr <;> omega
+  have hx : hashInput (sentFold k s) = asQuery q := by
+    rw [read_block hm _ _ h₁ h₂,hq] <;> unfold Room MEMORY_BYTES at hr <;> omega
+  have he : fetch k.img (sentFold k s) = some (.base .ECALL) := by
+    exact CodeAt.fetch_at (fold_call_at k) 0 _ rfl _ (by cases k <;> rfl)
+  refine (SimRun.steps_then hs (SimRun.of_hash he h₅ hv hx)).conseq le_rfl ?_
+  rintro v ans cost ⟨fee,⟨rfl,rfl⟩,_,rfl⟩ _
+  have hw := writeHash_getMem_words (sentFold k s) ans
+  rw [h₃,back_plus fp 208 8 (by decide) (by decide),back_plus fp 208 16 (by decide) (by decide),
+    back_plus fp 208 24 (by decide) (by decide)] at hw
+  refine ⟨⟨?_,⟨hw.1,hw.2.1,hw.2.2.1,hw.2.2.2⟩,
+    fun r h => (writeHash_getReg _ _ _).trans (hg r h),sent_safe hr h₃ hm ans⟩,rfl,rfl,rfl⟩
+  rw [writeHash_pc];cases k <;> rfl
+
+def storeNode (s : MachineState) (ptr : Word) (t : FtsVerify.Triple) (a : Word) :=
+  if a = ptr+16#64 then t.high else if a = ptr+8#64 then t.middle else
+  if a = ptr then t.low else s.getMem a
+
+theorem store_spec {s v : MachineState} {ptr : Word} {t : FtsVerify.Triple} {x : Node}
+    (h : ∀ a, v.getMem a = storeNode s ptr t a) (ht : t.Holds x) :
+    NodeAt v ptr x ∧ ∀ a, untouched a ptr → v.getMem a = s.getMem a := by
+  constructor
+  · simp [NodeAt,h,storeNode]
+    exact ⟨ht.1,Nat.le_of_lt_succ ht.2⟩
+  · intro a ha
+    rw [h,storeNode,if_neg ha.2.2,if_neg ha.2.1,if_neg ha.1]
+
+def nextPC (k : Caller) (i last : ℕ) := if i = last then loc k 852 else loc k 764
+
+def stepped (k : Caller) (s : MachineState) (i last : ℕ) :=
+  foldReadRun.res.st.toState s (nextPC k (i+1) last)
+
+theorem reduce_mem (k : Caller) (s : MachineState) {fp : Word} {ans : Answer} (i last : ℕ)
+    (hf : s.getReg .x8 = fp) (hm : s.getReg .x31 = 135#64) (hr : FoldReply s fp ans)
+    (a : Word) :
+    (stepped k s i last).getMem a = storeNode s (s.getReg .x17) (chainNode ans) a := by
+  rw [stepped,SymState.toState_getMem]
+  simp only [foldReadRun.res,memEval,Addr.eval,E.eval,BinOp.eval,hf,hm,
+    show fp+18446744073709551408#64 = back fp 208 by rfl,
+    show fp+18446744073709551416#64 = back fp 200 by rfl,
+    show fp+18446744073709551424#64 = back fp 192 by rfl,
+    show fp+18446744073709551432#64 = back fp 184 by rfl,
+    hr.first,hr.second,hr.third,hr.fourth,
+    show (63#64).toNat % 64 = 63 from rfl,parity,show (7#64).toNat % 64 = 7 from rfl,mask_low,
+    show 0#64 = (0 : Word) from rfl,add_zero]
+  rw [add_right_comm _ (d ans >>> ((1#64).toNat % 64))]
+  rfl
+
+def readRegs : List Reg := [.x5,.x10,.x11,.x12,.x13,.x14,.x18,.x30]
+
+theorem read_steps (k : Caller) {s : MachineState} {fp : Word} {i last : ℕ}
+    (hp : s.pc = loc k 656) (hf : s.getReg .x8 = fp) (hr : Room fp)
+    (ha : accessible (s.getReg .x17)) (hi : (s.getReg .x14).toNat = i)
+    (hl : (s.getReg .x15).toNat = last) (hb : i < last) :
+    Steps k.img s 27 33 (stepped k s i last) ∧ RegsPreserved readRegs s (stepped k s i last) ∧
+    ((stepped k s i last).getReg .x14).toNat = i+1 ∧
+    (stepped k s i last).getReg .x13 = s.getReg .x13 + 18446744073709551615#64 ∧
+    (stepped k s i last).getReg .x30 = s.getReg .x30 + s.getReg .x9 := by
+  have ho : foldReadRun.res.obligs s := by
+    simp only [Result.obligs,foldReadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf,
+      show 0#64 = (0 : Word) by rfl,add_zero]
+    exact ⟨ha.2.2,ha.2.1,ha.1,hr.valid 184 (by decide) (by decide) rfl,
+      hr.valid 200 (by decide) (by decide) rfl,hr.valid 208 (by decide) (by decide) rfl,
+      hr.valid 192 (by decide) (by decide) rfl⟩
+  have hh := symRun_reloc foldReadRun rfl (foldRead_at k) s hp ho
+  have hx : (s.getReg .x14 + 1#64).toNat = i+1 := by
+    have := (s.getReg .x15).isLt
+    rw [BitVec.toNat_add,hi,show (1#64).toNat = 1 by rfl];omega
+  have he : s.getReg .x15 = s.getReg .x14 + 1#64 ↔ i+1 = last := by
+    rw [BitVec.toNat_eq,hx,hl,eq_comm]
+  have hc : foldReadRun.res.pc.eval s + (loc k 656 - 0x1000#64) = nextPC k (i+1) last := by
+    simp only [foldReadRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,he,nextPC]
+    split <;> cases k <;> rfl
+  rw [hc] at hh
+  exact ⟨hh,SymState.regsPreserved rfl _ _,hx,rfl,rfl⟩
+
+structure FoldAt (k : Caller) (s u : MachineState) (p : Pos) (l j i last : ℕ) (x : Node) :
+    Prop extends ActiveFrame s u where
+  pc : u.pc = nextPC k i last
+  fp : u.getReg .x8 = s.getReg .x2
+  src : u.getReg .x17 = s.getReg .x17
+  ends : u.getReg .x16 = s.getReg .x16
+  ctr : (u.getReg .x14).toNat = i
+  stop : (u.getReg .x15).toNat = last
+  head : (u.getReg .x6).toNat = Fast.headerWord p l j 0
+  last3 : u.getReg .x7 = BitVec.ofNat 64 (L l-3)
+  m : u.getReg .x28 = BitVec.ofNat 64 (fM l)
+  count : i < last → (u.getReg .x13).toNat = countAt l j i
+  stage : u.getReg .x30 = u.getReg .x14 <<< 62
+  inc : u.getReg .x9 = 1#64 <<< 62
+  modulus : u.getReg .x31 = 135#64
+  input : NodeAt u (s.getReg .x17) x
+  mem : OutsideSrc s u
+
+theorem start_fold {k : Caller} {s : MachineState} {p : Pos} {l j i last : ℕ} {x : Node}
+    (h : Incoming k s p l j i last x) (hl : l < 4) (hj : L l-3 ≤ j) (hj' : j < L l)
+    (hi : i < last) (hb : last ≤ w l-1) :
+    ∃ t, Steps k.img s 52 52 t ∧ FoldAt k s t p l j i last x := by
+  obtain ⟨u,hu,cu⟩ := begin_chain h hl hj'
+  obtain ⟨v,hv,pv,gv,mv⟩ := test_fold cu hj hi.le
+  rw [if_neg hi.ne] at pv
+  have mm : SafeMem s v := fun a ha => (congrFun mv a).trans (cu.mem a ha)
+  have ct := h.tables.keep hl h.low h.high mm
+  obtain ⟨t,ht,rt⟩ := enter_steps k hl hj hj' (by omega : i < w l-1) pv
+    (by rw [gv,cu.index]) (by rw [gv,cu.ctr]) ((gv _).trans cu.len)
+    ((gv _).trans cu.off) ct.width
+  have gt (r : Reg) (hr : r ∉ entryRegs) := (rt.regs r hr).trans (gv r)
+  have mt : SafeMem s t := fun a ha => (congrFun rt.mem a).trans (mm a ha)
+  have gg : keeps s t := by
+    intro r hr
+    refine (gt _ ?_).trans (cu.regs r hr)
+    simp only [liveRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl <;> decide
+  have ms : SavedRegs s t (s.getReg .x2) :=
+    fun r hr => (congrFun (rt.mem.trans mv) _).trans (cu.saved r hr)
+  refine ⟨_,(hu.trans hv).trans ht,
+    ⟨(gt _ (by decide)).trans cu.sp,(gt _ (by decide)).trans cu.dst,gg,ms⟩,
+    ?_,(gt _ (by decide)).trans cu.fp,(gt _ (by decide)).trans cu.src,
+    (gt _ (by decide)).trans cu.ends,?_,?_,?_,(gt _ (by decide)).trans cu.last3,
+    rt.m,fun _ => rt.count,?_,rt.inc,rt.modulus,mt.src h,fun a ha _ => mt a ha⟩
+  · rw [nextPC,if_neg hi.ne,rt.pc]
+  · rw [gt _ (by decide),cu.ctr]
+  · rw [gt _ (by decide),cu.stop]
+  · rw [gt _ (by decide),cu.head]
+  · rw [rt.stage,rt.regs _ (by decide)]
+
+theorem count_down {a : Word} {l j i : ℕ} (hl : l < 4) (hj : j < L l)
+    (hi : i+1 < w l-1) (ha : a.toNat = countAt l j i) :
+    (a + 18446744073709551615#64).toNat = countAt l j (i+1) := by
+  have := smallL hl
+  have hw : w l ≤ 128 := by interval_cases l <;> decide
+  rw [BitVec.toNat_add,ha,show (18446744073709551615#64).toNat = 2^64-1 by rfl]
+  unfold countAt
+  omega
+
+theorem inc_stage {a b : Word} {i : ℕ} (ha : a.toNat = i) (hb : b.toNat = i+1) :
+    (a <<< 62) + (1#64 <<< 62) = b <<< 62 := by
+  have he : b = a + 1#64 := by
+    rw [BitVec.toNat_eq,BitVec.toNat_add,ha,hb,show (1#64).toNat = 1 by rfl]
+    have := b.isLt;omega
+  rw [he,BitVec.shiftLeft_eq_mul_twoPow,BitVec.shiftLeft_eq_mul_twoPow,
+    BitVec.shiftLeft_eq_mul_twoPow,add_mul]
+
+def beforeRead : List Reg :=
+  [.x5,.x10,.x11,.x12,.x18,.x19,.x20,.x21,.x22,.x23,.x24]
+def afterRead : List Reg := .x13 :: .x14 :: .x30 :: beforeRead
+
+theorem fold_advance {k : Caller} {s u v t : MachineState} {l j i last i₀ : ℕ} {p : Pos}
+    {x₀ x : Node} {ans : Answer}
+    (h : Incoming k s p l j i₀ last x₀) (hl : l < 4) (hj : j < L l)
+    (hb : last ≤ w l-1) (hi : i < last) (hu : FoldAt k s u p l j i last x)
+    (gv : RegsPreserved loadRegs u v) (mv : v.mem = u.mem)
+    (ht : SentAnswer k v t (s.getReg .x2) ans) :
+    ∃ z, Steps k.img t 27 33 z ∧ FoldAt k s z p l j (i+1) last (reduce chainRadix ans) := by
+  have gt : RegsPreserved beforeRead u t :=
+    gv.trans ht.regs (by simp [loadRegs,beforeRead]) (by simp [sendRegs,beforeRead])
+  have src := (gt _ (by decide)).trans hu.src
+  have fp := (gt _ (by decide)).trans hu.fp
+  have ctr : (t.getReg .x14).toNat = i := by rw [gt _ (by decide),hu.ctr]
+  have stop : (t.getReg .x15).toNat = last := by rw [gt _ (by decide),hu.stop]
+  have mod := (gt _ (by decide)).trans hu.modulus
+  obtain ⟨hz,gz,iz,dz,sz⟩ := read_steps k ht.pc fp h.room (by rw [src];exact h.src) ctr stop hi
+  have g : RegsPreserved afterRead u (stepped k t i last) := gt.trans gz
+    (by simp [afterRead,beforeRead]) (by simp [afterRead,readRegs,beforeRead])
+  have hm := reduce_mem k t i last fp mod ht.reply
+  rw [src] at hm
+  obtain ⟨hx,mz⟩ := store_spec hm (chain_node ans)
+  have mt : scratchOnly (s.getReg .x2) u t := fun a ha =>
+    (ht.mem a ha).trans (congrFun mv a)
+  have saved := (mt.saved h.room hu.saved).keep h.room (v:=stepped k t i last)
+    (fun a ha hb => mz a (not_spilled h.room h.srcFar ha hb))
+  have gg : keeps s (stepped k t i last) := by
+    intro r hr
+    refine (g _ ?_).trans (hu.regs r hr)
+    simp only [liveRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl|rfl <;> decide
+  refine ⟨_,hz,⟨(g _ (by decide)).trans hu.sp,(g _ (by decide)).trans hu.dst,gg,saved⟩,
+    rfl,(g _ (by decide)).trans hu.fp,(g _ (by decide)).trans hu.src,(g _ (by decide)).trans hu.ends,
+    iz,?_,?_,(g _ (by decide)).trans hu.last3,(g _ (by decide)).trans hu.m,?_,?_,
+    (g _ (by decide)).trans hu.inc,(g _ (by decide)).trans hu.modulus,hx,?_⟩
+  · rw [g _ (by decide),hu.stop]
+  · rw [g _ (by decide),hu.head]
+  · intro hi'
+    rw [dz,gt _ (by decide)]
+    exact count_down hl hj (by omega) (hu.count hi)
+  · rw [sz,gt _ (by decide),gt _ (by decide),hu.stage,hu.inc]
+    exact inc_stage hu.ctr iz
+  · intro a ha hn
+    exact (mz a hn).trans ((mt a ha.out).trans (hu.mem a ha hn))
+
+theorem folded_step {k : Caller} {s u : MachineState} {l j i last i₀ : ℕ} {p : Pos}
+    {x₀ x : Node} {ends : List Node}
+    (h : Incoming k s p l j i₀ last x₀) (hl : l < 4) (hj : L l-3 ≤ j) (hj' : j < L l)
+    (hb : last ≤ w l-1) (hi : i < last) (hu : FoldAt k s u p l j i last x)
+    (he : Endpoints s l ends) :
+    SimRun k.img u (ask (HT.step p l j i ends x)) 88
+      (fun z ans c => FoldAt k s z p l j (i+1) last (reduce chainRadix ans) ∧
+        c.calls = 1 ∧ c.blocks = 1 ∧ c.cycles ≤ 226) := by
+  have pc := hu.pc
+  rw [nextPC,if_neg hi.ne] at pc
+  obtain ⟨v,n,hv,hn,pv,vy,vz,gv,mv⟩ := pair_to_regs hl hj hj' (by omega) he
+    hu.mem pc (hu.count hi) hu.m hu.last3 hu.ends
+  have hw : w l ≤ 128 := by interval_cases l <;> decide
+  have vs := (gv _ (by decide)).trans hu.src
+  have hx : NodeAt v (v.getReg .x17) x := by
+    have hm (a : Word) : v.getMem a = u.getMem a := congrFun mv a
+    rw [NodeAt,vs,hm,hm,hm];exact hu.input
+  have hq := payload_spec (p:=p) hl hj hj' (by omega : i < 128)
+    (by rw [gv _ (by decide),hu.head]) (by rw [gv _ (by decide),hu.ctr])
+    (by rw [gv _ (by decide),gv _ (by decide),hu.stage]) hx vy vz
+  have hh := call_steps k pv ((gv _ (by decide)).trans hu.fp) h.room (by rw [vs];exact h.src) hq
+  have hh' := hh.then_steps_var (M:=27)
+    (Q:=fun z ans fee => FoldAt k s z p l j (i+1) last (reduce chainRadix ans) ∧
+      fee.calls = 1 ∧ fee.blocks = 1 ∧ fee.cycles = 204) (by
+    rintro t ans fee ⟨ht,ha,hb',hc⟩ _
+    obtain ⟨z,hz,cz⟩ := fold_advance h hl hj' hb hi hu gv mv ht
+    exact ⟨27,33,z,le_rfl,hz,cz,by simp [ExecCost.add,ha],by simp [ExecCost.add,hb'],
+      by simp [ExecCost.add,hc]⟩)
+  refine (SimRun.steps_then hv hh').conseq (by omega) ?_
+  rintro z ans c ⟨fee,⟨hz,hc,hb',hf⟩,_,rfl⟩ _
+  exact ⟨hz,by simp [ExecCost.add,hc],by simp [ExecCost.add,hb'],
+    by change n+3+fee.cycles ≤ 226;omega⟩
+
+def FoldDone (k : Caller) (s : MachineState) (n : ℕ)
+    (z : MachineState) (y : Node) (c : ExecCost) : Prop :=
+  AtCopy k s z y ∧ c.calls = n ∧ c.blocks = n ∧ c.cycles ≤ 226*n
+
+theorem fold_loop {k : Caller} {s : MachineState} {l j last i₀ : ℕ} {p : Pos}
+    {x₀ : Node} {ends : List Node}
+    (h : Incoming k s p l j i₀ last x₀) (hl : l < 4) (hj : L l-3 ≤ j) (hj' : j < L l)
+    (hb : last ≤ w l-1) (he : Endpoints s l ends) (n i : ℕ) (u : MachineState) (x : Node)
+    (hi : i+n = last) (hu : FoldAt k s u p l j i last x) :
+    SimRun k.img u (HT.walkM ask p l j ends n i x) (88*n) (FoldDone k s n) := by
+  induction n generalizing i u x with
+  | zero =>
+    rw [Nat.add_zero] at hi
+    have hp := hu.pc
+    rw [nextPC,if_pos hi] at hp
+    rw [HT.walkM]
+    refine (SimRun.of_steps_val x (Steps.refl _)).conseq (by omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨⟨hu.toActiveFrame,hp,hu.src,hu.input,hu.mem⟩,rfl,rfl,le_rfl⟩
+  | succ n ih =>
+    have ht := folded_step h hl hj hj' hb (by omega) hu he
+    rw [HT.walkM]
+    refine (SimRun.bind (m₂:=88*n) (P₂:=fun _ _ _ => FoldDone k s n) ht ?_).conseq (by omega) ?_
+    · rintro v ans fee ⟨hv,_⟩ _
+      exact ih (i+1) v _ (by omega) hv
+    · rintro z y c ⟨v,ans,a,b,⟨_,ha,ha',ta⟩,_,⟨hz,hb,hb',tb⟩,_,rfl⟩ _
+      refine ⟨hz,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+/-- Full folded chain subroutine, including the unpaired final endpoint,
+variable-length chain and return to either native caller. -/
+theorem folded {k : Caller} {s : MachineState} {p : Pos} {l j i last n : ℕ}
+    {x : Node} {ends : List Node} (h : Incoming k s p l j i last x) (hl : l < 4)
+    (hj : L l-3 ≤ j) (hj' : j < L l) (hb : last ≤ w l-1) (hi : i+n = last)
+    (he : Endpoints s l ends) :
+    SimRun k.img s (HT.walkM ask p l j ends n i x) (70 + 88*n)
+      (WalkPost s n (70 + 226*n)) := by
+  by_cases hn : n = 0
+  · subst n
+    rw [Nat.add_zero] at hi
+    subst last
+    obtain ⟨u,m,hu,hm,cu⟩ := empty_steps h hl hj'
+    rw [HT.walkM]
+    refine (SimRun.of_steps_val x hu).conseq (by omega) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨cu,rfl,rfl,by dsimp;omega⟩
+  obtain ⟨u,hu,cu⟩ := start_fold h hl hj hj' (by omega) hb
+  have hh := fold_loop h hl hj hj' hb he n i u x hi cu
+  have hw := hh.then_steps_var (M:=18) (Q:=WalkPost s n (18+226*n)) (by
+    rintro v y fee ⟨hv,hc,hd,hf⟩ _
+    obtain ⟨t,ht,ct⟩ := copy_out h hv
+    obtain ⟨z,hz,cz⟩ := return_chain h.room ct
+    refine ⟨18,18,z,le_rfl,ht.trans hz,cz,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega)
+  refine (SimRun.steps_then hu hw).conseq (by omega) ?_
+  rintro u y c ⟨fee,⟨hu,hc,hb',hc'⟩,_,rfl⟩ _
+  refine ⟨hu,?_,?_,?_⟩ <;> simp only [ExecCost.add] <;> omega
+
+end Chains
+end ShrincsGolfCandidate.Match.Tapered.Native
