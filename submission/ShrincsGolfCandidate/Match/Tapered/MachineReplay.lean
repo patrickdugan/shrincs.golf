@@ -444,3 +444,212 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! Lookup order, prefix reuse, and list traversal bounds. -/
+namespace Search
+namespace Replay
+open ShrincsGolfCandidate.Match (disc newp disc_prefix disc_nodup)
+open S2769 (Tr St VT Half Ctx agree fillM nextM batchM dl addM merkleNodeOf)
+
+/-- All the lookup keys of a non-root batch pass, including repeated pairs. -/
+def probes (b n : ℕ) (L R : List Node × List VT) :=
+  dl b n L.1 R.1 ++ keys ((S2769.pairs b L.2 R.2).take n)
+
+theorem probes_length (b n : ℕ) (L R : List Node × List VT) :
+    (probes b n L R).length ≤ 2*n := by
+  simp only [probes,keys,dl,List.length_append,List.length_map,List.length_take]
+  omega
+
+theorem probes_match {b n : ℕ} {L R : List Node × List VT} {p : Node × Node}
+    (hp : p ∈ probes b n L R) : agree b p.1 p.2 = true := by
+  rcases List.mem_append.mp hp with h|h
+  · exact (ShrincsGolfCandidate.Match.mem_disc _ _ _ _ _ (List.mem_of_mem_take h)).1
+  · obtain ⟨q,hq,rfl⟩ := List.mem_map.mp h
+    have ht := List.mem_of_mem_take hq
+    unfold S2769.pairs at ht
+    obtain ⟨x,_,hm⟩ := List.mem_flatMap.mp ht
+    obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hm
+    exact (List.mem_filter.mp hy).2
+
+theorem probes_prefix {b n : ℕ} {l r : Tr} {u v : St} {es : List Entry}
+    {xs ys : List VT} {q : List (VT × VT)} {live : Bool}
+    {L R : List Node × List VT}
+    (h : Well (.join b n l r) live (.join es u v xs ys q))
+    (hl : Completed l u L) (hr : Completed r v R) :
+    es.map Prod.fst <+: probes b n L R :=
+  (replay_order h hl hr).2.trans (List.prefix_append _ _)
+
+/-- j counts previous batch lookups. The first L positions reproduce the
+distinct pairs already examined by lazy search, in their original order. -/
+structure Probe (L j : ℕ) (m : List Entry) (todo : List (Node × Node)) : Prop where
+  unique : (m.map Prod.fst).Nodup
+  length : m.length ≤ max L j
+  early : j < L → m.length = L ∧ (m.map Prod.fst).drop j <+: todo
+
+theorem probe_start {m : List Entry} {ps : List (Node × Node)}
+    (hn : (m.map Prod.fst).Nodup) (hp : m.map Prod.fst <+: ps) :
+    Probe m.length 0 m ps :=
+  ⟨hn,by omega,fun _ => ⟨rfl,by simpa using hp⟩⟩
+
+theorem Probe.head {L j : ℕ} {m : List Entry} {p : Node × Node} {ps}
+    (h : Probe L j m (p::ps)) (he : j < L) : (m.map Prod.fst)[j]? = some p := by
+  obtain ⟨hl,tail,eq⟩ := h.early he
+  have hi : j < (m.map Prod.fst).length := by simpa [hl] using he
+  have ha := congrArg (fun z => z[0]?) eq
+  rw [List.getElem?_append_left (by rw [List.length_drop];omega),List.getElem?_drop,
+    Nat.add_zero] at ha
+  exact ha
+
+theorem Probe.hit {L j : ℕ} {m : List Entry} {p : Node × Node} {ps}
+    (h : Probe L j m (p::ps)) : Probe L (j+1) m ps := by
+  refine ⟨h.unique,h.length.trans (by omega),?_⟩
+  intro he
+  obtain ⟨hl,tail,eq⟩ := h.early (by omega)
+  refine ⟨hl,tail,?_⟩
+  have ha := congrArg (List.drop 1) eq
+  rw [List.drop_append_of_le_length (by simp only [List.length_drop,List.length_map];omega),
+    List.drop_drop] at ha
+  exact ha
+
+theorem Probe.miss {L j : ℕ} {m : List Entry} {p : Node × Node} {ps}
+    (h : Probe L j m (p::ps)) (hn : p ∉ m.map Prod.fst) (v : Node) :
+    Probe L (j+1) (m++[(p,v)]) ps := by
+  have he : L ≤ j := by
+    by_contra! hj
+    exact hn (List.mem_of_getElem? (h.head hj))
+  refine ⟨?_,?_,by intro hj;omega⟩
+  · rw [List.map_append,List.map_singleton]
+    exact List.nodup_append.mpr ⟨h.unique,by simp,by
+      intro x hx y hy e;rw [List.mem_singleton] at hy;exact hn ((show x = p from e.trans hy) ▸ hx)⟩
+  · have := h.length
+    simp only [List.length_append,List.length_singleton]
+    omega
+
+def visits (p : Node × Node) : List (Node × Node) → ℕ
+  | [] => 0
+  | x::xs => if x = p then 1 else 1 + visits p xs
+
+theorem visits_length (p : Node × Node) (ps : List (Node × Node)) :
+    visits p ps ≤ ps.length := by
+  induction ps with
+  | nil => exact le_rfl
+  | cons x xs ih =>
+    rw [visits,List.length_cons]
+    split <;> omega
+
+theorem visits_hit (p : Node × Node) (ps qs : List (Node × Node)) :
+    visits p (ps++p::qs) ≤ ps.length+1 := by
+  induction ps with
+  | nil => simp [visits]
+  | cons x xs ih =>
+    rw [List.cons_append,visits,List.length_cons]
+    split <;> omega
+
+theorem Probe.bound {L j : ℕ} {m : List Entry} {p : Node × Node} {ps}
+    (h : Probe L j m (p::ps)) :
+    visits p (m.map Prod.fst).reverse ≤ Budget.localLimit L j := by
+  unfold Budget.localLimit
+  by_cases he : j < L
+  · rw [if_pos he]
+    obtain ⟨hl,_⟩ := h.early he
+    have ht : (m.map Prod.fst).length = L := by simp [hl]
+    have hr := List.take_append_drop j (m.map Prod.fst)
+    have hd : (m.map Prod.fst).drop j = p::(m.map Prod.fst).drop (j+1) :=
+      by rw [List.drop_eq_getElem?_toList_append,h.head he];rfl
+    rw [hd] at hr
+    rw [← hr,List.reverse_append,List.reverse_cons,List.append_assoc,List.singleton_append]
+    refine (visits_hit _ _ _).trans ?_
+    simp only [List.length_reverse,List.length_drop,ht]
+    omega
+  · rw [if_neg he]
+    refine (visits_length _ _).trans ?_
+    rw [List.length_reverse,List.length_map]
+    have := h.length
+    omega
+
+theorem add_skip (c : Ctx) (k i : ℕ) (m : List Entry) (ps : List (Node × Node))
+    (hn : (m.map Prod.fst).Nodup) :
+    addM c k i (m.map Prod.fst ++ ps) m = addM c k i ps m := by
+  have aux (qs : List Entry) (hs : qs ⊆ m) :
+      addM c k i (qs.map Prod.fst ++ ps) m = addM c k i ps m := by
+    induction qs with
+    | nil => rfl
+    | cons e qs ih =>
+      rcases e with ⟨p,y⟩
+      have eq := lookup_of_unique hn (hs (List.mem_cons_self ..))
+      rw [List.map_cons,List.cons_append,addM,if_pos (by rw [eq];rfl)]
+      exact ih (fun _ hx => hs (List.mem_cons_of_mem _ hx))
+  exact aux m (fun _ h => h)
+
+
+theorem Probe.finish {L j : ℕ} {m : List Entry} {ps : List (Node × Node)}
+    (h : Probe L j m ps) (c : Ctx) (k i : ℕ) :
+    PathInv (fun u => Probe L (j+ps.length) u []) (addM c k i ps m) := by
+  induction ps generalizing j m with
+  | nil => rw [addM];exact h
+  | cons p ps ih =>
+    rw [addM,List.length_cons,show j+(ps.length+1) = j+1+ps.length by omega]
+    split
+    · exact ih h.hit
+    · rename_i hx
+      have hn : p ∉ m.map Prod.fst := by
+        intro he
+        obtain ⟨⟨q,v⟩,hq,eq⟩ := List.mem_map.mp he
+        change q = p at eq
+        subst q
+        rw [lookup_of_unique h.unique hq] at hx
+        exact hx rfl
+      refine PathInv.bind (Out.all _) ?_
+      intro a _
+      exact ih (h.miss hn (merkleNodeOf a))
+
+theorem replay_budget {b n : ℕ} {l r : Tr} {u v : St} {es : List Entry}
+    {xs ys : List VT} {q : List (VT × VT)} {live : Bool}
+    {L R : List Node × List VT} (h : Well (.join b n l r) live (.join es u v xs ys q))
+    (hl : Completed l u L) (hr : Completed r v R) (c : Ctx) (k i : ℕ) :
+    PathInv (fun m => (m.map Prod.fst).Nodup ∧ m.length ≤ 2*n)
+      (addM c k i (probes b n L R) es) := by
+  have hp := probe_start (replay_order h hl hr).1 (probes_prefix h hl hr)
+  have he := probes_length b n L R
+  have hn := (probes_prefix h hl hr).length_le
+  rw [List.length_map] at hn
+  refine (hp.finish c k i).mono ?_
+  intro m hm
+  exact ⟨hm.unique,hm.length.trans (by omega)⟩
+
+
+theorem visits_filter (p : Node × Node) (g : Node × Node → Bool) (hg : g p = true)
+    (ps : List (Node × Node)) : visits p (ps.filter g) ≤ visits p ps := by
+  induction ps with
+  | nil => exact le_rfl
+  | cons q qs ih =>
+    by_cases h : q = p
+    · subst q;simp [hg,visits]
+    · rw [visits,if_neg h,List.filter_cons]
+      split
+      · rw [visits,if_neg h];omega
+      · omega
+
+theorem Probe.charged {L j : ℕ} {m : List Entry} {p : Node × Node} {ps}
+    (h : Probe L j m (p::ps)) (g : Node × Node → Bool) (hg : g p = true) :
+    Budget.pairsSpent L j + visits p ((m.map Prod.fst).reverse.filter g) ≤
+      Budget.pairsSpent L (j+1) := by
+  rw [Budget.pairs_next]
+  exact Nat.add_le_add_left ((visits_filter p g hg _).trans h.bound) _
+
+end Replay
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
