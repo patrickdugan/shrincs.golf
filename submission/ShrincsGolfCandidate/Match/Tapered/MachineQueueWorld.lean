@@ -1630,6 +1630,335 @@ theorem PairIndex.miss {s u : MachineState} {p : Word} {a : Init.Args}
       prepend_pair_next hi.2 hz hk]
 
 
+theorem PairIndex.tip_return {s u : MachineState} {p : Word} {a : Init.Args} {vs : List Node}
+    {paired : ℕ → Prop} {lo fee d r : ℕ} {z : Option VT × St}
+    (h : PairIndex s paired) (hp : ChildStack p)
+    (ht : a.t < 1024) (hi : lo+vs.length < 160000) (hf : ¬ paired (lo+vs.length))
+    (he : Insert.TipEffect s (insertStack p) a vs lo fee d u z r) :
+    PairIndex u paired := by
+  have hlo := hp.low
+  by_cases hb : vs.length < 12
+  · obtain ⟨w,x,⟨v,hsv,hpost,_⟩,huw,_⟩ := if_pos hb ▸ he.2
+    obtain ⟨m,hvm,_,_,⟨v',hhash,hcreated⟩⟩ := hpost
+    have h := (((h.stack hsv (by omega)).stack hvm (by omega)).stack hhash.mem (by omega))
+    refine (h.move ?_ ?_ ?_).memEq huw
+    · intro z hz
+      exact created_pair_reads hcreated ht hi Pairs.roomHead hz (by decide) (by decide) (by decide) (by decide)
+    · intro i hi'
+      exact created_pair_reads hcreated ht hi Pairs.roomNext hi' (by decide) (by decide) (by decide) (by decide)
+    · intro i hi' side
+      exact publication_old_child (created_publication hcreated ht hi) ht (h.bounded i hi').2
+        (fun hn => hf (hn ▸ hi')) side
+  · exact h.memEq (if_neg hb ▸ he.2).1
+
+theorem PairIndex.join_return {s u : MachineState} {p : Word} {a : Init.Args} {j : Insert.Join}
+    {owner : ℕ → ℕ} {paired : ℕ → Prop} {lo d r : ℕ}
+    {pick : Pick} {F : Insert.FillEffect} {z : Option VT × St}
+    (h : PairIndex s paired) (hp : ChildStack p)
+    (ht : a.t < 1024) (hi : 0 < lo+j.es.length ∧ lo+j.es.length < 160000)
+    (ho : owner (lo+j.es.length) = a.t) (ha : 0 < a.t) (hnew : ¬ paired (lo+j.es.length))
+    (he : Insert.JoinEffect s (insertStack p) a j lo d pick F u z r)
+    (hf : ∀ v b r, F v b r → ∃ now : ℕ → Prop,
+      PairIndex v now ∧ FillSeenDelta owner a.t paired now) :
+    ∃ after : ℕ → Prop, PairIndex u after ∧ SeenDelta owner a.t paired after := by
+  have hlo := hp.low
+  by_cases hb : j.es.length < j.n
+  · rcases if_pos hb ▸ he.2 with ⟨v,b,hF,_,hmem,_⟩ | ⟨w,b,x,hc,huw,_⟩
+    · obtain ⟨now,hnow,hext⟩ := hf v b _ hF
+      exact ⟨now,hnow.memEq hmem,hext.node⟩
+    · obtain ⟨v,v',h,d,head,tail,fee,q,is,_,_,hF,ready,hargs,hvv',hw,_,_⟩ := hc
+      obtain ⟨now,hnow,hext⟩ := hf v (true,h) d hF
+      have hq : 0 < q.hi ∧ q.hi < 160000 := ready.upper.symm ▸ hi
+      have hq' : ¬now q.hi := ready.upper.symm ▸ hext.fresh ha ho hnew
+      have hl : (v'.getReg .x11).toNat < 160000 := by
+        rw [hargs.left,word,BitVec.toNat_ofNat]
+        exact (Nat.mod_le _ _).trans_lt ready.left
+      have hr : (v'.getReg .x12).toNat < 160000 := by
+        rw [hargs.right,word,BitVec.toNat_ofNat]
+        exact (Nat.mod_le _ _).trans_lt ready.right
+      have hhead : v'.getWord32 (ptr32 722072 (Pairs.hash q a.t)) = BitVec.ofNat 32 (headId is) := by
+        simpa only [MachineState.getWord32,MachineState.getMem,hvv'] using ready.head
+      have hlinks : Links v' 6001064 is := links_readback ready.links (fun i _ _ => by
+        simp only [MachineState.getWord32,MachineState.getMem,hvv'])
+      have hh := (hnow.memEq hvv').miss ht hlo hq hq' hl hr hhead hlinks hw
+      rw [ready.upper] at hh
+      exact ⟨(fun i => now i ∨ i = lo+j.es.length),hh.memEq huw,hext.node.trans (SeenDelta.allocate ho)⟩
+  · have hm : u.mem = s.mem := (if_neg hb ▸ he.2).1
+    exact ⟨paired,h.memEq hm,SeenDelta.refl owner a.t paired⟩
+
+
+structure TableMarks where
+  seen : ℕ → Prop
+  pairs : ℕ → Prop
+
+structure Tables (s : MachineState) (owner : ℕ → ℕ) (marks : TableMarks) : Prop where
+  seen : SeenPartition s owner marks.seen
+  pairs : PairIndex s marks.pairs
+
+structure TableDelta (owner : ℕ → ℕ) (t : ℕ) (pre post : TableMarks) : Prop where
+  seen : SeenDelta owner t pre.seen post.seen
+  pairs : SeenDelta owner t pre.pairs post.pairs
+
+structure TableFillDelta (owner : ℕ → ℕ) (t : ℕ) (pre post : TableMarks) : Prop where
+  seen : FillSeenDelta owner t pre.seen post.seen
+  pairs : FillSeenDelta owner t pre.pairs post.pairs
+
+theorem TableFillDelta.refl (owner : ℕ → ℕ) (t : ℕ) (marks : TableMarks) :
+    TableFillDelta owner t marks marks :=
+  ⟨FillSeenDelta.refl owner t marks.seen,FillSeenDelta.refl owner t marks.pairs⟩
+
+theorem TableFillDelta.trans {owner : ℕ → ℕ} {t : ℕ} {a b c : TableMarks}
+    (h : TableFillDelta owner t a b) (g : TableFillDelta owner t b c) : TableFillDelta owner t a c :=
+  ⟨h.seen.trans g.seen,h.pairs.trans g.pairs⟩
+
+theorem TableDelta.selected {owner : ℕ → ℕ} {t : ℕ} {h : Half} {a b : TableMarks}
+    (hd : TableDelta owner (Queue.selected t h) a b) : TableFillDelta owner t a b :=
+  ⟨FillSeenDelta.selected hd.seen,FillSeenDelta.selected hd.pairs⟩
+
+theorem Tables.initial {s : MachineState} (h : EmptyTables s) (owner : ℕ → ℕ) :
+    Tables s owner ⟨(fun _ => False),(fun _ => False)⟩ :=
+  ⟨SeenPartition.initial h owner,PairIndex.initial h⟩
+
+theorem Tables.cursor {s u : MachineState} {owner : ℕ → ℕ} {marks : TableMarks} {t : ℕ}
+    (h : Tables s owner marks) (ht : t < 1024) (hm : Fill.CursorStable s u t) :
+    Tables u owner marks :=
+  ⟨h.seen.cursor ht hm,h.pairs.cursor ht hm⟩
+
+theorem Tables.memEq {s u : MachineState} {owner : ℕ → ℕ} {marks : TableMarks}
+    (h : Tables s owner marks) (hm : u.mem = s.mem) : Tables u owner marks :=
+  ⟨h.seen.memEq hm,h.pairs.memEq hm⟩
+
+theorem Tables.enqueue {s : MachineState} {owner : ℕ → ℕ} {marks : TableMarks}
+    {t id b opp : ℕ} (h : Tables s owner marks)
+    (ht : t < 1024) (hi : id < 160000) (hb : b < 8110) (hTail : Fill.TailBound s b) :
+    Tables (Fill.enqueue s t id b opp) owner marks :=
+  ⟨h.seen.enqueue ht hi hb hTail,h.pairs.enqueue ht hi hb hTail⟩
+
+/-- The two global tables extend only through the selected recursive child.
+The local queue operations carry the actual tables unchanged. -/
+def TableChild {W : Type} {entry : MachineState} {p : Word} {t b : ℕ} {pick : Pick}
+    {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative W entry p t b pick nl nr) (owner : ℕ → ℕ) : Prop :=
+  ∀ (w : W) (marks : TableMarks) n h s u d, D.state w (n+1) h s → h.q = [] →
+    Called entry u p t h → Fill.CursorStable s u t →
+    Tables u owner marks → D.bound w (n+1) h ≤ d+23*D.scanBound (n+1) h+7 →
+    Reserves keygenImage u (request nl nr h) d (fun v z r =>
+      ∃ w' now, D.reply w' n h z v r ∧ Tables v owner now ∧
+        TableDelta owner (Queue.selected t h) marks now ∧ ∃ id, Delivery entry v p t id h z)
+
+def NativeRelative.with_tables {W : Type} {entry : MachineState} {p : Word} {t b : ℕ} {pick : Pick}
+    {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative W entry p t b pick nl nr) (owner : ℕ → ℕ) (child : TableChild D owner)
+    (initial : TableMarks) :
+    NativeRelative (W × TableMarks) entry p t b pick nl nr where
+  tree := D.tree
+  state w n h s := D.state w.1 n h s ∧ Tables s owner w.2 ∧ TableFillDelta owner t initial w.2
+  reply w n h a s r := D.reply w.1 n h a s r ∧ Tables s owner w.2 ∧ TableFillDelta owner t initial w.2
+  final w a s r := D.final w.1 a s r ∧ Tables s owner w.2 ∧ TableFillDelta owner t initial w.2
+  bound w := D.bound w.1
+  scanBound := D.scanBound
+  view := fun w n h s hs => D.view w.1 n h s hs.1
+  dispatchEnough := fun w n h s hs he => D.dispatchEnough w.1 n h s hs.1 he
+  child := by
+    intro w n h s u d hs he hc hm hd
+    have ht : t < 1024 := by have := D.tree; omega
+    refine (child w.1 w.2 n h s u d hs.1 he hc hm (hs.2.1.cursor ht hm) hd).spend le_rfl ?_
+    rintro v z r ⟨w',now,hreply,hnow,hdelta,id,hdel⟩
+    exact ⟨r,⟨(w',now),⟨hreply,hnow,hs.2.2.trans hdelta.selected⟩,id,hdel⟩,le_rfl⟩
+  noChild := fun w h s u hs he hc hm => D.noChild w.1 h s u hs.1 he hc hm
+  onFound := by
+    intro w n h s u x ids y ys hs he hb hm hr hc hcur
+    obtain ⟨r,hf,hd⟩ := D.onFound w.1 n h s u x ids y ys hs.1 he hb hm hr hc hcur
+    exact ⟨r,⟨hf,hs.2.1.cursor (by have := D.tree;omega) hc,hs.2.2⟩,hd⟩
+  onZero := by
+    intro w h s u hs he hr hm
+    obtain ⟨w',r,hf,hd⟩ := D.onZero w.1 h s u hs.1 he hr hm
+    exact ⟨(w',w.2),r,⟨hf,hs.2.1.cursor (by have := D.tree;omega) hm,hs.2.2⟩,hd⟩
+  onReject := by
+    intro w n h a s u d hs hdel hret hm
+    obtain ⟨r,hf,hd⟩ := D.onReject w.1 n h a s u d hs.1 hdel hret hm
+    exact ⟨r,⟨hf,hs.2.1.memEq hm,hs.2.2⟩,hd⟩
+  onAppend := by
+    intro w n h x a s u id d hs hdel hpc hpos hctl hp hm
+    obtain ⟨hf,hd⟩ := D.onAppend w.1 n h x a s u id d hs.1 hdel hpc hpos hctl hp hm
+    have hn : id ≠ 0 := by intro he; have := hdel.zero.mp he; cases this
+    have ht : t < 1024 := by have := D.tree;omega
+    have hs' := hs.2.1.enqueue (opp:=bucketThere s t id h) ht hdel.limit (hdel.own hn) (hdel.tail hn)
+    exact ⟨⟨hf,hs'.memEq hm,hs.2.2⟩,hd⟩
+
+theorem native_with_tables {W : Type} {entry s : MachineState} {p : Word}
+    {t b n : ℕ} {h : Half} {pick : Pick} {nl nr : St → OracleComp HashSpec (Option VT × St)}
+    (D : NativeRelative W entry p t b pick nl nr) (owner : ℕ → ℕ) (child : TableChild D owner)
+    {w : W} {marks : TableMarks} (hs : D.state w n h s) (hm : Tables s owner marks) :
+    Reserves keygenImage s (fillM b nl nr n h) (D.bound w n h) (fun u z r =>
+      ∃ w' now, D.final w' z u r ∧ Tables u owner now ∧ TableFillDelta owner t marks now ∧
+        Returned entry u (packFill pick z) ∧ PairBound (packFill pick z)) := by
+  have hr := native_relative (NativeRelative.with_tables D owner child marks) (w:=(w,marks))
+    ⟨hs,hm,TableFillDelta.refl owner t marks⟩
+  refine hr.spend le_rfl ?_
+  rintro u z r ⟨⟨w',now⟩,⟨hf,htables,hdelta⟩,hret,hb⟩
+  exact ⟨r,⟨w',now,hf,htables,hdelta,hret,hb⟩,le_rfl⟩
+
+
+theorem tip_child_tables {entry s : MachineState} {p : Word} {t lo fee d : ℕ}
+    {h : Half} {a : Init.Args} {xs : List Leaf} {vs : List Node} {owner : ℕ → ℕ} {marks : TableMarks}
+    {P : MachineState → Option VT × St → ℕ → Prop}
+    (hm : TipMemory s a xs vs lo fee) (hc : Queue.Called entry s p t h)
+    (ht : a.t = Queue.selected t h) (hp : ChildStack p) (htree : t < 512) (hlo : 0 < lo)
+    (hd : 11 ≤ d) (he : vs.length < 12 → fee+323 ≤ d)
+    (htables : Tables s owner marks) (ho : owner (lo+vs.length) = a.t)
+    (hnew : ¬marks.seen (lo+vs.length)) (hnew' : ¬marks.pairs (lo+vs.length))
+    (hout : ∀ u z r, Insert.TipEffect s (insertStack p) a vs lo fee d u z r →
+      P u z r ∧ (z.1.isSome → BucketAccess u t (lo+vs.length) h)) :
+    Reserves keygenImage s (nextM (ctx xs) (.tip 12) a.k a.i (.tip vs)) d
+      (fun u z r => P u z r ∧ ∃ now,
+        Tables u owner now ∧ TableDelta owner (Queue.selected t h) marks now ∧
+          ∃ id, Delivery entry u p t id h z) := by
+  let now : TableMarks := ⟨(fun i => marks.seen i ∨ vs.length < 12 ∧ i = lo+vs.length),marks.pairs⟩
+  have ha := Init.Args.tree hm.ok
+  have hrun := tip_child (P:=fun u z r => P u z r ∧ Tables u owner now)
+    hm hc ht hp htree hlo hd he (fun u z r h => by
+      obtain ⟨hP,hb⟩ := hout u z r h
+      exact ⟨⟨hP,htables.seen.tip_return hp ha ⟨by omega,hm.limit⟩ ho hnew h,
+        htables.pairs.tip_return hp ha hm.limit hnew' h⟩,hb⟩)
+  refine hrun.spend le_rfl ?_
+  rintro u z r ⟨⟨hP,hv⟩,id,hdel⟩
+  have hdelta : TableDelta owner (Queue.selected t h) marks now :=
+    ⟨ht ▸ SeenDelta.tip ho,SeenDelta.refl _ _ _⟩
+  exact ⟨r,⟨hP,now,hv,hdelta,id,hdel⟩,le_rfl⟩
+
+theorem join_child_tables {entry s : MachineState} {p : Word} {t lo d : ℕ}
+    {h : Half} {a : Init.Args} {j : Insert.Join} {xs : List Leaf} {pick : Pick} {F : Insert.FillEffect}
+    {owner : ℕ → ℕ} {marks : TableMarks} {P : MachineState → Option VT × St → ℕ → Prop}
+    (hm : JoinMemory s a j lo) (hc : Queue.Called entry s p t h)
+    (ht : a.t = Queue.selected t h) (hp : ChildStack p) (htree : t < 512) (hlo : 0 < lo)
+    (hd : 11 ≤ d) (he : j.es.length < j.n → 19 ≤ d)
+    (plan : j.es.length < j.n → ∀ u, More.FillEntry s u (cell (insertStack p) 20) a.t →
+      Nonempty (JoinFillPlan u (cell (insertStack p) 20) a j lo (d-19) xs pick F))
+    (htables : Tables s owner marks) (ho : owner (lo+j.es.length) = a.t)
+    (hnew : ¬ marks.seen (lo+j.es.length)) (hnew' : ¬ marks.pairs (lo+j.es.length))
+    (hfill : ∀ v z r, F v z r → ∃ now, Tables v owner now ∧ TableFillDelta owner a.t marks now)
+    (hout : ∀ u z r, Insert.JoinEffect s (insertStack p) a j lo d pick F u z r →
+      P u z r ∧ (z.1.isSome → BucketAccess u t (lo+j.es.length) h)) :
+    Reserves keygenImage s (nextM (ctx xs) j.tree a.k a.i (Insert.joined j.es j.h)) d
+      (fun u z r => P u z r ∧ ∃ now,
+        Tables u owner now ∧ TableDelta owner (Queue.selected t h) marks now ∧
+          ∃ id, Delivery entry u p t id h z) := by
+  have ha := Init.ok_iff.mp hm.ok
+  have hb := Init.Args.tree hm.ok
+  have hlim : 0 < lo+j.es.length ∧ lo+j.es.length < 160000 := ⟨by omega,hm.limit⟩
+  have hrun := join_child_seen
+    (P:=fun u z r => P u z r ∧ ∃ now, PairIndex u now ∧ SeenDelta owner a.t marks.pairs now)
+    hm hc ht hp htree hlo hd he plan htables.seen ho hnew
+    (fun v z r h => by
+      obtain ⟨now,hl,hd⟩ := hfill v z r h
+      exact ⟨now.seen,hl.seen,hd.seen⟩)
+    (fun u z r h => by
+      obtain ⟨hP,hb'⟩ := hout u z r h
+      exact ⟨⟨hP,htables.pairs.join_return hp hb hlim ho (by omega) hnew' h
+        (fun v z r h => by
+          obtain ⟨now,htables,hdelta⟩ := hfill v z r h
+          exact ⟨now.pairs,htables.pairs,hdelta.pairs⟩)⟩,hb'⟩)
+  refine hrun.spend le_rfl ?_
+  rintro u z r ⟨⟨hP,np,hpair,hdp⟩,ns,hseen,hds,id,hdel⟩
+  exact ⟨r,⟨hP,⟨ns,np⟩,⟨hseen,hpair⟩,⟨hds,ht ▸ hdp⟩,id,hdel⟩,le_rfl⟩
+
+
+/-- A traversal world can carry the caller's storage invariant together with
+the ideal state and the remaining reserve. The concrete table state is
+threaded by the recursive proof itself. -/
+structure RecursiveState where
+  W : Type
+  pre : Tr → Init.Args → W → St → MachineState → ℕ → Prop
+  post : Tr → Init.Args → W → W → St → MachineState → (Option VT × St) → MachineState → ℕ → Prop
+
+def RecursiveNext (M : RecursiveState) (xs : List Leaf) (owner : ℕ → ℕ)
+    (tr : Tr) (a : Init.Args) : Prop :=
+  ∀ {entry s : MachineState} {p : Word} {t d : ℕ} {h : Half} {st : St} {w : M.W} {marks : TableMarks},
+    M.pre tr a w st s d → Called entry s p t h → a.t = Queue.selected t h →
+    ChildStack p → t < 512 → Tables s owner marks →
+    Reserves keygenImage s (nextM (ctx xs) tr a.k a.i st) d (fun u z r =>
+      ∃ w' now, M.post tr a w w' st s z u r ∧ Tables u owner now ∧
+        TableDelta owner (Queue.selected t h) marks now ∧ ∃ id, Delivery entry u p t id h z)
+
+structure TipInvocation (M : RecursiveState) (xs : List Leaf) (owner : ℕ → ℕ)
+    (s : MachineState) (p : Word) (a : Init.Args) (w : M.W) (st : St)
+    (d t : ℕ) (h : Half) (marks : TableMarks) where
+  vs : List Node
+  lo : ℕ
+  fee : ℕ
+  state : st = .tip vs
+  memory : TipMemory s a xs vs lo fee
+  positive : 0 < lo
+  room : 11 ≤ d
+  budget : vs.length < 12 → fee+323 ≤ d
+  belongs : owner (lo+vs.length) = a.t
+  newSeen : ¬ marks.seen (lo+vs.length)
+  newPair : ¬ marks.pairs (lo+vs.length)
+  finish : ∀ u z r, Insert.TipEffect s (insertStack p) a vs lo fee d u z r →
+    (∃ w', M.post (.tip 12) a w w' st s z u r) ∧
+      (z.1.isSome → BucketAccess u t (lo+vs.length) h)
+
+structure JoinInvocation (M : RecursiveState) (xs : List Leaf) (owner : ℕ → ℕ)
+    (s : MachineState) (p : Word) (tr : Tr) (a : Init.Args) (w : M.W)
+    (st : St) (d t : ℕ) (h : Half) (marks : TableMarks) where
+  j : Insert.Join
+  lo : ℕ
+  pick : Pick
+  F : Insert.FillEffect
+  shape : j.tree = tr
+  state : st = Insert.joined j.es j.h
+  memory : JoinMemory s a j lo
+  positive : 0 < lo
+  room : 11 ≤ d
+  budget : j.es.length < j.n → 19 ≤ d
+  belongs : owner (lo+j.es.length) = a.t
+  newSeen : ¬ marks.seen (lo+j.es.length)
+  newPair : ¬ marks.pairs (lo+j.es.length)
+  fill : j.es.length < j.n → ∀ u, More.FillEntry s u (cell (insertStack p) 20) a.t →
+    Nonempty (JoinFillPlan u (cell (insertStack p) 20) a j lo (d-19) xs pick F)
+  indexes : ∀ v z r, F v z r →
+    ∃ now, Tables v owner now ∧ TableFillDelta owner a.t marks now
+  finish : ∀ u z r, Insert.JoinEffect s (insertStack p) a j lo d pick F u z r →
+    (∃ w', M.post tr a w w' st s z u r) ∧
+      (z.1.isSome → BucketAccess u t (lo+j.es.length) h)
+
+/-- Induct on the checked tree layout. A join assembles its local queue
+plan from the two recursive child contracts and the local storage world. -/
+theorem recursive_next (M : RecursiveState) (xs : List Leaf) (owner : ℕ → ℕ)
+    (tip : ∀ s p a w st d t h marks, Init.layout (.tip 12) a = true →
+      M.pre (.tip 12) a w st s d → a.t = Queue.selected t h →
+      Tables s owner marks → Nonempty (TipInvocation M xs owner s p a w st d t h marks))
+    (join : ∀ s p b n l r a w st d t h marks, Init.layout (.join b n l r) a = true →
+      M.pre (.join b n l r) a w st s d → a.t = Queue.selected t h →
+      Tables s owner marks →
+      RecursiveNext M xs owner l (Init.left a b) → RecursiveNext M xs owner r (Init.right a b l) →
+      Nonempty (JoinInvocation M xs owner s p (.join b n l r) a w st d t h marks))
+    {tr : Tr} {a : Init.Args} (ha : Init.layout tr a = true) :
+    RecursiveNext M xs owner tr a := by
+  induction tr generalizing a with
+  | tip n =>
+    have hn := (Init.layout_tip.mp ha).2.2.1
+    subst n
+    intro entry s p t d h st w marks hp hc ht hstk htree htables
+    obtain ⟨A⟩ := tip s p a w st d t h marks ha hp ht htables
+    have hrun := tip_child_tables A.memory hc ht hstk htree A.positive A.room A.budget htables
+      A.belongs A.newSeen A.newPair A.finish
+    rw [← A.state] at hrun
+    refine hrun.spend le_rfl ?_
+    rintro u z r ⟨⟨w',hpost⟩,now,hT,hD,id,hdel⟩
+    exact ⟨r,⟨w',now,hpost,hT,hD,id,hdel⟩,le_rfl⟩
+  | join b n l r ihl ihr =>
+    obtain ⟨_,_,_,_,hleft,hright⟩ := Init.layout_join.mp ha
+    intro entry s p t d h st w marks hp hc ht hstk htree htables
+    obtain ⟨A⟩ := join s p b n l r a w st d t h marks ha hp ht htables (ihl hleft) (ihr hright)
+    have hrun := join_child_tables A.memory hc ht hstk htree A.positive A.room A.budget A.fill
+      htables A.belongs A.newSeen A.newPair A.indexes A.finish
+    rw [A.shape,← A.state] at hrun
+    exact hrun.spend le_rfl (fun u z r ⟨⟨w',hpost⟩,now,hT,hD,id,hdel⟩ =>
+      ⟨r,⟨w',now,hpost,hT,hD,id,hdel⟩,le_rfl⟩)
+
+
 end World
 end Queue
 end Search
