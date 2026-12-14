@@ -499,6 +499,26 @@ theorem remaining_share_eq (pre todo : List SlotRow) (counts : ℕ → ℕ)
   unfold remainingShare
   omega
 
+/-- At a bounded cursor both debits fit in its share. -/
+theorem need_formula (pre todo : List SlotRow) (counts : ℕ → ℕ)
+    (h : ∀ r ∈ todo, counts r.tree ≤ r.profile.values) :
+    need pre todo counts = 5*tri Budget.top.values - 5*tri (totalCount counts) +
+      Budget.share (slotsProfile pre) (slotsProfile todo) Budget.empty -
+        5500*(slotsProfile todo).values - seenDebit counts todo := by
+  have hs := remaining_share_eq pre todo counts h
+  unfold need
+  omega
+
+theorem need_start (counts : ℕ → ℕ) (h : ∀ r ∈ topSlots, counts r.tree ≤ r.profile.values) :
+    need [] topSlots counts = 5*tri Budget.top.values - 5*tri (totalCount counts) +
+      Budget.share Budget.empty Budget.top Budget.empty - 5500*Budget.top.values - seenDebit counts topSlots := by
+  simpa only [Budget.slotsProfile,Budget.top_slots_profile] using need_formula [] topSlots counts h
+
+theorem need_finish (pre : List SlotRow) (counts : ℕ → ℕ) :
+    need pre [] counts = 5*tri Budget.top.values - 5*tri (totalCount counts) := by
+  simp [need,remainingShare,Budget.slotsProfile,seenDebit,Budget.empty,Budget.share,Budget.mapBudget,
+    Budget.cross,Budget.Tags.total]
+
 theorem need_eq (pre todo : List SlotRow) (counts : ℕ → ℕ)
     (hc : ∀ r ∈ topSlots, counts r.tree ≤ r.profile.values) :
     need pre todo counts+5*tri (totalCount counts) = 5*tri Budget.top.values+remainingShare pre todo counts := by
@@ -573,7 +593,7 @@ theorem after_row_share {x : Cut} {counts : ℕ → ℕ} (hx : x.rows = topSlots
   unfold remainingShare
   rw [seen_debit_congr (fun r hr => by rw [updateCount,if_neg (after_tree_ne hx hr)])]
 
-private theorem updated_capacity {x : Cut} {counts : ℕ → ℕ} {n : ℕ} (hx : x.rows = topSlots)
+theorem updated_capacity {x : Cut} {counts : ℕ → ℕ} {n : ℕ} (hx : x.rows = topSlots)
     (hc : ∀ r ∈ topSlots, counts r.tree ≤ r.profile.values) (hn : n ≤ x.here.profile.values) :
     ∀ r ∈ topSlots, updateCount counts x.here.tree n r.tree ≤ r.profile.values := by
   intro r hr
@@ -1037,6 +1057,8 @@ structure Delivered (tr : Tr) (a : Init.Args) (xs : List Leaf) (arg : St)
   progress : Progress u after (Init.nextId tr a) xs
   replay : Replay.Completed tr arg out
   clean : CleanBound tr out
+  grows : ∀ t, counts t ≤ after t
+  retained : ∀ i, Used topSlots (fun q => counts q.tree) i → value u i = value s i
 
 theorem WithinRow.weaken {s : MachineState} {t m lo n k : ℕ} (h : WithinRow s t m lo n)
     (le : n ≤ k) : WithinRow s t m lo k := by
@@ -1064,11 +1086,19 @@ theorem tip_return {s u : MachineState} {a : Init.Args} {out : Batch.Cache.Outpu
     exact ⟨_,List.mem_cons_self,rfl⟩
   refine ⟨h.returned,h.status,h.rows,(tip_local cap h.tipLists).weaken (by omega),
     (tip_frame h).expand ?_ (by omega) (by omega) (by omega) le_rfl,?_,
-    progress_tip st ready h,replay,cap⟩
+    progress_tip st ready h,replay,cap,?_,?_⟩
   · intro t eq
     exact eq.symm ▸ he
   · intro t ht
     rw [BatchTip.finishedCounts,if_neg (by intro eq;subst t;contradiction)]
+  · intro t
+    rw [BatchTip.finishedCounts]
+    split
+    · rename_i eq;rw [eq,ready.localCount];exact ready.capacity
+    exact le_rfl
+  · intro i hi
+    rw [used_eq_root _ st.bounds] at hi
+    exact value_stored (h.original_record ready hi).1
 
 theorem tip_paid {s : MachineState} {a : Init.Args} {counts : ℕ → ℕ} {paired : ℕ → Prop}
     {vs : List Node} {xs : List Leaf} {x : Cut} {d keep : ℕ} {live : Bool}
@@ -1089,6 +1119,52 @@ theorem tip_paid {s : MachineState} {a : Init.Args} {counts : ℕ → ℕ} {pair
   refine (carry_inv hist (clean_bound _ _ _ _ _)).spend le_rfl ?_
   rintro u out k ⟨⟨⟨eq,h⟩,replay⟩,cap⟩
   exact ⟨k,⟨eq,tip_return st ready h replay cap⟩,le_rfl⟩
+
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+theorem Progress.allocated {s : MachineState} {counts : ℕ → ℕ} {floor : ℕ} {xs : List Leaf}
+    (st : Progress s counts floor xs) : ∀ r ∈ topSlots, counts r.tree ≤ r.profile.values := by
+  intro r hr
+  unfold SlotRow.profile
+  split
+  · exact st.tip_bound r hr (by assumption)
+  exact st.bounds r hr
+
+def Remainder (pre todo : List SlotRow) (counts : ℕ → ℕ) (keep : ℕ) :=
+  BatchBudget.need pre todo counts + keep
+
+theorem paid_tip_call {s : MachineState} {a : Init.Args} {counts : ℕ → ℕ} {paired : ℕ → Prop}
+    {vs : List Node} {xs : List Leaf} {x : Cut} {d keep : ℕ} {live : Bool}
+    (hx : x.rows = topSlots) (hc : ∀ q ∈ x.rows, x.count q = counts q.tree)
+    (tree : x.here.tree = a.t)
+    (st : Progress s counts (Init.base (.tip 12) a) xs)
+    (well : Replay.Well (.tip 12) live (.tip vs))
+    (ready : BatchTip.Ready s a xs vs counts paired)
+    (funds : Remainder x.pre (x.here::x.post) counts keep ≤ d) :
+    Reserves keygenImage s (S2769.batchM (ctx xs) (.tip 12) a.k a.i (.tip vs)) d
+      (fun u out k => Remainder (x.pre++[x.here]) x.post (BatchTip.finishedCounts counts a.t) keep ≤ k ∧
+        Delivered (.tip 12) a xs (.tip vs) counts (BatchTip.finishedCounts counts a.t) s u out) := by
+  have he := top_row_unique (hx ▸ x.is_member) (tip_slot_member ready.site) tree
+  have tip : x.here.tip = true := by rw [he];rfl
+  have fee := BatchBudget.tip_paid hx hc st.allocated tip funds
+  rw [tree] at fee
+  have h := tip_paid (d:=d) (keep:=BatchBudget.successorNeed x counts 12 + keep)
+    hx hc tree st well ready (by omega)
+  refine h.spend le_rfl ?_
+  rintro u z r ⟨eq,done⟩
+  refine ⟨r,⟨?_,done⟩,le_rfl⟩
+  rw [eq,BatchBudget.successorNeed,tree]
+  exact le_rfl
 
 
 end BatchPlan

@@ -1204,3 +1204,467 @@ theorem remember_call {s : MachineState} {index base n sp k : ℕ} {t : Tree}
   exact req.execute
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links Walk AVL.Tree
+
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def b4bc8Code : List (BitVec 32) := [
+  0x00170713#32, 0x03071593#32, 0x0305d593#32, 0x00000097#32,
+  0x278080e7#32]
+shrincs_block b4bc8Run := symRun {noAlias := true} b4bc8Code 0x4bc8#64 5
+theorem b4bc8_at : CodeAt signImage 0x4bc8#64 b4bc8Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4bdcCode : List (BitVec 32) := [
+  0x028ab583#32, 0x00a58533#32, 0xfff5051b#32, 0x24951263#32]
+shrincs_block b4bdcRun := symRun {noAlias := true} b4bdcCode 0x4bdc#64 4
+theorem b4bdc_at : CodeAt signImage 0x4bdc#64 b4bdcCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4becCode : List (BitVec 32) := [
+  0x020c5593#32, 0x020cd513#32, 0x0640006f#32]
+shrincs_block b4becRun := symRun {noAlias := true} b4becCode 0x4bec#64 3
+theorem b4bec_at : CodeAt signImage 0x4bec#64 b4becCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4e2cCode : List (BitVec 32) := [
+  0x02051593#32, 0x01d5d613#32, 0x01b5d593#32, 0x40c585b3#32,
+  0x00bb85b3#32, 0x0145a823#32, 0x0135aa23#32, 0xfb1ff06f#32]
+shrincs_block b4e2cRun := symRun {noAlias := true} b4e2cCode 0x4e2c#64 8
+theorem b4e2c_at : CodeAt signImage 0x4e2c#64 b4e2cCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4da8Code : List (BitVec 32) := [
+  0x00090513#32, 0x00048593#32, 0x00000097#32, 0x184080e7#32]
+shrincs_block b4da8Run := symRun {noAlias := true} b4da8Code 0x4da8#64 4
+theorem b4da8_at : CodeAt signImage 0x4da8#64 b4da8Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4db8Code : List (BitVec 32) := [
+  0x038ab583#32, 0x01fc5613#32, 0x00cb0633#32, 0x00158593#32]
+shrincs_block b4db8Run := symRun {noAlias := true} b4db8Code 0x4db8#64 4
+theorem b4db8_at : CodeAt signImage 0x4db8#64 b4db8Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4dccCode : List (BitVec 32) := [
+  0x02a58263#32]
+shrincs_block b4dccRun := symRun {noAlias := true} b4dccCode 0x4dcc#64 1
+theorem b4dcc_at : CodeAt signImage 0x4dcc#64 b4dccCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b4df0Code : List (BitVec 32) := [
+  0x02babc23#32, 0x00048513#32]
+shrincs_block b4df0Run := symRun {noAlias := true} b4df0Code 0x4df0#64 2
+theorem b4df0_at : CodeAt signImage 0x4df0#64 b4df0Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-! ## Dispatch in insert after the batch/nonbatch decision -/
+
+theorem read_mem {s u : MachineState} (m : u.mem = s.mem) (d : Table) :
+    Memory.read u d = Memory.read s d := by
+  funext i
+  cases d <;> simp only [Memory.read,key,half,word,MachineState.getHalfword,MachineState.getMem,m]
+
+theorem rep_mem {s u : MachineState} {d : Table} {t : Tree} {n : ℕ}
+    (h : Rep s d n t) (m : u.mem = s.mem) : Rep u d n t := by
+  apply h.stable
+  intro q _ _;unfold MachineState.getMem;rw [m]
+
+theorem key_mem {s u : MachineState} (m : u.mem = s.mem) (d : Table) (j : ℕ) :
+    key u d j = key s d j :=
+  congrArg Cell.key (congrFun (read_mem m d) j)
+
+theorem row5 {s : MachineState} {i : ℕ} (reg : s.getReg .x21 = addr (treeAt i 0)) :
+    s.getReg .x21 + 40#64 = addr (treeAt i 5) := by
+  rw [reg,show 40#64 = addr 40 from rfl,plus];rfl
+
+theorem row7 {s : MachineState} {i : ℕ} (reg : s.getReg .x21 = addr (treeAt i 0)) :
+    s.getReg .x21 + 56#64 = addr (treeAt i 7) := by
+  rw [reg,show 56#64 = addr 56 from rfl,plus];rfl
+
+theorem Changes.row {s u : MachineState} {d : Table} {n sp top i field : ℕ}
+    (h : Changes d n sp top s u) (hd : Layout d n) (frame : Room sp)
+    (hi : i < 1024) (hf : field < 14) :
+    u.getMem (addr (treeAt i field)) = s.getMem (addr (treeAt i field)) := by
+  have ok := tree_valid hi hf
+  have := frame.extra
+  exact h.word hd _ (.inl (by rw [ok.1.nat];omega)) (.inl (by rw [ok.1.nat];omega))
+
+theorem low32 {x : Word} {i : ℕ} (hi : i < 160000) (eq : x.toNat % 2^32 = i) :
+    (x <<< 32 >>> 32) = addr i := by
+  rw [BitVec.toNat_eq,BitVec.toNat_ushiftRight,BitVec.toNat_shiftLeft,
+    Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq,addr,BitVec.toNat_ofNat];omega
+
+def pairInput (s : MachineState) (x y : ℕ) := pairId (half s (ownerAt x)) (half s (ownerAt y))
+
+theorem pair_small (s : MachineState) (x y : ℕ) : pairInput s x y < 2^64 := by
+  unfold pairInput half pairId
+  have := (s.getHalfword (addr (ownerAt x))).isLt
+  have := (s.getHalfword (addr (ownerAt y))).isLt
+  omega
+
+structure BatchArgs (s : MachineState) (sp ix base n x y : ℕ) (t : Tree) : Prop where
+  room : Room sp
+  layout : Layout (.seen ix base) (n+1)
+  pairs : Rep s .pairs n t
+  pc : s.pc = 0x4ba0
+  rsp : s.getReg .x2 = addr sp
+  slot : s.getReg .x9 = addr (base+n)
+  depth : s.getReg .x14 = addr n
+  row : s.getReg .x21 = addr (treeAt ix 0)
+  owners : s.getReg .x22 = 9385616
+  values : s.getReg .x23 = 3288464
+  baseMem : s.getMem (addr (treeAt ix 5)) = addr base
+  lx : x < 160000
+  ry : y < 160000
+  left : (s.getReg .x20).toNat % 2^32 = x
+  right : (s.getReg .x19).toNat % 2^32 = y
+
+def batchTemps : List Reg :=
+  [.x1,.x5,.x6,.x7,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x24,.x25,.x28,.x29]
+
+theorem BatchArgs.load {s : MachineState} {sp ix base n x y : ℕ} {t : Tree}
+    (h : BatchArgs s sp ix base n x y t) :
+    ∃ u, Readonly s u [.x10,.x11,.x24,.x25] 10 ∧ u.pc = 0x4bc8 ∧
+      u.getReg .x10 = addr (pairInput s x y) ∧
+      u.getReg .x24 = s.getReg .x20 <<< 32 ∧ u.getReg .x25 = s.getReg .x19 <<< 32 := by
+  obtain ⟨u,st,pc,val,mem,keep⟩ := Image.owner_pair h.lx h.ry h.pc h.owners h.left h.right
+  let a := Image.ownerARun.res.toState s
+  have sa : Steps signImage s 3 3 a :=
+    symRun_sound Image.ownerARun Image.ownerA_at s h.pc (by trivial)
+  have ax : a.getReg .x10 = addr (ownerAt x) := by
+    change s.getReg .x22 + ((s.getReg .x20 <<< 32) >>> 31) = _
+    rw [h.owners];exact Image.owner_index _ _ h.lx h.left
+  let b := (a.setReg .x10 (addr (half s (ownerAt x)))).setPC 0x4bb0
+  have sb : Steps signImage a 1 1 b :=
+    Image.load (Image.ownerFirst_fetch a rfl) ax (owner_valid h.lx).1
+  let c := Image.ownerBRun.res.toState b
+  have sc : Steps signImage b 3 3 c :=
+    symRun_sound Image.ownerBRun Image.ownerB_at b rfl (by trivial)
+  have cy : c.getReg .x11 = addr (ownerAt y) := by
+    change s.getReg .x22 + ((s.getReg .x19 <<< 32) >>> 31) = _
+    rw [h.owners];exact Image.owner_index _ _ h.ry h.right
+  let d := (c.setReg .x11 (addr (half s (ownerAt y)))).setPC 0x4bc0
+  have sd : Steps signImage c 1 1 d :=
+    Image.load (Image.ownerSecond_fetch c rfl) cy (owner_valid h.ry).1
+  have se := symRun_sound Image.ownerPackRun Image.ownerPack_at d rfl (by trivial)
+  refine ⟨u,.pure st mem keep,pc,val,?_⟩
+  rw [same_end st ((((sa.trans sb).trans sc).trans sd).trans se)]
+  exact ⟨rfl,rfl⟩
+
+theorem BatchArgs.setup {s : MachineState} {sp ix base n x y : ℕ} {t : Tree}
+    (h : BatchArgs s sp ix base n x y t) :
+    ∃ u, Readonly s u batchTemps 15 ∧ u.pc = 0x4e4c ∧ u.getReg .x1 = 0x4bdc ∧
+      u.getReg .x10 = addr (pairInput s x y) ∧ u.getReg .x11 = addr (n+1) ∧
+      u.getReg .x24 = s.getReg .x20 <<< 32 ∧ u.getReg .x25 = s.getReg .x19 <<< 32 := by
+  obtain ⟨a,sa,pc,k,left,right⟩ := h.load
+  let b := b4bc8Run.res.toState a
+  have sb : Readonly a b batchTemps 5 :=
+    .pure (symRun_sound b4bc8Run b4bc8_at a pc (by trivial)) rfl (SymState.regsPreserved rfl a _)
+  refine ⟨b,sa.join sb le_rfl (by simp [batchTemps]) (by simp),rfl,rfl,k,?_,left,right⟩
+  change masked (a.getReg .x14 + 1#64) = _
+  rw [sa.pres .x14 (by decide),h.depth,add1,masked_id (by have := h.layout.1;omega)]
+
+theorem BatchArgs.query {s : MachineState} {sp ix base n x y : ℕ} {t : Tree}
+    (h : BatchArgs s sp ix base n x y t) :
+    let k := pairInput s x y
+    let u := Links.run 32 (Memory.read s .pairs) (root t) ⟨k,n+1⟩
+    ∃ v f c, Steps signImage s c c f ∧ c ≤ 1138 ∧
+      (lookup t k ≠ none → c ≤ 343) ∧ v.mem = s.mem ∧
+      Answer v f .pairs n sp k t u ∧ f.pc = 0x4bdc ∧ RegsPreserved batchTemps s f ∧
+      f.getReg .x24 = s.getReg .x20 <<< 32 ∧ f.getReg .x25 = s.getReg .x19 <<< 32 := by
+  obtain ⟨v,st,pc,ra,key,id,l,r⟩ := h.setup
+  have rep := rep_mem h.pairs st.mem
+  obtain ⟨f,c,run,le,hit,out⟩ := lookupPair_call h.room pc
+    ((st.pres _ (by decide)).trans h.rsp) key id (pair_small ..) h.layout.1 rep
+  rw [read_mem st.mem] at out
+  obtain ⟨p,pre,budget⟩ := st.steps
+  exact ⟨v,f,_,pre.trans run,by omega,fun ht => by have := hit ht;omega,st.mem,out,
+    by rw [out.pc,ra];decide,st.pres.trans out.kept (by simp) (by simp [batchTemps,clobbers]),
+    (out.kept _ (by decide)).trans l,(out.kept _ (by decide)).trans r⟩
+
+def globalSlot (base owner : ℕ) := base - 1 + owner
+
+theorem globalSlot_w {base j : ℕ} (hb : 2 ≤ base) (sm : base+j ≤ 160000) :
+    ((addr base + addr j).truncate 32 + (-1#32)).signExtend 64 =
+      addr (globalSlot base j) := by
+  unfold globalSlot
+  have eq : (addr base + addr j).truncate 32 + (-1#32) =
+      (addr (base-1+j)).truncate 32 := by
+    rw [plus,BitVec.toNat_eq,BitVec.toNat_add,show (-1#32).toNat = 4294967295 from rfl]
+    simp only [BitVec.truncate,BitVec.toNat_setWidth,addr,BitVec.toNat_ofNat]; omega
+  rw [eq]
+  have hm : ((addr (base-1+j)).truncate 32).msb = false := by
+    rw [BitVec.msb_eq_false_iff_two_mul_lt,BitVec.truncate,BitVec.toNat_setWidth,
+      addr,BitVec.toNat_ofNat];omega
+  rw [BitVec.signExtend_eq_setWidth_of_msb_false hm,BitVec.toNat_eq,
+    BitVec.toNat_setWidth,BitVec.truncate,BitVec.toNat_setWidth,addr,BitVec.toNat_ofNat]
+  omega
+
+theorem globalSlot_eq {ix base n j : ℕ} (h : Layout (.seen ix base) (n+1))
+    (le : j ≤ n+1) : addr (globalSlot base j) = addr (base+n) ↔ j = n+1 := by
+  obtain ⟨_,_,_,hb,hi⟩ := h
+  simp only [globalSlot,BitVec.toNat_eq,addr,BitVec.toNat_ofNat];omega
+
+theorem batchBranch {s : MachineState} {ix base n j : ℕ}
+    (h : Layout (.seen ix base) (n+1)) (le : j ≤ n+1)
+    (pc : s.pc = 0x4bdc) (src : s.getReg .x10 = addr j)
+    (slot : s.getReg .x9 = addr (base+n))
+    (row : s.getReg .x21 = addr (treeAt ix 0))
+    (val : s.getMem (addr (treeAt ix 5)) = addr base) :
+    ∃ u, Readonly s u [.x10,.x11] 4 ∧
+      u.pc = (if j = n+1 then 0x4bec else 0x4e2c) ∧
+      u.getReg .x10 = addr (globalSlot base j) := by
+  have ob : b4bdcRun.res.obligs s := by
+    change accessValid (s.getReg .x21 + 40#64) 8 = true
+    rw [row5 row]; exact (tree_valid h.2.2.1 (by decide)).1.valid
+  let u := b4bdcRun.res.toState s
+  have st : Readonly s u [.x10,.x11] 4 :=
+    .pure (symRun_sound b4bdcRun b4bdc_at s pc ob) rfl (SymState.regsPreserved rfl s _)
+  have out : u.getReg .x10 = addr (globalSlot base j) := by
+    change ((s.getMem (s.getReg .x21 + 40#64) + s.getReg .x10).truncate 32 +
+      ((18446744073709551615#64).truncate 32)).signExtend 64 = _
+    rw [show (18446744073709551615#64).truncate 32 = -1#32 by decide]
+    rw [row5 row,val,src,globalSlot_w h.2.2.2.1 (by have := h.2.2.2.2;omega)]
+  refine ⟨u,st,?_,out⟩
+  change (if u.getReg .x10 != s.getReg .x9 then 0x4e2c else 0x4bec) = _
+  simp only [out,slot,bne_iff_ne,ne_eq,globalSlot_eq h le,ite_not]
+
+def childrenAt (g : ℕ) := 3288464 + 24*g + 16
+def children (x y : ℕ) : Word := BitVec.ofNat 32 y ++ BitVec.ofNat 32 x
+
+theorem pack_children (w : Word) (x y : ℕ) :
+    replaceWord32 (replaceWord32 w 0 (BitVec.ofNat 32 x)) 1 (BitVec.ofNat 32 y)
+      = children x y := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have mask (j : ℕ) (hj : j < 64) :
+      (4294967295#64).getLsbD j = decide (j < 32) := by
+    rw [show 4294967295#64 = BitVec.ofNat 64 (2^32-1) by rfl,BitVec.getLsbD_ofNat]
+    simp only [hj,decide_true,Bool.true_and,Nat.testBit_two_pow_sub_one]
+  have lo : i-32 < 32 := by omega
+  simp only [children,replaceWord32,BitVec.getLsbD_append,BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_setWidth,BitVec.getLsbD_or,BitVec.getLsbD_and,BitVec.getLsbD_not,
+    Nat.zero_mul,Nat.one_mul,Nat.sub_zero,mask i hi,mask (i-32) (by omega)]
+  by_cases h : i < 32 <;> simp [hi,h,lo,show i-32 < 64 by omega]
+
+theorem truncate_eq {x : Word} {i : ℕ} (h : x.toNat % 2^32 = i) :
+    x.truncate 32 = BitVec.ofNat 32 i := by
+  rw [BitVec.toNat_eq,BitVec.truncate,BitVec.toNat_setWidth,BitVec.toNat_ofNat,← h,Nat.mod_mod]
+
+theorem payload_ptr {g : ℕ} (hg : g < 160000) (lo : 2 ≤ g) :
+    3288464#64 + payloadOffset (addr g) = addr (3288464 + 24*g) := by
+  have layout : Layout (.seen 2 g) 1 := ⟨by decide,by decide,by decide,lo,by omega⟩
+  have eq := seen_ptr layout (hi := (show Index 1 1 from ⟨by decide,le_rfl⟩))
+  rw [keyAddr,masked_id (by decide),plus,Table.keyAt,show g-1+1 = g by omega] at eq
+  exact eq
+
+theorem children_store {s : MachineState} {g x y : ℕ}
+    (hg : g < 160000) (lo : 2 ≤ g) (pc : s.pc = 0x4e2c) (id : s.getReg .x10 = addr g)
+    (values : s.getReg .x23 = 3288464)
+    (left : (s.getReg .x20).toNat % 2^32 = x) (right : (s.getReg .x19).toNat % 2^32 = y) :
+    ∃ u, Steps signImage s 8 8 u ∧ u.pc = 0x4df8 ∧ u.getReg .x10 = addr g ∧
+      RegsPreserved [.x11,.x12] s u ∧
+      u.mem = (s.setMem (addr (childrenAt g)) (children x y)).mem := by
+  let a := s.getReg .x23 + payloadOffset (s.getReg .x10)
+  have ptr : a = addr (3288464 + 24*g) := by unfold a; rw [values,id];exact payload_ptr hg lo
+  have child : a + 16#64 = addr (childrenAt g) := by rw [ptr];exact plus _ 16
+  have ob : b4e2cRun.res.obligs s := by
+    change accessValid (a + 20#64) 4 = true ∧ a.toNat%8 = 0 ∧
+      accessValid (a + 16#64) 4 = true
+    rw [child,ptr,show 20#64 = addr 20 from rfl,plus]
+    exact ⟨Aligned.valid ⟨by omega,by omega⟩,by rw [addr,BitVec.toNat_ofNat];omega,
+      Aligned.valid ⟨by unfold childrenAt;omega,by unfold childrenAt;omega⟩⟩
+  let u := b4e2cRun.res.toState s
+  have st : Steps signImage s 8 8 u := symRun_sound b4e2cRun b4e2c_at s pc ob
+  refine ⟨u,st,rfl,id,SymState.regsPreserved rfl s _,?_⟩
+  funext z
+  change (if z = a+16#64 then replaceWord32
+    (replaceWord32 (s.getMem (a+16#64)) 0 ((s.getReg .x20).truncate 32))
+      1 ((s.getReg .x19).truncate 32) else s.getMem z) = _
+  rw [child,truncate_eq left,truncate_eq right,pack_children]
+  exact mem_store s _ _ z
+
+/-- Reading an AVL table never consults owner[], dup[], or the child
+word of a stored value. Either table survives writes to these locations. -/
+def TableWord (q : Word) : Prop :=
+  (3286416 ≤ q.toNat ∧ q.toNat < 7128464 ∧
+    ∀ i : ℕ, i < 160000 → q.toNat ≠ childrenAt i) ∨
+  (9705616 ≤ q.toNat ∧ q.toNat < 10889624)
+
+theorem Realizes.sparse {s u : MachineState} {d : Table} {n : ℕ} {z : Store}
+    (h : Realizes s d n z) (keep : ∀ p, TableWord p → u.getMem p = s.getMem p) :
+    Realizes u d n z := by
+  have hd := h.layout
+  have before (q : Word) (lo : 3286416 ≤ q.toNat) (hi : q.toNat < 3288464) :
+      TableWord q :=
+    .inl ⟨lo,by omega,by intro i _;unfold childrenAt;omega⟩
+  have head : half u d.rootAt = half s d.rootAt := by
+    have valid := hd.root
+    have floor := valid.1.floor
+    have aux := valid.2.1
+    have bounds := valid.2.2
+    unfold Aux at aux
+    unfold half MachineState.getHalfword
+    rw [keep _ (by
+      rcases bounds with l|r
+      · exact before _ (by omega) (by omega)
+      · right;omega)]
+  refine ⟨hd,head.trans h.head,?_⟩
+  intro i hi
+  have each (f : Field) : half u (Memory.link d i f) = half s (Memory.link d i f) := by
+    obtain ⟨valid,_,low,high⟩ := hd.link_valid hi f
+    have := valid.floor
+    unfold half MachineState.getHalfword
+    rw [keep _ (.inr (by omega))]
+  have k : key u d i = key s d i := by
+    have valid := hd.key hi
+    cases d with
+    | pairs =>
+      unfold key word
+      rw [keep _ (.inr (by
+        rw [valid.1.nat,Table.keyAt];have := hi.2;have := hd.1;omega))]
+    | seen t b =>
+      have high := hd.hiKey hi
+      unfold key word
+      rw [keep _ (.inl (by
+        rw [valid.1.nat,Table.keyAt]
+        have := hi.2;have := hd.2.2.2.1;have := hd.2.2.2.2
+        exact ⟨by omega,by omega,by intro j _;unfold childrenAt;omega⟩)),
+        keep _ (.inl (by
+        rw [high.1.nat,Table.keyAt]
+        have := hi.2;have := hd.2.2.2.1;have := hd.2.2.2.2
+        exact ⟨by omega,by omega,by intro j _;unfold childrenAt;omega⟩))]
+  rw [← h.maps i hi];simp only [Memory.read,k,each]
+
+theorem Realizes.setChildren {s u : MachineState} {d : Table} {n g : ℕ} {z : Store}
+    {v : Word} (h : Realizes s d n z) (hg : g < 160000)
+    (mem : u.mem = (s.setMem (addr (childrenAt g)) v).mem) : Realizes u d n z := by
+  apply h.sparse
+  intro p hp
+  have ok : Aligned (childrenAt g) 8 := ⟨by unfold childrenAt;omega,by unfold childrenAt;omega⟩
+  have ne : p ≠ addr (childrenAt g) := by
+    rw [ne_eq,BitVec.toNat_eq,ok.nat]
+    rcases hp with a | b
+    · exact a.2.2 g hg
+    · unfold childrenAt;omega
+  change u.mem p = _
+  rw [mem]
+  exact MachineState.getMem_setMem_ne ne
+
+theorem Rep.sparse {s u : MachineState} {d : Table} {n : ℕ} {t : Tree}
+    (h : Rep s d n t) (keep : ∀ p, TableWord p → u.getMem p = s.getMem p) :
+    Rep u d n t := by
+  have before : Realizes s d n (root t,Memory.read s d) := ⟨h.layout,h.head,.refl s d n⟩
+  have after := before.sparse keep
+  exact ⟨h.layout,h.valid,after.head,after.maps.stored h.stored h.valid⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind
+
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Memory Links Walk AVL.Tree
+
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+/-- Complete batch dispatch in insert, from owner[] reads to the common
+hash path on a fresh pair, or to the epilogue on an existing pair. -/
+structure BatchResult (s f : MachineState) (sp base n x y c : ℕ)
+    (t : Tree) (u : Links.Run) : Prop where
+  steps : Steps signImage s c c f
+  cost : c ≤ 1145
+  regs : RegsPreserved batchTemps s f
+  verified : Verified n (Memory.read s .pairs) t ⟨pairInput s x y,n+1⟩ u
+  array : Realizes f .pairs (n+1) u.result
+  dictionary : Rep f .pairs (n+1) (insert t ⟨pairInput s x y,n+1⟩).tree
+  branch : if lookup t (pairInput s x y) = none then
+      f.pc = 0x4c58 ∧ f.getReg .x11 = addr x ∧ f.getReg .x10 = addr y ∧
+      Changes .pairs (n+1) sp sp s f
+    else
+      c ≤ 355 ∧ f.pc = 0x4df8 ∧ f.getReg .x10 = addr (globalSlot base u.owner) ∧
+      base ≤ globalSlot base u.owner ∧ globalSlot base u.owner < base+n ∧
+      ∃ a, Changes .pairs (n+1) sp sp s a ∧
+        f.mem = (a.setMem (addr (childrenAt (globalSlot base u.owner))) (children x y)).mem
+
+theorem BatchArgs.finish {s v w : MachineState} {sp ix base n x y c : ℕ} {t : Tree}
+    {u : Links.Run} (h : BatchArgs s sp ix base n x y t)
+    (st : Steps signImage s c c w) (le : c ≤ 1138)
+    (hit : lookup t (pairInput s x y) ≠ none → c ≤ 343) (m : v.mem = s.mem)
+    (out : Answer v w .pairs n sp (pairInput s x y) t u) (pc : w.pc = 0x4bdc)
+    (regs : RegsPreserved batchTemps s w)
+    (left : w.getReg .x24 = s.getReg .x20 <<< 32)
+    (right : w.getReg .x25 = s.getReg .x19 <<< 32) :
+    ∃ f c, BatchResult s f sp base n x y c t u := by
+  let k := pairInput s x y
+  have cert : Verified n (Memory.read s .pairs) t ⟨k,n+1⟩ u := by
+    have r := out.verified; rw [read_mem m] at r;exact r
+  have ch : Changes .pairs (n+1) sp sp s w := (.trans (.same m) out.writes)
+  have layout : Layout .pairs (n+1) := ⟨h.layout.1,trivial⟩
+  have baseMem : w.getMem (addr (treeAt ix 5)) = addr base :=
+    (ch.row layout h.room h.layout.2.2.1 (by decide)).trans h.baseMem
+  obtain ⟨a,sa,pa,ga⟩ := batchBranch h.layout cert.owner.2.1 pc out.id
+    ((regs _ (by decide)).trans h.slot) ((regs _ (by decide)).trans h.row) baseMem
+  have ra : RegsPreserved batchTemps s a :=
+    regs.trans sa.pres (by simp) (by simp [batchTemps])
+  have ca : Changes .pairs (n+1) sp sp s a := ch.trans (.same sa.mem)
+  have arr := out.array.congr sa.mem
+  obtain ⟨p,run,charge⟩ := sa.steps
+  have reuse : u.owner ≠ n+1 ↔ lookup t k ≠ none := cert.reused
+  by_cases miss : lookup t k = none
+  · have fresh : u.owner = n+1 := by by_contra ne;exact reuse.mp ne miss
+    rw [if_pos fresh] at pa
+    let f := b4becRun.res.toState a
+    have sf : Steps signImage a 3 3 f := symRun_sound b4becRun b4bec_at a pa (by trivial)
+    have rf : RegsPreserved batchTemps a f := SymState.regsPreserved rfl a _
+    have mf : f.mem = a.mem := rfl
+    have endArray := arr.congr mf
+    refine ⟨f,_,(st.trans run).trans sf,by omega,ra.trans rf (by simp) (by simp),cert,
+      endArray,(endArray.publish cert).1,?_⟩
+    rw [if_pos miss]
+    refine ⟨rfl,?_,?_,ca.trans (.same mf)⟩
+    · change a.getReg .x24 >>> 32 = _
+      rw [sa.pres _ (by decide),left];exact low32 h.lx h.left
+    · change a.getReg .x25 >>> 32 = _
+      rw [sa.pres _ (by decide),right];exact low32 h.ry h.right
+  · have old := reuse.mpr miss
+    rw [if_neg old] at pa
+    have tight := hit miss
+    have hb := h.layout.2.2.2.1
+    have hi := h.layout.2.2.2.2
+    have oj := cert.owner
+    have lo : base ≤ globalSlot base u.owner := by unfold globalSlot;omega
+    have upper : globalSlot base u.owner < base+n := by unfold globalSlot;omega
+    have good : globalSlot base u.owner < 160000 := by omega
+    obtain ⟨f,sf,pf,id,rf,mf⟩ := children_store good (by omega) pa ga
+      ((ra _ (by decide)).trans h.values)
+      (by rw [ra _ (by decide)];exact h.left : (a.getReg .x20).toNat % 2^32 = x)
+      (by rw [ra _ (by decide)];exact h.right : (a.getReg .x19).toNat % 2^32 = y)
+    have endArray := arr.setChildren good mf
+    refine ⟨f,_,(st.trans run).trans sf,by omega,
+      ra.trans rf (by simp) (by simp [batchTemps]),cert,endArray,(endArray.publish cert).1,?_⟩
+    rw [if_neg miss]
+    exact ⟨by omega,pf,id,lo,upper,a,ca,mf⟩
+
+theorem BatchArgs.dispatch {s : MachineState} {sp ix base n x y : ℕ} {t : Tree}
+    (h : BatchArgs s sp ix base n x y t) :
+    let u := Links.run 32 (Memory.read s .pairs) (root t) ⟨pairInput s x y,n+1⟩
+    ∃ f c, BatchResult s f sp base n x y c t u := by
+  obtain ⟨v,w,c,st,le,hit,m,out,pc,regs,left,right⟩ := h.query
+  exact h.finish st le hit m out pc regs left right
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.Unwind

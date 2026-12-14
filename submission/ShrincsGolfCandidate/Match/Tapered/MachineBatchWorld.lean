@@ -2250,23 +2250,32 @@ theorem next_forest {s u : MachineState} {t n : ℕ} {counts : ℕ → ℕ} {tr 
     obtain ⟨ha,_,_,_,hl,hr⟩ := Init.layout_join.mp layout
     exact ⟨row _ _ (Init.Args.tree ha) h.1,ihl hl h.2.1,ihr hr h.2.2⟩
 
-structure Trace (c : Shape) (start s : MachineState) (m : List Entry) : Prop where
+structure Trace (c : Shape) (start : MachineState) (old : ℕ) (s : MachineState) (m : List Entry) : Prop where
   frame : Fixed c start s
   header : Fields start s c.t m.length
+  grows : old ≤ m.length
+  retained : ∀ i < 160000, i < c.lo+old → value s i = value start i
 
 theorem Trace.begin {c : Shape} {s u : MachineState} {m : List Entry} (mem : u.mem = s.mem)
     (cnt : s.getMem (rowAddr c.t 7) = word m.length) :
-    Trace c s u m :=
-  ⟨Frame.ident mem,fun _ _ _ => congrFun mem _,(congrFun mem _).trans cnt⟩
+    Trace c s m.length u m :=
+  ⟨Frame.ident mem,⟨fun _ _ _ => congrFun mem _,(congrFun mem _).trans cnt⟩,le_rfl,
+   fun i _ _ => by simp only [value,MachineState.getMem,mem]⟩
 
 theorem trace_extra {c : Shape} {a : Init.Args} {x : Cut}
     (ct : Context c a c.lo) (start : MachineState) :
-    Extra c a x (Trace c start) := by
-  intro s w u m z key ps fee d r is i h ev src add effect pub size
+    ∀ old, Extra c a x (Trace c start old) := by
+  intro old s w u m z key ps fee d r is i h ev src add effect pub size
   obtain ⟨j,b,hj,low,hb,_,wr⟩ := pub.frame
   have ht := c.toConfig.range
-  refine ⟨Frame.trans h.frame (fixed_probe ct add effect pub size),?_,
-    (wr.row hj hb ht (by decide) (.inr (by omega))).trans add.count⟩
+  refine ⟨Frame.trans h.frame (fixed_probe ct add effect pub size),⟨?_,
+    (wr.row hj hb ht (by decide) (.inr (by omega))).trans add.count⟩,
+    h.grows.trans add.old.length_le,?_⟩
+  case refine_2 =>
+    intro k hk low
+    have := h.grows
+    exact (pub.shield.value_eq k hk).trans
+      ((add.saved.values k hk (by omega)).trans (h.retained k hk low))
   intro k hk span
   refine Eq.trans ?_ ((add.saved.row hk (by omega)).trans (h.header.1 k hk span))
   cases pub with
@@ -2288,15 +2297,18 @@ open Queue.World (RuntimeForest)
 open S2769 (Tr St)
 
 theorem Trace.finish {c : Shape} {e s v u : MachineState} {m : List Entry} {n : ℕ}
-    {ys : List ℕ} (h : Trace c e s m) (hp : 8609064 ≤ c.p.toNat) (mem : v.mem = s.mem)
-    (res : ResultAt v u c.t c.mid n ys) : Trace c e u m := by
+    {ys : List ℕ} {old : ℕ} (h : Trace c e old s m) (hp : 8609064 ≤ c.p.toNat) (mem : v.mem = s.mem)
+    (res : ResultAt v u c.t c.mid n ys) : Trace c e old u m := by
   have wr : Write c v u 11 cleanBase := res.frame
   have ht := c.toConfig.range
   have row (j : ℕ) (hj : j < 14) (ne : j ≠ 11) :=
     (wr.row (by decide) (by decide) ht hj (.inr ne)).trans (congrFun mem _)
-  exact ⟨Frame.trans (Frame.trans h.frame (Frame.ident mem)) (fixed_result res hp),
+  refine ⟨Frame.trans (Frame.trans h.frame (Frame.ident mem)) (fixed_result res hp),⟨
     fun j hj span => (row j hj (by omega)).trans (h.header.1 j hj span),
-    (row 7 (by decide) (by decide)).trans h.header.2⟩
+    (row 7 (by decide) (by decide)).trans h.header.2⟩,h.grows,?_⟩
+  intro i hi low
+  rw [res.value_eq ht hi,show value v i = value s i by simp only [value,MachineState.getMem,mem]]
+  exact h.retained i hi low
 
 structure Paid (x : Cut) (c : Shape) (owner : ℕ → ℕ) (e s u : MachineState)
     (out : Batch.Cache.Output) (keep r n : ℕ) : Prop where
@@ -2306,6 +2318,8 @@ structure Paid (x : Cut) (c : Shape) (owner : ℕ → ℕ) (e s u : MachineState
   ids : WithinRow u c.t c.mid c.lo (c.lo+n)
   frame : Fixed c (spillLeft s c) u
   header : Fields (spillLeft s c) u c.t n
+  grows : x.count x.here ≤ n
+  retained : ∀ i < 160000, i < c.lo+x.count x.here → value u i = value (spillLeft s c) i
   family : Family u x.rows (x.fill n) owner c.lo
   cap : n ≤ 2*c.cap
   residual : keep ≤ r
@@ -2372,7 +2386,7 @@ theorem Position.discounted {x : Cut} {c : Shape} {owner : ℕ → ℕ} {e s : M
   have ok := cost_tight layout cl cr left.cap right.cap size limit
   have paid : x.schedule.funded 0 m.length d (c.initialCost+keep) := by
     unfold Schedule.funded;omega
-  have sup := atRow.with_extra site (trace_extra site.toContext (spillLeft s c))
+  have sup := atRow.with_extra site (trace_extra site.toContext (spillLeft s c) m.length)
   have full := merged site sup xs start (fun _ hm =>
     ⟨⟨initial.copy hm,by rw [← prior,x.start_fill];exact family.static (fun _ _ _ => congrFun hm _)⟩,
      Trace.begin hm row.count⟩) prior paid
@@ -2386,6 +2400,7 @@ theorem Position.discounted {x : Cut} {c : Shape} {owner : ℕ → ℕ} {e s : M
   have credit := h.reserve
   rw [limit] at credit hz
   exact ⟨k,⟨z.length,h.returned,h.status,h.rows,h.local_rows,finish.frame,finish.header,
+    by rw [prior];exact finish.grows,by rw [prior];exact finish.retained,
     fam.static frame,hz,Schedule.remaining hf hj (by rw [limit];exact hz),credit⟩,le_rfl⟩
 
 end BatchPlan
