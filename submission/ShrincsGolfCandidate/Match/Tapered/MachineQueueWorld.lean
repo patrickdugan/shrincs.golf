@@ -2308,6 +2308,292 @@ theorem SeenPartition.duplicates_for_ranges {s : MachineState} {tr : Tr} {a : In
   h.duplicates_for_pool hl (fun _ h => mem_record_pool.mpr h) le_rfl le_rfl le_rfl
 
 
+/-- The part of an active queue that persists after its caller has popped
+the stack frame. A fresh fill entry reconstructs the loop registers. -/
+structure CursorMemory (s : MachineState) (t off : ℕ) (ids : List ℕ) (h : Half) (pick : Pick) : Prop where
+  offWord : s.getMem (rowAddr t 9) = word off
+  cursor : s.getMem (rowAddr t 8) = word (headId ids)
+  count : s.getMem (rowAddr t 6) = word (h.xs.length+h.ys.length)
+  bound : off < 160000
+  active : ids ≠ [] → 0 < off
+  links : Links s Fill.nextBase ids
+  queue : h.q.map (pick h) = fifoPairs s t off ids
+
+private theorem fifo_memory {s u : MachineState} {t i : ℕ} {ids : List ℕ}
+    (hc : u.getMem (rowAddr t 6) = s.getMem (rowAddr t 6))
+    (hm : u.getMem (rowAddr t 1) = s.getMem (rowAddr t 1))
+    (hi : u.getMem (valPtr i) = s.getMem (valPtr i))
+    (hy : ∀ j ∈ ids, u.getMem (valPtr j) = s.getMem (valPtr j)) :
+    fifoPairs u t i ids = fifoPairs s t i ids := by
+  induction ids with
+  | nil => rfl
+  | cons j ids ih =>
+    have he : Fill.matchBits u t i j = Fill.matchBits s t i j := by
+      unfold Fill.matchBits
+      rw [hi,hy j (by simp),hm]
+    rw [fifoPairs,fifoPairs,he,ih (fun j hj => hy j (List.mem_cons_of_mem _ hj))]
+    unfold pairAt
+    rw [hc]
+
+private theorem first_suffix {s : MachineState} {t i j : ℕ} {ids tail : List ℕ}
+    (h : Fill.firstMatch s t i ids = some (j,tail)) : tail <:+ ids := by
+  induction ids with
+  | nil => simp [Fill.firstMatch] at h
+  | cons r ids ih =>
+    rw [Fill.firstMatch] at h
+    split at h
+    · obtain ⟨_,rfl⟩ := Prod.mk.inj (Option.some.inj h)
+      exact List.suffix_cons _ _
+    · exact (ih h).trans (List.suffix_cons _ _)
+
+private theorem links_suffix {s : MachineState} {base : ℕ} {ids tail : List ℕ}
+    (h : Links s base ids) (ht : tail <:+ ids) : Links s base tail := by
+  obtain ⟨pre,rfl⟩ := ht
+  induction pre with
+  | nil => exact h
+  | cons a pre ih => exact ih h.2.2.2
+
+private theorem member_index {s : MachineState} {base : ℕ} {ids : List ℕ} {i : ℕ}
+    (hl : Links s base ids) (hm : i ∈ ids) : i < 160000 := by
+  induction ids with
+  | nil => cases hm
+  | cons j ids ih =>
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact hl.2.1
+    · exact ih hl.2.2.2 hm
+
+/-- A successful match changes the cursor to the suffix after the matched
+record. When the ideal caller drops the head, the physical and ideal tails
+are again aligned. -/
+theorem CursorMemory.found_tail {s u : MachineState} {t i j lo ro : ℕ}
+    {ids tail : List ℕ} {h : Half} {head : VT × VT} {qs : List (VT × VT)}
+    (ht : t < 1024) (hb : Bucket s t i ids h (contiguousPick lo ro))
+    (hc : s.getMem (rowAddr t 6) = word (h.xs.length+h.ys.length))
+    (hq : h.q = head :: qs) (hf : Fill.firstMatch s t i ids = some (j,tail))
+    (hm : Fill.CursorStable s u t) (hcur : u.getMem (rowAddr t 8) = word (headId tail)) :
+    CursorMemory u t i tail {h with q := qs} (contiguousPick lo ro) := by
+  have hs := first_suffix hf
+  have hl := links_suffix hb.links hs
+  have hkeep (k : ℕ) (hk : k < 14) (hne : k ≠ 8) :
+      u.getMem (rowAddr t k) = s.getMem (rowAddr t k) := by
+    apply hm
+    rw [row_nat ht hk,row_nat ht (by decide)]
+    omega
+  have hval (k : ℕ) (hk : k < 160000) : u.getMem (valPtr k) = s.getMem (valPtr k) := by
+    apply hm
+    right
+    rw [row_nat ht (by decide),value_nat hk]
+    omega
+  have hq' := hb.queue
+  rw [hq,List.map_cons,tail_matches hf] at hq'
+  have hstable := fifo_memory (ids:=tail) (hkeep 6 (by decide) (by decide))
+    (hkeep 1 (by decide) (by decide)) (hval i hb.limit) (fun j hj => hval j (member_index hl hj))
+  refine ⟨(hkeep 9 (by decide) (by decide)).trans hb.off,hcur,
+    (hkeep 6 (by decide) (by decide)).trans hc,hb.limit,
+    (fun hne => hb.active (fun he => hne (List.eq_nil_of_length_eq_zero (by
+      have hlen := hs.length_le
+      rw [he] at hlen
+      simpa using hlen)))),?_,(List.cons.inj hq').2.trans hstable.symm⟩
+  apply Stable.links hm Fill.roomNext _ hl
+  right
+  rw [row_nat ht (by decide)]
+  unfold Fill.nextBase
+  omega
+
+theorem CursorMemory.memEq {s u : MachineState} {t off : ℕ} {ids : List ℕ} {h : Half} {pick : Pick}
+    (hmem : CursorMemory s t off ids h pick) (hm : u.mem = s.mem) :
+    CursorMemory u t off ids h pick := by
+  have he (q : Word) : u.getMem q = s.getMem q := congrFun hm q
+  exact ⟨(he _).trans hmem.offWord,(he _).trans hmem.cursor,(he _).trans hmem.count,hmem.bound,hmem.active,
+    links_readback hmem.links (fun i _ _ => by simp only [MachineState.getWord32,MachineState.getMem,hm]),
+    hmem.queue.trans (fifo_memory (he _) (he _) (he _) (fun i _ => he _)).symm⟩
+
+/-- Inserting the parent does not touch the queue's saved cursor or its
+child records, which occupy disjoint record slots. -/
+theorem CursorMemory.published {s u : MachineState} {t k off id : ℕ} {ids : List ℕ} {h : Half}
+    {pick : Pick} {x : Node} (hmem : CursorMemory s t off ids h pick) (ht : t < 1024) (hk : k < 1024)
+    (hp : Publication s u k id x) (hi : id < 160000) (ho : off ≠ id) (hf : id ∉ ids) :
+    CursorMemory u t off ids h pick := by
+  have hrow' := row_nat hk (by decide : 7 < 14)
+  have hkeep (j : ℕ) (hj : j < 14) (hne : j ≠ 7) :
+      u.getMem (rowAddr t j) = s.getMem (rowAddr t j) := by
+    have hrow := row_nat ht hj
+    exact hp.rest _ (by omega) (by omega) (Init.row_distinct ht hk hj (by decide) (Or.inr hne))
+      (Or.inl (by omega))
+  have hval (j : ℕ) (hj : j < 160000) (hne : j ≠ id) :
+      u.getMem (valPtr j) = s.getMem (valPtr j) := by
+    have hv := value_nat hj
+    apply hp.rest _ (by omega) (by omega) _ (by omega)
+    rw [ne_eq,BitVec.toNat_eq,hv,hrow']
+    omega
+  have hnext : Links u Fill.nextBase ids := by
+    apply links_readback hmem.links
+    intro i _ hi
+    have hi' := ptr32_nat Fill.roomNext hi.le
+    have he : (alignToDword (ptr32 Fill.nextBase i)).toNat = 5201064 + 4*i - (4*i)%8 := by
+      rw [alignToDword_toNat,hi']
+      unfold Fill.nextBase
+      omega
+    rw [MachineState.getWord32,hp.rest _ (by omega) (by omega) _ (Or.inr (by omega))]
+    · rfl
+    · rw [ne_eq,BitVec.toNat_eq,he,hrow']
+      omega
+  have hfifo := fifo_memory (ids:=ids) (hkeep 6 (by decide) (by decide)) (hkeep 1 (by decide) (by decide))
+    (hval off hmem.bound ho) (fun i hi => hval i (member_index hmem.links hi) (fun (he : i = id) => hf (he ▸ hi)))
+  exact ⟨(hkeep 9 (by decide) (by decide)).trans hmem.offWord,
+    (hkeep 8 (by decide) (by decide)).trans hmem.cursor,
+    (hkeep 6 (by decide) (by decide)).trans hmem.count,hmem.bound,hmem.active,hnext,hmem.queue.trans hfifo.symm⟩
+
+theorem CursorMemory.entry {s u : MachineState} {p : Word} {t off maxScan : ℕ}
+    {ids : List ℕ} {h : Half} {pick : Pick}
+    (hmem : CursorMemory s t off ids h pick) (he : Entered s u p t (headId ids))
+    (ht : t < 1024) (hp : 7313504 ≤ p.toNat) (hb : Balanced h)
+    (hn : h.xs.length+h.ys.length < 2^64) (hs : ids.length ≤ maxScan) :
+    View s u p t maxScan h pick := by
+  have hkeep (k : ℕ) (hk : k < 14) :
+      u.getMem (rowAddr t k) = s.getMem (rowAddr t k) :=
+    he.stable _ (Or.inl (by rw [row_nat ht hk];omega))
+  have hval (j : ℕ) (hj : j < 160000) : u.getMem (valPtr j) = s.getMem (valPtr j) :=
+    he.stable _ (Or.inl (by rw [value_nat hj];omega))
+  have hlinks := he.stable.links Fill.roomNext (Or.inl (by unfold Fill.nextBase;omega)) hmem.links
+  have hfifo := fifo_memory (ids:=ids) (hkeep 6 (by decide)) (hkeep 1 (by decide))
+    (hval off hmem.bound) (fun j hj => hval j (member_index hmem.links hj))
+  refine ⟨he.frame,hb,hn,(hkeep 6 (by decide)).trans hmem.count,off,ids,?_,hs⟩
+  refine ⟨?_,he.head,(hkeep 8 (by decide)).trans hmem.cursor,(hkeep 9 (by decide)).trans hmem.offWord,
+    hmem.bound,hmem.active,hlinks,hmem.queue.trans hfifo.symm⟩
+  by_cases hn : ids = []
+  · exact Or.inr ⟨hn,he.pc.trans (if_pos ((zero_head hmem.links).2 hn))⟩
+  · have hz : headId ids ≠ 0 := mt (zero_head hmem.links).1 hn
+    have hp' : entryPC (headId ids) = Fill.loopPC (headId ids) := by simp [entryPC,Fill.loopPC,hz]
+    exact Or.inl (he.pc.trans hp')
+
+
+theorem CursorMemory.initial {s : MachineState} {t : ℕ} {h : Half} {pick : Pick}
+    (ho : s.getMem (rowAddr t 9) = word 0) (hc : s.getMem (rowAddr t 8) = word 0)
+    (hs : s.getMem (rowAddr t 6) = word (h.xs.length+h.ys.length)) (hq : h.q = []) :
+    CursorMemory s t 0 [] h pick :=
+  ⟨ho,hc,hs,by decide,fun h => absurd rfl h,trivial,by rw [hq];rfl⟩
+
+theorem CursorMemory.of_view {entry s : MachineState} {p : Word} {t maxScan : ℕ} {h : Half}
+    {pick : Pick} (hv : View entry s p t maxScan h pick) :
+    ∃ off ids, CursorMemory s t off ids h pick ∧ ids.length ≤ maxScan := by
+  obtain ⟨off,ids,hb,hn⟩ := hv.bucket
+  exact ⟨off,ids,⟨hb.off,hb.cursor,hv.count,hb.limit,hb.active,hb.links,hb.queue⟩,hn⟩
+
+/-- On successful insertion the next lazy call starts from the tail left by
+the native fill return. The parent record is outside the child cursor's
+record interval. -/
+theorem join_cursor_return {w : MachineState} {p : Word} {a : Init.Args} {j : Insert.Join}
+    {lo r : ℕ} {pick : Pick} {F : Insert.FillEffect} {b : Bool × Half} {x : Node}
+    (hp : ChildStack p) (ht : a.t < 1024) (hi : lo+j.es.length < 160000)
+    (hc : Insert.JoinContinuation (insertStack p) a j lo pick F (some b) w x r)
+    (hf : ∀ s h d head tail, F s (true,h) d → h.q = head :: tail →
+      ∃ off ids, CursorMemory s a.t off ids {h with q := tail} pick ∧
+        off ≠ lo+j.es.length ∧ lo+j.es.length ∉ ids) :
+    ∃ h head tail off ids, b = (true,h) ∧ h.q = head :: tail ∧
+      CursorMemory w a.t off ids {h with q := tail} pick := by
+  obtain ⟨s,h,d,head,tail,fee,q,is,hb,hq,hF,_,hpub,_⟩ := join_publication hp ht hi hc
+  obtain ⟨off,ids,hcur,ho,hn⟩ := hf s h d head tail hF hq
+  exact ⟨h,head,tail,off,ids,hb,hq,hcur.published ht ht hpub hi ho hn⟩
+
+
+/-- Assemble the persistent cursor from the exact enqueue writes and the
+opposite FIFO computed by the queue comparison. -/
+theorem CursorMemory.of_append {s : MachineState} {t c id bucket bid m lo n b : ℕ}
+    {h : Half} {a : St} {x : VT} {pick : Pick}
+    (ht : t < 1024) (hc : c < 1024) (hne : c ≠ t)
+    (hi : 0 < id ∧ id < 160000) (hb : bucket < 8110)
+    (hTail : Fill.TailBound s bucket)
+    (hd : Fill.bucket s c (s.getMem (valPtr id)) ≠ bucket)
+    (hprev : BucketTable s c bid m lo n)
+    (hcount : s.getMem (rowAddr t 6) = word (h.xs.length+h.ys.length))
+    (hnext : let k := Fill.bucket s c (s.getMem (valPtr id))
+      BucketTable (Fill.enqueue s t id bucket k) c bid m lo n)
+    (hq : let k := Fill.bucket s c (s.getMem (valPtr id))
+      let u := Fill.enqueue s t id bucket k
+      let h' := accept b h x a
+      h'.q.map (pick h') = fifoPairs u t id (partition u c lo n (Fill.bucket u c (u.getMem (valPtr id))))) :
+    let k := Fill.bucket s c (s.getMem (valPtr id))
+    let u := Fill.enqueue s t id bucket k
+    CursorMemory u t id (partition u c lo n (Fill.bucket u c (u.getMem (valPtr id)))) (accept b h x a) pick := by
+  dsimp only
+  let k := Fill.bucket s c (s.getMem (valPtr id))
+  let u := Fill.enqueue s t id bucket k
+  have hcur := opposite_cursor_after_store hprev ht hc hne hi.2 hb hTail hd
+  have hc' : (accept b h x a).xs.length+(accept b h x a).ys.length =
+      h.xs.length+h.ys.length+1 := by
+    unfold accept
+    split <;> simp only [List.length_append,List.length_cons,List.length_nil] <;> omega
+  obtain ⟨hlo,hhi⟩ := hnext.bucket_range (u.getMem (valPtr id))
+  refine ⟨?_,?_,?_,hi.2,fun _ => hi.1,(hnext.lists _ hlo hhi).links,hq⟩
+  · rw [enqueue_row ht hi.2 hb ht (by decide : 9 < 14) hTail,
+      if_neg (by omega : ¬ (t = t ∧ (9:ℕ) = 8)),if_pos ⟨rfl,rfl⟩]
+  · rw [enqueue_row ht hi.2 hb ht (by decide : 8 < 14) hTail,if_pos ⟨rfl,rfl⟩,hcur]
+  · rw [enqueue_row ht hi.2 hb ht (by decide : 6 < 14) hTail,hc']
+    rw [if_neg (by omega : ¬ (t = t ∧ (6:ℕ) = 8)),
+      if_neg (by omega : ¬ (t = t ∧ (6:ℕ) = 9)),if_pos ⟨rfl,rfl⟩,hcount]
+    exact word_next _
+
+
+def QueueMembers (h : Half) : Prop :=
+  ∀ p ∈ h.q, p.1 ∈ h.xs ∧ p.2 ∈ h.ys
+
+theorem QueueMembers.initial {h : Half} (hq : h.q = []) : QueueMembers h := by
+  intro p hp
+  rw [hq] at hp
+  cases hp
+
+theorem QueueMembers.accept (b : ℕ) (h : Half) (a : St) (x : VT) :
+    QueueMembers (Queue.accept b h x a) := by
+  intro p hp
+  by_cases hb : h.xs.length = h.ys.length
+  · simp only [Queue.accept,if_pos hb] at hp ⊢
+    obtain ⟨v,hv,rfl⟩ := List.mem_map.mp hp
+    exact ⟨List.mem_append_right _ (by simp), (List.mem_filter.mp hv).1⟩
+  · simp only [Queue.accept,if_neg hb] at hp ⊢
+    obtain ⟨v,hv,rfl⟩ := List.mem_map.mp hp
+    exact ⟨(List.mem_filter.mp hv).1,List.mem_append_right _ (by simp)⟩
+
+theorem QueueMembers.pop {h : Half} {p : VT × VT} {qs : List (VT × VT)}
+    (hmem : QueueMembers h) (hq : h.q = p :: qs) : QueueMembers {h with q := qs} := by
+  intro z hz
+  exact hmem z (hq.symm ▸ List.mem_cons_of_mem p hz)
+
+theorem packed_values {s : MachineState} {h : Half} {lo ro : ℕ}
+    {p : VT × VT} {ps : List (VT × VT)}
+    (hq : h.q = p :: ps) (hmem : QueueMembers h)
+    (hl : (Replay.values h.xs).Nodup) (hr : (Replay.values h.ys).Nodup)
+    (hlo : 0 < lo ∧ lo+h.xs.length ≤ 160000) (hro : 0 < ro ∧ ro+h.ys.length ≤ 160000)
+    (hleft : RecordPrefix s lo (Replay.values h.xs)) (hright : RecordPrefix s ro (Replay.values h.ys)) :
+    let w := packFill (contiguousPick lo ro) (true,h)
+    PairBound w ∧ PairValues s w p := by
+  have hm := hmem p (by rw [hq];simp)
+  rcases p with ⟨x,y⟩
+  obtain ⟨i,hi,hix⟩ := List.mem_iff_getElem.mp hm.1
+  obtain ⟨j,hj,hjy⟩ := List.mem_iff_getElem.mp hm.2
+  change h.xs[i] = x at hix
+  change h.ys[j] = y at hjy
+  subst x y
+  have hvi : i < (Replay.values h.xs).length := by simpa [Replay.values] using hi
+  have hvj : j < (Replay.values h.ys).length := by simpa [Replay.values] using hj
+  have hli : lo+i < 160000 := by omega
+  have hrj : ro+j < 160000 := by omega
+  have hpair := Fill.pair_ids hli hrj
+  have hp : packFill (contiguousPick lo ro) (true,h) = Fill.pair (lo+i) (ro+j) := by
+    rw [packFill,hq]
+    change packedHead (contiguousPick lo ro) h (h.xs[i],h.ys[j]) = _
+    unfold packedHead
+    rw [contiguous_pick_ids hl hr hi hj,hpair.1,if_neg (by omega)]
+  have hv := contiguous_pair_values hl hr hi hj hli hrj
+    (by simpa only [Replay.values,List.getElem_map] using hleft i hvi)
+    (by simpa only [Replay.values,List.getElem_map] using hright j hvj)
+  rw [contiguous_pick_ids hl hr hi hj] at hv
+  dsimp only
+  rw [hp]
+  refine ⟨?_,hv⟩
+  exact ⟨hpair.1.symm ▸ hli,hpair.2.symm ▸ hrj⟩
+
+
 end World
 end Queue
 end Search
