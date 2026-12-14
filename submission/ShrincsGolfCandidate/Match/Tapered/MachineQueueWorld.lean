@@ -1959,6 +1959,355 @@ theorem recursive_next (M : RecursiveState) (xs : List Leaf) (owner : ℕ → �
       ⟨r,⟨w',now,hpost,hT,hD,id,hdel⟩,le_rfl⟩)
 
 
+structure RecordRange where
+  tree : ℕ
+  first : ℕ
+  size : ℕ
+  deriving DecidableEq
+
+def RecordRange.last (r : RecordRange) := r.first+r.size
+
+def RecordRange.Has (r : RecordRange) (i : ℕ) := r.first ≤ i ∧ i < r.last
+
+instance (r : RecordRange) (i : ℕ) : Decidable (r.Has i) :=
+  inferInstanceAs (Decidable (r.first ≤ i ∧ i < r.last))
+
+def ownRange (tr : Tr) (a : Init.Args) : RecordRange :=
+  ⟨a.t,Init.before tr a,2*tr.cap⟩
+
+/-- Register the disjoint value intervals in the order of initialization.
+The root does not reserve an insertion interval. -/
+def recordRanges : Tr → Init.Args → List RecordRange
+  | .tip n,a => if a.t = 1 then [] else [ownRange (.tip n) a]
+  | .join b n l r,a =>
+    (recordRanges l (Init.left a b) ++ recordRanges r (Init.right a b l)) ++
+      if a.t = 1 then [] else [ownRange (.join b n l r) a]
+
+private theorem range_last (tr : Tr) (a : Init.Args) :
+    (ownRange tr a).last = a.tid+Init.values tr := by
+  cases tr <;> simp only [ownRange,RecordRange.last,Init.before,Init.values,Tr.cap] <;> omega
+
+private theorem range_first_tip (n : ℕ) (a : Init.Args) :
+    (ownRange (.tip n) a).first = a.tid := by
+  simp [ownRange,Init.before,Tr.cap,Init.values]
+
+private theorem range_first_join (b n : ℕ) (l r : Tr) (a : Init.Args) :
+    (ownRange (.join b n l r) a).first = a.tid+Init.values l+Init.values r := by
+  simp only [ownRange,Init.before,Init.values,Tr.cap]
+  omega
+
+theorem record_range_bounds {tr : Tr} {a : Init.Args} {r : RecordRange}
+    (h : r ∈ recordRanges tr a) : a.tid ≤ r.first ∧ r.last ≤ a.tid+Init.values tr := by
+  induction tr generalizing a with
+  | tip n =>
+    unfold recordRanges at h
+    split at h
+    · cases h
+    · obtain rfl := List.mem_singleton.mp h
+      rw [range_first_tip,range_last]
+      exact ⟨le_rfl,le_rfl⟩
+  | join b n l r' ihl ihr =>
+    rw [recordRanges,List.mem_append,List.mem_append] at h
+    rcases h with (hl | hr) | hx
+    · have h' := ihl hl
+      simp only [Init.left] at h'
+      exact ⟨h'.1,by unfold Init.values;omega⟩
+    · have h' := ihr hr
+      simp only [Init.right] at h'
+      exact ⟨by omega,by unfold Init.values;omega⟩
+    · split at hx
+      · cases hx
+      · obtain rfl := List.mem_singleton.mp hx
+        rw [range_first_join,range_last]
+        exact ⟨by omega,le_rfl⟩
+
+theorem record_range_order (tr : Tr) (a : Init.Args) :
+    (recordRanges tr a).Pairwise (fun x y => x.last ≤ y.first) := by
+  induction tr generalizing a with
+  | tip n => unfold recordRanges; split <;> simp
+  | join b n l r ihl ihr =>
+    rw [recordRanges,List.pairwise_append,List.pairwise_append]
+    refine ⟨⟨ihl _,ihr _,?_⟩,?_,?_⟩
+    · intro x hx y hy
+      have hx' := record_range_bounds hx
+      have hy' := record_range_bounds hy
+      simp only [Init.left,Init.right] at hx' hy'
+      omega
+    · split <;> simp
+    · intro x hx y hy
+      split at hy
+      · cases hy
+      · obtain rfl := List.mem_singleton.mp hy
+        rw [range_first_join]
+        rw [List.mem_append] at hx
+        rcases hx with hx | hx
+        · have hx' := record_range_bounds hx
+          simp only [Init.left] at hx'
+          omega
+        · have hx' := record_range_bounds hx
+          simp only [Init.right] at hx'
+          omega
+
+private theorem range_unique {rs : List RecordRange} {i : ℕ} {r s : RecordRange}
+    (hs : rs.Pairwise (fun x y => x.last ≤ y.first))
+    (hr : r ∈ rs) (hs' : s ∈ rs) (hi : r.Has i) (hj : s.Has i) : r = s := by
+  induction rs with
+  | nil => cases hr
+  | cons v rs ih =>
+    obtain ⟨hall,ht⟩ := List.pairwise_cons.mp hs
+    rcases List.mem_cons.mp hr with rfl | hrt
+    · rcases List.mem_cons.mp hs' with rfl | hm
+      · rfl
+      · have hle := hall s hm
+        exact False.elim (Nat.not_lt.mpr (hle.trans hj.1) hi.2)
+    · rcases List.mem_cons.mp hs' with rfl | hm
+      · have hle := hall r hrt
+        exact False.elim (Nat.not_lt.mpr (hle.trans hi.1) hj.2)
+      · exact ih ht hrt hm
+
+def recordOwner (tr : Tr) (a : Init.Args) (i : ℕ) : ℕ :=
+  ((recordRanges tr a).find? (fun r => decide (r.Has i))).elim 0 RecordRange.tree
+
+theorem record_owner_at {tr : Tr} {a : Init.Args} {r : RecordRange} {i : ℕ}
+    (hr : r ∈ recordRanges tr a) (hi : r.Has i) :
+    recordOwner tr a i = r.tree := by
+  have he : ((recordRanges tr a).find? (fun r => decide (r.Has i))).isSome :=
+    List.find?_isSome.mpr ⟨r,hr,decide_eq_true hi⟩
+  unfold recordOwner
+  cases hf : (recordRanges tr a).find? (fun r => decide (r.Has i)) with
+  | none => simp [hf] at he
+  | some s =>
+    have hmem := List.mem_of_find?_eq_some hf
+    have hfind : s.Has i := of_decide_eq_true (List.find?_some (p:=fun r : RecordRange => decide (r.Has i)) hf)
+    exact congrArg RecordRange.tree (range_unique (record_range_order tr a) hmem hr hfind hi)
+
+def RecordsUsed (tr : Tr) (a : Init.Args) (counts : RecordRange → ℕ) (i : ℕ) : Prop :=
+  ∃ r ∈ recordRanges tr a, r.Has i ∧ i < r.first+counts r
+
+theorem records_fresh {tr : Tr} {a : Init.Args} {r : RecordRange} {counts : RecordRange → ℕ}
+    (hr : r ∈ recordRanges tr a) (hn : counts r < r.size) :
+    ¬ RecordsUsed tr a counts (r.first+counts r) := by
+  rintro ⟨s,hs,hm,hlt⟩
+  have hh : r.Has (r.first+counts r) := ⟨by omega,by unfold RecordRange.last;omega⟩
+  obtain rfl := range_unique (record_range_order tr a) hr hs hh hm
+  exact Nat.lt_irrefl _ hlt
+
+theorem records_allocated {tr : Tr} {a : Init.Args} {r : RecordRange} {counts : RecordRange → ℕ}
+    (hr : r ∈ recordRanges tr a) (hn : counts r < r.size) (i : ℕ) :
+    RecordsUsed tr a (fun s => if s = r then counts s+1 else counts s) i ↔
+      RecordsUsed tr a counts i ∨ i = r.first+counts r := by
+  constructor
+  · rintro ⟨s,hs,hm,hlt⟩
+    dsimp only at hlt
+    by_cases he : s = r
+    · subst s
+      rw [if_pos rfl] at hlt
+      by_cases hj : i < r.first+counts r
+      · exact Or.inl ⟨r,hr,hm,hj⟩
+      · exact Or.inr (by omega)
+    · rw [if_neg he] at hlt
+      exact Or.inl ⟨s,hs,hm,hlt⟩
+  · rintro (⟨s,hs,hm,hlt⟩ | rfl)
+    · refine ⟨s,hs,hm,?_⟩
+      dsimp only
+      split <;> omega
+    · refine ⟨r,hr,⟨by omega,by unfold RecordRange.last;omega⟩,?_⟩
+      dsimp only
+      rw [if_pos rfl]
+      omega
+
+
+/-- The relative seen charge can use the sizes of the actual allocation
+prefix, its local records, and later records. Buckets contain subsets of
+those allocations, each record at most once. -/
+theorem SeenPartition.duplicates_for_pool {s : MachineState} {owner : ℕ → ℕ} {used : ℕ → Prop}
+    {lo hi t count localCount futureCount : ℕ} {pool : List ℕ}
+    (h : SeenPartition s owner used) (hl : lo ≤ hi)
+    (hc : ∀ i, used i → i ∈ pool) (hp : pool.length ≤ count)
+    (hlocal : (pool.filter fun i => decide (lo ≤ i ∧ i < hi)).length ≤ localCount)
+    (hfuture : (pool.filter fun i => decide (hi ≤ i)).length ≤ futureCount) :
+    Insert.Buckets s t lo hi (Budget.seenCharge count localCount futureCount) := by
+  apply h.duplicates hl
+  intro ids hnd hm
+  have hsub : ids ⊆ pool := by
+    intro i hi
+    exact hc i (hm i hi)
+  have h₁ := (hnd.length_le_of_subset hsub).trans hp
+  have h₂ := ((hnd.filter _).length_le_of_subset
+    (List.filter_subset (fun i => decide (lo ≤ i ∧ i < hi)) hsub)).trans hlocal
+  have h₃ := ((hnd.filter _).length_le_of_subset
+    (List.filter_subset (fun i => decide (hi ≤ i)) hsub)).trans hfuture
+  unfold Budget.seenCharge
+  omega
+
+
+theorem own_range_mem {tr : Tr} {a : Init.Args} (ht : a.t ≠ 1) :
+    ownRange tr a ∈ recordRanges tr a := by
+  cases tr <;> simp [recordRanges,ht]
+
+theorem record_range_descendant {tr : Tr} {a : Init.Args} {r : RecordRange}
+    (h : r ∈ recordRanges tr a) : Init.Below a.t r.tree := by
+  induction tr generalizing a with
+  | tip n =>
+    unfold recordRanges at h
+    split at h
+    · cases h
+    · obtain rfl := List.mem_singleton.mp h
+      exact Init.Below.self a.t
+  | join b n l r' ihl ihr =>
+    rw [recordRanges,List.mem_append,List.mem_append] at h
+    rcases h with (hl | hr) | hx
+    · exact (ihl hl).parent (Or.inl rfl)
+    · exact (ihr hr).parent (Or.inr rfl)
+    · split at hx
+      · cases hx
+      · obtain rfl := List.mem_singleton.mp hx
+        exact Init.Below.self a.t
+
+private theorem record_tree_order (tr : Tr) (a : Init.Args) (ht : 0 < a.t) :
+    (recordRanges tr a).Pairwise (fun x y => x.tree ≠ y.tree) := by
+  induction tr generalizing a with
+  | tip n => unfold recordRanges; split <;> simp
+  | join b n l r ihl ihr =>
+    rw [recordRanges,List.pairwise_append,List.pairwise_append]
+    refine ⟨⟨ihl _ (by change 0 < 2*a.t;omega),ihr _ (by change 0 < 2*a.t+1;omega),?_⟩,?_,?_⟩
+    · intro x hx y hy he
+      have hx' : Init.Below (2*a.t) x.tree := record_range_descendant hx
+      have hy' : Init.Below (2*a.t+1) y.tree := record_range_descendant hy
+      exact Init.Below.disjoint ht hx' (he.symm ▸ hy')
+    · split <;> simp
+    · intro x hx y hy
+      split at hy
+      · cases hy
+      · obtain rfl := List.mem_singleton.mp hy
+        change x.tree ≠ a.t
+        rw [List.mem_append] at hx
+        rcases hx with hx | hx
+        · have hx' : Init.Below (2*a.t) x.tree := record_range_descendant hx
+          have := hx'.le
+          omega
+        · have hx' : Init.Below (2*a.t+1) x.tree := record_range_descendant hx
+          have := hx'.le
+          omega
+
+private theorem record_tree_unique {tr : Tr} {a : Init.Args} {r s : RecordRange}
+    (ht : 0 < a.t) (hr : r ∈ recordRanges tr a) (hs : s ∈ recordRanges tr a)
+    (he : r.tree = s.tree) : r = s := by
+  have hp := record_tree_order tr a ht
+  generalize hl : recordRanges tr a = rs at hp hr hs
+  clear hl
+  induction rs with
+  | nil => cases hr
+  | cons v rs ih =>
+    obtain ⟨hd,hp⟩ := List.pairwise_cons.mp hp
+    rcases List.mem_cons.mp hr with rfl | hrt
+    · rcases List.mem_cons.mp hs with rfl | hst
+      · rfl
+      · exact False.elim (hd s hst he)
+    · rcases List.mem_cons.mp hs with rfl | hst
+      · exact False.elim (hd r hrt he.symm)
+      · exact ih hp hrt hst
+
+/-- The runtime record counts determine exactly which addresses are allocated
+in the native layout. Advancing a record increases the set by one address. -/
+theorem records_advance_count {tr : Tr} {a : Init.Args} {r : RecordRange} {count : ℕ → ℕ}
+    (ht : 0 < a.t) (hr : r ∈ recordRanges tr a) (hn : count r.tree < r.size) (i : ℕ) :
+    RecordsUsed tr a (fun s => if s.tree = r.tree then count s.tree+1 else count s.tree) i ↔
+      RecordsUsed tr a (fun s => count s.tree) i ∨ i = r.first+count r.tree := by
+  have he (s : RecordRange) (hs : s ∈ recordRanges tr a) :
+      (if s.tree = r.tree then count s.tree+1 else count s.tree) =
+        if s = r then count s.tree+1 else count s.tree := by
+    by_cases ht' : s.tree = r.tree
+    · obtain rfl := record_tree_unique ht hs hr ht'
+      simp
+    · have hn : s ≠ r := fun he => ht' (congrArg RecordRange.tree he)
+      simp [ht',hn]
+  have hm :
+      RecordsUsed tr a (fun s => if s.tree = r.tree then count s.tree+1 else count s.tree) i ↔
+      RecordsUsed tr a (fun s => if s = r then count s.tree+1 else count s.tree) i := by
+    constructor <;> rintro ⟨s,hs,hidx,hcnt⟩
+    · exact ⟨s,hs,hidx,by dsimp only at hcnt ⊢; rw [← he s hs];exact hcnt⟩
+    · exact ⟨s,hs,hidx,by dsimp only at hcnt ⊢; rw [he s hs];exact hcnt⟩
+  exact hm.trans (records_allocated (counts:=fun s => count s.tree) hr hn i)
+
+
+theorem records_initial (tr : Tr) (a : Init.Args) (i : ℕ) :
+    ¬ RecordsUsed tr a (fun _ => 0) i := by
+  rintro ⟨r,_,⟨hi,_⟩,hlt⟩
+  simp only [Nat.add_zero] at hlt
+  omega
+
+theorem root_tables {s : MachineState} {xs : List Leaf} (h : Init.Ready s xs) :
+    Tables s (recordOwner (treeShape 3) Init.root)
+      ⟨RecordsUsed (treeShape 3) Init.root (fun _ => 0),fun _ => False⟩ := by
+  have he : RecordsUsed (treeShape 3) Init.root (fun _ => 0) = (fun _ => False) :=
+    funext fun i => propext ⟨records_initial _ _ i,False.elim⟩
+  rw [he]
+  exact Tables.initial h.empty _
+
+theorem root_runtime {s : MachineState} {xs : List Leaf} (h : Init.Ready s xs) :
+    RuntimeForest s (fun _ => 0) (treeShape 3) Init.root ∧
+    Tables s (recordOwner (treeShape 3) Init.root)
+      ⟨RecordsUsed (treeShape 3) Init.root (fun _ => 0),fun _ => False⟩ ∧ KeyEnvironment s xs :=
+  ⟨RuntimeForest.initial h.forest,root_tables h,KeyEnvironment.initial h⟩
+
+
+/-- Relate a recursive layout visit to the same allocation map at the root. -/
+inductive SubtreeAt : Tr → Init.Args → Tr → Init.Args → Prop
+  | here (tr : Tr) (a : Init.Args) : SubtreeAt tr a tr a
+  | left {b n : ℕ} {l r tr : Tr} {a sub : Init.Args} :
+      SubtreeAt l (Init.left a b) tr sub → SubtreeAt (.join b n l r) a tr sub
+  | right {b n : ℕ} {l r tr : Tr} {a sub : Init.Args} :
+      SubtreeAt r (Init.right a b l) tr sub → SubtreeAt (.join b n l r) a tr sub
+
+theorem SubtreeAt.ranges {whole tr : Tr} {root a : Init.Args}
+    (h : SubtreeAt whole root tr a) :
+    recordRanges tr a ⊆ recordRanges whole root := by
+  induction h with
+  | here => exact fun _ h => h
+  | left _ ih =>
+    intro r hr
+    exact List.mem_append_left _ (List.mem_append_left _ (ih hr))
+  | right _ ih =>
+    intro r hr
+    exact List.mem_append_left _ (List.mem_append_right _ (ih hr))
+
+theorem SubtreeAt.next_record {whole tr : Tr} {root a : Init.Args} {count : ℕ → ℕ}
+    (h : SubtreeAt whole root tr a) (ht : a.t ≠ 1) (hc : count a.t < 2*tr.cap) :
+    let i := Init.base tr a+count a.t
+    recordOwner whole root i = a.t ∧ ¬ RecordsUsed whole root (fun r => count r.tree) i := by
+  have hr := h.ranges (own_range_mem (tr:=tr) ht)
+  have hb : Init.base tr a = (ownRange tr a).first := if_neg ht
+  dsimp only
+  rw [hb]
+  refine ⟨record_owner_at hr ⟨by omega,?_⟩,records_fresh (counts:=fun r => count r.tree) hr hc⟩
+  unfold RecordRange.last
+  exact Nat.add_lt_add_left hc _
+
+def recordPool (tr : Tr) (a : Init.Args) (count : RecordRange → ℕ) : List ℕ :=
+  (recordRanges tr a).flatMap (fun r => (List.range (min r.size (count r))).map (r.first+·))
+
+theorem mem_record_pool {tr : Tr} {a : Init.Args} {count : RecordRange → ℕ} {i : ℕ} :
+    i ∈ recordPool tr a count ↔ RecordsUsed tr a count i := by
+  unfold recordPool RecordsUsed
+  simp only [List.mem_flatMap,List.mem_map,List.mem_range]
+  constructor
+  · rintro ⟨r,hr,j,hj,rfl⟩
+    have hh := Nat.lt_min.mp hj
+    exact ⟨r,hr,⟨by omega,by unfold RecordRange.last;omega⟩,by omega⟩
+  · rintro ⟨r,hr,⟨hl,hh⟩,hc⟩
+    exact ⟨r,hr,i-r.first,Nat.lt_min.mpr ⟨by unfold RecordRange.last at hh;omega,by omega⟩,by omega⟩
+
+theorem SeenPartition.duplicates_for_ranges {s : MachineState} {tr : Tr} {a : Init.Args}
+    {count : RecordRange → ℕ} {owner : ℕ → ℕ} {lo hi t : ℕ}
+    (h : SeenPartition s owner (RecordsUsed tr a count)) (hl : lo ≤ hi) :
+    let pool := recordPool tr a count
+    Insert.Buckets s t lo hi (Budget.seenCharge pool.length
+      (pool.filter (fun i => decide (lo ≤ i ∧ i < hi))).length
+      (pool.filter (fun i => decide (hi ≤ i))).length) :=
+  h.duplicates_for_pool hl (fun _ h => mem_record_pool.mpr h) le_rfl le_rfl le_rfl
+
+
 end World
 end Queue
 end Search
