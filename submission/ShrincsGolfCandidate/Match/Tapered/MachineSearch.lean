@@ -2547,3 +2547,268 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! Recursive allocator calls and the postorder assignment of value indices. -/
+namespace Search
+namespace Init
+open S2769 (Tr)
+
+theorem word_double (i : ℕ) : word i <<< 1 = word (2*i) := by
+  rw [BitVec.toNat_eq,word,word,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,
+    BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+theorem word_prev {i : ℕ} (hi : 1 ≤ i) :
+    word i + 18446744073709551615#64 = word (i-1) := by
+  rw [BitVec.toNat_eq,word,word,BitVec.toNat_add,BitVec.toNat_ofNat,
+    BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+  omega
+
+theorem word_next (i : ℕ) : word i + 1#64 = word (i+1) := by
+  rw [word,word,show 1#64 = BitVec.ofNat 64 1 by rfl,bv_ofNat_add]
+
+theorem word_fan (b : ℕ) :
+    1#64 <<< ((word (min b 10)).toNat % 64) = word (fan b) := by
+  have h : min b 10 ≤ 10 := Nat.min_le_right _ _
+  unfold fan
+  generalize min b 10 = k at h ⊢
+  interval_cases k <;> decide
+
+structure Context (s : MachineState) (a : Args) : Prop where
+  t : s.getReg .x9 = word a.t
+  slots : s.getReg .x18 = word (fan (bits a))
+  tree : s.getReg .x19 = word (2*a.t)
+  height : s.getReg .x20 = word (a.k-1)
+  index : s.getReg .x21 = word (2*a.i)
+  depth : s.getReg .x22 = word (a.d+1)
+  row : s.getReg .x23 = rowAddr a.t 0
+
+theorem Context.after {s u : MachineState} {a : Args} (h : Context s a)
+    (hr : Preserved s u) : Context u a :=
+  ⟨(hr _ (by decide)).trans h.t,(hr _ (by decide)).trans h.slots,
+    (hr _ (by decide)).trans h.tree,(hr _ (by decide)).trans h.height,
+    (hr _ (by decide)).trans h.index,(hr _ (by decide)).trans h.depth,
+    (hr _ (by decide)).trans h.row⟩
+
+def callL (s : MachineState) := iLeftRun.res.toState s
+def callR (s : MachineState) := iRightRun.res.toState s
+
+theorem left_call {s : MachineState} {a : Args} (ok : a.ok = true) (h : Branch s a) :
+    Steps keygenImage s 13 13 (callL s) ∧ Input (callL s) (left a (bits a)) ∧
+    Context (callL s) a := by
+  have hk := (ok_iff.mp ok).2.2.1
+  have hc : Context (callL s) a := by
+    refine ⟨h.t,?_,?_,?_,?_,?_,h.row⟩
+    all_goals simp only [callL,Result.toState,SymState.toState_getReg,iLeftRun.res,
+      RegFile.get,E.eval,BinOp.eval,h.width,h.t,h.k,h.i,h.d]
+    · exact word_fan _
+    · exact word_double _
+    · exact word_prev hk
+    · exact word_double _
+    · exact word_next _
+  refine ⟨symRun_sound iLeftRun iLeft_at s h.pc (by trivial),
+    ⟨rfl,h.sp,Or.inr (Or.inl rfl),?_,?_,?_,?_,?_,h.level,h.tid,h.bid,h.tables⟩,hc⟩
+  all_goals simp only [callL,Result.toState,SymState.toState_getReg,iLeftRun.res,
+    RegFile.get,E.eval,BinOp.eval,h.width,h.t,h.k,h.i,h.d]
+  · exact word_double _
+  · exact word_prev hk
+  · exact word_double _
+  · exact word_next _
+  · exact word_fan _
+
+theorem left_id {a : Args} (ok : a.ok = true) (l : Tr) (b : ℕ) :
+    nextId l (left a b) = a.tid + values l := by
+  have ht := (ok_iff.mp ok).1
+  rw [nextId,if_neg (by simp only [left];omega)]
+  rfl
+
+theorem right_call {s u : MachineState} {a : Args} {l : Tr}
+    (ok : a.ok = true) (h : Branch s a) (hc : Context (callL s) a)
+    (hu : Output (callL s) u l (left a (bits a))) :
+    Steps keygenImage u 7 7 (callR u) ∧ Input (callR u) (right a (bits a) l) ∧
+    Context (callR u) a := by
+  have hp : u.pc = 0x20a4 := hu.pc
+  have hh := hc.after hu.regs
+  have hr : Context (callR u) a :=
+    ⟨hh.t,hh.slots,hh.tree,hh.height,hh.index,hh.depth,hh.row⟩
+  refine ⟨symRun_sound iRightRun iRight_at u hp (by trivial),
+    ⟨rfl,hu.sp,Or.inr (Or.inr rfl),?_,hh.height,?_,hh.depth,hh.slots,
+      hu.keep.level.trans h.level,?_,?_,hu.keep.tables h.tables⟩,hr⟩
+  · simp only [callR,Result.toState,SymState.toState_getReg,iRightRun.res,RegFile.get,
+      E.eval,BinOp.eval,hh.tree]
+    exact word_next _
+  · simp only [callR,Result.toState,SymState.toState_getReg,iRightRun.res,RegFile.get,
+      E.eval,BinOp.eval,hh.index]
+    exact word_next _
+  · exact hu.tid.trans (congrArg word (left_id ok _ _))
+  · exact hu.bid
+
+def joined (a : Args) (l r : Tr) := Tr.join (bits a) (cap a) l r
+
+theorem right_id {a : Args} (ok : a.ok = true) (l r : Tr) :
+    nextId r (right a (bits a) l) = before (joined a l r) a := by
+  have ht := (ok_iff.mp ok).1
+  rw [nextId,if_neg (by simp only [right];omega)]
+  simp only [right,before,joined,values,Tr.cap]
+  omega
+
+theorem right_bucket (a : Args) (l r : Tr) :
+    nextBucket r (right a (bits a) l) = nextBucket (joined a l r) a := by
+  simp only [nextBucket,right,joined,buckets,Nat.add_assoc]
+
+
+structure Children (s u : MachineState) (a : Args) (l r : Tr) : Prop where
+  pc : u.pc = 0x20c0
+  sp : u.getReg .x2 = spAt (a.d+1)
+  ctx : Context u a
+  tid : u.getMem 82056 = word (before (joined a l r) a)
+  bid : u.getMem 82064 = word (nextBucket (joined a l r) a)
+  fields : branchFields u a
+  lforest : Forest u l (left a (bits a))
+  rforest : Forest u r (right a (bits a) l)
+  rest : RowsExcept s u a.t
+  keep : Keeps s u (a.d+1)
+
+theorem children {s : MachineState} {a : Args} {l r : Tr}
+    (ok : a.ok = true) (h : Branch s a) (ol : layout l (left a (bits a)) = true)
+    (hl : Run l (left a (bits a))) (hr : Run r (right a (bits a) l)) :
+    ∃ v k, Steps keygenImage s k k v ∧ k ≤ 20+160*rows l+160*rows r ∧ Children s v a l r := by
+  obtain ⟨s1,li,lc⟩ := left_call ok h
+  obtain ⟨u,k,s2,hk,hu⟩ := hl _ li
+  obtain ⟨s3,ri,rc⟩ := right_call ok h lc hu
+  obtain ⟨v,m,s4,hm,hv⟩ := hr _ ri
+  have ht := Args.tree ok
+  have ht1 := (ok_iff.mp ok).1
+  have keepL : RowsSame (callL s) u a.t :=
+    hu.rest a.t ht (fun he => by have hx : 2*a.t ≤ a.t := he.le;omega)
+  have keepR : RowsSame (callR u) v a.t :=
+    hv.rest a.t ht (fun he => by have hx : 2*a.t+1 ≤ a.t := he.le;omega)
+  have f : Forest (callR u) l (left a (bits a)) := hu.forest.same (fun _ => rfl)
+  refine ⟨_,_,s1.trans (s2.trans (s3.trans s4)),by omega,hv.pc,hv.sp,rc.after hv.regs,
+    hv.tid.trans (congrArg word (right_id ok l r)),
+    hv.bid.trans (congrArg word (right_bucket a l r)),?_,f.sibling ok ol hv.rest,hv.forest,?_,?_⟩
+  · intro j hj
+    exact (keepR _ hj).trans ((keepL _ hj).trans (h.fields j hj))
+  · intro t ht hn j hj
+    have hl' : ¬ Below (left a (bits a)).t t := fun he => hn (he.parent (Or.inl rfl))
+    have hr' : ¬ Below (right a (bits a) l).t t := fun he => hn (he.parent (Or.inr rfl))
+    exact (hv.rest _ ht hr' j hj).trans (hu.rest _ ht hl' j hj)
+  · intro p hp
+    exact (hv.keep p hp).trans (hu.keep p hp)
+
+theorem fields_match {a : Args} {l r : Tr} {j : ℕ} (hj : j < 14) (hn : j ≠ 5 ∨ a.t = 1) :
+    branchField a j = header (joined a l r) a j := by
+  by_cases h : j = 5
+  · subst j
+    rw [header,base,if_pos (hn.resolve_left (not_not.mpr rfl))]
+    rfl
+  · interval_cases j <;> first | rfl | omega
+
+def lastTest (s : MachineState) := iLastRun.res.toState s
+def lastRoot (s : MachineState) := iEndRun.res.toState (lastTest s)
+
+theorem finish_root {s u : MachineState} {a : Args} {l r : Tr} (h : Children s u a l r)
+    (ht : a.t = 1) :
+    Steps keygenImage u 3 3 (lastRoot u) ∧ CoreEnd s (lastRoot u) (joined a l r) a := by
+  have st := symRun_sound iLastRun iLast_at u h.pc (by trivial)
+  have hp : (lastTest u).pc = 0x20c8 := by
+    simp only [lastTest,Result.toState,SymState.toState_pc,iLastRun.res,E.eval,
+      h.ctx.t,ht]
+    decide
+  have ss := symRun_sound iEndRun iEnd_at _ hp (by trivial)
+  refine ⟨st.trans ss,rfl,h.sp,?_,h.bid,?_,fun v hv hn j hj => h.rest v hv hn j hj,
+    fun p hp => h.keep p hp⟩
+  · rw [nextId,if_pos ht];exact h.tid
+  · refine Forest.same (s:=u) (u:=lastRoot u) ?_ (fun _ => rfl)
+    rw [joined,Forest]
+    refine ⟨?_,h.lforest,h.rforest⟩
+    intro j hj
+    exact (h.fields j hj).trans (congrArg word (fields_match hj (Or.inr ht)))
+
+
+theorem finish_other {s u : MachineState} {a : Args} {l r : Tr} (ok : a.ok = true)
+    (ol : layout l (left a (bits a)) = true) (or' : layout r (right a (bits a) l) = true)
+    (h : Children s u a l r) (ht : a.t ≠ 1) :
+    Steps keygenImage u 9 9 (countedRow (lastTest u)) ∧
+    CoreEnd s (countedRow (lastTest u)) (joined a l r) a := by
+  have st := symRun_sound iLastRun iLast_at u h.pc (by trivial)
+  have h1 := (ok_iff.mp ok).1
+  have h2 := Args.tree ok
+  have hp : (lastTest u).pc = 0x1f50 := by
+    have ne : u.getReg .x9 ≠ 1#64 := by
+      rw [h.ctx.t,word,ne_eq,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+      omega
+    simp only [lastTest,Result.toState,SymState.toState_pc,iLastRun.res,E.eval,
+      CmpOp.eval,bne_iff_ne,if_pos ne]
+    rfl
+  have pre : PreCount (lastTest u) (joined a l r) a := by
+    refine ⟨hp,h.sp,h.ctx.row,h.tid,h.bid,?_⟩
+    intro j hj hn
+    exact (h.fields j hj).trans (congrArg word (fields_match hj (Or.inl hn)))
+  obtain ⟨se,pc,sp,tid,bid,row,ha⟩ := count_row pre ok ht
+  refine ⟨st.trans se,pc,sp,tid,bid,?_,?_,?_⟩
+  · rw [joined,Forest]
+    refine ⟨row,h.lforest.move ol ?_,h.rforest.move or' ?_⟩
+    · intro v hv hn j hj
+      have he : 2*a.t ≤ v := hn.le
+      exact ha.rows h2 hv (by omega) j hj
+    · intro v hv hn j hj
+      have he : 2*a.t+1 ≤ v := hn.le
+      exact ha.rows h2 hv (by omega) j hj
+  · intro v hv hn j hj
+    exact (ha.rest h2 v hv hn j hj).trans (h.rest v hv hn j hj)
+  · intro p hp
+    exact (ha.keep ok p hp).trans (h.keep p hp)
+
+theorem run_join {a : Args} {l r : Tr} (ok : a.ok = true) (nt : tip a = false)
+    (ol : layout l (left a (bits a)) = true) (or' : layout r (right a (bits a) l) = true)
+    (hl : Run l (left a (bits a))) (hr : Run r (right a (bits a) l)) :
+    Run (joined a l r) a := by
+  apply run_of_core ok
+  intro s hs
+  obtain ⟨u,j,h1,hj,hu,ha⟩ := branch_start ok nt hs
+  obtain ⟨v,k,h2,hk,hv⟩ := children ok hu ol hl hr
+  have hf : ∃ w n, Steps keygenImage v n n w ∧ n ≤ 9 ∧ CoreEnd u w (joined a l r) a := by
+    by_cases ht : a.t = 1
+    · obtain ⟨st,h⟩ := finish_root hv ht
+      exact ⟨_,_,st,by decide,h⟩
+    · obtain ⟨st,h⟩ := finish_other ok ol or' hv ht
+      exact ⟨_,_,st,le_rfl,h⟩
+  obtain ⟨w,n,h3,hn,hw⟩ := hf
+  refine ⟨_,_,h1.trans (h2.trans h3),?_,hw.pc,hw.sp,hw.tid,hw.bid,hw.forest,?_,
+    (ha.keep ok).trans hw.keep⟩
+  · rw [joined,rows];omega
+  · intro v hv he i hi
+    exact (hw.rest v hv he i hi).trans (ha.rest (Args.tree ok) v hv he i hi)
+
+theorem run {a : Args} {tr : Tr} (h : layout tr a = true) : Run tr a := by
+  induction tr generalizing a with
+  | tip n => exact run_tip h
+  | join b n l r il ir =>
+    obtain ⟨ok,nt,rfl,rfl,ol,orr⟩ := layout_join.mp h
+    exact run_join ok nt ol orr (il ol) (ir orr)
+
+theorem init_verified : InitSpec Ready 65760 := spec_of_run (run top_layout)
+theorem setup_verified : SetupSpec Ready 425914 := setup_spec init_verified
+
+theorem keygen_of_traversal {R : Remainder} {b d : ℕ}
+    (hl : LazySpec Ready R b) (hb : BatchSpec R d)
+    (limit : 115521583+b+d < CYCLE_LIMIT) (sk : SecretKey) : Body .keygen sk :=
+  keygen_of_tree init_verified hl hb (by omega) sk
+
+end Init
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
