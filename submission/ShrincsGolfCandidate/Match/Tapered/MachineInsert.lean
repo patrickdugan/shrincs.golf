@@ -237,3 +237,330 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-! Leaf loading, stack preservation, and return from fresh insertion. -/
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+theorem fuel_le {img : Image} {s u : MachineState} {n c : ℕ} (h : Steps img s n c u) :
+    n ≤ c := by
+  induction h with
+  | refl => exact le_rfl
+  | @step _ _ _ i _ _ _ _ _ ih =>
+    have hi : 1 ≤ instructionCycles i := by unfold instructionCycles;split <;> decide
+    omega
+
+theorem word_nat {j : ℕ} (hj : j < 160000) : (word j).toNat = j := by
+  rw [word,BitVec.toNat_ofNat];omega
+
+structure AtTip (s : MachineState) (a : Init.Args) (idx : ℕ) (xs : List Leaf) : Prop where
+  pc : s.pc = 0x29d0
+  pos : Horizontal a
+  tip : Init.tip a = true
+  ok : a.ok = true
+  row : s.getReg .x17 = rowAddr a.t 0
+  high : s.getReg .x5 = word idx <<< 32
+  idxOk : idx < 160000
+  height : s.getMem (rowAddr a.t 2) = word a.k
+  index : s.getMem (rowAddr a.t 3) = word a.i
+  level : s.getByte 82048 = 1
+  deep : s.getMem 16776888 = 312
+  leaves : LeavesAt s xs
+
+def changedTip := [Reg.x10,.x31] ++ (sideRegs ++ readRegs)
+
+structure FromTip (s u : MachineState) (a : Init.Args) (idx : ℕ) (xs : List Leaf) : Prop where
+  pc : u.pc = 0x2b70
+  regs : RegsPreserved changedTip s u
+  mem : u.mem = s.mem
+  idxReg : u.getReg .x13 = word idx
+  height : u.getReg .x31 = word a.k
+  index : u.getReg .x20 = word a.i
+  l : (leftNode u).Holds ((ctx xs).lv a.k a.i).1
+  r : (rightNode u).Holds ((ctx xs).lv a.k a.i).2
+
+theorem tip_steps {s : MachineState} {a : Init.Args} {idx : ℕ} {xs : List Leaf}
+    (h : AtTip s a idx xs) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 24 ∧ FromTip s u a idx xs := by
+  have ok := Init.ok_iff.mp h.ok
+  have ht : a.t < 1024 := by omega
+  have hj := tip_range h.pos h.tip h.ok
+  obtain ⟨st,pt,mt,xt,rt⟩ := kind_steps h.pc h.row ht h.height (by omega)
+  obtain ⟨v,n,sv,hn,pv,iv,jv,rv,mv⟩ := offset_steps pt ((rt _ (by decide)).trans h.row) ht
+    (show (kind s).getMem (rowAddr a.t 3) = word a.i from h.index) h.level h.deep
+  have hh := (rv .x5 (by decide)).trans ((rt _ (by decide)).trans h.high)
+  obtain ⟨su,pu,iu,ru,mu,lu,qu⟩ := read_steps pv jv hj hh h.idxOk
+  have rr : RegsPreserved (sideRegs ++ readRegs) (kind s) (readLeaves v) :=
+    rv.trans ru (fun _ e => List.mem_append_left _ e) (fun _ e => List.mem_append_right _ e)
+  have hm := mv.trans mt
+  have he (j : ℕ) : leafWords v j = leafWords s j := by
+    simp only [leafWords,MachineState.getMem,hm]
+  refine ⟨_,_,st.trans (sv.trans su),by omega,pu,
+    rt.trans rr (fun _ e => List.mem_append_left _ e) (fun _ e => List.mem_append_right _ e),
+    mu.trans hm,iu,(rr _ (by decide)).trans xt,(ru _ (by decide)).trans iv,?_,?_⟩
+  · rw [tip_pair h.tip,lu,he]
+    exact h.leaves.data _ (by omega)
+  · rw [tip_pair h.tip,qu,he]
+    exact h.leaves.data _ hj
+
+end Insert
+end Search
+
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+/-- All insertion tables lie strictly below the caller's stack and above the leaves. -/
+def tableWrite (s u : MachineState) := Search.Stable s u 722072 7281064
+
+theorem table_of_range {s u : MachineState} {b e : ℕ}
+    (h : Search.Stable s u b e) (hb : 722072 ≤ b) (he : e ≤ 7281064) :
+    tableWrite s u := by
+  intro a ha
+  exact h a (by omega)
+
+theorem set32_table {s : MachineState} {i b n : ℕ} (hr : room32 b n)
+    (hi : i < n) (hb : 722072 ≤ b) (he : b + 4*n ≤ 7281064) (v : BitVec 32) :
+    tableWrite s (s.setWord32 (ptr32 b i) v) := by
+  intro p hp
+  apply MachineState.getMem_setMem_ne
+  rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,ptr32_nat hr hi.le]
+  omega
+
+theorem bindings {s : MachineState} {i z : ℕ} (hi : i < 160000) (hz : z < 65536)
+    (j : ℕ) : tableWrite s (prepend s 6001064 722072 i z j) := by
+  exact Search.Stable.trans (set32_table Pairs.roomNext hi (by decide) (by decide) _)
+    (set32_table Pairs.roomHead hz (by decide) (by decide) _)
+
+theorem rebound {s : MachineState} {i : ℕ} (hi : i < 160000) (l r : Word) :
+    tableWrite s (setChildren s i l r) := by
+  intro p hp
+  exact children_mem hi s l r p (by omega)
+
+theorem publication {s : MachineState} {t i z : ℕ} (ht : t < 1024)
+    (hi : i < 160000) (hz : z < 65536) (j : ℕ) : tableWrite s (Seen.publish s t i z j) := by
+  refine Search.Stable.trans
+    (Search.Stable.trans (set32_table Seen.roomNext hi (by decide) (by decide) (BitVec.ofNat 32 j))
+      (set32_table Seen.roomHead hz (by decide) (by decide) (BitVec.ofNat 32 i))) ?_
+  intro p hp
+  rw [Seen.publish,MachineState.getMem_setMem_ne]; · rfl
+  rw [ne_eq,BitVec.toNat_eq,Init.row_nat ht (by decide : 7 < 14)];omega
+
+theorem flags {s : MachineState} {a : Seen.Params} (hi : a.hi < 160000) (is : List ℕ) :
+    tableWrite s (Seen.marked s a.hi (is.find? (Seen.twin s a))) := by
+  cases he : is.find? (Seen.twin s a) with
+  | none => exact fun _ _ => rfl
+  | some j =>
+    have hj := List.find?_some he
+    simp only [Seen.twin,Bool.and_eq_true,Seen.localId,decide_eq_true_eq] at hj
+    exact table_of_range (Seen.mark_stable s hi (hj.1.2.trans hi)) (by decide) (by decide)
+
+theorem installed {s : MachineState} {a : Seen.Params} {t : ℕ}
+    (ht : t < 1024) (hi : a.hi < 160000) (is : List ℕ) :
+    tableWrite s (Seen.install s a t is) := by
+  let v := Seen.save s a (s.getReg .x15) (s.getReg .x14)
+  have hv : tableWrite s v := table_of_range
+    (Seen.save_stable (s:=s) (u:=v) (a:=a) (l:=s.getReg .x15) (r:=s.getReg .x14) hi rfl)
+      (by omega) (by omega)
+  have hw : tableWrite v (Seen.clear v a.hi) := table_of_range
+    (Seen.clear_stable (s:=v) (u:=Seen.clear v a.hi) hi rfl) (by decide) (by decide)
+  exact Search.Stable.trans hv (Search.Stable.trans hw
+    (Search.Stable.trans (flags (a:=a) hi is) (publication ht hi (Seen.hash_lt _ _) _)))
+
+
+def protectedRegs : List Reg := [.x22,.x23,.x24,.x25,.x26,.x27]
+def calleeRegs : List Reg := [.x8,.x9,.x18,.x19,.x20,.x21,.x22,.x23,.x24,.x25,.x26,.x27]
+
+structure FrameAt (s u : MachineState) (p : Word) : Prop where
+  sp : u.getReg .x2 = p
+  room : room p 20
+  above : 7281064 ≤ p.toNat
+  saved : Saved s u p
+  link : Link (s.getReg .x1)
+  keep : ∀ r ∈ protectedRegs, u.getReg r = s.getReg r
+
+theorem FrameAt.move {s u v : MachineState} {p : Word} (h : FrameAt s u p)
+    {rs : List Reg} (hr : RegsPreserved rs u v) (hsp : Reg.x2 ∉ rs)
+    (hk : ∀ r ∈ protectedRegs, r ∉ rs)
+    (hm : ∀ q : Word, p.toNat+104 ≤ q.toNat → v.getMem q = u.getMem q) : FrameAt s v p := by
+  refine ⟨(hr _ hsp).trans h.sp,h.room,h.above,?_,h.link,
+    fun r e => (hr r (hk r e)).trans (h.keep r e)⟩
+  have he (j : ℕ) (hl : 13 ≤ j) (hj : j ≤ 19) :
+      v.getMem (cell p j) = u.getMem (cell p j) :=
+    hm _ (by rw [cell_nat h.room (by omega)];omega)
+  rw [Saved,he 13 (by decide) (by decide),
+    he 14 (by decide) (by decide),
+    he 15 (by decide) (by decide),
+    he 16 (by decide) (by decide),
+    he 17 (by decide) (by decide),
+    he 18 (by decide) (by decide),
+    he 19 (by decide) (by decide)]
+  exact h.saved
+
+structure Returned (s u : MachineState) (p : Word) (i : ℕ) : Prop where
+  pc : u.pc = s.getReg .x1
+  sp : u.getReg .x2 = cell p 20
+  out : u.getReg .x10 = word i
+  keep : ∀ r ∈ calleeRegs, u.getReg r = s.getReg r
+
+theorem return_step {s u : MachineState} {p : Word} {i : ℕ}
+    (hf : FrameAt s u p) (hp : u.pc = 0x2d0c) (hi : i < 160000) (hr : u.getReg .x6 = word i) :
+    Steps keygenImage u 10 10 (stackPop u) ∧ Returned s (stackPop u) p i ∧
+      (stackPop u).mem = u.mem := by
+  obtain ⟨st,pc,sp,ho,hm,h21,h20,h19,h18,h9,h8,_⟩ :=
+    pop_steps hp hf.sp hf.room hf.saved hf.link hi hr
+  refine ⟨st,⟨pc,sp,ho,?_⟩,hm⟩
+  intro r he
+  simp only [calleeRegs,List.mem_cons,List.not_mem_nil,or_false] at he
+  rcases he with rfl|rfl|rfl|rfl|rfl|rfl|h
+  · exact h8
+  · exact h9
+  · exact h18
+  · exact h19
+  · exact h20
+  · exact h21
+  · have he := hf.keep r (by simpa [protectedRegs] using h)
+    rcases h with rfl|rfl|rfl|rfl|rfl|rfl <;> exact he
+
+theorem begin_frame {s : MachineState} {p : Word} {t lo n : ℕ} {tip : Bool}
+    (h : Call s p t lo n tip) (ha : 7281064 ≤ p.toNat)
+    (hs : (entered s).getReg .x2 = p) (hk : Saved s (entered s) p) :
+    FrameAt s (entered s) p := by
+  refine ⟨hs,h.space,ha,hk,h.link,?_⟩
+  intro r hr
+  simp only [protectedRegs,List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl|rfl|rfl|rfl|rfl|rfl <;> rfl
+
+end Insert
+end Search
+
+namespace Search
+open Init (word rowAddr row_valid row_offset)
+namespace Insert
+
+/-- Bucket invariant needed by a single insertion. The bound is uniform over oracle answers. -/
+def Buckets (s : MachineState) (t lo idx limit : ℕ) :=
+  ∀ x y : Word, ∃ is : List ℕ,
+    s.getWord32 (ptr32 984216 (Seen.hash x t)) = BitVec.ofNat 32 (headId is) ∧
+    Links s 6641064 is ∧ Seen.totalFee ⟨lo,idx,x,y⟩ is ≤ limit
+
+theorem Buckets.keep {s u : MachineState} {t lo idx limit l r : ℕ}
+    (h : Buckets s t lo idx limit) (hm : Search.Stable s u l r)
+    (h1 : 1246360 ≤ l ∨ r ≤ 984216) (h2 : 7281064 ≤ l ∨ r ≤ 6641064) :
+    Buckets u t lo idx limit := by
+  intro x y
+  obtain ⟨is,head,links,charge⟩ := h x y
+  exact ⟨is,(hm.read32 Seen.roomHead (Seen.hash_lt _ _) h1).trans head,
+    hm.links Seen.roomNext h2 links,charge⟩
+
+structure Pending (s u : MachineState) (p : Word) (t lo idx limit : ℕ) : Prop where
+  frame : FrameAt s u p
+  tree : u.getReg .x17 = rowAddr t 0
+  tag : u.getReg .x16 = word t
+  mask : u.getReg .x28 = 65535#64
+  val : u.getReg .x7 = valBase
+  new : u.getReg .x13 = word idx
+  idReg : u.getReg .x6 = word idx
+  start : u.getMem (rowAddr t 5) = word lo
+  chains : Buckets u t lo idx limit
+  tok : t < 1024
+  low : lo ≤ idx
+  iok : idx < 160000
+
+structure Created (s v u : MachineState) (p : Word) (t lo idx : ℕ) (x : Node) : Prop where
+  result : Returned s u p idx
+  effect : ∃ (a : Seen.Params) (is : List ℕ),
+    a.lo = lo ∧ a.hi = idx ∧ registers a.x a.y 0 = x ∧
+    v.getWord32 (ptr32 984216 (Seen.hash a.x t)) = BitVec.ofNat 32 (headId is) ∧
+    Links v 6641064 is ∧ u.mem = (Seen.install v a t is).mem
+  stable : tableWrite v u
+
+theorem commit_steps {s v : MachineState} {p : Word} {t lo idx limit : ℕ} {x : Node}
+    (h : Pending s v p t lo idx limit) (hp : v.pc = 0x2c34) (hx : (nodeRegs v).Holds x) :
+    ∃ u n c, Steps keygenImage v n c u ∧ n ≤ limit + 51 ∧ c ≤ limit + 51 ∧
+      Created s v u p t lo idx x := by
+  let a : Seen.Params := ⟨lo,idx,v.getReg .x10,v.getReg .x11⟩
+  obtain ⟨is,head,links,charge⟩ := h.chains a.x a.y
+  have hv : Seen.AtValue v a t is :=
+    ⟨hp,h.tree,h.tag,h.mask,h.val,rfl,rfl,h.new,h.idReg,h.start,head,links,h.tok,h.low,h.iok⟩
+  obtain ⟨w,n,k,sw,hk,pw,rw',mw⟩ := Seen.install_steps hv
+  have hs : tableWrite v w :=
+    stable_move (installed (s:=v) (a:=a) h.tok h.iok is) mw
+  have hf : FrameAt s w p := h.frame.move rw' (by decide) (by
+    intro r e
+    simp only [protectedRegs,List.mem_cons,List.not_mem_nil,or_false] at e
+    rcases e with rfl|rfl|rfl|rfl|rfl|rfl <;> decide) (by
+      intro q hq
+      exact hs q (Or.inr (by have := h.frame.above;omega)))
+  obtain ⟨su,hu,mu⟩ := return_step hf pw h.iok ((rw' _ (by decide)).trans h.idReg)
+  have he : k ≤ limit + 41 := hk.trans (Nat.add_le_add_right charge _)
+  have hn := fuel_le sw
+  exact ⟨_,_,_,sw.trans su,by omega,by omega,hu,
+    ⟨a,is,rfl,rfl,hx.1,head,links,mu.trans mw⟩,stable_move hs mu⟩
+
+
+theorem Pending.after_hash {s u v : MachineState} {p : Word} {t lo idx limit : ℕ} {x : Node}
+    (h : Pending s u p t lo idx limit) (g : Parent.Output u p v x) :
+    Pending s v p t lo idx limit := by
+  have ha := h.frame.above
+  have ht := h.tok
+  have hf := h.frame.move g.regs (by decide) (by
+    intro r e
+    simp only [protectedRegs,List.mem_cons,List.not_mem_nil,or_false] at e
+    rcases e with rfl|rfl|rfl|rfl|rfl|rfl <;> decide)
+      (fun _ he => g.mem _ (Or.inr he))
+  exact ⟨hf,(g.regs _ (by decide)).trans h.tree,(g.regs _ (by decide)).trans h.tag,
+    (g.regs _ (by decide)).trans h.mask,(g.regs _ (by decide)).trans h.val,
+    (g.regs _ (by decide)).trans h.new,(g.regs _ (by decide)).trans h.idReg,
+    (g.mem _ (Or.inl (by rw [Init.row_nat ht (by decide : 5 < 14)];omega))).trans h.start,
+    h.chains.keep g.mem (by omega) (by omega),ht,h.low,h.iok⟩
+
+def fresh (xs : List Leaf) (k i salt : ℕ) (left right : Node) :=
+  S2769.merkleNodeOf <$> S2795.Scheme.hQuery ((ctx xs).ask k i salt left right)
+
+def Completed (s u : MachineState) (p : Word) (t lo idx : ℕ) (w : MachineState) (x : Node) :=
+  ∃ v, Parent.Output u p v x ∧ Created s v w p t lo idx x
+
+theorem finish {s u : MachineState} {p : Word} {t lo idx limit k i salt : ℕ} {left right : Node}
+    (h : Pending s u p t lo idx limit) (ha : Parent.Input u p k i salt left right)
+    (hk : 0 < k) (hh : k ≤ 32) (hi : i < 1024) (hn : salt < 2^42)
+    (xs : List Leaf) :
+    Within keygenImage u (fresh xs k i salt left right) (limit+232)
+      (Completed s u p t lo idx) := by
+  have hm := Parent.hash_context hk hh hi hn ha (xs.map Leaf.node)
+  have hf := hm.suffix_steps (e:=limit+51) (Q:=Completed s u p t lo idx) ?_
+  · rw [show 181+(limit+51) = limit+232 by omega] at hf
+    exact hf
+  · intro v x g
+    obtain ⟨w,n,c,st,hs,hc,hw⟩ := commit_steps (h.after_hash g) g.pc g.node
+    exact ⟨_,_,_,st,hs,hc,v,g,hw⟩
+
+theorem Completed.result {s u w : MachineState} {p : Word} {t lo idx : ℕ} {x : Node}
+    (h : Completed s u p t lo idx w x) : Returned s w p idx := by
+  obtain ⟨_,_,hc⟩ := h
+  exact hc.result
+
+theorem Completed.rest {s u w : MachineState} {p : Word} {t lo idx : ℕ} {x : Node}
+    (h : Completed s u p t lo idx w x) (hp : 7281064 ≤ p.toNat) :
+    Search.Stable u w 722072 (p.toNat+104) := by
+  obtain ⟨v,hv,hw⟩ := h
+  intro q hq
+  exact (hw.stable q (by omega)).trans (hv.mem q (by omega))
+
+end Insert
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
