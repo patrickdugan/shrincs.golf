@@ -3480,3 +3480,482 @@ theorem After.dispatch {s u : MachineState} {sp ix g : ℕ} {count : Word}
     exact ⟨v,15,sw.trans sv,by decide,res,by rw [if_neg (by tauto)];exact pv,stored⟩
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def b3de4Code : List (BitVec 32) := [
+  0x0089b703#32, 0x00d776b3#32, 0x001d4713#32, 0x01471713#32,
+  0x00ed87b3#32, 0x00169713#32, 0x00e787b3#32]
+shrincs_block b3de4Run := symRun {noAlias := true} b3de4Code 0x3de4#64 7
+theorem b3de4_at : CodeAt signImage 0x3de4#64 b3de4Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3e00Code : List (BitVec 32) := [
+  0x0007d683#32]
+theorem b3e00_at : CodeAt signImage 0x3e00#64 b3e00Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem b3e00_fetch (s : MachineState) (h : s.pc = 0x3e00) :
+    fetch signImage s = some (.base (.LHU .x13 .x15 0)) := by
+  rw [CodeAt.fetch_at b3e00_at 0 0x0007d683#32 rfl s h];rfl
+
+def b3e04Code : List (BitVec 32) := [
+  0x12069863#32]
+shrincs_block b3e04Run := symRun {noAlias := true} b3e04Code 0x3e04#64 1
+theorem b3e04_at : CodeAt signImage 0x3e04#64 b3e04Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3e08Code : List (BitVec 32) := [
+  0x014d1d13#32, 0x01ad86b3#32, 0x00e686b3#32]
+shrincs_block b3e08Run := symRun {noAlias := true} b3e08Code 0x3e08#64 3
+theorem b3e08_at : CodeAt signImage 0x3e08#64 b3e08Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3e14Code : List (BitVec 32) := [
+  0x0006d703#32]
+theorem b3e14_at : CodeAt signImage 0x3e14#64 b3e14Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem b3e14_fetch (s : MachineState) (h : s.pc = 0x3e14) :
+    fetch signImage s = some (.base (.LHU .x14 .x13 0)) := by
+  rw [CodeAt.fetch_at b3e14_at 0 0x0006d703#32 rfl s h];rfl
+
+def b3e18Code : List (BitVec 32) := [
+  0xf60712e3#32]
+shrincs_block b3e18Run := symRun {noAlias := true} b3e18Code 0x3e18#64 1
+theorem b3e18_at : CodeAt signImage 0x3e18#64 b3e18Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3e1cCode : List (BitVec 32) := [
+  0x00491713#32, 0x00791913#32, 0x40e90733#32, 0x00ea8733#32]
+shrincs_block b3e1cRun := symRun {noAlias := true} b3e1cCode 0x3e1c#64 4
+theorem b3e1c_at : CodeAt signImage 0x3e1c#64 b3e1cCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3e2cCode : List (BitVec 32) := [
+  0x02873703#32, 0x40e6063b#32, 0x00160613#32]
+shrincs_block b3e2cRun := symRun {noAlias := true} b3e2cCode 0x3e2c#64 3
+theorem b3e2c_at : CodeAt signImage 0x3e2c#64 b3e2cCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3e38Code : List (BitVec 32) := [
+  0x00c69023#32]
+theorem b3e38_at : CodeAt signImage 0x3e38#64 b3e38Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem b3e38_fetch (s : MachineState) (h : s.pc = 0x3e38) :
+    fetch signImage s = some (.base (.SH .x13 .x12 0)) := by
+  rw [CodeAt.fetch_at b3e38_at 0 0x00c69023#32 rfl s h];rfl
+
+def b3e3cCode : List (BitVec 32) := [
+  0xf41ff06f#32]
+shrincs_block b3e3cRun := symRun {noAlias := true} b3e3cCode 0x3e3c#64 1
+theorem b3e3c_at : CodeAt signImage 0x3e3c#64 b3e3cCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3f34Code : List (BitVec 32) := [
+  0x00194593#32, 0x00459613#32, 0x00759593#32, 0x40c585b3#32,
+  0x00ba85b3#32]
+shrincs_block b3f34Run := symRun {noAlias := true} b3f34Code 0x3f34#64 5
+theorem b3f34_at : CodeAt signImage 0x3f34#64 b3f34Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3f48Code : List (BitVec 32) := [
+  0x0285b583#32, 0x00d585b3#32, 0xfff58613#32, 0x000d0663#32]
+shrincs_block b3f48Run := symRun {noAlias := true} b3f48Code 0x3f48#64 4
+theorem b3f48_at : CodeAt signImage 0x3f48#64 b3f48Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3f58Code : List (BitVec 32) := [
+  0x00060593#32, 0xf8dff06f#32]
+shrincs_block b3f58Run := symRun {noAlias := true} b3f58Code 0x3f58#64 2
+theorem b3f58_at : CodeAt signImage 0x3f58#64 b3f58Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3f60Code : List (BitVec 32) := [
+  0x00050593#32, 0x00060513#32, 0xf81ff06f#32]
+shrincs_block b3f60Run := symRun {noAlias := true} b3f60Code 0x3f60#64 3
+theorem b3f60_at : CodeAt signImage 0x3f60#64 b3f60Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-! ## Top layer, packed halfword buckets -/
+
+def other (ix : ℕ) (count : Word) := 2*ix + (1 - side count)
+theorem other_lt {ix : ℕ} (hi : ix < 512) (c : Word) : other ix c < 1024 := by
+  unfold other;omega
+
+theorem flipSide (c : Word) : addr (side c) ^^^ 1#64 = addr (1-side c) := by
+  have := side_lt c
+  have e : side c = 0 ∨ side c = 1 := by omega
+  rcases e with e|e <;> rw [e] <;> decide
+
+theorem flipSub {ix : ℕ} (hi : ix < 1024) (c : Word) :
+    addr (sub ix c) ^^^ 1#64 = addr (other ix c) := by
+  have := side_lt c
+  have e : side c = 0 ∨ side c = 1 := by omega
+  unfold sub other
+  rcases e with e|e
+  · rw [e,Nat.sub_zero,Nat.add_zero]
+    simp only [addr,BitVec.toNat_eq,BitVec.toNat_xor,BitVec.toNat_ofNat,
+      show (1#64).toNat = 1 from rfl,Nat.mod_eq_of_lt (by omega : 2*ix < 2^64),
+      Nat.mod_eq_of_lt (by omega : 2*ix+1 < 2^64)]
+    exact Nat.xor_one_of_even ⟨ix,by omega⟩
+  · rw [e,Nat.sub_self,Nat.add_zero]
+    simp only [addr,BitVec.toNat_eq,BitVec.toNat_xor,BitVec.toNat_ofNat,
+      show (1#64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega : 2*ix+1 < 2^64)]
+    rw [Nat.xor_one_of_odd ⟨ix,rfl⟩];omega
+
+def bucket (b tag : ℕ) := topBase + 1048576*b + 2*tag
+def tagOf (u : MachineState) (ix : ℕ) (val : Word) := (u.getMem (field ix 1) &&& val).toNat
+
+theorem tagBound {u : MachineState} {ix : ℕ} {val : Word}
+    (bound : (u.getMem (field ix 1)).toNat < 2^19) : tagOf u ix val < 2^19 := by
+  rw [tagOf,BitVec.toNat_and];exact lt_of_le_of_lt Nat.and_le_left bound
+
+theorem bucketBounds {b tag : ℕ} (hb : b < 2) (ht : tag < 2^19) :
+    Aligned (bucket b tag) 2 ∧ 7128464 ≤ bucket b tag ∧ bucket b tag + 2 ≤ 9225616 := by
+  unfold bucket topBase
+  exact ⟨⟨by omega,by omega⟩,by omega,by omega⟩
+
+theorem bucketPointer (b : ℕ) (tag : Word) :
+    addr topBase + (addr b <<< 20) + (tag <<< 1) = addr (bucket b tag.toNat) := by
+  have e : addr b <<< 20 = addr (1048576*b) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_shiftLeft,addr,addr,
+      BitVec.toNat_ofNat,BitVec.toNat_ofNat,Nat.shiftLeft_eq];omega
+  have f : tag <<< 1 = addr (2*tag.toNat) := by
+    rw [BitVec.toNat_eq,BitVec.toNat_shiftLeft,addr,BitVec.toNat_ofNat,Nat.shiftLeft_eq];omega
+  rw [e,f,Walk.plus,Walk.plus];rfl
+
+theorem packedRow {ix : ℕ} {w : Word} (h : w = addr ix) :
+    ((w <<< 7)-(w <<< 4)) + 2531704#64 = start ix := by
+  rw [h];exact SignerInsert.rowPtr ix
+
+def pick (u : MachineState) (count : Word) (tag : Word) :=
+  half u (bucket (1-side count) tag.toNat)
+def current (u : MachineState) (count : Word) (tag : Word) :=
+  half u (bucket (side count) tag.toNat)
+
+structure Tested (s v : MachineState) (sp ix : ℕ) (count : Word) (g : ℕ)
+    (tag : Word) (hit : ℕ) : Prop extends Chosen s v sp ix count where
+  pc : v.pc = if hit = 0 then 0x3e08 else 0x3f34
+  result : v.getReg .x10 = addr g
+  copy : v.getReg .x12 = addr g
+  cnt : v.getReg .x11 = count+1#64
+  loc : v.getReg .x13 = addr hit
+  offset : v.getReg .x14 = tag <<< 1
+
+theorem Posted.probe {s u : MachineState} {sp ix g : ℕ} {count value tag : Word}
+    (h : Posted s u sp ix count g value) (pc : u.pc = 0x3de4)
+    (tagEq : u.getMem (field ix 1) &&& value = tag) (bound : tag.toNat < 2^19) :
+    ∃ f, Steps signImage u 9 9 f ∧ Tested s f sp ix count g tag (pick u count tag) ∧
+      f.mem = u.mem := by
+  have eq := field_eq h.row 1 8#64 rfl
+  have ob : b3de4Run.res.obligs u := by
+    change accessValid (u.getReg .x19 + 8#64) 8 = true
+    rw [eq];exact (tree_valid h.hi (by decide)).1.valid
+  let v := b3de4Run.res.toState u
+  have st : Steps signImage u 7 7 v := symRun_sound b3de4Run b3de4_at u pc ob
+  have rv : RegsPreserved Unwind.clobbers u v := SymState.regsPreserved rfl u _
+  have pv : v.pc = 0x3e00 := rfl
+  have off : v.getReg .x14 = tag <<< 1 := by
+    change (u.getMem (u.getReg .x19 + 8#64) &&& u.getReg .x13) <<< 1 = _
+    rw [eq,h.val,tagEq]
+  have ptr : v.getReg .x15 = addr (bucket (1-side count) tag.toNat) := by
+    change u.getReg .x27 + ((u.getReg .x26 ^^^ 1#64) <<< 20) + v.getReg .x14 = _
+    rw [h.top,h.sel,flipSide,off];exact bucketPointer _ _
+  have load := Image.load (b3e00_fetch v pv) ptr (bucketBounds (by omega) bound).1
+  rw [pv] at load
+  let w := (v.setReg .x13 (addr (pick u count tag))).setPC 0x3e04
+  have sw : Steps signImage v 1 1 w := load
+  have rw' : RegsPreserved Unwind.clobbers v w := by
+    intro r hr;cases r <;> simp [Unwind.clobbers] at hr <;> rfl
+  let f := b3e04Run.res.toState w
+  have sf : Steps signImage w 1 1 f := symRun_sound b3e04Run b3e04_at w rfl (by trivial)
+  have rf : RegsPreserved Unwind.clobbers w f := SymState.regsPreserved rfl w _
+  have chosen : Chosen s f sp ix count :=
+    ((h.unchanged rv rfl).unchanged rw' rfl).unchanged rf rfl
+  refine ⟨f,st.trans (sw.trans sf),⟨chosen,?_,h.result,h.copy,h.cnt,rfl,off⟩,rfl⟩
+  change (if addr (pick u count tag) != 0#64 then 0x3f34 else 0x3e08) = _
+  simp only [pick,bne_iff_ne,ne_eq,Walk.half_zero,ite_not]
+
+/-- The current increment flips parity even across the 64-bit wrap point. -/
+theorem oppositeParity (c : Word) :
+    (c+1#64) &&& 1#64 = 0 ↔ side c ≠ 0 := by
+  simp only [side,BitVec.toNat_eq,BitVec.toNat_and,
+    show (1#64).toNat = 2^1-1 from rfl,Nat.and_two_pow_sub_one_eq_mod,BitVec.toNat_add,
+    show (0 : Word).toNat = 0 from rfl];omega
+
+theorem sideZero (count : Word) : addr (side count) = 0#64 ↔ side count = 0 := by
+  have := side_lt count
+  rw [BitVec.toNat_eq,addr,BitVec.toNat_ofNat,show (0#64).toNat = 0 from rfl];omega
+
+private theorem packHit {s v : MachineState} {sp x y : ℕ} {count : Word}
+    (h : Frame s v sp) (pc : v.pc = if side count = 0 then 0x3f60 else 0x3f58)
+    (hx : x < 160000) (hy : y < 160000)
+    (a : v.getReg .x10 = addr x) (b : v.getReg .x12 = addr y) :
+    ∃ f c, Steps signImage v c c f ∧ c ≤ 22 ∧
+      Returned s f (order (count+1#64) x y) ∧ f.mem = v.mem := by
+  by_cases e : side count = 0
+  · rw [if_pos e] at pc
+    let w := b3f60Run.res.toState v
+    have st : Steps signImage v 3 3 w := symRun_sound b3f60Run b3f60_at v pc (by trivial)
+    have rw' : RegsPreserved work v w := SymState.regsPreserved rfl v _
+    have frame : Frame s w sp := h.move rw' (by intros;rfl)
+    obtain ⟨f,sf,ret,m⟩ := pack frame rfl hx hy a b
+    rw [order,if_neg (by rw [oppositeParity];exact not_not.mpr e)]
+    exact ⟨f,22,st.trans sf,by decide,ret,m⟩
+  · rw [if_neg e] at pc
+    let w := b3f58Run.res.toState v
+    have st : Steps signImage v 2 2 w := symRun_sound b3f58Run b3f58_at v pc (by trivial)
+    have rw' : RegsPreserved work v w := SymState.regsPreserved rfl v _
+    have frame : Frame s w sp := h.move rw' (by intros;rfl)
+    obtain ⟨f,sf,ret,m⟩ := pack frame rfl hy hx b a
+    rw [order,if_pos ((oppositeParity _).mpr e)]
+    exact ⟨f,21,st.trans sf,by decide,ret,m⟩
+
+private theorem minusOne {a : ℕ} (h : 0 < a) :
+    addr a + 18446744073709551615#64 = addr (a-1) := by
+  have eq : addr (a-1) + addr 1 = addr a := by rw [Walk.plus,Nat.sub_add_cancel h]
+  rw [← eq,show 18446744073709551615#64 = -addr 1 from rfl,add_neg_cancel_right]
+
+private theorem hitPayload (v : MachineState) :
+    (b3f48Run.res.toState v).getReg .x12 =
+      v.getMem (v.getReg .x11 + 40#64) + v.getReg .x13 + 18446744073709551615#64 := rfl
+
+private theorem returnHit {s v : MachineState} {sp ix g hit base : ℕ} {count : Word}
+    (h : Frame s v sp) (pc : v.pc = 0x3f48) (pos : 0 < hit) (hi : ix < 512)
+    (hg : g < 160000) (hy : base+hit-1 < 160000)
+    (row : v.getReg .x11 = start (other ix count))
+    (result : v.getReg .x10 = addr g) (hit' : v.getReg .x13 = addr hit)
+    (side' : v.getReg .x26 = addr (side count))
+    (baseMem : v.getMem (field (other ix count) 5) = addr base) :
+    ∃ f c, Steps signImage v c c f ∧ c ≤ 26 ∧
+      Returned s f (order (count+1#64) g (base+hit-1)) ∧ f.mem = v.mem := by
+  have eq := field_eq row 5 40#64 rfl
+  have ob : b3f48Run.res.obligs v := by
+    change accessValid (v.getReg .x11 + 40#64) 8 = true
+    rw [eq];exact (tree_valid (other_lt hi count) (by decide)).1.valid
+  let w := b3f48Run.res.toState v
+  have sw : Steps signImage v 4 4 w := symRun_sound b3f48Run b3f48_at v pc ob
+  have rw' : RegsPreserved work v w := SymState.regsPreserved rfl v _
+  have frame : Frame s w sp :=
+    h.move rw' (by intros;rfl)
+  have base' : v.getMem (v.getReg .x11 + 40#64) = addr base := by rw [eq];exact baseMem
+  have y : w.getReg .x12 = addr (base+hit-1) := by
+    dsimp only [w];rw [hitPayload,base',hit',Walk.plus]
+    exact minusOne (by omega)
+  have pw : w.pc = if side count = 0 then 0x3f60 else 0x3f58 := by
+    change (if v.getReg .x26 == 0#64 then 0x3f60 else 0x3f58) = _
+    simp only [side',beq_iff_eq,sideZero]
+  obtain ⟨f,c,sf,le,ret,m⟩ := packHit frame pw hg hy result y
+  exact ⟨f,4+c,sw.trans sf,by omega,ret,m⟩
+
+theorem Tested.hit {s u : MachineState} {sp ix g hit base : ℕ} {count tag : Word}
+    (h : Tested s u sp ix count g tag hit) (pos : 0 < hit) (hi : ix < 512)
+    (hg : g < 160000) (hy : base+hit-1 < 160000)
+    (baseMem : u.getMem (field (other ix count) 5) = addr base) :
+    ∃ f c, Steps signImage u c c f ∧ c ≤ 31 ∧
+      Returned s f (order (count+1#64) g (base+hit-1)) ∧ f.mem = u.mem := by
+  have pc := h.pc
+  rw [if_neg (by omega)] at pc
+  let v := b3f34Run.res.toState u
+  have st : Steps signImage u 5 5 v := symRun_sound b3f34Run b3f34_at u pc (by trivial)
+  have rv : RegsPreserved work u v := SymState.regsPreserved rfl u _
+  have row : v.getReg .x11 = start (other ix count) := by
+    change u.getReg .x21 + (((u.getReg .x18 ^^^ 1#64) <<< 7) -
+      ((u.getReg .x18 ^^^ 1#64) <<< 4)) = _
+    rw [h.trees,BitVec.add_comm]
+    exact packedRow (by rw [h.subId,flipSub h.hi])
+  have frame : Frame s v sp := h.frame.move rv (by intros;rfl)
+  obtain ⟨f,c,sf,le,ret,m⟩ := returnHit frame rfl pos hi hg hy row h.result h.loc h.sel baseMem
+  exact ⟨f,5+c,st.trans sf,by omega,ret,m⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-! ## A missed top bucket keeps the first ID for the current side -/
+
+structure Own (s v : MachineState) (sp ix : ℕ) (count : Word) (g : ℕ) (tag : Word)
+    (old : ℕ) : Prop extends Control s v sp ix where
+  pc : v.pc = if old = 0 then 0x3e1c else 0x3d7c
+  subId : v.getReg .x18 = addr (sub ix count)
+  copy : v.getReg .x12 = addr g
+  cnt : v.getReg .x11 = count+1#64
+  ptr : v.getReg .x13 = addr (bucket (side count) tag.toNat)
+
+theorem Tested.miss {s u : MachineState} {sp ix g : ℕ} {count tag : Word}
+    (h : Tested s u sp ix count g tag 0) (ht : tag.toNat < 2^19) :
+    ∃ f, Steps signImage u 5 5 f ∧ Own s f sp ix count g tag (current u count tag) ∧
+      f.mem = u.mem := by
+  have pc : u.pc = 0x3e08 := h.pc
+  let v := b3e08Run.res.toState u
+  have st : Steps signImage u 3 3 v := symRun_sound b3e08Run b3e08_at u pc (by trivial)
+  have rv : RegsPreserved temps u v := SymState.regsPreserved rfl u _
+  have pv : v.pc = 0x3e14 := rfl
+  have ptr : v.getReg .x13 = addr (bucket (side count) tag.toNat) := by
+    change u.getReg .x27 + (u.getReg .x26 <<< 20) + u.getReg .x14 = _
+    rw [h.top,h.sel,h.offset];exact bucketPointer _ _
+  have load := Image.load (b3e14_fetch v pv) ptr (bucketBounds (side_lt count) ht).1
+  rw [pv] at load
+  let w := (v.setReg .x14 (addr (current u count tag))).setPC 0x3e18
+  have sw : Steps signImage v 1 1 w := load
+  have rw' : RegsPreserved temps v w := by
+    intro r hr;cases r <;> simp [temps,Unwind.clobbers] at hr <;> rfl
+  let f := b3e18Run.res.toState w
+  have sf : Steps signImage w 1 1 f := symRun_sound b3e18Run b3e18_at w rfl (by trivial)
+  have rf : RegsPreserved temps w f := SymState.regsPreserved rfl w _
+  have ctrl : Control s f sp ix := ((h.same rv rfl).same rw' rfl).same rf rfl
+  refine ⟨f,st.trans (sw.trans sf),⟨ctrl,?_,h.subId,h.copy,h.cnt,ptr⟩,rfl⟩
+  change (if addr (current u count tag) != 0#64 then 0x3d7c else 0x3e1c) = _
+  simp only [current,bne_iff_ne,ne_eq,Walk.half_zero,ite_not]
+
+theorem localId {base g : ℕ} (le : base ≤ g) (hg : g < 160000)
+    (bound : g-base+1 ≤ 15718) :
+    ((BinOp.w .sub).eval (addr g) (addr base) + 1#64).toNat % 2^16 = g-base+1 := by
+  change ((((addr g).truncate 32 - (addr base).truncate 32).signExtend 64) +
+    1#64).toNat % 2^16 = _
+  simp only [BitVec.toNat_add,BitVec.toNat_signExtend,BitVec.toNat_sub,
+    BitVec.truncate_eq_setWidth,BitVec.toNat_setWidth,addr,BitVec.toNat_ofNat];split <;> omega
+
+/-- After an unsuccessful probe, the cursor remains zero and fill tries
+the opposite child on its next iteration. -/
+theorem Control.again {s v : MachineState} {sp ix : ℕ} {count : Word}
+    (h : Control s v sp ix) (pc : v.pc = 0x3d7c) (cnt : v.getReg .x11 = count)
+    (cur : v.getMem (field ix 8) = 0) :
+    ∃ w, Steps signImage v 2 2 w ∧ Loop s w sp ix count ∧ w.mem = v.mem := by
+  have eq := field_eq h.row 8 64#64 rfl
+  have ob : b3d7cRun.res.obligs v := by
+    change accessValid (v.getReg .x19 + 64#64) 8 = true
+    rw [eq];exact (tree_valid h.hi (by decide)).1.valid
+  let u := b3d7cRun.res.toState v
+  have st : Steps signImage v 1 1 u := symRun_sound b3d7cRun b3d7c_at v pc ob
+  have ru : RegsPreserved temps v u := SymState.regsPreserved rfl v _
+  let w := b3d80Run.res.toState u
+  have sw : Steps signImage u 1 1 w := symRun_sound b3d80Run b3d80_at u rfl (by trivial)
+  have rw' : RegsPreserved temps u w := SymState.regsPreserved rfl u _
+  have val : u.getReg .x14 = 0 := (congrArg v.getMem eq).trans cur
+  refine ⟨w,st.trans sw,⟨(h.same ru rfl).same rw' rfl,?_,cnt⟩,rfl⟩
+  change (if u.getReg .x14 != 0#64 then 0x3d24 else 0x3d84) = _
+  rw [val];decide
+
+theorem storeTop {s u : MachineState} {sp ix base g p : ℕ} {c : Word}
+    (h : Control s u sp ix) (pc : u.pc = 0x3e2c)
+    (ptr : u.getReg .x13 = addr p) (hp : Aligned p 2) (up : p+2 ≤ 9225616)
+    (baseMem : u.getMem (u.getReg .x14 + 40#64) = addr base)
+    (ok : accessValid (u.getReg .x14 + 40#64) 8 = true)
+    (cnt : u.getReg .x11 = c) (copy : u.getReg .x12 = addr g)
+    (le : base ≤ g) (hg : g < 160000) (bound : g-base+1 ≤ 15718) :
+    ∃ f, Steps signImage u 5 5 f ∧ Control s f sp ix ∧ f.pc = 0x3d7c ∧
+      f.getReg .x11 = c ∧ f.mem = (writeH u p (g-base+1)).mem := by
+  let v := b3e2cRun.res.toState u
+  have st : Steps signImage u 3 3 v := symRun_sound b3e2cRun b3e2c_at u pc ok
+  have rv : RegsPreserved temps u v := SymState.regsPreserved rfl u _
+  have pv : v.pc = 0x3e38 := rfl
+  have bits : (v.getReg .x12).toNat % 2^16 = g-base+1 := by
+    change ((BinOp.w .sub).eval (u.getReg .x12) (u.getMem (u.getReg .x14 + 40#64)) +
+      1#64).toNat % 2^16 = _
+    rw [baseMem,copy];exact localId le hg bound
+  have a : v.getReg .x13 + signExtend12 0#12 = addr p := by
+    change u.getReg .x13 + 0#64 = _
+    rw [ptr,BitVec.add_zero]
+  have store := Image.store (b3e38_fetch v pv) a hp bits
+  rw [pv] at store
+  let w := (writeH v p (g-base+1)).setPC 0x3e3c
+  have sw : Steps signImage v 1 1 w := store
+  have rw' : RegsPreserved temps v w := fun _ _ => rfl
+  have ctrl : Control s w sp ix := by
+    apply (h.same rv rfl).move rw'
+    intro q high
+    have := h.frame.space.below.extra
+    have ne : q ≠ alignToDword (addr p) := by
+      rw [ne_eq,BitVec.toNat_eq,hp.floor];omega
+    exact MachineState.getMem_setMem_ne ne
+  let f := b3e3cRun.res.toState w
+  have sf : Steps signImage w 1 1 f := symRun_sound b3e3cRun b3e3c_at w rfl (by trivial)
+  have rf : RegsPreserved temps w f := SymState.regsPreserved rfl w _
+  exact ⟨f,st.trans (sw.trans sf),ctrl.same rf rfl,rfl,cnt,rfl⟩
+
+theorem Own.save {s u : MachineState} {sp ix g base : ℕ} {count tag : Word}
+    (h : Own s u sp ix count g tag 0) (hi : ix < 512) (ht : tag.toNat < 2^19)
+    (baseMem : u.getMem (field (sub ix count) 5) = addr base)
+    (le : base ≤ g) (hg : g < 160000) (bound : g-base+1 ≤ 15718) :
+    ∃ f, Steps signImage u 9 9 f ∧ Control s f sp ix ∧ f.pc = 0x3d7c ∧
+      f.getReg .x11 = count+1#64 ∧
+      f.mem = (writeH u (bucket (side count) tag.toNat) (g-base+1)).mem := by
+  let v := b3e1cRun.res.toState u
+  have st : Steps signImage u 4 4 v := symRun_sound b3e1cRun b3e1c_at u h.pc (by trivial)
+  have rv : RegsPreserved temps u v := SymState.regsPreserved rfl u _
+  have row : v.getReg .x14 = start (sub ix count) := by
+    change u.getReg .x21 + ((u.getReg .x18 <<< 7) - (u.getReg .x18 <<< 4)) = _
+    rw [h.trees,BitVec.add_comm];exact packedRow h.subId
+  have eq := field_eq row 5 40#64 rfl
+  have b : v.getMem (v.getReg .x14 + 40#64) = addr base := by rw [eq];exact baseMem
+  have ok : accessValid (v.getReg .x14 + 40#64) 8 = true := by
+    rw [eq];exact (tree_valid (sub_lt hi count) (by decide)).1.valid
+  obtain ⟨hp,_,up⟩ := bucketBounds (side_lt count) ht
+  obtain ⟨f,sf,out⟩ := storeTop (h.same rv rfl) rfl h.ptr hp up b ok h.cnt h.copy le hg bound
+  exact ⟨f,st.trans sf,out⟩
+
+def saveFirst (u : MachineState) (count tag : Word) (old j : ℕ) :=
+  if old = 0 then writeH u (bucket (side count) tag.toNat) j else u
+
+theorem Own.restart {s u : MachineState} {sp ix g base old : ℕ} {count tag : Word}
+    (h : Own s u sp ix count g tag old) (hi : ix < 512) (ht : tag.toNat < 2^19)
+    (baseMem : u.getMem (field (sub ix count) 5) = addr base)
+    (le : base ≤ g) (hg : g < 160000) (bound : g-base+1 ≤ 15718)
+    (cur : u.getMem (field ix 8) = 0) :
+    ∃ f c, Steps signImage u c c f ∧ c ≤ 11 ∧ Loop s f sp ix (count+1#64) ∧
+      f.mem = (saveFirst u count tag old (g-base+1)).mem := by
+  by_cases e : old = 0
+  · subst old
+    obtain ⟨v,sv,ctrl,pc,cnt,m⟩ := h.save hi ht baseMem le hg bound
+    have cur' : v.getMem (field ix 8) = 0 := by
+      have b := bucketBounds (side_lt count) ht
+      have a := tree_valid h.hi (f:=8) (by decide)
+      have ne : field ix 8 ≠ alignToDword (addr (bucket (side count) tag.toNat)) := by
+        rw [ne_eq,BitVec.toNat_eq,field,a.1.nat,b.1.floor];omega
+      change v.mem _ = _
+      rw [m];exact (MachineState.getMem_setMem_ne ne).trans cur
+    obtain ⟨f,sf,loop,mf⟩ := ctrl.again pc cnt cur'
+    exact ⟨f,11,sv.trans sf,by decide,loop,mf.trans m⟩
+  · have pc := h.pc
+    rw [if_neg e] at pc
+    obtain ⟨f,sf,loop,m⟩ := h.again pc h.cnt cur
+    rw [saveFirst,if_neg e];exact ⟨f,2,sf,by decide,loop,m⟩
+
+theorem Tested.restart {s u : MachineState} {sp ix g base : ℕ} {count tag : Word}
+    (h : Tested s u sp ix count g tag 0) (hi : ix < 512) (ht : tag.toNat < 2^19)
+    (baseMem : u.getMem (field (sub ix count) 5) = addr base)
+    (le : base ≤ g) (hg : g < 160000) (bound : g-base+1 ≤ 15718)
+    (cur : u.getMem (field ix 8) = 0) :
+    ∃ f c, Steps signImage u c c f ∧ c ≤ 16 ∧ Loop s f sp ix (count+1#64) ∧
+      f.mem = (saveFirst u count tag (current u count tag) (g-base+1)).mem := by
+  obtain ⟨v,sv,own,m⟩ := h.miss ht
+  have same (q : Word) : v.getMem q = u.getMem q := by unfold MachineState.getMem;rw [m]
+  obtain ⟨f,c,sf,le',loop,mf⟩ := own.restart hi ht ((same _).trans baseMem) le hg bound
+    ((same _).trans cur)
+  refine ⟨f,5+c,sv.trans sf,by omega,loop,?_⟩
+  rw [mf];unfold saveFirst;split
+  · simp only [writeH,MachineState.setHalfword,MachineState.setMem,MachineState.getMem,m]
+  · exact m
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
