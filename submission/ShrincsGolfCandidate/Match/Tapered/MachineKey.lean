@@ -333,3 +333,229 @@ theorem keygen_of_top (sk : SecretKey) {m : ℕ} (hm : m + 70 ≤ CYCLE_LIMIT)
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 12 instructions, 12 ordinary cycles. -/
+def topPushCode : List (BitVec 32) := [
+  0xff010113#32, 0x00113423#32, 0x00813023#32, 0x01010413#32, 0x01000513#32,
+  0x00853583#32, 0x00053503#32, 0x00010637#32, 0x00b63c23#32, 0x00a63823#32,
+  0x00000097#32, 0x01c080e7#32]
+
+shrincs_block topPushRun := symRun {noAlias := true} topPushCode 0x119c#64 12
+
+theorem topPush_at : CodeAt keygenImage 0x119c#64 topPushCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 5 instructions, 5 ordinary cycles. -/
+def topLeaveCode : List (BitVec 32) := [
+  0x00813083#32, 0x00013403#32, 0x01010113#32, 0x00000317#32, 0x0e830067#32]
+
+shrincs_block topLeaveRun := symRun {noAlias := true} topLeaveCode 0x11cc#64 5
+
+theorem topLeave_at : CodeAt keygenImage 0x11cc#64 topLeaveCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+open S2795 (skSeedOf)
+structure KeyStart (s : MachineState) (seed : Seed) : Prop where
+  pc : s.pc = 0x119c
+  ret : s.getReg .x1 = 0x10b4
+  fp : s.getReg .x8 = 16776848
+  frame : Frame .keygen s
+  low : s.getMem 16 = seed.extractLsb' 0 64
+  high : s.getMem 24 = seed.extractLsb' 64 64
+
+structure LeafStart (s : MachineState) (seed : Seed) : Prop where
+  pc : s.pc = 0x11e0
+  ret : s.getReg .x1 = 0x11cc
+  sp : s.getReg .x2 = 16776720
+  fp : s.getReg .x8 = 16776736
+  low : s.getMem 65552 = seed.extractLsb' 0 64
+  high : s.getMem 65560 = seed.extractLsb' 64 64
+  link : s.getMem 16776728 = 0x10b4
+  saved : s.getMem 16776720 = 16776848
+  outer : s.getMem 16776840 = 0x1018
+
+def topPushed (s : MachineState) := topPushRun.res.toState s
+def topMem (s : MachineState) (seed : Seed) (a : Word) :=
+  if a = 65552 then seed.extractLsb' 0 64 else
+  if a = 65560 then seed.extractLsb' 64 64 else
+  if a = 16776720 then (16776848:Word) else
+  if a = 16776728 then 0x10b4 else s.getMem a
+
+theorem top_mem {s : MachineState} {seed : Seed} (h : KeyStart s seed) (a : Word) :
+    (topPushed s).getMem a = topMem s seed a := by
+  have hs : s.getReg .x2 = 16776736 := h.frame.1
+  simp only [topPushed,Result.toState,SymState.toState_getMem,topPushRun.res,memEval,
+    Addr.eval,E.eval,hs,h.ret,h.fp,show 16#64 = (16:Word) by rfl,
+    show 24#64 = (24:Word) by rfl,h.low,h.high]
+  rfl
+
+theorem top_push {s : MachineState} {seed : Seed} (h : KeyStart s seed) :
+    Steps keygenImage s 12 12 (topPushed s) ∧ LeafStart (topPushed s) seed := by
+  have hs : s.getReg .x2 = 16776736 := h.frame.1
+  have ho : topPushRun.res.obligs s := by
+    simp only [Result.obligs,topPushRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    decide
+  refine ⟨symRun_sound topPushRun topPush_at s h.pc ho,rfl,rfl,?_,hs,?_,?_,?_,?_,?_⟩
+  · simp only [topPushed,Result.toState,SymState.toState_getReg,topPushRun.res,RegFile.get,
+      E.eval,BinOp.eval,hs]
+    decide
+  all_goals rw [top_mem h,topMem]
+  all_goals simp (config := { decide := true }) only [↓reduceIte]
+  exact h.frame.2
+
+def withSecret (sk : SecretKey) :=
+  (initialMachine.writeBytesAsWords (BitVec.ofNat 64 16776864) keygenData).writeBytesAsWords
+    (BitVec.ofNat 64 0) (bytes sk)
+
+theorem key_init (sk : SecretKey) : initialState candidate .keygen sk =
+    (withSecret sk).setReg .x2 16776864 := by
+  have he (d v : List Byte) : VerifyInput.loadAt 16776864 d [(0,v)] =
+      ((initialMachine.writeBytesAsWords (BitVec.ofNat 64 16776864) d).writeBytesAsWords
+        (BitVec.ofNat 64 0) v).setReg .x2 16776864 := rfl
+  exact (VerifyInput.load_base candidate .keygen sk 16776864 keygen_base).trans
+    (he keygenData (bytes sk))
+
+theorem key_untouched (s : MachineState) (hs : s.getReg .x2 = stack .keygen)
+    (a : Word) (ha : a.toNat < 32 ∨ 16776864 ≤ a.toNat) :
+    (setup .keygen (enter .keygen s)).getMem a = s.getMem a := by
+  simp only [setup,setupOps,station,enter,List.foldl_cons,List.foldl_nil,execInstrBr,
+    MachineState.getMem,MachineState.setPC,MachineState.setReg,MachineState.setMem,MachineState.getReg,
+    beq_iff_eq,reduceCtorEq,↓reduceIte]
+  change s.regs .x2 = _ at hs
+  rw [hs]
+  repeat' rw [if_neg (by intro he;subst a;exact absurd ha (by decide))]
+
+theorem key_word (sk : SecretKey) (a : Word) (ha : a.toNat < 32 ∨ 16776864 ≤ a.toNat) :
+    (innerStart .keygen sk).getMem a = (withSecret sk).getMem a := by
+  have he {s t : MachineState} (h : s = t.setReg .x2 16776864) :
+      s.getMem a = t.getMem a := by subst s;rfl
+  exact (key_untouched _ (initial_regs .keygen sk).2 a ha).trans (he (key_init sk))
+
+theorem key_start (sk : SecretKey) : KeyStart (innerStart .keygen sk) (skSeedOf sk) := by
+  obtain ⟨_,hp,hr,hf,fr⟩ := setup_steps .keygen sk
+  refine ⟨hp,hr,hf,fr,?_,?_⟩
+  · rw [key_word sk 16 (by decide),skSeedOf]
+    refine (VerifyInput.read_input (initialMachine.writeBytesAsWords (BitVec.ofNat 64 16776864) keygenData) 0 sk (by decide) (by decide) 2 (by decide)).trans ?_
+    apply BitVec.eq_of_getLsbD_eq;intro i hi
+    simp only [BitVec.getLsbD_extractLsb',hi,show 0+i < 128 by omega,decide_true,Bool.true_and,← Nat.add_assoc]
+  · rw [key_word sk 24 (by decide),skSeedOf]
+    refine (VerifyInput.read_input (initialMachine.writeBytesAsWords (BitVec.ofNat 64 16776864) keygenData) 0 sk (by decide) (by decide) 3 (by decide)).trans ?_
+    apply BitVec.eq_of_getLsbD_eq;intro i hi
+    simp only [BitVec.getLsbD_extractLsb',hi,decide_true,Bool.true_and]
+    simp only [show 64+i < 128 by omega,decide_true,Bool.true_and,← Nat.add_assoc]
+
+
+def tableImage := initialMachine.writeBytesAsWords (BitVec.ofNat 64 16776864) keygenData
+def TablesOK (s : MachineState) :=
+  ∀ a : Word, 16776864 ≤ a.toNat → s.getMem a = tableImage.getMem a
+
+theorem key_tables (sk : SecretKey) : TablesOK (topPushed (innerStart .keygen sk)) := by
+  intro a ha
+  rw [top_mem (key_start sk),topMem]
+  repeat' rw [if_neg (by intro e;subst a;exact absurd ha (by decide))]
+  rw [key_word _ _ (Or.inr ha)]
+  exact VerifyInput.bytes_except tableImage 0 sk a (by decide) (Or.inr (by omega))
+
+def leafPtr (i : ℕ) := cell 65568 (2*i)
+def leafWords (s : MachineState) (i : ℕ) : FtsVerify.Triple :=
+  ⟨s.getMem (leafPtr i),s.getMem (leafPtr i+8#64),0⟩
+
+structure LeavesAt (s : MachineState) (xs : List Leaf) : Prop where
+  len : xs.length = 412
+  data : ∀ i, i < 412 → (leafWords s i).Holds ((xs.map Leaf.node).getD i 0)
+
+structure LeafEnd (s : MachineState) (xs : List Leaf) : Prop where
+  pc : s.pc = 0x11cc
+  sp : s.getReg .x2 = 16776720
+  link : s.getMem 16776728 = 0x10b4
+  saved : s.getMem 16776720 = 16776848
+  outer : s.getMem 16776840 = 0x1018
+  tables : TablesOK s
+  leaves : LeavesAt s xs
+
+structure SearchStart (s : MachineState) (xs : List Leaf) : Prop where
+  pc : s.pc = 0x12c0
+  ret : s.getReg .x1 = 0x10b4
+  fp : s.getReg .x8 = 16776848
+  frame : Frame .keygen s
+  tables : TablesOK s
+  leaves : LeavesAt s xs
+
+def released (s : MachineState) := topLeaveRun.res.toState s
+theorem release {s : MachineState} {xs : List Leaf} (h : LeafEnd s xs) :
+    Steps keygenImage s 5 5 (released s) ∧ SearchStart (released s) xs := by
+  have ho : topLeaveRun.res.obligs s := by
+    simp only [Result.obligs,topLeaveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.sp]
+    decide
+  refine ⟨symRun_sound topLeaveRun topLeave_at s h.pc ho,rfl,?_,?_,⟨?_,h.outer⟩,h.tables,
+    ⟨h.leaves.len,h.leaves.data⟩⟩
+  all_goals simp only [released,Result.toState,SymState.toState_getReg,topLeaveRun.res,
+    RegFile.get,E.eval,BinOp.eval,h.sp]
+  · exact h.link
+  · exact h.saved
+  · decide
+
+
+def origin : Pos := ⟨0,by decide⟩
+def findTop (xs : List Leaf) :=
+  S2769.searchM (context origin 3 (xs.map Leaf.node)) (treeShape 3) (ht 3)
+def asTop (xs : List Leaf) (p : Option (S2769.VT × S2769.VT)) : Option Top :=
+  p.map fun pair => ⟨xs,pair⟩
+
+def LeafSpec (budget : ℕ) :=
+  ∀ (s : MachineState) (seed : Seed), LeafStart s seed → TablesOK s →
+    SimRun keygenImage s (leavesM seed origin 3 []) budget
+      (fun u xs c => LeafEnd u xs ∧ c.cycles ≤ budget)
+
+def SearchSpec (budget : ℕ) :=
+  ∀ (s : MachineState) (xs : List Leaf), SearchStart s xs →
+    SimRun keygenImage s (findTop xs) budget
+      (fun u p c => TopExit u (asTop xs p) ∧ c.cycles ≤ budget)
+
+theorem key_leaves {b : ℕ} (hl : LeafSpec b) (sk : SecretKey) :
+    SimRun keygenImage (innerStart .keygen sk) (leavesM (skSeedOf sk) origin 3 [])
+      (12+b+5) (fun u xs c => SearchStart u xs ∧ c.cycles ≤ 12+b+5) := by
+  obtain ⟨hs,cs⟩ := top_push (key_start sk)
+  have hr := SimRun.steps_then hs (hl _ _ cs (key_tables sk))
+  refine hr.then_steps_var ?_
+  rintro u xs c ⟨d,⟨hu,hc⟩,_,rfl⟩ _
+  obtain ⟨hv,cv⟩ := release hu
+  refine ⟨5,5,_,le_rfl,hv,cv,?_⟩
+  simp only [ExecCost.add]
+  omega
+
+theorem make_top {b d : ℕ} (hl : LeafSpec b) (hs : SearchSpec d) (sk : SecretKey) :
+    SimRun keygenImage (innerStart .keygen sk) (makeTopM (skSeedOf sk))
+      (12+b+5+d) (fun u t c => TopExit u t ∧ c.cycles ≤ 12+b+5+d) := by
+  have hh := (key_leaves hl sk).bind (ideal₂ := fun xs => asTop xs <$> findTop xs) (m₂:=d)
+    (P₂:=fun _ _ _ u t c => TopExit u t ∧ c.cycles ≤ d) (by
+      intro u xs c h _
+      refine ((hs u xs h.1).map (asTop xs)).conseq le_rfl ?_
+      rintro v t fee ⟨p,hp,rfl⟩ _
+      exact hp)
+  rw [makeTopM]
+  simp only [map_eq_bind_pure_comp] at hh
+  refine hh.conseq le_rfl ?_
+  rintro _ _ _ ⟨_,_,c,e,⟨_,hc⟩,_,⟨ht,he⟩,_,rfl⟩ _
+  exact ⟨ht,Nat.add_le_add hc he⟩
+
+theorem keygen_body {b d : ℕ} (hl : LeafSpec b) (hs : SearchSpec d)
+    (bound : b+d+217 < CYCLE_LIMIT) (sk : SecretKey) : Body .keygen sk := by
+  apply keygen_of_top sk (m:=12+b+5+d) (by omega)
+  refine (make_top hl hs sk).conseq le_rfl ?_
+  rintro _ _ _ ⟨ht,hc⟩ _
+  exact ⟨ht,by omega⟩
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
