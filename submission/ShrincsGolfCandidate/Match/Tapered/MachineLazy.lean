@@ -1654,3 +1654,545 @@ end BatchPlan
 end Search
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+namespace BatchPlan
+open Init (word rowAddr row_valid row_offset row_nat)
+open S2769 (VT pairs agree)
+open Replay (Entry)
+open BatchRoot
+set_option maxHeartbeats 1200000
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (nativeHead BucketTable KeepsAbove)
+open Queue.World (CursorMemory)
+
+
+/-- The heap row, records, queue links, and bucket indices form four
+independent regions. A child's own record links belong to its parent. -/
+structure Region where
+  row : ℕ → Prop
+  record : ℕ → Prop
+  link : ℕ → Prop
+  key : ℕ → Prop
+
+def scope (tr : Tr) (a : Init.Args) : Region :=
+  ⟨Init.Below a.t,fun i => a.tid ≤ i ∧ i < a.tid+Init.values tr,
+    fun i => a.tid ≤ i ∧ i < Init.before tr a,
+    fun j => a.bid+a.slots ≤ j ∧ j < Init.nextBucket tr a⟩
+
+def empty : Region := ⟨fun _ => False,fun _ => False,fun _ => False,fun _ => False⟩
+
+structure Part (x y : Region) : Prop where
+  rows : ∀ i, x.row i → y.row i
+  records : ∀ i, x.record i → y.record i
+  links : ∀ i, x.link i → y.link i
+  keys : ∀ i, x.key i → y.key i
+
+structure Apart (x y : Region) : Prop where
+  rows : ∀ i, y.row i → ¬ x.row i
+  records : ∀ i, y.record i → ¬ x.record i
+  links : ∀ i, y.link i → ¬ x.link i
+  keys : ∀ i, y.key i → ¬ x.key i
+
+theorem Apart.flip {x y : Region} (h : Apart x y) : Apart y x :=
+  ⟨fun i a b => h.rows i b a,fun i a b => h.records i b a,fun i a b => h.links i b a,
+    fun i a b => h.keys i b a⟩
+
+theorem Apart.restrict {x y z : Region} (h : Apart x y) (incl : Part z y) : Apart x z :=
+  ⟨fun i a => h.rows i (incl.rows i a),fun i a => h.records i (incl.records i a),
+    fun i a => h.links i (incl.links i a),fun i a => h.keys i (incl.keys i a)⟩
+
+structure Change (x : Region) (sp : ℕ) (s u : MachineState) (c f : ℕ → ℕ) : Prop where
+  grows : ∀ t, c t ≤ f t
+  count : ∀ t, ¬ x.row t → c t = f t
+  rows : ∀ t j, t < 1024 → j < 14 → (¬ x.row t ∨ 12 ≤ j) →
+    u.getMem (rowAddr t j) = s.getMem (rowAddr t j)
+  records : ∀ i < 160000, ¬ x.record i ∨ Protected topSlots (fun r => c r.tree) 2 i →
+    KeyRoot.stored u i = KeyRoot.stored s i
+  children : ∀ i < 160000, ¬ x.record i → ∀ side, Pairs.child u i side = Pairs.child s i side
+  flags : ∀ i < 160000, ¬ x.record i → u.getByte (Seen.flag i) = s.getByte (Seen.flag i)
+  links : ∀ i < 160000, ¬ x.link i →
+    u.getWord32 (ptr32 Fill.nextBase i) = s.getWord32 (ptr32 Fill.nextBase i)
+  keys : ∀ j < 8110, ¬ x.key j → nativeHead u j = nativeHead s j ∧ Fill.tailId u j = Fill.tailId s j
+  stack : KeepsAbove sp s u
+
+section
+variable {x y : Region} {sp high : ℕ} {s u v : MachineState} {c g f : ℕ → ℕ}
+
+theorem Change.expand (h : Change x sp s u c f) (sub : Part x y) (stack : sp ≤ high) :
+    Change y high s u c f :=
+  ⟨h.grows,fun i hi => h.count i (fun a => hi (sub.rows i a)),
+    fun t _j ht hj w => h.rows _ _ ht hj (w.imp_left fun n a => n (sub.rows t a)),
+    fun i hi w => h.records _ hi (w.imp_left fun n a => n (sub.records i a)),
+    fun i hi w => h.children i hi (fun a => w (sub.records i a)),
+    fun i hi w => h.flags i hi (fun a => w (sub.records i a)),
+    fun i hi w => h.links i hi (fun a => w (sub.links i a)),
+    fun i hi w => h.keys i hi (fun a => w (sub.keys i a)),h.stack.raise stack⟩
+
+theorem Change.trans (a : Change x sp s u c g) (b : Change x sp u v g f) :
+    Change x sp s v c f := by
+  refine ⟨fun i => (a.grows i).trans (b.grows i),fun i hi => (a.count i hi).trans (b.count i hi),
+    fun t j ht hj w => (b.rows _ _ ht hj w).trans (a.rows _ _ ht hj w),?_,
+    fun i hi w side => (b.children i hi w side).trans (a.children i hi w side),
+    fun i hi w => (b.flags i hi w).trans (a.flags i hi w),
+    fun i hi w => (b.links i hi w).trans (a.links i hi w),
+    fun i hi w => ⟨(b.keys i hi w).1.trans (a.keys i hi w).1,
+       (b.keys i hi w).2.trans (a.keys i hi w).2⟩,a.stack.trans b.stack⟩
+  intro i hi w
+  refine (b.records i hi ?_).trans (a.records i hi w)
+  refine w.imp_right (fun h => h.imp_right ?_)
+  rintro ⟨q,hq,lo,le⟩
+  exact ⟨q,hq,lo,le.trans_le (Nat.add_le_add_left (a.grows q.tree) _)⟩
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+theorem cap_fit (tr : Tr) : 2*tr.cap ≤ Init.values tr := by
+  cases tr with
+  | tip => exact le_rfl
+  | join b n l r => change 2*n ≤ Init.values l+Init.values r+2*n;omega
+
+theorem left_part (a : Init.Args) (b n : ℕ) (l r : Tr) :
+    Part (scope l (Init.left a b)) (scope (.join b n l r) a) := by
+  refine ⟨fun _ h => Init.Below.parent h (.inl rfl),?_,?_,?_⟩
+  all_goals (simp only [scope,Init.before,Init.nextBucket,Init.buckets,Init.values,Init.left,
+    show (Tr.join b n l r).cap = n from rfl];intros;omega)
+
+theorem right_part (a : Init.Args) (b n : ℕ) (l r : Tr) :
+    Part (scope r (Init.right a b l)) (scope (.join b n l r) a) := by
+  refine ⟨fun _ h => Init.Below.parent h (.inr rfl),?_,?_,?_⟩
+  all_goals (simp only [scope,Init.before,Init.nextBucket,Init.buckets,Init.values,Init.right,
+    show (Tr.join b n l r).cap = n from rfl];intros;omega)
+
+theorem siblings {a : Init.Args} (ht : 1 ≤ a.t) (b : ℕ) (l r : Tr) :
+    Apart (scope l (Init.left a b)) (scope r (Init.right a b l)) := by
+  refine ⟨fun _ hr hl => Init.Below.disjoint ht hl hr,?_,?_,?_⟩
+  all_goals (simp only [scope,Init.before,Init.nextBucket,Init.left,Init.right];intros;omega)
+
+theorem child_geometry {a : Init.Args} (ht : 1 ≤ a.t) (b n : ℕ) (l r : Tr)
+    {h : Half} (hl : h.xs.length ≤ l.cap) (hr : h.ys.length ≤ r.cap)
+    {i : ℕ} (mem : Queue.Plan.inChild (loopGeometry a b l r).leftRecords
+      (loopGeometry a b l r).rightRecords h i) :
+    (scope (.join b n l r) a).record i ∧ (scope (.join b n l r) a).link i := by
+  have L := cap_fit l
+  have R := cap_fit r
+  have lne : (Init.left a b).t ≠ 1 := by change 2*a.t ≠ 1;omega
+  have rne : (Init.right a b l).t ≠ 1 := by change 2*a.t+1 ≠ 1;omega
+  simp only [Queue.Plan.inChild,loopGeometry,Init.base,if_neg lne,if_neg rne,Init.before] at mem
+  simp only [Init.left,Init.right] at mem
+  simp only [scope,Init.before,Init.values,show (Tr.join b n l r).cap = n from rfl]
+  omega
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (nativeHead BucketTable KeepsAbove)
+open Queue.World (CursorMemory)
+open Queue.Plan (Pending inChild)
+
+open Queue (partition mem_partition fifoPairs pairAt)
+section
+variable {x : Region} {sp : ℕ} {s u : MachineState} {c f : ℕ → ℕ}
+
+theorem Change.chain {ids : List ℕ} (h : Change x sp s u c f)
+    (old : Links s Fill.nextBase ids) (apart : ∀ i ∈ ids, ¬ x.link i) :
+    Links u Fill.nextBase ids := by
+  induction ids with
+  | nil => trivial
+  | cons i ids ih =>
+    exact ⟨old.1,old.2.1,(h.links i old.2.1 (apart _ List.mem_cons_self)).trans old.2.2.1,
+      ih old.2.2.2 (fun j hj => apart j (List.mem_cons_of_mem _ hj))⟩
+
+theorem Change.table {t b m lo n : ℕ} (h : Change x sp s u c f) (ht : t < 1024)
+    (old : BucketTable s t b m lo n)
+    (link : ∀ i, lo ≤ i → i < lo+n → ¬ x.link i)
+    (record : ∀ i, lo ≤ i → i < lo+n → ¬ x.record i ∨ Protected topSlots (fun q => c q.tree) 2 i)
+    (key : ∀ j, b ≤ j → j < b+2^m → ¬ x.key j) :
+    BucketTable u t b m lo n := by
+  have ho := h.rows t 12 ht (by decide) (.inr (by decide))
+  have hs := h.rows t 13 ht (by decide) (.inr (by decide))
+  refine ⟨ho.trans old.offset,hs.trans old.size,old.bits,old.room,old.first,old.count,?_⟩
+  intro j hj hj'
+  have eq : partition u t lo n j = partition s t lo n j := by
+    unfold partition
+    apply List.filter_congr
+    intro id hid
+    obtain ⟨k,hk,rfl⟩ := List.mem_map.mp hid
+    have := List.mem_range.mp hk
+    have := old.count
+    have low := congrArg Triple.low (h.records (lo+k) (by omega) (record _ (by omega) (by omega)))
+    change u.getMem (valPtr (lo+k)) = s.getMem (valPtr (lo+k)) at low
+    simp only [Fill.bucket,Fill.bucketWord,ho,hs,low]
+  rw [eq]
+  obtain ⟨chain,head,tail⟩ := old.lists j hj hj'
+  have keep := h.keys j (hj'.trans_le old.room) (key j hj hj')
+  refine ⟨h.chain chain ?_,keep.1.trans head,fun hn => keep.2.trans (tail hn)⟩
+  intro i hi
+  obtain ⟨l,r,_⟩ := mem_partition.mp hi
+  exact link i l r
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (nativeHead BucketTable KeepsAbove)
+open Queue.World (CursorMemory)
+open Queue.Plan (Pending inChild)
+
+open Queue (partition mem_partition fifoPairs pairAt)
+section
+variable {x : Region} {sp : ℕ} {s u : MachineState} {c f : ℕ → ℕ}
+
+theorem Change.cursor {q off lo ro : ℕ} {ids : List ℕ} {h : Half} {fn : Queue.Pick}
+    (fr : Change x sp s u c f) (hq : q < 1024) (away : ¬ x.row q)
+    (mem : CursorMemory s q off ids h fn) (within : Pending lo ro h off ids)
+    (apart : ∀ j, inChild lo ro h j → ¬ x.record j ∧ ¬ x.link j) :
+    CursorMemory u q off ids h fn := by
+  have row (k : ℕ) (hk : k < 14) := fr.rows q k hq hk (.inl away)
+  have low (j : ℕ) (hj : j < 160000) (hj' : inChild lo ro h j) :
+      u.getMem (valPtr j) = s.getMem (valPtr j) :=
+    congrArg Triple.low (fr.records j hj (.inl (apart _ hj').1))
+  have eq : fifoPairs u q off ids = fifoPairs s q off ids := by
+    have aux (js : List ℕ) (hl : Links s Fill.nextBase js) (pending : Pending lo ro h off js) :
+        fifoPairs u q off js = fifoPairs s q off js := by
+      induction js with
+      | nil => rfl
+      | cons j js ih =>
+        obtain ⟨old,members⟩ := pending (by simp)
+        have hit : Fill.matchBits u q off j = Fill.matchBits s q off j := by
+          unfold Fill.matchBits
+          rw [low off mem.bound old,low j hl.2.1 (members _ List.mem_cons_self),row 1 (by decide)]
+        rw [fifoPairs,fifoPairs,hit,ih hl.2.2.2 (pending.tail (List.suffix_cons _ _))]
+        unfold Queue.pairAt
+        rw [row 6 (by decide)]
+    exact aux ids mem.links within
+  refine ⟨(row 9 (by decide)).trans mem.offWord,(row 8 (by decide)).trans mem.cursor,
+    (row 6 (by decide)).trans mem.count,mem.bound,mem.active,fr.chain mem.links ?_,mem.queue.trans eq.symm⟩
+  intro i hi
+  exact (apart i ((within (List.ne_nil_of_mem hi)).2 i hi)).2
+
+theorem Change.waiting {row : SlotRow} {st : St} {xs : List Leaf} (fr : Change x sp s u c f)
+    (g : Global s c xs) (hr : row ∈ topSlots) (away : ¬ x.row row.tree)
+    (sep : ∀ i, row.Contains (c row.tree) i → ¬ x.record i)
+    (old : Waiting s c row st) : Waiting u f row st := by
+  have bound := g.progress.bounds _ hr
+  have change : Suffix s u c f 2 [row] := by
+    refine ⟨?_,?_,fun i hi lim => value_stored (fr.records i lim (.inr hi)),?_,?_⟩
+    all_goals intro q hq;rw [List.mem_singleton] at hq;subst q
+    · exact fr.count _ away
+    · exact fun k hk => fr.rows _ _ (slot_tree_bound hr) hk (.inl away)
+    · exact fun i hi => fr.children i (slot_id_bound hr bound hi) (sep i hi)
+    exact fun i hi => fr.flags i (slot_id_bound hr bound hi) (sep i hi)
+  exact old.move g.progress.family change hr List.mem_cons_self
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (nativeHead BucketTable KeepsAbove)
+open Queue.World (CursorMemory)
+open Queue.Plan (Pending inChild)
+
+open Queue (partition mem_partition fifoPairs pairAt)
+section
+variable {x : Region} {sp : ℕ} {s u : MachineState} {c f : ℕ → ℕ}
+
+theorem Change.tables {a : Init.Args} {b n : ℕ} {l r : Tr} {h : Half}
+    (fr : Change x sp s u c f)
+    (ht : 1 ≤ a.t) (hi : a.t < 512) (hl : h.xs.length ≤ l.cap) (hr : h.ys.length ≤ r.cap)
+    (sep : Apart x (scope (.join b n l r) a))
+    (tables : LocalBuckets s a.t (loopGeometry a b l r) h) :
+    LocalBuckets u a.t (loopGeometry a b l r) h := by
+  have origin (i : ℕ) (hit : inChild (loopGeometry a b l r).leftRecords
+      (loopGeometry a b l r).rightRecords h i) : ¬ x.link i ∧ ¬ x.record i := by
+    have pair := child_geometry ht b n l r hl hr hit
+    exact ⟨sep.links _ pair.2,sep.records _ pair.1⟩
+  refine ⟨fr.table (by omega) tables.left
+    (fun i lo lt => (origin i (.inl ⟨lo,lt⟩)).1)
+    (fun i lo lt => .inl (origin i (.inl ⟨lo,lt⟩)).2) ?_,
+    fr.table (by omega) tables.right
+      (fun i lo lt => (origin i (.inr ⟨lo,lt⟩)).1)
+      (fun i lo lt => .inl (origin i (.inr ⟨lo,lt⟩)).2) ?_⟩
+  all_goals
+    intro j lo lt
+    apply sep.keys
+    simp only [scope,Init.nextBucket,Init.buckets,loopGeometry,Init.left,Init.right,Init.fan] at lo lt ⊢
+    omega
+
+theorem Change.own_wait {tr : Tr} {a : Init.Args} {st : St} {xs : List Leaf}
+    (fr : Change x sp s u c f) (g : Global s c xs)
+    (site : SubtreeAt (treeShape 3) Init.root tr a) (ne : 1 < a.t)
+    (sep : Apart x (scope tr a)) (h : Waiting s c (slotOf tr a) st) :
+    Waiting u f (slotOf tr a) st := by
+  have slot := slot_of_subtree site ne.ne'
+  refine fr.waiting g slot ?_ ?_ h
+  · rw [slotOf_tree];exact sep.rows _ (Init.Below.self _)
+  intro i hi
+  apply sep.records
+  have total := cap_fit tr
+  have full := g.progress.bounds _ slot
+  rw [slotOf_cap] at full
+  unfold SlotRow.Contains at hi
+  rw [slotOf_base,Init.base,if_neg ne.ne',Init.before] at hi
+  change a.tid ≤ i ∧ i < a.tid+Init.values tr
+  omega
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (nativeHead BucketTable KeepsAbove)
+open Queue.World (CursorMemory)
+open Queue.Plan (Pending inChild)
+
+open Queue (partition mem_partition fifoPairs pairAt)
+section
+variable {x : Region} {sp : ℕ} {s u : MachineState} {c f : ℕ → ℕ}
+
+theorem small_join {a : Init.Args} {b n : ℕ} {l r : Tr}
+    (site : SubtreeAt (treeShape 3) Init.root (.join b n l r) a) : a.t < 512 := by
+  have rr := (Init.layout_join.mp (BatchTip.layout_of_subtree site Init.top_layout)).2.2.2.2.2
+  have ho : (Init.right a b l).ok = true := by
+    cases r with
+    | tip => exact (Init.layout_tip.mp rr).1
+    | join => exact (Init.layout_join.mp rr).1
+  have ht : 2*a.t+1 < 1024 := Init.Args.tree ho
+  omega
+
+theorem Loaded.move {tr : Tr} {a : Init.Args} {st : St} {xs : List Leaf} {d : ℕ}
+    (data : Loaded s c tr a st d) (fr : Change x sp s u c f) (g : Global s c xs)
+    (site : SubtreeAt (treeShape 3) Init.root tr a) (ne : 1 < a.t)
+    (sep : Apart x (scope tr a)) : Loaded u f tr a st d := by
+  induction tr generalizing a st d with
+  | tip n =>
+    cases st with
+    | join => cases data
+    | tip => exact ⟨fr.own_wait g site ne sep data.1,data.2⟩
+  | join b n l r il ir =>
+    cases st with
+    | tip => cases data
+    | join m l' r' X Y q =>
+      rw [Loaded] at data ⊢
+      obtain ⟨row,off,ids,L,R,mem,pending,hl,hr,members,tables,left,right,cost⟩ := data
+      have small := small_join site
+      have ht : 1 ≤ a.t := by omega
+      refine ⟨fr.own_wait g site ne sep row,off,ids,L,R,fr.cursor (by omega)
+        (sep.rows _ (Init.Below.self _)) mem pending ?_,pending,hl,hr,members,
+        fr.tables ht small hl hr sep tables,
+        il left (nested site (.left (.here _ _))) (by change 1 < 2*a.t;omega)
+          (sep.restrict (left_part _ _ _ _ _)),
+        ir right (nested site (.right (.here _ _))) (by change 1 < 2*a.t+1;omega)
+          (sep.restrict (right_part _ _ _ _ _)),cost⟩
+      intro j hj
+      have zones := child_geometry (h:=⟨l',r',X,Y,q⟩) ht b n l r hl hr hj
+      exact ⟨sep.records j zones.1,sep.links j zones.2⟩
+
+end
+end LazyRun
+
+open Batch Search.Insert
+open Replay (Entry)
+open Batch.Cache
+open Budget (SlotRow slotsProfile)
+open Queue.World (SeenPartition)
+open BatchJoin PoolBridge
+open S2769 (Tr St)
+open Queue.World (RuntimeForest SubtreeAt KeyEnvironment RecordPrefix)
+open BatchTip (RootUsed RootOwner)
+open Budget (topSlots)
+
+open Queue.Plan (localSeenFee rootSeenAllowances countSum comparisonReserve)
+open RootCredit (rootBatchReserve)
+
+namespace LazyRun
+open Queue.Plan (loopGeometry LocalBuckets)
+open Queue.World (CursorMemory QueueMembers)
+open S2769 (Half)
+open LazyCharge
+
+open Queue (nativeHead BucketTable KeepsAbove)
+open Queue.World (CursorMemory)
+open Queue.Plan (Pending inChild)
+
+open LazyTip (countsAfter)
+
+theorem tip_change {s u : MachineState} {a : Init.Args} {xs : List Leaf}
+    {vs : List Node} {c : ℕ → ℕ} {p : Word} {z : Option VT × St}
+    (result : LazyTip.Result s u a vs c xs p z) (before : Global s c xs)
+    (site : SubtreeAt (treeShape 3) Init.root (.tip 12) a)
+    (len : c a.t = vs.length) :
+    Change (scope (.tip 12) a) p.toNat s u c (countsAfter c a.t vs.length) := by
+  have ht := (Init.layout_tip.mp (BatchTip.layout_of_subtree site Init.top_layout)).2.2.2
+  have ok := (Init.layout_tip.mp (BatchTip.layout_of_subtree site Init.top_layout)).1
+  have low := (Init.ok_iff.mp ok).2.2.2.2.2.2.1
+  have cap : c a.t ≤ 12 := before.cap _ (tip_slot_member site)
+  have ne := (site.next_record (count:=c) ht (by change c a.t < 24;omega)).2
+  change ¬ RootUsed c (Init.base (.tip 12) a + c a.t) at ne
+  rw [← used_eq_root c before.cap.bounded,len] at ne
+  have base := (tip_geometry site).1
+  have fr := result.frame
+  have outside (i : ℕ) (out : ¬ (scope (.tip 12) a).record i) :
+      i < Init.base (.tip 12) a ∨ Init.base (.tip 12) a+vs.length < i := by
+    change ¬ (a.tid ≤ i ∧ i < a.tid+2*12) at out
+    omega
+  refine ⟨?_,?_,?_,?_,fun i hi out => fr.children i hi (by have := outside i out;omega),
+    fun i hi out => fr.flags i hi (outside i out),fun i hi _ => fr.next i hi,?_,fr.above⟩
+  · intro j;by_cases h : vs.length < 12
+    · simp only [countsAfter,if_pos h];split <;> omega
+    · rw [countsAfter,if_neg h]
+  · intro j hj
+    have nj : j ≠ a.t := by intro e;subst j;exact hj (Init.Below.self _)
+    by_cases h : vs.length < 12 <;> simp [countsAfter,nj,h]
+  · intro t j h1 h2 h3
+    apply fr.rows _ _ h1 h2
+    rcases h3 with h3|h3
+    · exact .inl (fun e => by subst t;exact h3 (Init.Below.self _))
+    exact .inr (by omega)
+  · intro i hi h
+    apply fr.record i hi
+    rcases h with out|lo|mem
+    · have := outside i out;omega
+    · omega
+    intro he
+    exact ne (he ▸ mem)
+  · intro j hj _
+    have keys := fr.buckets (alignToDword (ptr32 Fill.keysBase j)) (.inl (by
+      rw [alignToDword_toNat,ptr32_nat (show room32 Fill.keysBase 8110 from room_keys) hj.le]
+      unfold Fill.keysBase;omega))
+    have tails := fr.buckets (alignToDword (ptr32 Fill.hitsBase j)) (.inr (by
+      rw [alignToDword_toNat,ptr32_nat Fill.roomHits hj.le]
+      unfold Fill.hitsBase;omega))
+    simp only [nativeHead,Fill.tailId,MachineState.getWord32,keys,tails,and_self]
+
+end LazyRun
+
+end BatchPlan
+end Search
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native

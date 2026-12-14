@@ -1839,73 +1839,77 @@ theorem child_return_word {M : RecursiveState} {l r : Tr} {a : Init.Args} {b : �
     rw [if_neg he,h]
     exact hp.2
 
-/-- The physical child selected by fill is exactly the left or right
-recursive contract of the checked layout. -/
-theorem recursive_request {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+/-- A call with a concrete storage model. The precondition and postcondition
+carry the actual table contents for this child and its caller. -/
+def LocalNext (M : RecursiveState) (xs : List Leaf) (tr : Tr) (a : Init.Args) : Prop :=
+  ∀ {entry s : MachineState} {p : Word} {t d : ℕ} {h : Half} {st : St} {w : M.W},
+    M.pre tr a w st s d → Called entry s p t h → a.t = Queue.selected t h →
+    ChildStack p → t < 512 →
+    Reserves keygenImage s (nextM (ctx xs) tr a.k a.i st) d (fun u z r =>
+      ∃ w', M.post tr a w w' st s z u r ∧ ∃ id, Delivery entry u p t id h z)
+
+theorem recursive_request {M : RecursiveState} {xs : List Leaf}
     {entry s : MachineState} {p : Word} {a : Init.Args} {l r : Tr} {h : Half}
-    {b d : ℕ} {w : M.W} {marks : TableMarks}
-    (hl : RecursiveNext M xs owner l (Init.left a b)) (hr : RecursiveNext M xs owner r (Init.right a b l))
+    {b d : ℕ} {w : M.W}
+    (hl : LocalNext M xs l (Init.left a b)) (hr : LocalNext M xs r (Init.right a b l))
     (hc : Called entry s p a.t h) (hp : ChildStack p) (ht : a.t < 512)
-    (hpre : ChildPre M l r a b w h s d) (hm : World.Tables s owner marks) :
+    (hpre : ChildPre M l r a b w h s d) :
     Reserves keygenImage s
       (request (nextM (ctx xs) l (a.k-1) (2*a.i)) (nextM (ctx xs) r (a.k-1) (2*a.i+1)) h) d
-      (fun u z rem => ∃ w' now, ChildPost M l r a b w w' h s u z rem ∧ World.Tables u owner now ∧
-        TableDelta owner (Queue.selected a.t h) marks now ∧ ∃ id, Delivery entry u p a.t id h z) := by
+      (fun u z rem => ∃ w', ChildPost M l r a b w w' h s u z rem ∧ ∃ id, Delivery entry u p a.t id h z) := by
   by_cases he : h.xs.length = h.ys.length
   · have ha : (Init.left a b).t = Queue.selected a.t h := by simp [Init.left,Queue.selected,he]
     have hpre' : M.pre l (Init.left a b) w h.l s d := by simpa [ChildPre,he] using hpre
     rw [request,if_pos he]
-    have hrun := hl hpre' hc ha hp ht hm
+    have hrun := hl hpre' hc ha hp ht
     refine hrun.spend le_rfl ?_
-    rintro u z d ⟨w',now,hpost,hm,hdelta,id,hdel⟩
-    exact ⟨d,⟨w',now,by simpa [ChildPost,he] using hpost,hm,hdelta,id,hdel⟩,le_rfl⟩
+    rintro u z d ⟨w',hpost,id,hdel⟩
+    exact ⟨d,⟨w',by simpa [ChildPost,he] using hpost,id,hdel⟩,le_rfl⟩
   · have ha : (Init.right a b l).t = Queue.selected a.t h := by simp [Init.right,Queue.selected,he]
     have hpre' : M.pre r (Init.right a b l) w h.r s d := by simpa [ChildPre,he] using hpre
     rw [request,if_neg he]
-    have hrun := hr hpre' hc ha hp ht hm
+    have hrun := hr hpre' hc ha hp ht
     refine hrun.spend le_rfl ?_
-    rintro u z d ⟨w',now,hpost,hm,hdelta,id,hdel⟩
-    exact ⟨d,⟨w',now,by simpa [ChildPost,he] using hpost,hm,hdelta,id,hdel⟩,le_rfl⟩
+    rintro u z d ⟨w',hpost,id,hdel⟩
+    exact ⟨d,⟨w',by simpa [ChildPost,he] using hpost,id,hdel⟩,le_rfl⟩
 
 /-- Child reserve and queue credit compose directly. The machine returns
 the selected child's actual residual, which is added back to the credit
 protected for scan, append, or failure return. -/
-theorem recursive_request_with_credit {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+theorem recursive_request_with_credit {M : RecursiveState} {xs : List Leaf}
     {entry s : MachineState} {p : Word} {a : Init.Args} {l r : Tr} {h : Half}
-    {b child credit d : ℕ} {w : M.W} {marks : TableMarks}
-    (hl : RecursiveNext M xs owner l (Init.left a b)) (hr : RecursiveNext M xs owner r (Init.right a b l))
+    {b child credit d : ℕ} {w : M.W}
+    (hl : LocalNext M xs l (Init.left a b)) (hr : LocalNext M xs r (Init.right a b l))
     (hc : Called entry s p a.t h) (hp : ChildStack p) (ht : a.t < 512)
-    (hpre : ChildPre M l r a b w h s child) (hm : World.Tables s owner marks)
+    (hpre : ChildPre M l r a b w h s child)
     (hbudget : child+credit ≤ d) :
     Reserves keygenImage s
       (request (nextM (ctx xs) l (a.k-1) (2*a.i)) (nextM (ctx xs) r (a.k-1) (2*a.i+1)) h) d
-      (fun u z rem => ∃ q w' now, rem = credit+q ∧ ChildPost M l r a b w w' h s u z q ∧
-        World.Tables u owner now ∧ TableDelta owner (Queue.selected a.t h) marks now ∧
-          ∃ id, Delivery entry u p a.t id h z) := by
-  refine (carry_child_reserve (recursive_request hl hr hc hp ht hpre hm) hbudget).spend le_rfl ?_
-  rintro u z d ⟨q,hq,w',now,hpost,hm,hdelta,id,hdel⟩
-  exact ⟨d,⟨q,w',now,hq,hpost,hm,hdelta,id,hdel⟩,le_rfl⟩
+      (fun u z rem => ∃ q w', rem = credit+q ∧ ChildPost M l r a b w w' h s u z q ∧
+        ∃ id, Delivery entry u p a.t id h z) := by
+  refine (carry_child_reserve (recursive_request hl hr hc hp ht hpre) hbudget).spend le_rfl ?_
+  rintro u z d ⟨q,hq,w',hpost,id,hdel⟩
+  exact ⟨d,⟨q,w',hq,hpost,id,hdel⟩,le_rfl⟩
 
 /-- Allocate the measured dispatch fee, the selected child's budget and
 the append allowance. The comparison potential for the untouched part
 of the child product remains reserved while the child runs. -/
-theorem recursive_loop_request {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+theorem recursive_loop_request {M : RecursiveState} {xs : List Leaf}
     {entry s : MachineState} {p : Word} {a : Init.Args} {l r : Tr} {h : Half}
-    {b child rest d : ℕ} {w : M.W} {marks : TableMarks}
-    (hl : RecursiveNext M xs owner l (Init.left a b))
-    (hr : RecursiveNext M xs owner r (Init.right a b l))
+    {b child rest d : ℕ} {w : M.W}
+    (hl : LocalNext M xs l (Init.left a b))
+    (hr : LocalNext M xs r (Init.right a b l))
     (hc : Called entry s p a.t h) (hp : ChildStack p) (ht : a.t < 512)
-    (hpre : ChildPre M l r a b w h s child) (hm : World.Tables s owner marks)
+    (hpre : ChildPre M l r a b w h s child)
     (hbudget : comparisonReserve l.cap r.cap h.xs.length h.ys.length 0 +
       ((7+child+50+rest)-7) ≤ d) :
     Reserves keygenImage s
       (request (nextM (ctx xs) l (a.k-1) (2*a.i)) (nextM (ctx xs) r (a.k-1) (2*a.i+1)) h) d
-      (fun u z rem => ∃ q w' now,
+      (fun u z rem => ∃ q w',
         rem = comparisonReserve l.cap r.cap h.xs.length h.ys.length 0+50+rest+q ∧
-          ChildPost M l r a b w w' h s u z q ∧ World.Tables u owner now ∧
-          TableDelta owner (Queue.selected a.t h) marks now ∧ ∃ id, Delivery entry u p a.t id h z) := by
+          ChildPost M l r a b w w' h s u z q ∧ ∃ id, Delivery entry u p a.t id h z) := by
   exact recursive_request_with_credit (credit:=comparisonReserve l.cap r.cap h.xs.length h.ys.length 0+50+rest)
-    hl hr hc hp ht hpre hm (by omega)
+    hl hr hc hp ht hpre (by omega)
 
 theorem append_credit {b lcap rcap pending returned rest : ℕ} {h : Half} {x : VT} {a : St}
     (hleft : (accept b h x a).xs.length ≤ lcap) (hright : (accept b h x a).ys.length ≤ rcap)
@@ -2332,7 +2336,7 @@ def loopGeometry (a : Init.Args) (b : ℕ) (l r : Tr) : BucketGeometry :=
 /-- A local storage contract for recursive queue execution. The recursive
 call, its comparison credit, and the append mechanics are composed by
 `RecursiveLoop.policy`. -/
-structure RecursiveLoop (M : RecursiveState) (xs : List Leaf) (owner : ℕ → ℕ)
+structure RecursiveLoop (M : RecursiveState) (xs : List Leaf)
     (entry : MachineState) (p : Word) (a : Init.Args) (b : ℕ) (l r : Tr)
     (es : List Replay.Entry) where
   tree : 0 < a.t ∧ a.t < 512
@@ -2350,16 +2354,16 @@ structure RecursiveLoop (M : RecursiveState) (xs : List Leaf) (owner : ℕ → �
       (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords) w →
     Replay.Cursor b l r es true h → FuelLedger l r (n+1) h → h.q = [] →
     Called entry u p a.t h → Fill.CursorStable s u a.t →
-    ∃ child rest marks, child+57+rest = w.remaining ∧ 32 ≤ rest ∧
-      allocation w.world h u child rest ∧ ChildPre M l r a b w.world h u child ∧ Tables u owner marks
-  lift : ∀ w' (w : LoopData M.W) h s u v z d marks now id child rest,
+    ∃ child rest, child+57+rest = w.remaining ∧ 32 ≤ rest ∧
+      allocation w.world h u child rest ∧ ChildPre M l r a b w.world h u child
+  lift : ∀ w' (w : LoopData M.W) h s u v z d id child rest,
     storage w.world true h s w.remaining → Called entry u p a.t h → Fill.CursorStable s u a.t →
     PhysicalLoop entry s p a.t l.cap r.cap h
       (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords) w →
     Replay.Cursor b l r es true h → h.q = [] →
     child+57+rest = w.remaining → 32 ≤ rest → allocation w.world h u child rest → ChildPre M l r a b w.world h u child →
-    Tables u owner marks → ChildPost M l r a b w.world w' h u v z d →
-    Tables v owner now → TableDelta owner (Queue.selected a.t h) marks now → Delivery entry v p a.t id h z →
+    ChildPost M l r a b w.world w' h u v z d →
+    Delivery entry v p a.t id h z →
     arrived w' h z v (rest+d)
   inputs : ∀ w h x st v id d, arrived w h (some x,st) v d → Delivery entry v p a.t id h (some x,st) →
     Replay.Cursor b l r es true (accept b h x st) → AppendInputs v a.t b (loopGeometry a b l r) h st x id
@@ -2371,9 +2375,9 @@ structure RecursiveLoop (M : RecursiveState) (xs : List Leaf) (owner : ℕ → �
     storage w false (reject h st) u d ∧ ∃ off, CursorMemory u a.t off [] (reject h st)
       (contiguousPick (loopGeometry a b l r).leftRecords (loopGeometry a b l r).rightRecords)
 
-structure RecursiveLoop.State {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+structure RecursiveLoop.State {M : RecursiveState} {xs : List Leaf}
     {entry : MachineState} {p : Word} {a : Init.Args} {b : ℕ} {l r : Tr} {es : List Replay.Entry}
-    (L : RecursiveLoop M xs owner entry p a b l r es) (w : LoopData M.W) (n : ℕ) (h : Half)
+    (L : RecursiveLoop M xs entry p a b l r es) (w : LoopData M.W) (n : ℕ) (h : Half)
     (s : MachineState) : Prop where
   storage : L.storage w.world true h s w.remaining
   physical : PhysicalLoop entry s p a.t l.cap r.cap h
@@ -2388,9 +2392,9 @@ private def loopReplyOrder (b : ℕ) (l r : Tr) (es : List Replay.Entry) (h : Ha
   | none => Replay.Cursor b l r es false (reject h z.2)
   | some x => Replay.Cursor b l r es true (accept b h x z.2)
 
-structure RecursiveLoop.Reply {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+structure RecursiveLoop.Reply {M : RecursiveState} {xs : List Leaf}
     {entry : MachineState} {p : Word} {a : Init.Args} {b : ℕ} {l r : Tr} {es : List Replay.Entry}
-    (L : RecursiveLoop M xs owner entry p a b l r es) (w : LoopData M.W) (n : ℕ) (h : Half)
+    (L : RecursiveLoop M xs entry p a b l r es) (w : LoopData M.W) (n : ℕ) (h : Half)
     (z : Option VT × St) (s : MachineState) (d : ℕ) : Prop where
   storage : L.arrived w.world h z s w.remaining
   empty : h.q = []
@@ -2410,9 +2414,9 @@ receives the pair as the head of its queue. -/
 def afterReturn (z : Bool × Half) : Half :=
   if z.1 then {z.2 with q := z.2.q.tail} else z.2
 
-structure RecursiveLoop.Final {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+structure RecursiveLoop.Final {M : RecursiveState} {xs : List Leaf}
     {entry : MachineState} {p : Word} {a : Init.Args} {b : ℕ} {l r : Tr} {es : List Replay.Entry}
-    (L : RecursiveLoop M xs owner entry p a b l r es) (w : LoopData M.W)
+    (L : RecursiveLoop M xs entry p a b l r es) (w : LoopData M.W)
     (z : Bool × Half) (s : MachineState) (d : ℕ) : Prop where
   storage : L.storage w.world z.1 z.2 s w.remaining
   status : z.1 = !z.2.q.isEmpty
@@ -2435,11 +2439,11 @@ private theorem delivered_id {entry s : MachineState} {p : Word} {t i j : ℕ}
 /-- Only the storage world and two descendant simulations are supplied.
 The queue selects the correct child, reserves continuation credit, derives
 order at each reply, follows the native return path and updates the cursor. -/
-def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf}
     {entry : MachineState} {p : Word} {a : Init.Args} {b : ℕ} {l r : Tr} {es : List Replay.Entry}
-    (L : RecursiveLoop M xs owner entry p a b l r es)
-    (hl : RecursiveNext M xs owner l (Init.left a b))
-    (hr : RecursiveNext M xs owner r (Init.right a b l)) :
+    (L : RecursiveLoop M xs entry p a b l r es)
+    (hl : LocalNext M xs l (Init.left a b))
+    (hr : LocalNext M xs r (Init.right a b l)) :
     LoopPolicy M.W entry p a.t b l.cap r.cap (loopGeometry a b l r).leftRecords
       (loopGeometry a b l r).rightRecords
       (nextM (ctx xs) l (a.k-1) (2*a.i)) (nextM (ctx xs) r (a.k-1) (2*a.i+1)) where
@@ -2450,22 +2454,22 @@ def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → 
   physical _ _ _ _ h := h.physical
   child := by
     intro w n h s u d hs he hc hm hd
-    obtain ⟨child,rest,marks,hbudget,hrest,halloc,hpre,htables⟩ := L.split w n h s u
+    obtain ⟨child,rest,hbudget,hrest,halloc,hpre⟩ := L.split w n h s u
       hs.storage hs.physical hs.order hs.fuel he hc hm
-    have hrun := recursive_loop_request (rest:=rest) hl hr hc L.stack L.tree.2 hpre htables
+    have hrun := recursive_loop_request (rest:=rest) hl hr hc L.stack L.tree.2 hpre
       (show comparisonReserve l.cap r.cap h.xs.length h.ys.length 0 +
           ((7+child+50+rest)-7) ≤ d by omega)
     have ho := request_cursor (Replay.advance (ctx xs) l (a.k-1) (2*a.i))
       (Replay.advance (ctx xs) r (a.k-1) (2*a.i+1)) hs.order he
     have hinv := SimRun.inv (image:=keygenImage) hrun ho
     refine SimRun.conseq (image:=keygenImage) hinv le_rfl ?_
-    rintro v ⟨_ | x,st⟩ _ ⟨⟨d',⟨q,w',now,hcredit,hpost,htab,hdelta,id,hdel⟩,hv,hcost⟩,hord⟩ _
+    rintro v ⟨_ | x,st⟩ _ ⟨⟨d',⟨q,w',hcredit,hpost,id,hdel⟩,hv,hcost⟩,hord⟩ _
     · let wd : LoopData M.W := ⟨w',0,[],rest+q⟩
-      have ha := L.lift w' w h s u v (none,st) q marks now id child rest hs.storage hc hm hs.physical hs.order he hbudget hrest halloc hpre htables hpost htab hdelta hdel
+      have ha := L.lift w' w h s u v (none,st) q id child rest hs.storage hc hm hs.physical hs.order he hbudget hrest halloc hpre hpost hdel
       refine ⟨d',⟨wd,⟨ha,he,hord,hs.fuel,hs.physical.balance,?_,by dsimp [wd];omega,?_⟩,id,hdel⟩,hv,hcost⟩
       · dsimp only [wd];omega
       · intro x hx;cases hx
-    · have ha := L.lift w' w h s u v (some x,st) q marks now id child rest hs.storage hc hm hs.physical hs.order he hbudget hrest halloc hpre htables hpost htab hdelta hdel
+    · have ha := L.lift w' w h s u v (some x,st) q id child rest hs.storage hc hm hs.physical hs.order he hbudget hrest halloc hpre hpost hdel
       have hinputs := L.inputs w' h x st v id (rest+q) ha hdel hord
       obtain ⟨_,ids,hcur,hw,hpend⟩ := hinputs.memory L.tree hdel.limit hs.physical.balance rfl
       let wd : LoopData M.W := ⟨w',id,ids,rest+q⟩
@@ -2513,10 +2517,10 @@ def RecursiveLoop.policy {M : RecursiveState} {xs : List Leaf} {owner : ℕ → 
 return. The policy wires both actual descendant calls. -/
 def RootPostModel.of_recursive_loop {M : RecursiveState} {R : Search.Reserve} {s : MachineState}
     {xs : List Leaf}
-    (L : RecursiveLoop M xs (recordOwner (treeShape 3) Init.root) s rootFrame Init.root 19
+    (L : RecursiveLoop M xs s rootFrame Init.root 19
       (subTree 0) (subTree 1) []) (w : M.W)
-    (hl : RecursiveNext M xs (recordOwner (treeShape 3) Init.root) (subTree 0) rootLeftArgs)
-    (hr : RecursiveNext M xs (recordOwner (treeShape 3) Init.root) (subTree 1) rootRightArgs)
+    (hl : LocalNext M xs (subTree 0) rootLeftArgs)
+    (hr : LocalNext M xs (subTree 1) rootRightArgs)
     (boot : ∀ u, Entered s u rootFrame 1 0 → RuntimeForest u (fun _ => 0) (treeShape 3) Init.root →
       World.Tables u (recordOwner (treeShape 3) Init.root)
         ⟨RecordsUsed (treeShape 3) Init.root (fun _ => 0),fun _ => False⟩ →
@@ -2532,12 +2536,12 @@ def RootPostModel.of_recursive_loop {M : RecursiveState} {R : Search.Reserve} {s
 
 /-- The same policy handles non-root resumptions. A fresh invocation has
 a full allotment of fuel even when the two delivered prefixes are nonempty. -/
-def measured_join_fill_of_recursive_loop {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+def measured_join_fill_of_recursive_loop {M : RecursiveState} {xs : List Leaf}
     {entry : MachineState} {p : Word} {a : Init.Args} {j : Insert.Join}
     {lo d cur : ℕ} {F : Insert.FillEffect}
-    (L : RecursiveLoop M xs owner entry (fillStack p) a j.b j.tl j.tr j.es)
-    (hl : RecursiveNext M xs owner j.tl (Init.left a j.b))
-    (hr : RecursiveNext M xs owner j.tr (Init.right a j.b j.tl))
+    (L : RecursiveLoop M xs entry (fillStack p) a j.b j.tl j.tr j.es)
+    (hl : LocalNext M xs j.tl (Init.left a j.b))
+    (hr : LocalNext M xs j.tr (Init.right a j.b j.tl))
     (w : LoopData M.W)
     (hcur : entry.getMem (rowAddr a.t 8) = word cur) (hbound : cur < 160000)
     (horder : Replay.Cursor j.b j.tl j.tr j.es true j.h)

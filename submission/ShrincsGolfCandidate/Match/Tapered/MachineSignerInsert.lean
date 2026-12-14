@@ -2137,3 +2137,468 @@ theorem TipResult.above {s f : MachineState} {sp ix base n : ℕ} {t : Tree} {a 
   exact (out.above q (by omega)).trans (m q (.inr hi))
 
 end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerMore
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerMore
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree SignerInsert
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+/-! ## Entry to fill and the return of two 32-bit indices -/
+
+structure FillCall (s v : MachineState) (sp ix : ℕ) : Prop where
+  frame : Frame s v sp
+  pc : v.pc = 0x3cb4
+  ra : v.getReg .x1 = 0x4aa8
+  tree : v.getReg .x10 = addr ix
+  saved : v.getReg .x9 = addr ix
+  mem : Search.Stable s v (sp+200) (sp+224)
+
+theorem Request.toFill {s : MachineState} {sp ix n cap : ℕ} (h : Request s ix n cap)
+    (yes : n < cap) (space : Space sp) (rsp : s.getReg .x2 = cell (addr sp) 28)
+    (tip : s.getMem (addr (treeAt ix 4)) = 0) :
+    ∃ v, Steps signImage s 19 19 v ∧ FillCall s v sp ix := by
+  obtain ⟨u,st,frame,pc,id,m⟩ := h.start yes space rsp
+  rw [if_pos tip] at pc
+  let v := b4a9cRun.res.toState u
+  have sv : Steps signImage u 3 3 v := symRun_sound b4a9cRun b4a9c_at u pc (by trivial)
+  have rv : RegsPreserved allowed u v := SymState.regsPreserved rfl u _
+  exact ⟨v,st.trans sv,frame.same rv rfl,rfl,rfl,id,id,m⟩
+
+structure Back (s u : MachineState) (sp ix : ℕ) : Prop where
+  frame : Frame s u sp
+  pc : u.pc = 0x4aa8
+  id : u.getReg .x9 = addr ix
+
+theorem FillCall.back {s v u : MachineState} {sp ix : ℕ} (h : FillCall s v sp ix)
+    (pc : u.pc = v.getReg .x1 &&& ~~~1#64)
+    (regs : RegsPreserved Unwind.clobbers v u)
+    (keep : ∀ q : Word, sp+192 ≤ q.toNat → u.getMem q = v.getMem q) :
+    Back s u sp ix :=
+  ⟨h.frame.move (regs.mono (by decide)) keep,by rw [pc,h.ra];decide,
+    (regs _ (by decide)).trans h.saved⟩
+
+theorem Back.test {s u : MachineState} {sp ix x : ℕ} (h : Back s u sp ix)
+    (hx : x < 160000) (left : (u.getReg .x10).toNat % 2^32 = x) :
+    ∃ v, Steps signImage u 3 3 v ∧ Frame s v sp ∧
+      v.pc = (if x = 0 then 0x4af4 else 0x4ab4) ∧
+      v.getReg .x9 = addr ix ∧ v.getReg .x10 = addr x ∧
+      v.getReg .x11 = u.getReg .x10 ∧ v.mem = u.mem := by
+  let v := b4aa8Run.res.toState u
+  have st : Steps signImage u 3 3 v := symRun_sound b4aa8Run b4aa8_at u h.pc (by trivial)
+  have r : RegsPreserved allowed u v := SymState.regsPreserved rfl u _
+  have x10 : v.getReg .x10 = addr x := signed32 left hx
+  refine ⟨v,st,h.frame.same r rfl,?_,h.id,x10,rfl,rfl⟩
+  change (if v.getReg .x10 == 0#64 then 0x4af4 else 0x4ab4) = _
+  have eq : addr x = 0#64 ↔ x = 0 := by
+    rw [BitVec.toNat_eq,addr,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)];rfl
+  simp only [x10,beq_iff_eq,eq]
+
+theorem Back.empty {s u : MachineState} {sp ix : ℕ} (h : Back s u sp ix)
+    (none : (u.getReg .x10).toNat % 2^32 = 0) :
+    ∃ f, Steps signImage u 8 8 f ∧ Returned s f 0 ∧ f.mem = u.mem := by
+  obtain ⟨v,st,frame,pc,_,id,_,mem⟩ := h.test (x:=0) (by decide) none
+  rw [if_pos rfl] at pc
+  obtain ⟨f,sf,ret,m⟩ := leave frame pc id
+  exact ⟨f,st.trans sf,ret,m.trans mem⟩
+
+theorem Back.pair {s u : MachineState} {sp ix x y : ℕ} (h : Back s u sp ix)
+    (pos : 0 < x) (hx : x < 160000) (hy : y < 160000)
+    (left : (u.getReg .x10).toNat % 2^32 = x)
+    (right : (u.getReg .x10).toNat / 2^32 = y) :
+    ∃ v, Steps signImage u 10 10 v ∧ AtInsert s v sp ix x y ∧ v.mem = u.mem := by
+  obtain ⟨a,sa,frame,pc,id,_,x11,mem⟩ := h.test hx left
+  rw [if_neg (by omega)] at pc
+  let b := b4ab4Run.res.toState a
+  have sb : Steps signImage a 2 2 b := symRun_sound b4ab4Run b4ab4_at a pc (by trivial)
+  have rb : RegsPreserved allowed a b := SymState.regsPreserved rfl a _
+  have lx : (b.getReg .x11).toNat % 2^32 = x := by
+    change (a.getReg .x11).toNat % 2^32 = _
+    rw [x11,left]
+  have ry : (b.getReg .x12).toNat % 2^32 = y := by
+    change (a.getReg .x11 >>> 32).toNat % 2^32 = _
+    rw [x11,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,right];omega
+  obtain ⟨v,sv,source,m⟩ := toInsert (frame.same rb rfl) rfl id hx hy lx ry
+  exact ⟨v,(sa.trans sb).trans sv,source,m.trans mem⟩
+
+structure Pair where
+  x : ℕ
+  y : ℕ
+  left : Node
+  right : Node
+
+structure Available (u : MachineState) (ix base n l tr k i : ℕ) (t : Tree) (a : Pair) : Prop where
+  pos : 0 < a.x
+  hx : a.x < 160000
+  hy : a.y < 160000
+  left : (u.getReg .x10).toNat % 2^32 = a.x
+  right : (u.getReg .x10).toNat / 2^32 = a.y
+  row : Row u ix base n t
+  coord : Coordinates u ix l tr k i
+  internal : u.getMem (addr (treeAt ix 4)) = 0
+  lx : Value u a.x a.left
+  ry : Value u a.y a.right
+
+def Success (s u : MachineState) (sp ix base n : ℕ) (t : Tree) (a : Pair)
+    (f : MachineState) (node : Node) :=
+  ∃ v, v.mem = u.mem ∧ Outcome s v sp ix base n a.x a.y t f node
+
+theorem Back.insertReturn {s u : MachineState} {sp ix base n l tr k i : ℕ}
+    {t : Tree} {a : Pair} (h : Back s u sp ix) (input : Available u ix base n l tr k i t a) :
+    Within signImage u (parent l tr k i 0 a.left a.right) 1692 (Success s u sp ix base n t a) := by
+  obtain ⟨v,sv,call,m⟩ := h.pair input.pos input.hx input.hy input.left input.right
+  have keep (q : Word) : v.getMem q = u.getMem q := by unfold MachineState.getMem;rw [m]
+  have source := call.source (input.row.move (fun q _ => keep q))
+  have coord := input.coord.move input.row.layout.2.2.1 (u:=v) (fun q _ => keep q)
+  have internal : v.getMem (addr (treeAt ix 4)) = 0 := (keep _).trans input.internal
+  have run := call.resume (source.direct coord input.hx input.hy internal call.batch
+    (input.lx.move input.hx (fun _ _ _ _ => keep _)) (input.ry.move input.hy (fun _ _ _ _ => keep _)))
+  exact (Within.prefix_steps sv run le_rfl le_rfl).weaken le_rfl (fun _ _ out => ⟨v,m,out⟩)
+
+/-- The part of the recursive fill contract needed by more. -/
+structure Filled (v : MachineState) (sp ix base n l tr k i : ℕ) (t : Tree)
+    (u : MachineState) (a : Option Pair) : Prop where
+  pc : u.pc = v.getReg .x1 &&& ~~~1#64
+  regs : RegsPreserved Unwind.clobbers v u
+  keep : ∀ q : Word, sp+192 ≤ q.toNat → u.getMem q = v.getMem q
+  result : match a with
+    | none => (u.getReg .x10).toNat % 2^32 = 0
+    | some p => Available u ix base n l tr k i t p
+
+def next (l tr k i : ℕ) : Option Pair → OracleComp HashSpec (Option Node)
+  | none => pure none
+  | some a => some <$> parent l tr k i 0 a.left a.right
+
+def Followed (s u : MachineState) (sp ix base n : ℕ) (t : Tree)
+    (p : Option Pair) (f : MachineState) (a : Option Node) :=
+  match p,a with
+  | none,none => Returned s f 0 ∧ f.mem = u.mem
+  | some pair,some z => Success s u sp ix base n t pair f z
+  | _,_ => False
+
+def Internal (s : MachineState) (sp ix base n l tr k i : ℕ) (t : Tree)
+    (f : MachineState) (a : Option Node) :=
+  ∃ v u pair, FillCall s v sp ix ∧ Filled v sp ix base n l tr k i t u pair ∧
+    Followed s u sp ix base n t pair f a
+
+theorem Request.internal {s : MachineState} {sp ix n cap base l tr k i cost : ℕ} {t : Tree}
+    {fill : OracleComp HashSpec (Option Pair)}
+    (h : Request s ix n cap) (yes : n < cap) (space : Space sp)
+    (rsp : s.getReg .x2 = cell (addr sp) 28) (tip : s.getMem (addr (treeAt ix 4)) = 0)
+    (run : ∀ v, FillCall s v sp ix →
+      Within signImage v fill cost (Filled v sp ix base n l tr k i t)) :
+    Within signImage s (fill >>= next l tr k i) (cost+1711)
+      (Internal s sp ix base n l tr k i t) := by
+  obtain ⟨v,sv,call⟩ := h.toFill yes space rsp tip
+  rw [show cost+1711 = 19+(cost+1692) by omega]
+  refine Within.prefix_steps sv ((run v call).bind ?_) le_rfl le_rfl
+  intro u pair post
+  have back := call.back post.pc post.regs post.keep
+  cases pair with
+  | none =>
+    obtain ⟨f,st,ret,mem⟩ := back.empty post.result
+    have endRun := Within.ret (img:=signImage) (P:=Internal s sp ix base n l tr k i t)
+      (s:=f) (none : Option Node) ⟨v,u,none,call,post,ret,mem⟩
+    exact Within.prefix_steps (e:=1692) st endRun (by decide) (by decide)
+  | some pair =>
+    have hs := back.insertReturn (a:=pair) (l:=l) (tr:=tr) (k:=k) (i:=i)
+      (base:=base) (n:=n) (t:=t) post.result
+    exact hs.map some (fun f node out => ⟨v,u,some pair,call,post,out⟩)
+
+theorem Internal.above {s f : MachineState} {sp ix base n l tr k i : ℕ} {t : Tree} {a : Option Node}
+    (h : Internal s sp ix base n l tr k i t f a) (q : Word) (hi : sp+224 ≤ q.toNat) :
+    f.getMem q = s.getMem q := by
+  obtain ⟨v,u,p,call,post,res⟩ := h
+  have old := (post.keep q (by omega)).trans (call.mem q (.inr hi))
+  cases p <;> cases a
+  · change f.mem q = _;rw [res.2];exact old
+  · exact False.elim res
+  · exact False.elim res
+  · obtain ⟨w,m,out⟩ := res
+    rw [out.above q (by omega)]
+    change w.mem q = _;rw [m];exact old
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerMore
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open KeyRoot Memory Unwind AVL.Tree
+set_option autoImplicit false
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def b3cb4Code : List (BitVec 32) := [
+  0xf9010113#32, 0x06113423#32, 0x06813023#32, 0x04913c23#32,
+  0x05213823#32, 0x05313423#32, 0x05413023#32, 0x03513c23#32,
+  0x03613823#32, 0x03713423#32, 0x03813023#32, 0x01913c23#32,
+  0x01a13823#32, 0x01b13423#32, 0x07010413#32]
+shrincs_block b3cb4Run := symRun {noAlias := true} b3cb4Code 0x3cb4#64 15
+theorem b3cb4_at : CodeAt signImage 0x3cb4#64 b3cb4Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3ee8Code : List (BitVec 32) := [
+  0x02051513#32, 0x02059593#32, 0x0205d593#32, 0x00b56533#32]
+shrincs_block b3ee8Run := symRun {noAlias := true} b3ee8Code 0x3ee8#64 4
+theorem b3ee8_at : CodeAt signImage 0x3ee8#64 b3ee8Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def b3ef8Code : List (BitVec 32) := [
+  0x06813083#32, 0x06013403#32, 0x05813483#32, 0x05013903#32,
+  0x04813983#32, 0x04013a03#32, 0x03813a83#32, 0x03013b03#32,
+  0x02813b83#32, 0x02013c03#32, 0x01813c83#32, 0x01013d03#32,
+  0x00813d83#32, 0x07010113#32, 0x00008067#32]
+shrincs_block b3ef8Run := symRun {noAlias := true} b3ef8Code 0x3ef8#64 15
+theorem b3ef8_at : CodeAt signImage 0x3ef8#64 b3ef8Code :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-! ## Stack discipline of the signer's fill -/
+
+/-- sp is the stack pointer after the 112 byte fill frame is allocated. -/
+structure Space (sp : ℕ) : Prop where
+  below : Unwind.Room sp
+  stack : room (addr sp) 14
+
+theorem Space.nat {sp : ℕ} (h : Space sp) : (addr sp).toNat = sp := by
+  have := h.below.high
+  rw [addr,BitVec.toNat_ofNat];omega
+
+def work : List Reg :=
+  [.x1,.x5,.x6,.x7,.x9,.x10,.x11,.x12,.x13,.x14,.x15,.x16,.x17,.x18,.x19,
+   .x20,.x21,.x22,.x23,.x24,.x25,.x26,.x27,.x28,.x29]
+
+def savedReg : ℕ → Reg
+  | 1 => .x27
+  | 2 => .x26
+  | 3 => .x25
+  | 4 => .x24
+  | 5 => .x23
+  | 6 => .x22
+  | 7 => .x21
+  | 8 => .x20
+  | 9 => .x19
+  | 10 => .x18
+  | 11 => .x9
+  | 12 => .x8
+  | _ => .x1
+
+structure Frame (s u : MachineState) (sp : ℕ) : Prop where
+  space : Space sp
+  outer : s.getReg .x2 = cell (addr sp) 14
+  rsp : u.getReg .x2 = addr sp
+  fp : u.getReg .x8 = cell (addr sp) 14
+  saved : ∀ j, 1 ≤ j → j ≤ 13 →
+    u.getMem (cell (addr sp) j) = s.getReg (savedReg j)
+  keep : RegsPreserved (.x2 :: .x8 :: work) s u
+
+theorem Frame.move {s u v : MachineState} {sp : ℕ} (h : Frame s u sp)
+    (regs : RegsPreserved work u v)
+    (mem : ∀ q : Word, sp+8 ≤ q.toNat → q.toNat < sp+112 → v.getMem q = u.getMem q) :
+    Frame s v sp := by
+  refine ⟨h.space,h.outer,(regs .x2 (by decide)).trans h.rsp,
+    (regs .x8 (by decide)).trans h.fp,?_,h.keep.trans regs (by simp) (by intro r e; simp [e])⟩
+  intro j low high
+  have eq := cell_nat h.space.stack (i := j) (by omega)
+  rw [h.space.nat] at eq
+  exact (mem _ (by omega) (by omega)).trans (h.saved _ low high)
+
+theorem Frame.ro {s u v : MachineState} {sp c : ℕ} {rs : List Reg}
+    (h : Frame s u sp) (st : Readonly u v rs c) (ok : ∀ r ∈ rs, r ∈ work) :
+    Frame s v sp :=
+  h.move (st.pres.mono ok) (by intro q _ _;unfold MachineState.getMem;rw [st.mem])
+
+def opened (s : MachineState) := b3cb4Run.res.toState s
+
+private theorem delta (p : Word) (j : ℕ) (off : Word)
+    (he : off = BitVec.ofNat 64 (2^64-112+8*j)) :
+    cell p 14 + off = cell p j := by
+  rw [he]
+  simp only [cell,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat]
+  omega
+
+theorem enterMem {s : MachineState} {sp : ℕ} (ptr : s.getReg .x2 = cell (addr sp) 14)
+    (q : Word) :
+    (opened s).getMem q =
+      if q = cell (addr sp) 1 then s.getReg .x27 else
+      if q = cell (addr sp) 2 then s.getReg .x26 else
+      if q = cell (addr sp) 3 then s.getReg .x25 else
+      if q = cell (addr sp) 4 then s.getReg .x24 else
+      if q = cell (addr sp) 5 then s.getReg .x23 else
+      if q = cell (addr sp) 6 then s.getReg .x22 else
+      if q = cell (addr sp) 7 then s.getReg .x21 else
+      if q = cell (addr sp) 8 then s.getReg .x20 else
+      if q = cell (addr sp) 9 then s.getReg .x19 else
+      if q = cell (addr sp) 10 then s.getReg .x18 else
+      if q = cell (addr sp) 11 then s.getReg .x9 else
+      if q = cell (addr sp) 12 then s.getReg .x8 else
+      if q = cell (addr sp) 13 then s.getReg .x1 else
+      s.getMem q := by
+  simp only [opened,Result.toState,SymState.toState_getMem,b3cb4Run.res,memEval,
+    Addr.eval,E.eval,ptr]
+  rw [delta (addr sp) 1 18446744073709551512#64 rfl,delta (addr sp) 2 18446744073709551520#64 rfl,
+    delta (addr sp) 3 18446744073709551528#64 rfl,delta (addr sp) 4 18446744073709551536#64 rfl,
+    delta (addr sp) 5 18446744073709551544#64 rfl,delta (addr sp) 6 18446744073709551552#64 rfl,
+    delta (addr sp) 7 18446744073709551560#64 rfl,delta (addr sp) 8 18446744073709551568#64 rfl,
+    delta (addr sp) 9 18446744073709551576#64 rfl,delta (addr sp) 10 18446744073709551584#64 rfl,
+    delta (addr sp) 11 18446744073709551592#64 rfl,delta (addr sp) 12 18446744073709551600#64 rfl,
+    delta (addr sp) 13 18446744073709551608#64 rfl]
+
+theorem enter {s : MachineState} {sp : ℕ} (pc : s.pc = 0x3cb4)
+    (h : Space sp) (ptr : s.getReg .x2 = cell (addr sp) 14) :
+    Steps signImage s 15 15 (opened s) ∧ (opened s).pc = 0x3cf0 ∧ Frame s (opened s) sp ∧
+    Search.Stable s (opened s) (sp+8) (sp+112) := by
+  have ob : b3cb4Run.res.obligs s := by
+    simp only [Result.obligs,b3cb4Run.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,ptr]
+    rw [delta (addr sp) 1 18446744073709551512#64 rfl,delta (addr sp) 2 18446744073709551520#64 rfl,
+      delta (addr sp) 3 18446744073709551528#64 rfl,delta (addr sp) 4 18446744073709551536#64 rfl,
+      delta (addr sp) 5 18446744073709551544#64 rfl,delta (addr sp) 6 18446744073709551552#64 rfl,
+      delta (addr sp) 7 18446744073709551560#64 rfl,delta (addr sp) 8 18446744073709551568#64 rfl,
+      delta (addr sp) 9 18446744073709551576#64 rfl,delta (addr sp) 10 18446744073709551584#64 rfl,
+      delta (addr sp) 11 18446744073709551592#64 rfl,delta (addr sp) 12 18446744073709551600#64 rfl,
+      delta (addr sp) 13 18446744073709551608#64 rfl]
+    exact ⟨cell_valid h.stack (by decide),cell_valid h.stack (by decide),
+      cell_valid h.stack (by decide),cell_valid h.stack (by decide),
+      cell_valid h.stack (by decide),cell_valid h.stack (by decide),
+      cell_valid h.stack (by decide),cell_valid h.stack (by decide),
+      cell_valid h.stack (by decide),cell_valid h.stack (by decide),
+      cell_valid h.stack (by decide),cell_valid h.stack (by decide),
+      cell_valid h.stack (by decide)⟩
+  have eq (i j : ℕ) (hi : i ≤ 14) (hj : j ≤ 14) :
+      cell (addr sp) i = cell (addr sp) j ↔ i = j := by
+    rw [BitVec.toNat_eq,cell_nat h.stack hi,cell_nat h.stack hj];omega
+  refine ⟨symRun_sound b3cb4Run b3cb4_at s pc ob,rfl,
+    ⟨h,ptr,?_,ptr,?_,SymState.regsPreserved rfl s _⟩,?_⟩
+  · change s.getReg .x2 + 18446744073709551504#64 = _
+    rw [ptr,delta (addr sp) 0 18446744073709551504#64 rfl,cell]
+    exact BitVec.add_zero _
+  · intro j low high
+    rw [enterMem ptr]
+    simp only [eq j 1 (by omega) (by decide),eq j 2 (by omega) (by decide),
+    eq j 3 (by omega) (by decide),eq j 4 (by omega) (by decide),
+    eq j 5 (by omega) (by decide),eq j 6 (by omega) (by decide),
+    eq j 7 (by omega) (by decide),eq j 8 (by omega) (by decide),
+    eq j 9 (by omega) (by decide),eq j 10 (by omega) (by decide),
+    eq j 11 (by omega) (by decide),eq j 12 (by omega) (by decide),
+    eq j 13 (by omega) (by decide)]
+    interval_cases j <;> rfl
+  · intro q hq
+    have ne (j : ℕ) (lo : 1 ≤ j) (hi : j ≤ 13) : q ≠ cell (addr sp) j := by
+      rw [ne_eq,BitVec.toNat_eq,cell_nat h.stack (by omega),h.nat];omega
+    rw [enterMem ptr]
+    repeat' rw [if_neg (ne _ (by decide) (by decide))]
+
+structure Returned (s f : MachineState) (g : ℕ) : Prop where
+  pc : f.pc = s.getReg .x1 &&& ~~~1#64
+  result : f.getReg .x10 = addr g
+  regs : RegsPreserved Unwind.clobbers s f
+
+theorem leave {s u : MachineState} {sp g : ℕ} (h : Frame s u sp)
+    (pc : u.pc = 0x3ef8) (id : u.getReg .x10 = addr g) :
+    ∃ f, Steps signImage u 15 15 f ∧ Returned s f g ∧ f.mem = u.mem := by
+  have ob : b3ef8Run.res.obligs u := by
+    simp only [Result.obligs,b3ef8Run.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.rsp]
+    exact ⟨cell_valid h.space.stack (i := 1) (by decide),cell_valid h.space.stack (i := 2) (by decide),
+    cell_valid h.space.stack (i := 3) (by decide),cell_valid h.space.stack (i := 4) (by decide),
+    cell_valid h.space.stack (i := 5) (by decide),cell_valid h.space.stack (i := 6) (by decide),
+    cell_valid h.space.stack (i := 7) (by decide),cell_valid h.space.stack (i := 8) (by decide),
+    cell_valid h.space.stack (i := 9) (by decide),cell_valid h.space.stack (i := 10) (by decide),
+    cell_valid h.space.stack (i := 11) (by decide),cell_valid h.space.stack (i := 12) (by decide),
+    cell_valid h.space.stack (i := 13) (by decide)⟩
+  let f := b3ef8Run.res.toState u
+  have st : Steps signImage u 15 15 f := symRun_sound b3ef8Run b3ef8_at u pc ob
+  have old (j : ℕ) (low : 1 ≤ j) (high : j ≤ 13) :
+      u.getMem (u.getReg .x2 + addr (8*j)) = s.getReg (savedReg j) := by
+    rw [h.rsp];exact h.saved j low high
+  refine ⟨f,st,⟨?_,id,?_⟩,rfl⟩
+  · change u.getMem (u.getReg .x2 + addr (8*13)) &&& ~~~1#64 = _
+    rw [old _ (by decide) (by decide)];rfl
+  · intro r hr
+    cases r
+    · exact h.keep .x0 (by decide)
+    · exact old 13 (by decide) (by decide)
+    · change u.getReg .x2 + 112#64 = _
+      rw [h.rsp,h.outer];rfl
+    · exact h.keep .x3 (by decide)
+    · exact h.keep .x4 (by decide)
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact old 12 (by decide) (by decide)
+    · exact old 11 (by decide) (by decide)
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact old 10 (by decide) (by decide)
+    · exact old 9 (by decide) (by decide)
+    · exact old 8 (by decide) (by decide)
+    · exact old 7 (by decide) (by decide)
+    · exact old 6 (by decide) (by decide)
+    · exact old 5 (by decide) (by decide)
+    · exact old 4 (by decide) (by decide)
+    · exact old 3 (by decide) (by decide)
+    · exact old 2 (by decide) (by decide)
+    · exact old 1 (by decide) (by decide)
+    · exact False.elim (hr (by decide))
+    · exact False.elim (hr (by decide))
+    · exact h.keep .x30 (by decide)
+    · exact h.keep .x31 (by decide)
+
+/-- The low 32 bits of the result hold the left child. -/
+def combine (x y : ℕ) : ℕ := x + y*2^32
+
+theorem Returned.unpack {s f : MachineState} {x y : ℕ}
+    (h : Returned s f (combine x y)) (hx : x < 160000) (hy : y < 160000) :
+    (f.getReg .x10).toNat % 2^32 = x ∧ (f.getReg .x10).toNat / 2^32 = y := by
+  rw [h.result,addr,BitVec.toNat_ofNat,combine];omega
+
+private theorem packed {x y : ℕ} (hx : x < 160000) (hy : y < 160000) :
+    (addr y <<< 32) ||| (addr x <<< 32 >>> 32) = addr (combine x y) := by
+  rw [low32 hx (by rw [addr,BitVec.toNat_ofNat];omega)]
+  simp only [addr,BitVec.toNat_eq,BitVec.toNat_or,BitVec.toNat_shiftLeft,
+    BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : x < 2^64),
+    Nat.mod_eq_of_lt (by omega : y < 2^64)]
+  have hs : y <<< 32 < 2^64 := by rw [Nat.shiftLeft_eq];omega
+  rw [Nat.mod_eq_of_lt hs,← Nat.shiftLeft_add_eq_or_of_lt (by omega : x < 2^32),
+    Nat.shiftLeft_eq,combine];omega
+
+theorem pack {s u : MachineState} {sp x y : ℕ} (h : Frame s u sp)
+    (pc : u.pc = 0x3ee8) (hx : x < 160000) (hy : y < 160000)
+    (left : u.getReg .x11 = addr x) (right : u.getReg .x10 = addr y) :
+    ∃ f, Steps signImage u 19 19 f ∧ Returned s f (combine x y) ∧ f.mem = u.mem := by
+  let v := b3ee8Run.res.toState u
+  have st : Steps signImage u 4 4 v := symRun_sound b3ee8Run b3ee8_at u pc (by trivial)
+  have r : Readonly u v [.x10,.x11] 4 :=
+    ⟨⟨4,st,le_rfl⟩,rfl,SymState.regsPreserved rfl u _⟩
+  have id : v.getReg .x10 = addr (combine x y) := by
+    change (u.getReg .x10 <<< 32) ||| (u.getReg .x11 <<< 32 >>> 32) = _
+    rw [left,right];exact packed hx hy
+  obtain ⟨f,sf,ret,m⟩ := leave (h.ro r (by decide)) rfl id
+  exact ⟨f,st.trans sf,ret,m.trans r.mem⟩
+
+theorem fromMore {s v : MachineState} {sp ix : ℕ} (h : SignerMore.FillCall s v sp ix) :
+    Space (sp+80) ∧ v.getReg .x2 = cell (addr (sp+80)) 14 := by
+  have stk := h.frame.space.stack
+  rw [room,h.frame.space.inner.nat] at stk
+  unfold MEMORY_BYTES at stk
+  have e := h.frame.space.below.extra
+  refine ⟨⟨⟨⟨by omega,by omega,by omega⟩,by omega⟩,?_⟩,?_⟩
+  · rw [room,addr,BitVec.toNat_ofNat];unfold MEMORY_BYTES;omega
+  · rw [h.frame.rsp]
+    simp only [cell,addr,BitVec.toNat_eq,BitVec.toNat_add,BitVec.toNat_ofNat];omega
+
+end ShrincsGolfCandidate.Match.Tapered.Native.AVL.SignerFill
