@@ -453,3 +453,474 @@ end Search
 
 end KeyRoot
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def srLevelCode : List (BitVec 32) := [
+  0x08b50023#32]
+
+shrincs_block srLevelRun := symRun {noAlias := true} srLevelCode 0x12dc#64 1
+
+theorem srLevel_at : CodeAt keygenImage 0x12dc#64 srLevelCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace Search
+
+def booted (s : MachineState) :=
+  srInitRun.res.toState (srLevelRun.res.toState (srSaveRun.res.toState s))
+
+structure InitStart (s : MachineState) (xs : List Leaf) : Prop where
+  pc : s.pc = 0x1e48
+  link : s.getReg .x1 = 0x1310
+  saved : Saved s
+  base : s.getReg .x9 = 81920
+  tree : s.getReg .x10 = 1
+  height : s.getReg .x11 = 9
+  index : s.getReg .x12 = 0
+  depth : s.getReg .x13 = 0
+  slots : s.getReg .x14 = 0
+  level : s.getByte 82048 = 1
+  tid : s.getMem 82056 = 2
+  bid : s.getMem 82064 = 0
+  tables : TablesOK s
+  leaves : LeavesAt s xs
+
+theorem pushed_mem {s : MachineState} {xs : List Leaf} (h : SearchStart s xs) (a : Word) :
+    (srSaveRun.res.toState s).getMem a =
+      if a = 16776712 then s.getReg .x9 else if a = 16776720 then 16776848 else
+      if a = 16776728 then 0x10b4 else s.getMem a := by
+  have he : s.getReg .x2 = 16776736 := h.frame.1
+  simp only [Result.toState,SymState.toState_getMem,srSaveRun.res,memEval,Addr.eval,
+    E.eval,he,h.fp,h.ret]
+  rfl
+
+theorem level_mem {u : MachineState} (hb : u.getReg .x10 = 81920)
+    (hv : u.getReg .x11 = 1) (a : Word) :
+    (srLevelRun.res.toState u).getMem a =
+      if a = 82048 then replaceByte (u.getMem 82048) 0 1 else u.getMem a := by
+  simp only [Result.toState,SymState.toState_getMem,srLevelRun.res,memEval,Addr.eval,
+    E.eval,BinOp.eval,StoreKind.merge,hb,hv]
+  rfl
+
+theorem start_mem (u : MachineState) (a : Word) :
+    (srInitRun.res.toState u).getMem a =
+      if a = 82064 then 0 else if a = 82056 then 2 else u.getMem a := by
+  simp only [Result.toState,SymState.toState_getMem,srInitRun.res,memEval,Addr.eval,E.eval]
+  rfl
+
+theorem boot_mem {s : MachineState} {xs : List Leaf} (h : SearchStart s xs) (a : Word) :
+    (booted s).getMem a =
+      if a = 82064 then 0 else if a = 82056 then 2 else
+      if a = 82048 then replaceByte (s.getMem 82048) 0 1 else
+      if a = 16776712 then s.getReg .x9 else if a = 16776720 then 16776848 else
+      if a = 16776728 then 0x10b4 else s.getMem a := by
+  rw [booted,start_mem,level_mem rfl rfl,pushed_mem h,pushed_mem h]
+  rfl
+
+theorem boot_preserves {s : MachineState} {xs : List Leaf} (h : SearchStart s xs)
+    (a : Word) (ha : a.toNat < 82048 ∨ 16776864 ≤ a.toNat) :
+    (booted s).getMem a = s.getMem a := by
+  rw [boot_mem h]
+  repeat' rw [if_neg (by intro e;subst a;exact absurd ha (by decide))]
+
+theorem boot {s : MachineState} {xs : List Leaf} (h : SearchStart s xs) :
+    Steps keygenImage s 20 20 (booted s) ∧ InitStart (booted s) xs := by
+  have ho : srSaveRun.res.obligs s := by
+    simp only [Result.obligs,srSaveRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.frame.1]
+    decide
+  have hl : srLevelRun.res.obligs (srSaveRun.res.toState s) := by
+    simp only [Result.obligs,srLevelRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,
+      Result.toState,SymState.toState_getReg,srSaveRun.res,RegFile.get]
+    decide
+  have hs := symRun_sound srSaveRun srSave_at s h.pc ho
+  have hv := symRun_sound srLevelRun srLevel_at (srSaveRun.res.toState s) rfl hl
+  have hi := symRun_sound srInitRun srInit_at
+    (srLevelRun.res.toState (srSaveRun.res.toState s)) rfl (by trivial)
+  refine ⟨hs.trans (hv.trans hi),rfl,rfl,⟨?_,?_,?_,?_⟩,rfl,rfl,rfl,rfl,rfl,rfl,?_,?_,?_,?_,
+    ⟨h.leaves.len,?_⟩⟩
+  · simp only [booted,Result.toState,SymState.toState_getReg,srInitRun.res,srLevelRun.res,
+      srSaveRun.res,RegFile.get,E.eval,BinOp.eval,h.frame.1]
+    decide
+  · rw [boot_mem h];rfl
+  · rw [boot_mem h];rfl
+  · rw [boot_mem h];exact h.frame.2
+  · change extractByte ((booted s).getMem 82048) 0 = _
+    rw [boot_mem h]
+    exact extractByte_replaceByte_eq (s.getMem 82048) 0 1 (by decide)
+  · rw [boot_mem h];rfl
+  · rw [boot_mem h];rfl
+  · intro a ha
+    rw [boot_preserves h a (Or.inr ha)]
+    exact h.tables a ha
+  · intro i hi
+    rw [leafWords,boot_preserves h _ (Or.inl (by rw [leaf_addr hi.le];omega)),
+      boot_preserves h _ (Or.inl (by rw [leaf_mid hi];omega))]
+    exact h.leaves.data i hi
+
+end Search
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def srAdvanceKCode : List (BitVec 32) := [
+  0xfff50513#32, 0x00458593#32, 0xfe051ae3#32]
+
+shrincs_block srAdvanceKRun := symRun {noAlias := true} srAdvanceKCode 0x1324#64 3
+
+theorem srAdvanceK_at : CodeAt keygenImage 0x1324#64 srAdvanceKCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def srAdvanceMCode : List (BitVec 32) := [
+  0x00450513#32, 0x00458593#32, 0xfec518e3#32]
+
+shrincs_block srAdvanceMRun := symRun {noAlias := true} srAdvanceMCode 0x1350#64 3
+
+theorem srAdvanceM_at : CodeAt keygenImage 0x1350#64 srAdvanceMCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+namespace Search
+
+/-- A 32-bit array, indexed independently of the surrounding 64-bit words. -/
+def ptr32 (b i : ℕ) := BitVec.ofNat 64 (b + 4*i)
+def room32 (b n : ℕ) : Prop := b % 8 = 0 ∧ b + 4*n ≤ MEMORY_BYTES
+
+theorem ptr32_nat {b n i : ℕ} (h : room32 b n) (hi : i ≤ n) :
+    (ptr32 b i).toNat = b + 4*i := by
+  unfold room32 MEMORY_BYTES at h
+  rw [ptr32,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+
+theorem ptr32_next (b i : ℕ) : ptr32 b i + 4#64 = ptr32 b (i+1) := by
+  rw [ptr32,ptr32,show 4#64 = BitVec.ofNat 64 4 from rfl,bv_ofNat_add,Nat.mul_succ,
+    Nat.add_assoc]
+
+theorem ptr32_valid {b n i : ℕ} (h : room32 b n) (hi : i < n) :
+    accessValid (ptr32 b i) 4 = true := by
+  apply accessValid_of_nat <;> rw [ptr32_nat h hi.le] <;> unfold room32 at h <;> omega
+
+theorem replace32_read (x : Word) (v : BitVec 32) (p q : ℕ) (hp : p < 2) (hq : q < 2) :
+    extractWord32 (replaceWord32 x p v) q = if q = p then v else extractWord32 x q := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have mask (j : ℕ) (hj : j < 64) :
+      (4294967295#64).getLsbD j = decide (j < 32) := by
+    rw [show 4294967295#64 = BitVec.ofNat 64 (2^32-1) by rfl,BitVec.getLsbD_ofNat]
+    simp only [hj,decide_true,Bool.true_and,Nat.testBit_two_pow_sub_one]
+  have h1 : 32+i < 64 := by omega
+  have h3 : i < 64 := by omega
+  interval_cases p <;> interval_cases q <;>
+    simp only [ite_true, ite_false, show (1:ℕ) ≠ 0 by decide, show (0:ℕ) ≠ 1 by decide, extractWord32,replaceWord32,
+      BitVec.truncate_eq_setWidth,BitVec.getLsbD_setWidth,BitVec.getLsbD_ushiftRight,
+      BitVec.getLsbD_or,BitVec.getLsbD_and,BitVec.getLsbD_not,BitVec.getLsbD_shiftLeft,
+      Nat.zero_mul,Nat.one_mul,Nat.zero_add,
+      Nat.sub_zero, Nat.add_sub_cancel_left, mask i h3, mask (32+i) h1] <;>
+    simp [hi,h1,h3,show ¬32+i < 32 by omega]
+
+theorem store32_same (s : MachineState) (a : Word) (v : BitVec 32) :
+    (s.setWord32 a v).getWord32 a = v := by
+  have h := byteOffset_lt_8 a
+  rw [MachineState.getWord32,MachineState.setWord32,MachineState.getMem_setMem_eq,
+    replace32_read _ _ _ _ (by omega) (by omega),if_pos rfl]
+
+theorem store32_other (s : MachineState) (a z : Word) (v : BitVec 32)
+    (ha : a.toNat % 4 = 0) (hz : z.toNat % 4 = 0) (hne : z ≠ a) :
+    (s.setWord32 a v).getWord32 z = s.getWord32 z := by
+  unfold MachineState.getWord32 MachineState.setWord32
+  by_cases he : alignToDword z = alignToDword a
+  · have h1 := byteOffset_lt_8 a
+    have h2 := byteOffset_lt_8 z
+    have h3 : byteOffset z / 4 ≠ byteOffset a / 4 := by
+      rw [BitVec.toNat_eq,alignToDword_toNat,alignToDword_toNat] at he
+      rw [ne_eq,BitVec.toNat_eq] at hne
+      rw [byteOffset_eq,byteOffset_eq]
+      omega
+    rw [he,MachineState.getMem_setMem_eq,replace32_read _ _ _ _ (by omega) (by omega),
+      if_neg h3]
+  · rw [MachineState.getMem_setMem_ne he]
+
+theorem sw_zero {img : Image} {s : MachineState} {r : Reg} {a : Word}
+    (hf : fetch img s = some (.base (.SW r .x0 0)))
+    (hr : s.getReg r = a) (hv : accessValid a 4 = true) :
+    Steps img s 1 1 ((s.setWord32 a 0).setPC (s.pc + 4#64)) := by
+  have hz : s.getReg .x0 = 0 := rfl
+  have hs : ordinaryStep s (.base (.SW r .x0 0)) =
+      some ((s.setWord32 a 0).setPC (s.pc + 4#64)) := by
+    simp only [ordinaryStep,memoryArgumentsValid,memAccess,execInstrBr,hr,hz,
+      show signExtend12 0 = (0 : Word) by rfl,add_zero,hv]
+    rfl
+  exact Steps.step hf hs (Steps.refl _)
+
+
+def Erased (s : MachineState) (b n : ℕ) :=
+  ∀ j, j < n → s.getWord32 (ptr32 b j) = 0
+
+def Stable (s u : MachineState) (lo hi : ℕ) :=
+  ∀ a : Word, a.toNat < lo ∨ hi ≤ a.toNat → u.getMem a = s.getMem a
+
+theorem Erased.next {s : MachineState} {b i n : ℕ} (h : Erased s b i)
+    (hr : room32 b n) (hi : i < n) :
+    Erased (s.setWord32 (ptr32 b i) 0) b (i+1) := by
+  intro j hj
+  by_cases he : j = i
+  · subst j;exact store32_same _ _ _
+  have h1 := ptr32_nat hr hi.le
+  have h2 := ptr32_nat hr (i:=j) (by omega)
+  have ha := hr.1
+  rw [store32_other _ _ _ _ (by rw [h1];omega) (by rw [h2];omega)
+    (by intro eq;rw [eq,h1] at h2;omega)]
+  exact h _ (by omega)
+
+theorem Stable.store {s : MachineState} {b n i : ℕ} (hr : room32 b n) (hi : i < n) :
+    Stable s (s.setWord32 (ptr32 b i) 0) b (b+4*n) := by
+  intro a ha
+  unfold MachineState.setWord32
+  apply MachineState.getMem_setMem_ne
+  have hb := hr.1
+  intro he
+  rw [he,alignToDword_toNat,ptr32_nat hr hi.le] at ha
+  omega
+
+theorem Erased.retained {s u : MachineState} {b n i lo hi : ℕ}
+    (h : Erased s b i) (hr : room32 b n) (hi' : i ≤ n) (hu : Stable s u lo hi)
+    (hd : b + 4*n ≤ lo ∨ hi ≤ b) : Erased u b i := by
+  intro j hj
+  have hb := hr.1
+  have hn := ptr32_nat hr (i:=j) (by omega)
+  rw [MachineState.getWord32,hu _ (by rw [alignToDword_toNat,hn];omega)]
+  exact h j hj
+
+theorem Stable.trans {s t u : MachineState} {lo hi : ℕ} (h : Stable s t lo hi)
+    (g : Stable t u lo hi) : Stable s u lo hi :=
+  fun a ha => (g a ha).trans (h a ha)
+
+theorem room_keys : room32 82072 8110 := by unfold room32;decide
+theorem room_seen : room32 722072 65536 := by unfold room32;decide
+theorem room_map : room32 984216 65536 := by unfold room32;decide
+
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace KeyRoot
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+namespace Search
+
+structure Allocated (s : MachineState) : Prop where
+  pc : s.pc = 0x1310
+  saved : Saved s
+  base : s.getReg .x9 = 81920
+  bid : s.getMem 82064 = 8110
+
+def keyPC (i : ℕ) : Word := if i = 8110 then 0x1330 else 0x1320
+structure KeyAt (s u : MachineState) (i : ℕ) : Prop where
+  pc : u.pc = keyPC i
+  sp : u.getReg .x2 = s.getReg .x2
+  todo : u.getReg .x10 = BitVec.ofNat 64 (8110-i)
+  dst : u.getReg .x11 = ptr32 82072 i
+  zero : Erased u 82072 i
+  rest : Stable s u 82072 114512
+
+def counted (s : MachineState) := srCountRun.res.toState s
+def beforeKeys (s : MachineState) := srKeyInitRun.res.toState (counted s)
+
+theorem start_keys {s : MachineState} (h : Allocated s) :
+    Steps keygenImage s 4 4 (beforeKeys s) ∧ KeyAt s (beforeKeys s) 0 := by
+  have ho : srCountRun.res.obligs s := by
+    simp only [Result.obligs,srCountRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.base]
+    decide
+  have step := symRun_sound srCountRun srCount_at s h.pc ho
+  have read : (counted s).getReg .x10 = 8110 := by
+    simp only [counted,Result.toState,SymState.toState_getReg,srCountRun.res,RegFile.get,
+      E.eval,BinOp.eval,h.base]
+    exact h.bid
+  have pc : (counted s).pc = 0x1318 := by
+    change srCountRun.res.pc.eval s = _
+    simp only [srCountRun.res,E.eval,BinOp.eval,CmpOp.eval,h.base,
+      show (81920:Word)+144#64 = 82064 by rfl,h.bid]
+    decide
+  have next := symRun_sound srKeyInitRun srKeyInit_at _ pc (by trivial)
+  exact ⟨step.trans next,rfl,rfl,read,rfl,by intro j hj;omega,fun _ _ => rfl⟩
+
+theorem key_step {s u : MachineState} {i : ℕ} (h : KeyAt s u i) (hi : i < 8110) :
+    ∃ v, Steps keygenImage u 4 4 v ∧ KeyAt s v (i+1) := by
+  have hp := h.pc.trans (if_neg hi.ne)
+  have hf : fetch keygenImage u = some (.base (.SW .x11 .x0 0)) :=
+    CodeAt.fetch_at srKeyLoop_at 0 0x0005a023#32 rfl u hp
+  let z := (u.setWord32 (ptr32 82072 i) 0).setPC 0x1324
+  have hw : Steps keygenImage u 1 1 z := by
+    have hh := sw_zero hf h.dst (ptr32_valid room_keys hi)
+    rw [hp] at hh
+    exact hh
+  have hh := symRun_sound srAdvanceKRun srAdvanceK_at z rfl (by trivial)
+  have ht : z.getReg .x10 + 18446744073709551615#64 = BitVec.ofNat 64 (8110-(i+1)) := by
+    rw [show z.getReg .x10 = BitVec.ofNat 64 (8110-i) from h.todo,BitVec.toNat_eq,
+      BitVec.toNat_add,BitVec.toNat_ofNat,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  have he : BitVec.ofNat 64 (8110-(i+1)) = 0#64 ↔ i+1 = 8110 := by
+    rw [BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat]
+    omega
+  refine ⟨_,hw.trans hh,?_,h.sp,ht,?_,?_,?_⟩
+  · simp only [Result.toState,SymState.toState_pc,srAdvanceKRun.res,E.eval,BinOp.eval,
+      CmpOp.eval,bne_iff_ne,ht,ne_eq,he,keyPC]
+    by_cases e : i+1 = 8110
+    · rw [if_neg (not_not.mpr e),if_pos e];rfl
+    · rw [if_pos e,if_neg e];rfl
+  · change u.getReg .x11 + 4#64 = _
+    rw [h.dst,ptr32_next]
+  · intro j hj
+    exact h.zero.next room_keys hi j hj
+  · intro a ha
+    exact (Stable.store (s:=u) room_keys hi a ha).trans (h.rest a ha)
+
+theorem keys {s : MachineState} (h : Allocated s) (i : ℕ) (hi : i ≤ 8110) :
+    ∃ u, Steps keygenImage s (4+4*i) (4+4*i) u ∧ KeyAt s u i := by
+  induction i with
+  | zero => exact ⟨_,start_keys h⟩
+  | succ i ih =>
+    obtain ⟨u,st,hu⟩ := ih (by omega)
+    obtain ⟨v,next,hv⟩ := key_step hu hi
+    exact ⟨_,(st.trans next).of_eq (by omega) (by omega),hv⟩
+
+
+def mapPC (i : ℕ) : Word := if i = 65536 then 0x135c else 0x1348
+structure MapsAt (s u : MachineState) (i : ℕ) : Prop where
+  pc : u.pc = mapPC i
+  sp : u.getReg .x2 = s.getReg .x2
+  dstM : u.getReg .x10 = ptr32 984216 i
+  dstS : u.getReg .x11 = ptr32 722072 i
+  stop : u.getReg .x12 = ptr32 984216 65536
+  seen : Erased u 722072 i
+  map : Erased u 984216 i
+  keys : Erased u 82072 8110
+  rest : Stable s u 82072 1246360
+
+theorem start_maps {s u : MachineState} (h : KeyAt s u 8110) :
+    Steps keygenImage u 6 6 (srMapInitRun.res.toState u) ∧
+    MapsAt s (srMapInitRun.res.toState u) 0 := by
+  refine ⟨symRun_sound srMapInitRun srMapInit_at u h.pc (by trivial),
+    rfl,h.sp,rfl,rfl,rfl,by intro j hj;omega,by intro j hj;omega,?_,?_⟩
+  · intro j hj;exact h.zero j hj
+  · intro a ha;exact h.rest a (by omega)
+
+def writeMaps (u : MachineState) (i : ℕ) :=
+  ((u.setWord32 (ptr32 722072 i) 0).setWord32 (ptr32 984216 i) 0).setPC 0x1350
+
+theorem clear_heads {s u : MachineState} {i : ℕ} (h : MapsAt s u i) (hi : i < 65536) :
+    Steps keygenImage u 2 2 (writeMaps u i) ∧
+    Erased (writeMaps u i) 722072 (i+1) ∧ Erased (writeMaps u i) 984216 (i+1) ∧
+    Erased (writeMaps u i) 82072 8110 ∧ Stable s (writeMaps u i) 82072 1246360 := by
+  have hp := h.pc.trans (if_neg hi.ne)
+  have hf : fetch keygenImage u = some (.base (.SW .x11 .x0 0)) :=
+    CodeAt.fetch_at srMapLoop_at 0 0x0005a023#32 rfl u hp
+  let z := (u.setWord32 (ptr32 722072 i) 0).setPC 0x134c
+  have hw : Steps keygenImage u 1 1 z := by
+    have hh := sw_zero hf h.dstS (ptr32_valid room_seen hi)
+    rw [hp] at hh
+    exact hh
+  have hf2 : fetch keygenImage z = some (.base (.SW .x10 .x0 0)) :=
+    CodeAt.fetch_at srMapLoop_at 1 0x00052023#32 rfl z rfl
+  have hw2 := sw_zero hf2 (a:=ptr32 984216 i) h.dstM (ptr32_valid room_map hi)
+  have hs : Stable u z 722072 984216 := Stable.store room_seen hi
+  have hm : Stable z (writeMaps u i) 984216 1246360 := Stable.store room_map hi
+  have a : Erased z 722072 (i+1) := fun j hj => h.seen.next room_seen hi j hj
+  have b := h.map.retained room_map hi.le hs (by decide)
+  have c : Stable u (writeMaps u i) 722072 1246360 :=
+    fun p hp => (hm p (by omega)).trans (hs p (by omega))
+  refine ⟨hw.trans hw2,a.retained room_seen hi hm (by decide),?_,
+    h.keys.retained room_keys le_rfl c (by decide),?_⟩
+  · intro j hj;exact b.next room_map hi j hj
+  · exact fun p hp => (c p (by omega)).trans (h.rest p hp)
+
+theorem map_step {s u : MachineState} {i : ℕ} (h : MapsAt s u i) (hi : i < 65536) :
+    ∃ v, Steps keygenImage u 5 5 v ∧ MapsAt s v (i+1) := by
+  obtain ⟨hw,hs,hm,hk,hr⟩ := clear_heads h hi
+  have hh := symRun_sound srAdvanceMRun srAdvanceM_at (writeMaps u i) rfl (by trivial)
+  have ha : (writeMaps u i).getReg .x10 + 4#64 = ptr32 984216 (i+1) :=
+    congrArg (· + 4#64) h.dstM |>.trans (ptr32_next _ _)
+  have hb : (writeMaps u i).getReg .x11 + 4#64 = ptr32 722072 (i+1) :=
+    congrArg (· + 4#64) h.dstS |>.trans (ptr32_next _ _)
+  have he : ptr32 984216 (i+1) = (writeMaps u i).getReg .x12 ↔ i+1 = 65536 := by
+    rw [show (writeMaps u i).getReg .x12 = ptr32 984216 65536 from h.stop,
+      BitVec.toNat_eq,ptr32_nat room_map hi,ptr32_nat room_map le_rfl]
+    omega
+  refine ⟨_,hw.trans hh,?_,h.sp,ha,hb,h.stop,fun j hj => hs j hj,fun j hj => hm j hj,
+    fun j hj => hk j hj,fun a ha => hr a ha⟩
+  simp only [Result.toState,SymState.toState_pc,srAdvanceMRun.res,E.eval,BinOp.eval,
+    CmpOp.eval,bne_iff_ne,ha,ne_eq,he,mapPC]
+  by_cases e : i+1 = 65536
+  · rw [if_neg (not_not.mpr e),if_pos e];rfl
+  · rw [if_pos e,if_neg e];rfl
+
+theorem maps {s : MachineState} (h : Allocated s) (i : ℕ) (hi : i ≤ 65536) :
+    ∃ u, Steps keygenImage s (32450+5*i) (32450+5*i) u ∧ MapsAt s u i := by
+  induction i with
+  | zero =>
+    obtain ⟨v,hv,kv⟩ := keys h 8110 le_rfl
+    obtain ⟨st,hu⟩ := start_maps kv
+    exact ⟨_,hv.trans st,hu⟩
+  | succ i ih =>
+    obtain ⟨u,st,hu⟩ := ih (by omega)
+    obtain ⟨v,next,hv⟩ := map_step hu hi
+    exact ⟨_,(st.trans next).of_eq (by omega) (by omega),hv⟩
+
+
+/-- Three initially empty tables used by the lazy and fallback phases. -/
+structure EmptyTables (u : MachineState) : Prop where
+  keys : Erased u 82072 8110
+  seen : Erased u 722072 65536
+  map : Erased u 984216 65536
+
+theorem clear {s : MachineState} (h : Allocated s) :
+    ∃ v, Steps keygenImage s 360134 360134 v ∧ FillStart v ∧
+      EmptyTables v ∧ Stable s v 82072 1246360 := by
+  obtain ⟨u,st,hu⟩ := maps h 65536 le_rfl
+  have hv := symRun_sound srFillRun srFill_at u hu.pc (by trivial)
+  refine ⟨_,st.trans hv,⟨rfl,⟨hu.sp.trans h.saved.sp,?_,?_,?_⟩,rfl,rfl,rfl⟩,
+    ⟨fun j hj => hu.keys j hj,fun j hj => hu.seen j hj,fun j hj => hu.map j hj⟩,
+    fun a ha => hu.rest a ha⟩
+  · exact (hu.rest 16776728 (by decide)).trans h.saved.link
+  · exact (hu.rest 16776720 (by decide)).trans h.saved.fp
+  · exact (hu.rest 16776840 (by decide)).trans h.saved.outer
+
+def InitSpec (P : Prepared) (d : ℕ) :=
+  ∀ (s : MachineState) (xs : List Leaf), InitStart s xs →
+    ∃ u k c, Steps keygenImage s k c u ∧ k ≤ d ∧ c ≤ d ∧ Allocated u ∧
+      ∀ v, Stable u v 82072 1246360 → EmptyTables v → P v xs
+
+theorem setup_spec {P : Prepared} {d : ℕ} (h : InitSpec P d) :
+    SetupSpec P (360154+d) := by
+  intro s xs hs
+  obtain ⟨st,ht⟩ := boot hs
+  obtain ⟨u,k,c,su,hk,hc,hu,cont⟩ := h _ xs ht
+  obtain ⟨v,sv,cv,ev,rv⟩ := clear hu
+  exact ⟨_,_,_,st.trans (su.trans sv),by omega,by omega,cv,cont v rv ev⟩
+
+theorem keygen_of_tree {P : Prepared} {R : Remainder} {a b d : ℕ}
+    (hi : InitSpec P a) (hl : LazySpec P R b) (hb : BatchSpec R d)
+    (limit : 115455823 + a + b + d < CYCLE_LIMIT) (sk : SecretKey) :
+    Body .keygen sk := by
+  apply keygen_of_search (search_spec (setup_spec hi) hl hb) _ sk
+  omega
+
+end Search
+
+end KeyRoot
+end ShrincsGolfCandidate.Match.Tapered.Native
