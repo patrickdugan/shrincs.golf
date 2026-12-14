@@ -220,3 +220,320 @@ theorem vector_pad {s u : MachineState} {m n : ℕ} (hx : vectorAt s m 33)
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 230000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def wideIndexCode : List (BitVec 32) := [
+  0x0026b313#32, 0xfff30313#32, 0x03137393#32, 0x007683b3#32, 0x00239e13#32,
+  0x01c80e33#32]
+
+shrincs_block wideIndexRun := symRun {noAlias := true} wideIndexCode 0x1000#64 6
+
+theorem wideIndex_at : CodeAt verifyImage 0x1b24#64 wideIndexCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def wideTestCode : List (BitVec 32) := [
+  0x00671eb3#32, 0xfc030f13#32, 0xfff34a13#32, 0x000f4663#32]
+
+shrincs_block wideTestRun := symRun {noAlias := true} wideTestCode 0x1000#64 4
+
+theorem wideTest_at : CodeAt verifyImage 0x1b40#64 wideTestCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def wideYesCode : List (BitVec 32) := [
+  0x000e8f93#32, 0x00c0006f#32]
+
+shrincs_block wideYesRun := symRun {noAlias := true} wideYesCode 0x1000#64 2
+
+theorem wideYes_at : CodeAt verifyImage 0x1b50#64 wideYesCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def wideNoCode : List (BitVec 32) := [
+  0x0148dfb3#32, 0x01feefb3#32]
+
+shrincs_block wideNoRun := symRun {noAlias := true} wideNoCode 0x1000#64 2
+
+theorem wideNo_at : CodeAt verifyImage 0x1b58#64 wideNoCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def wideLoadCode : List (BitVec 32) := [
+  0xe9843903#32, 0xea043983#32, 0x04030463#32]
+
+shrincs_block wideLoadRun := symRun {noAlias := true} wideLoadCode 0x1000#64 3
+
+theorem wideLoad_at : CodeAt verifyImage 0x1b60#64 wideLoadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def wideZeroCode : List (BitVec 32) := [
+  0x00000a93#32]
+
+shrincs_block wideZeroRun := symRun {noAlias := true} wideZeroCode 0x1000#64 1
+
+theorem wideZero_at : CodeAt verifyImage 0x1bb0#64 wideZeroCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 7 instructions, 7 ordinary cycles. -/
+def wideSplitCode : List (BitVec 32) := [
+  0x43ff5e13#32, 0x01de7e33#32, 0xffffcf13#32, 0xfffe4e13#32, 0x01c97eb3#32,
+  0x01e9fe33#32, 0x00078f13#32]
+
+shrincs_block wideSplitRun := symRun {noAlias := true} wideSplitCode 0x1000#64 7
+
+theorem wideSplit_at : CodeAt verifyImage 0x1bb8#64 wideSplitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 20 instructions, 20 ordinary cycles. -/
+def wideStoreCode : List (BitVec 32) := [
+  0x00133f13#32, 0x00339f93#32, 0x00539393#32, 0x41f383b3#32, 0x007483b3#32,
+  0x41e00fb3#32, 0x015fffb3#32, 0x01dfeeb3#32, 0x006a9fb3#32, 0xffff0f13#32,
+  0x01ff7fb3#32, 0x01cfee33#32, 0x4060033b#32, 0x006ad333#32, 0x006f7333#32,
+  0x01d3b023#32, 0x01c3b423#32, 0x00168693#32, 0x0063b823#32, 0xec5692e3#32]
+
+shrincs_block wideStoreRun := symRun {noAlias := true} wideStoreCode 0x1000#64 20
+
+theorem wideStore_at : CodeAt verifyImage 0x1c14#64 wideStoreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def wideInitCode : List (BitVec 32) := [
+  0x00000693#32, 0xfff00713#32, 0x02075513#32, 0xf8840793#32, 0xe9040593#32,
+  0x00f91837#32, 0xa6080813#32, 0x00175893#32, 0x00800293#32]
+
+shrincs_block wideInitRun := symRun {noAlias := true} wideInitCode 0x1000#64 9
+
+theorem wideInit_at : CodeAt verifyImage 0x1b00#64 wideInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def wideId (j : ℕ) := if j < 2 then j else j+49
+def wideAddr (j : ℕ) := FtsVerify.digit (wideId j)
+def tableLoc (j : ℕ) := BitVec.ofNat 64 (16321120 + 4*wideId j)
+def rowBits : ℕ → Word
+  | 0 | 1 => 0x8f007900870078
+  | 2 => 0x3390000000870079
+  | 3 | 4 => 0x9e0068009c0068
+  | 5 | 6 => 0x9e006800b60068
+  | _ => 0x870079072f0050
+def UnpackTables (s : MachineState) :=
+  ∀ a : Word, 16320816 ≤ a.toNat → s.getMem a = Caller.verifier.loaded.getMem a
+
+theorem read_wide {s : MachineState} (h : UnpackTables s) (j : ℕ) (hj : j < 8) :
+    s.getMem (alignToDword (tableLoc j)) = rowBits j := by
+  rw [h _ (by interval_cases j <;> decide)]
+  apply image_word .verifier (38+wideId j/2) _ _ (by interval_cases j <;> decide)
+    (by change _ ≤ verifyData.length;rw [verifyData_length];interval_cases j <;> decide)
+  interval_cases j <;> decide +kernel
+
+theorem wide_entries {s : MachineState} (h : UnpackTables s) (j : ℕ) (hj : j < 8) :
+    (s.getHalfword (tableLoc j)).zeroExtend 64 = BitVec.ofNat 64 (wideBits j) ∧
+    (s.getHalfword (tableLoc j+2#64)).zeroExtend 64 = BitVec.ofNat 64 (wideFactor j) := by
+  have he : alignToDword (tableLoc j+2#64) = alignToDword (tableLoc j) := by
+    interval_cases j <;> decide
+  unfold MachineState.getHalfword
+  rw [he,read_wide h j hj]
+  interval_cases j <;> decide
+
+theorem wide_small {j : ℕ} (hj : j < 8) :
+    (wideBits j = 0 ∨ 64 < wideBits j ∧ wideBits j < 128) ∧
+      0 < wideFactor j ∧ wideFactor j ≤ 2^32 := by
+  interval_cases j <;> decide
+
+def wideTemps : List Reg := [.x6,.x7,.x18,.x19,.x20,.x21,.x22,.x23,.x24,.x25,.x28,.x29,.x30,.x31]
+
+structure WFixed (s : MachineState) : Prop where
+  sp : s.getReg .x2 = 16319968
+  fp : s.getReg .x8 = 16320336
+  first : s.getReg .x9 = 65552#64
+  mask : s.getReg .x10 = 0xffffffff
+  bottom : s.getReg .x11 = 16319968
+  limit : s.getReg .x12 = limbCell 31
+  ones : s.getReg .x14 = 0xffffffffffffffff
+  top : s.getReg .x15 = divPtr 31
+  tab : s.getReg .x16 = 16321120
+  sign : s.getReg .x17 = 0x7fffffffffffffff
+  stop : s.getReg .x5 = 8
+
+structure WSource (s : MachineState) (j : ℕ) : Prop extends WFixed s where
+  idx : s.getReg .x13 = BitVec.ofNat 64 j
+
+theorem WSource.keep {s u : MachineState} {j : ℕ} (h : WSource s j)
+    (g : RegsPreserved wideTemps s u) : WSource u j :=
+  ⟨⟨(g _ (by decide)).trans h.sp,(g _ (by decide)).trans h.fp,
+    (g _ (by decide)).trans h.first,(g _ (by decide)).trans h.mask,
+    (g _ (by decide)).trans h.bottom,(g _ (by decide)).trans h.limit,
+    (g _ (by decide)).trans h.ones,(g _ (by decide)).trans h.top,
+    (g _ (by decide)).trans h.tab,(g _ (by decide)).trans h.sign,
+    (g _ (by decide)).trans h.stop⟩,(g _ (by decide)).trans h.idx⟩
+
+theorem wideHalf_at : CodeAt verifyImage 0x1b3c#64 [0x000e5303#32] :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem factorHalf_at : CodeAt verifyImage 0x1bb4#64 [0x002e5a03#32] :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+theorem wide_address {s : MachineState} {j : ℕ} (hj : j < 8) (hp : s.pc = 0x1b24)
+    (h : WSource s j) :
+    ∃ v, Steps verifyImage s 6 6 v ∧ v.pc = 0x1b3c ∧
+      v.getReg .x7 = BitVec.ofNat 64 (wideId j) ∧ v.getReg .x28 = tableLoc j ∧
+      RegsPreserved wideTemps s v ∧ v.mem = s.mem := by
+  have hu := symRun_reloc wideIndexRun rfl wideIndex_at s hp (by trivial)
+  refine ⟨_,hu,rfl,?_,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  all_goals
+    simp only [SymState.toState_getReg,wideIndexRun.res,RegFile.get,E.eval,BinOp.eval,h.idx,h.tab]
+    interval_cases j <;> decide
+
+theorem fetch_bits {t : MachineState} {j : ℕ} (hj : j < 8) (hp : t.pc = 0x1b3c)
+    (he : t.getReg .x28 = tableLoc j) (ht : UnpackTables t) :
+    ∃ v, Steps verifyImage t 1 1 v ∧ v.pc = 0x1b40 ∧ v.getReg .x6 = BitVec.ofNat 64 (wideBits j) ∧
+      RegsPreserved [.x6] t v ∧ v.mem = t.mem := by
+  have hf : fetch verifyImage t = some (.base (.LHU .x6 .x28 0)) := by
+    rw [CodeAt.fetch_at wideHalf_at 0 0x000e5303#32 rfl t (by rw [hp];rfl)];rfl
+  have hv := load_half hf (by rw [he];interval_cases j <;> decide)
+  refine ⟨_,hv,?_,?_,?_,rfl⟩
+  · change t.pc+4#64 = _;rw [hp];rfl
+  · rw [MachineState.getReg_setPC,MachineState.getReg_setReg_eq (by decide),he]
+    exact (wide_entries ht j hj).1
+  · intro r hr
+    have hn : r ≠ .x6 := by simpa using hr
+    rw [MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ hn.symm]
+
+theorem wide_lookup {s : MachineState} {j : ℕ} (hj : j < 8) (hp : s.pc = 0x1b24)
+    (h : WSource s j) (ht : UnpackTables s) :
+    ∃ v, Steps verifyImage s 7 7 v ∧ v.pc = 0x1b40 ∧ v.getReg .x6 = BitVec.ofNat 64 (wideBits j) ∧
+      v.getReg .x7 = BitVec.ofNat 64 (wideId j) ∧ v.getReg .x28 = tableLoc j ∧
+      RegsPreserved wideTemps s v ∧ v.mem = s.mem := by
+  obtain ⟨t,hu,pt,h7,h28,gu,mu⟩ := wide_address hj hp h
+  have ts : UnpackTables t := fun a ha => (congrFun mu a).trans (ht _ ha)
+  obtain ⟨v,hv,pv,h6,gv,mv⟩ := fetch_bits hj pt h28 ts
+  exact ⟨_,hu.trans hv,pv,h6,(gv _ (by decide)).trans h7,(gv _ (by decide)).trans h28,
+    gu.trans gv (fun _ g => g) (by simp [wideTemps]),mv.trans mu⟩
+
+def wideWord (j : ℕ) := BitVec.ofNat 64 (wideBits j)
+def highMask (j : ℕ) := ~~~(BitVec.ofNat 64 (2^(wideBits j-64)-1))
+def wideDiff (j : ℕ) := wideWord j + 18446744073709551552#64
+def maskRegs : List Reg := [.x20,.x29,.x30,.x31]
+
+structure WTest (s : MachineState) (j : ℕ) : Prop where
+  pc : s.pc = if wideBits j = 0 then 0x1b58 else 0x1b50
+  neg : s.getReg .x20 = ~~~(wideWord j)
+  word : s.getReg .x29 = highMask j
+  diff : s.getReg .x30 = wideDiff j
+
+theorem wide_test {s : MachineState} {j : ℕ} (hj : j < 8) (hp : s.pc = 0x1b40)
+    (ho : s.getReg .x14 = 0xffffffffffffffff) (hx : s.getReg .x6 = wideWord j) :
+    ∃ u, Steps verifyImage s 4 4 u ∧ WTest u j ∧ RegsPreserved maskRegs s u ∧ u.mem = s.mem := by
+  have ht := symRun_reloc wideTestRun rfl wideTest_at s hp (by trivial)
+  refine ⟨_,ht,⟨?_,?_,?_,?_⟩,SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [SymState.toState_pc,wideTestRun.res,E.eval,BinOp.eval,CmpOp.eval,hx]
+    interval_cases j <;> decide
+  all_goals
+    simp only [SymState.toState_getReg,wideTestRun.res,RegFile.get,E.eval,BinOp.eval,hx]
+  · rw [show 18446744073709551615#64 = BitVec.allOnes 64 by rfl,BitVec.xor_allOnes]
+  · simp only [ho];interval_cases j <;> decide
+  · rfl
+
+theorem wide_test_second {s : MachineState} {j : ℕ} (h : WTest s j)
+    (hs : s.getReg .x17 = 0x7fffffffffffffff) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ u.pc = 0x1b60 ∧ u.getReg .x31 = highMask j ∧
+      RegsPreserved [.x31] s u ∧ u.mem = s.mem := by
+  by_cases hz : wideBits j = 0
+  · have hu := symRun_reloc wideNoRun rfl wideNo_at s (h.pc.trans (if_pos hz)) (by trivial)
+    refine ⟨_,hu,rfl,?_,SymState.regsPreserved rfl _ _,rfl⟩
+    simp only [SymState.toState_getReg,wideNoRun.res,RegFile.get,E.eval,BinOp.eval,h.word,h.neg,
+      hs,highMask,wideWord,hz]
+    decide
+  · have hu := symRun_reloc wideYesRun rfl wideYes_at s (h.pc.trans (if_neg hz)) (by trivial)
+    exact ⟨_,hu,rfl,h.word,SymState.regsPreserved rfl _ _,rfl⟩
+
+def shiftPC (j : ℕ) : Word := if wideBits j = 0 then 0x1bb0 else 0x1b6c
+
+theorem prefetch_low {s : MachineState} {j n : ℕ} (hp : s.pc = 0x1b60)
+    (hf : s.getReg .x8 = 16320336) (hx : s.getReg .x6 = wideWord j) (hj : j < 8)
+    (hv : vectorAt s n 33) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ u.pc = shiftPC j ∧
+      u.getReg .x18 = lo64 n ∧ u.getReg .x19 = hi64 n ∧
+      RegsPreserved [.x18,.x19] s u ∧ u.mem = s.mem := by
+  have ho : wideLoadRun.res.obligs s := by
+    simp only [Result.obligs,wideLoadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hf]
+    decide
+  have hu := symRun_reloc wideLoadRun rfl wideLoad_at s hp ho
+  refine ⟨_,hu,?_,?_,?_,SymState.regsPreserved rfl _ _,rfl⟩
+  · simp only [SymState.toState_pc,wideLoadRun.res,E.eval,CmpOp.eval,hx]
+    interval_cases j <;> decide
+  · change s.getMem (s.getReg .x8 + 18446744073709551256#64) = _
+    rw [hf]
+    have hh := hv 0 (by decide)
+    simp only [limbAt,chunk,Nat.mul_zero,pow_zero,Nat.div_one] at hh
+    exact hh
+  · change s.getMem (s.getReg .x8 + 18446744073709551264#64) = _
+    rw [hf]
+    exact hv 1 (by decide)
+
+
+structure WMasks (s : MachineState) (j n : ℕ) : Prop extends WSource s j where
+  bits : s.getReg .x6 = wideWord j
+  slot : s.getReg .x7 = BitVec.ofNat 64 (wideId j)
+  neg : s.getReg .x20 = ~~~(wideWord j)
+  entry : s.getReg .x28 = tableLoc j
+  left : s.getReg .x29 = highMask j
+  diff : s.getReg .x30 = wideDiff j
+  right : s.getReg .x31 = highMask j
+  lo : s.getReg .x18 = lo64 n
+  hi : s.getReg .x19 = hi64 n
+
+theorem wide_prefetch {s : MachineState} {n j : ℕ} (hj : j < 8) (hp : s.pc = 0x1b24)
+    (h : WSource s j) (ht : UnpackTables s) (hx : vectorAt s n 33) :
+    ∃ u, Steps verifyImage s 16 16 u ∧ u.pc = shiftPC j ∧ WMasks u j n ∧ u.mem = s.mem := by
+  obtain ⟨v,hv,pv,bv,iv,tv,gv,mv⟩ := wide_lookup hj hp h ht
+  have cv := h.keep gv
+  obtain ⟨t,hu,ct,gt,mt⟩ := wide_test hj pv cv.ones bv
+  obtain ⟨w,hw,pw,rw1,gw,mw⟩ := wide_test_second ct ((gt _ (by decide)).trans cv.sign)
+  have gl : RegsPreserved maskRegs v w :=
+    gt.trans gw (fun _ g => g) (by simp [maskRegs])
+  have mm := (mw.trans mt).trans mv
+  have hwx : vectorAt w n 33 := fun i hi => (congrFun mm _).trans (hx i hi)
+  obtain ⟨u,hs,pu,lu,ru,gu,mu⟩ := prefetch_low pw ((gl _ (by decide)).trans cv.fp)
+    ((gl _ (by decide)).trans bv) hj hwx
+  have g : RegsPreserved [.x18,.x19,.x20,.x29,.x30,.x31] v u :=
+    gl.trans gu (by simp [maskRegs]) (by simp)
+  have gt1 : RegsPreserved [.x18,.x19,.x31] t u := gw.trans gu (by simp) (by simp)
+  refine ⟨_,((hv.trans hu).trans hw).trans hs,pu,⟨cv.keep (g.mono (by simp [wideTemps])),
+    (g _ (by decide)).trans bv,(g _ (by decide)).trans iv,(gt1 _ (by decide)).trans ct.neg,
+    (g _ (by decide)).trans tv,(gt1 _ (by decide)).trans ct.word,(gt1 _ (by decide)).trans ct.diff,
+    (gu _ (by decide)).trans rw1,lu,ru⟩,mu.trans mm⟩
+
+theorem WMasks.keep {s u : MachineState} {j n : ℕ} (h : WMasks s j n)
+    (g : RegsPreserved moveRegs s u) : WMasks u j n :=
+  ⟨h.toWSource.keep (g.mono (by simp [moveRegs,wideTemps])),(g _ (by decide)).trans h.bits,
+    (g _ (by decide)).trans h.slot,(g _ (by decide)).trans h.neg,(g _ (by decide)).trans h.entry,
+    (g _ (by decide)).trans h.left,(g _ (by decide)).trans h.diff,(g _ (by decide)).trans h.right,
+    (g _ (by decide)).trans h.lo,(g _ (by decide)).trans h.hi⟩
+
+theorem wide_shift {s : MachineState} {j n : ℕ} (hj : j < 8) (hp : s.pc = shiftPC j)
+    (h : WMasks s j n) (hx : vectorAt s n 33) :
+    ∃ u k, Steps verifyImage s k k u ∧ k ≤ 377 ∧ u.pc = 0x1bb0 ∧ WMasks u j n ∧
+      vectorAt u (n/2^wideBits j) 31 ∧ beyond s u 31 := by
+  rcases (wide_small hj).1 with hz|⟨ha,hb⟩
+  · refine ⟨s,0,.refl _,by decide,hp.trans (if_pos hz),h,?_,fun _ _ => rfl⟩
+    rw [hz,pow_zero,Nat.div_one];exact vector_short hx (by decide)
+  · obtain ⟨u,hu,pu,gu,xu,mu⟩ := shift_all ha hb (hp.trans (if_neg (by omega)))
+      h.fp ⟨h.bits,h.neg,h.limit⟩ hx
+    exact ⟨_,377,hu,le_rfl,pu,h.keep gu,xu,mu⟩
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
