@@ -1,4 +1,5 @@
 import ShrincsGolfCandidate.Match.Tapered.MachineQueueWorld
+import ShrincsGolfCandidate.Match.Tapered.MachineBatchRoot
 
 namespace ShrincsGolfCandidate.Match.Tapered.Native
 open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
@@ -207,6 +208,55 @@ theorem found_measured {entry s : MachineState} {p : Word} {t x : ℕ} {ids : Li
       · exact (congrFun (hmem.trans hum) _).trans hb.2.2.2.2.2
 
 
+
+/-- Fuel zero still clears the physical cursor and checks the selected
+child's capacity before returning the sentinel. -/
+theorem fuel_zero_cursor {entry s : MachineState} {p : Word} {t x : ℕ} {ids : List ℕ}
+    {h : Half} {pick : Pick} (f : Frame entry s p t) (ht : t < 512)
+    (b : Bucket s t x ids h pick) (he : h.q = [])
+    (hh : Balanced h) (hn : h.xs.length+h.ys.length < 2^64)
+    (hcount : s.getMem (rowAddr t 6) = word (h.xs.length+h.ys.length))
+    (hcap : ∀ u, Called entry u p t h → Fill.CursorStable s u t →
+      ¬ More.available u (Queue.selected t h)) :
+    ∃ u k, Steps keygenImage s k k u ∧ k ≤ 23*ids.length+32 ∧
+      Returned entry u 0 ∧ Fill.CursorStable s u t ∧ u.getMem (rowAddr t 8) = word 0 := by
+  obtain ⟨v,k,hv,hk,hcall,hm⟩ := dispatch f (by omega) b he hh hn hcount
+  obtain ⟨r,hr,hf,hpc,hzero,hrm⟩ := exhausted_child hcall ht (hcap v hcall hm)
+  obtain ⟨u,hu,hret,hum⟩ := reject_return hf hpc hzero
+  have hmem := hum.trans hrm
+  exact ⟨u,k+11+14,(hv.trans hr).trans hu,by omega,hret,
+    hm.trans (fun q _ => congrFun hmem q),(congrFun hmem _).trans hcall.cursor⟩
+
+theorem cursor_stopped {s u : MachineState} {t off : ℕ} {ids : List ℕ} {h : Half} {pick : Pick}
+    (hc : CursorMemory s t off ids h pick) (ht : t < 1024) (he : h.q = [])
+    (hm : Fill.CursorStable s u t) (hcur : u.getMem (rowAddr t 8) = word 0) :
+    CursorMemory u t off [] h pick := by
+  have hkeep (j : ℕ) (hj : j = 6 ∨ j = 9) :
+      u.getMem (rowAddr t j) = s.getMem (rowAddr t j) := by
+    apply hm
+    rw [row_nat ht (by omega),row_nat ht (by decide)]
+    omega
+  exact ⟨(hkeep 9 (Or.inr rfl)).trans hc.offWord,hcur,
+    (hkeep 6 (Or.inl rfl)).trans hc.count,hc.bound,fun h => absurd rfl h,trivial,by rw [he];rfl⟩
+
+/-- A child returning none leaves the parent queue empty. Only the three
+parent queue slots need preservation across that recursive call. -/
+theorem cursor_child_none {before child u : MachineState} {t off : ℕ} {ids : List ℕ}
+    {h : Half} {a : St} {pick : Pick}
+    (hb : CursorMemory before t off ids h pick) (ht : t < 1024) (he : h.q = [])
+    (hslot : ∀ j, j = 6 ∨ j = 8 ∨ j = 9 → u.getMem (rowAddr t j) = child.getMem (rowAddr t j))
+    (hm : Fill.CursorStable before child t) (hc : child.getMem (rowAddr t 8) = 0) :
+    CursorMemory u t off [] (reject h a) pick := by
+  have hcur := cursor_stopped hb ht he hm hc
+  have hq : (reject h a).q = [] := by
+    by_cases hx : h.xs.length = h.ys.length <;> simp [reject,hx,he]
+  have hcnt : (reject h a).xs.length+(reject h a).ys.length = h.xs.length+h.ys.length := by
+    by_cases hx : h.xs.length = h.ys.length <;> simp [reject,hx]
+  refine ⟨(hslot 9 (Or.inr (Or.inr rfl))).trans hcur.offWord,
+    (hslot 8 (Or.inr (Or.inl rfl))).trans hcur.cursor,?_,hb.bound,fun h => absurd rfl h,trivial,?_⟩
+  · rw [hcnt,hslot 6 (Or.inl rfl),hcur.count]
+  · rw [hq];rfl
+
 /-- The queue uses the visits charged by the executed scan. On a match,
 the unvisited suffix remains available to a later call. -/
 structure NativeMeasured (World : Type) (entry : MachineState) (p : Word) (t b : ℕ)
@@ -234,7 +284,7 @@ structure NativeMeasured (World : Type) (entry : MachineState) (p : Word) (t b :
     u.getMem (rowAddr t 8) = word (headId ys) →
     ∃ r, final w (true,h) u r ∧ 23*(ids.length-ys.length)+21+r ≤ bound w n h
   onZero : ∀ w h s u, state w 0 h s → h.q = [] →
-    Returned entry u 0 → Fill.CursorStable s u t →
+    Returned entry u 0 → Fill.CursorStable s u t → u.getMem (rowAddr t 8) = word 0 →
     ∃ w' r, final w' (false,h) u r ∧ 23*scanBound w 0 h+32+r ≤ bound w 0 h
   onReject : ∀ w n h a s u d, reply w n h (none,a) s d →
     Delivery entry s p t 0 h (none,a) → Returned entry u 0 → u.mem = s.mem →
@@ -267,9 +317,9 @@ def NativeMeasured.driver {World : Type} {entry : MachineState} {p : Word}
     intro w h s hs he
     have hv := D.view w 0 h s hs
     obtain ⟨x,ids,hb,hlen⟩ := hv.bucket
-    obtain ⟨u,k,hk,hkb,hret,hm⟩ := fuel_zero hv.frame D.tree hb he hv.balance hv.countBound hv.count
+    obtain ⟨u,k,hk,hkb,hret,hm,hcur⟩ := fuel_zero_cursor hv.frame D.tree hb he hv.balance hv.countBound hv.count
       (fun v hc hm => D.noChild w h s v hs he hc hm)
-    obtain ⟨w',r,hf,hd⟩ := D.onZero w h s u hs he hret hm
+    obtain ⟨w',r,hf,hd⟩ := D.onZero w h s u hs he hret hm hcur
     exact ⟨u,w',k,r,hk,by omega,hf,hret,pair_zero⟩
   dispatch := by
     intro w n h s hs he
@@ -721,6 +771,7 @@ structure LoopPolicy (W : Type) (entry : MachineState) (p : Word) (t b lcap rcap
       (comparisonReserve lcap rcap h.xs.length h.ys.length ys.length+(w.remaining-21))
   zero : ∀ w h s u, state w 0 h s → h.q = [] →
     Returned entry u 0 → Fill.CursorStable s u t →
+    CursorMemory u t w.off [] h (contiguousPick lo ro) →
     final w (false,h) u (comparisonReserve lcap rcap h.xs.length h.ys.length 0+(w.remaining-32))
   rejected : ∀ w n h a s u d, reply w n h (none,a) s d →
     Delivery entry s p t 0 h (none,a) → Returned entry u 0 → u.mem = s.mem →
@@ -773,9 +824,10 @@ def LoopPolicy.driver {W : Type} {entry : MachineState} {p : Word}
       rw [Fill.visited_some hf] at hfee
       exact ⟨_,hfin,hfee⟩
   onZero := by
-    intro w h s u hs he hu hm
+    intro w h s u hs he hu hm hcur
     have hv := D.physical w 0 h s hs
-    have hzero := D.zero w h s u hs he hu hm
+    have ht : t < 1024 := by have := D.tree;omega
+    have hzero := D.zero w h s u hs he hu hm (cursor_stopped hv.memory ht he hm hcur)
     refine ⟨w,_,hzero,?_⟩
     unfold LoopData.budget comparisonReserve
     have := hv.overhead
@@ -1756,6 +1808,242 @@ theorem recursive_request_with_credit {M : RecursiveState} {xs : List Leaf} {own
   refine (carry_child_reserve (recursive_request hl hr hc hp ht hpre hm) hbudget).spend le_rfl ?_
   rintro u z d ⟨q,hq,w',now,hpost,hm,hdelta,id,hdel⟩
   exact ⟨d,⟨q,w',now,hq,hpost,hm,hdelta,id,hdel⟩,le_rfl⟩
+
+/-- Allocate the measured dispatch fee, the selected child's budget and
+the append allowance. The comparison potential for the untouched part
+of the child product remains reserved while the child runs. -/
+theorem recursive_loop_request {M : RecursiveState} {xs : List Leaf} {owner : ℕ → ℕ}
+    {entry s : MachineState} {p : Word} {a : Init.Args} {l r : Tr} {h : Half}
+    {b child rest d : ℕ} {w : M.W} {marks : TableMarks}
+    (hl : RecursiveNext M xs owner l (Init.left a b))
+    (hr : RecursiveNext M xs owner r (Init.right a b l))
+    (hc : Called entry s p a.t h) (hp : ChildStack p) (ht : a.t < 512)
+    (hpre : ChildPre M l r a b w h s child) (hm : World.Tables s owner marks)
+    (hbudget : comparisonReserve l.cap r.cap h.xs.length h.ys.length 0 +
+      ((7+child+50+rest)-7) ≤ d) :
+    Reserves keygenImage s
+      (request (nextM (ctx xs) l (a.k-1) (2*a.i)) (nextM (ctx xs) r (a.k-1) (2*a.i+1)) h) d
+      (fun u z rem => ∃ q w' now,
+        rem = comparisonReserve l.cap r.cap h.xs.length h.ys.length 0+50+rest+q ∧
+          ChildPost M l r a b w w' h s u z q ∧ World.Tables u owner now ∧
+          TableDelta owner (Queue.selected a.t h) marks now ∧ ∃ id, Delivery entry u p a.t id h z) := by
+  exact recursive_request_with_credit (credit:=comparisonReserve l.cap r.cap h.xs.length h.ys.length 0+50+rest)
+    hl hr hc hp ht hpre hm (by omega)
+
+theorem append_credit {b lcap rcap pending returned rest : ℕ} {h : Half} {x : VT} {a : St}
+    (hleft : (accept b h x a).xs.length ≤ lcap) (hright : (accept b h x a).ys.length ≤ rcap)
+    (hwidth : pending ≤ (if h.xs.length = h.ys.length then h.ys.length else h.xs.length)) :
+    50+(comparisonReserve lcap rcap (accept b h x a).xs.length (accept b h x a).ys.length pending+rest+returned) ≤
+      comparisonReserve lcap rcap h.xs.length h.ys.length 0+50+rest+returned := by
+  by_cases he : h.xs.length = h.ys.length
+  · simp only [accept,if_pos he,List.length_append,List.length_singleton] at hleft hright ⊢
+    have h := comparison_reserve_left (lcap:=lcap) (rcap:=rcap) (width:=pending)
+      (left:=h.xs.length) (right:=h.ys.length) (by omega) hright (by simpa only [if_pos he] using hwidth)
+    omega
+  · simp only [accept,if_neg he,List.length_append,List.length_singleton] at hleft hright ⊢
+    have h := comparison_reserve_right (lcap:=lcap) (rcap:=rcap) (width:=pending)
+      (left:=h.xs.length) (right:=h.ys.length) hleft (by omega) (by simpa only [if_neg he] using hwidth)
+    omega
+
+theorem rejected_credit {lcap rcap returned rest : ℕ} {h : Half} :
+    (comparisonReserve lcap rcap h.xs.length h.ys.length 0+50+rest+returned)-14 =
+      comparisonReserve lcap rcap h.xs.length h.ys.length 0+36+rest+returned := by
+  omega
+
+
+/-- The initial comparison allocation partitions into the measured lazy
+visits and a separate allowance for fallback traversal. -/
+theorem scan_budget_partition (profile : Budget.Profile) (rootPairs : ℕ) :
+    Budget.scanBudget profile rootPairs =
+      23*(rootPairs+profile.products)+(32*(rootPairs+profile.products)+40*profile.products) := by
+  unfold Budget.scanBudget
+  omega
+
+def rootPairs := (subTree 0).cap*(subTree 1).cap
+
+def fallbackComparisons := 32*(rootPairs+Budget.top.products)+40*Budget.top.products
+
+def rootBudget : Residual :=
+  ⟨23*(rootPairs+Budget.top.products),
+    seenRemaining rootSeenAllowances (fun _ => 0),Budget.mapBudget Budget.top,
+    8000*Budget.top.values,fallbackComparisons⟩
+
+theorem root_budget_total : rootBudget.total = Budget.traversal := by
+  unfold rootBudget Residual.total fallbackComparisons Budget.traversal Budget.total
+  rw [root_seen_initial,scan_budget_partition]
+  change 23*(rootPairs+Budget.top.products)+Budget.seenBudget Budget.top+Budget.mapBudget Budget.top+
+      8000*Budget.top.values+(32*(rootPairs+Budget.top.products)+40*Budget.top.products) =
+    Budget.seenBudget Budget.top+Budget.mapBudget Budget.top+
+      (23*(rootPairs+Budget.top.products)+(32*(rootPairs+Budget.top.products)+40*Budget.top.products))+
+      8000*Budget.top.values
+  omega
+
+/-- The root prologue is paid out of ordinary steps. The loop's other
+credit still includes all child comparisons, shared tables, and fallback. -/
+theorem root_extra_parts :
+    rootExtraBudget = 23*Budget.top.products + rootBudget.seen + rootBudget.map +
+      (rootBudget.ordinary-33) + rootBudget.fallback := by
+  have h := root_extra_fee.2
+  have hsum := root_budget_total
+  have ho : 33 ≤ rootBudget.ordinary := by
+    change 33 ≤ 8000*Budget.top.values
+    have hv := Budget.top_numbers.1
+    omega
+  unfold Residual.total at hsum
+  have hc : rootBudget.comparisons = rootComparisonBudget+23*Budget.top.products := by
+    change 23*(rootPairs+Budget.top.products) = 23*rootPairs+23*Budget.top.products
+    omega
+  omega
+
+
+structure BucketGeometry where
+  leftStart : ℕ
+  rightStart : ℕ
+  leftBits : ℕ
+  rightBits : ℕ
+  leftRecords : ℕ
+  rightRecords : ℕ
+  leftCap : ℕ
+  rightCap : ℕ
+
+structure LocalBuckets (s : MachineState) (t : ℕ) (g : BucketGeometry) (h : Half) : Prop where
+  left : BucketTable s (2*t) g.leftStart g.leftBits g.leftRecords h.xs.length
+  right : BucketTable s (2*t+1) g.rightStart g.rightBits g.rightRecords h.ys.length
+
+private theorem bucket_table_mem {s u : MachineState} {c bid m lo n : ℕ}
+    (h : BucketTable s c bid m lo n) (hm : u.mem = s.mem) : BucketTable u c bid m lo n := by
+  refine ⟨(congrFun hm _).trans h.offset,(congrFun hm _).trans h.size,h.bits,h.room,h.first,h.count,?_⟩
+  intro b hl hh
+  have hpart : partition u c lo n b = partition s c lo n b := by
+    simp only [partition,Fill.bucket,Fill.bucketWord,MachineState.getMem,hm]
+  rw [hpart]
+  obtain ⟨hlinks,hhead,htail⟩ := h.lists b hl hh
+  refine ⟨?_,?_,?_⟩
+  · generalize hids : partition s c lo n b = ids at hlinks ⊢
+    clear hhead htail hids
+    induction ids with
+    | nil => trivial
+    | cons i ids ih =>
+      have hread :
+          u.getWord32 (ptr32 Fill.nextBase i) = s.getWord32 (ptr32 Fill.nextBase i) := by
+        simp only [MachineState.getWord32,MachineState.getMem,hm]
+      exact ⟨hlinks.1,hlinks.2.1,hread.trans hlinks.2.2.1,ih hlinks.2.2.2⟩
+  · simpa only [nativeHead,MachineState.getWord32,MachineState.getMem,hm] using hhead
+  · intro he
+    simpa only [Fill.tailId,MachineState.getWord32,MachineState.getMem,hm] using htail he
+
+/-- The storage evidence needed from the chosen child is its new record
+and the delivered prefixes. No append, cursor or comparison claim is
+assumed in this contract. -/
+structure AppendInputs (s : MachineState) (t b : ℕ) (g : BucketGeometry) (h : Half)
+    (a : St) (x : VT) (id : ℕ) : Prop where
+  buckets : LocalBuckets s t g h
+  bucketSeparation : g.leftStart+2^g.leftBits ≤ g.rightStart ∨ g.rightStart+2^g.rightBits ≤ g.leftStart
+  recordSeparation : g.leftRecords+g.leftCap ≤ g.rightRecords ∨ g.rightRecords+g.rightCap ≤ g.leftRecords
+  leftBits : g.leftBits ≤ b
+  rightBits : g.rightBits ≤ b
+  maskBits : b ≤ 64
+  mask : s.getMem (rowAddr t 1) = word (2^b-1)
+  count : s.getMem (rowAddr t 6) = word (h.xs.length+h.ys.length)
+  countBound : h.xs.length+h.ys.length+1 < 2^64
+  left : (accept b h x a).xs.length ≤ g.leftCap
+  right : (accept b h x a).ys.length ≤ g.rightCap
+  selected : id = if h.xs.length = h.ys.length then g.leftRecords+h.xs.length else g.rightRecords+h.ys.length
+  stored : (KeyRoot.stored s id).Holds x.val
+  leftPrefix : ∀ j (hj : j < h.xs.length), (KeyRoot.stored s (g.leftRecords+j)).Holds h.xs[j].val
+  rightPrefix : ∀ j (hj : j < h.ys.length), (KeyRoot.stored s (g.rightRecords+j)).Holds h.ys[j].val
+  leftUnique : (Replay.values (accept b h x a).xs).Nodup
+  rightUnique : (Replay.values (accept b h x a).ys).Nodup
+
+theorem AppendInputs.memory {s u : MachineState} {t b id : ℕ} {g : BucketGeometry} {h : Half}
+    {a : St} {x : VT} (happ : AppendInputs s t b g h a x id)
+    (ht : 0 < t ∧ t < 512) (hi : id < 160000) (hbalance : Balanced h)
+    (hm : u.mem = (enqueueChild s t id h).mem) :
+    LocalBuckets u t g (accept b h x a) ∧ ∃ ids,
+      CursorMemory u t id ids (accept b h x a) (contiguousPick g.leftRecords g.rightRecords) ∧
+      ids.length ≤ (if h.xs.length = h.ys.length then h.ys.length else h.xs.length) := by
+  obtain ⟨⟨hL,hR⟩,hsep,hrecords,hl,hr,hb,hmask,hcount,hbound,hcapL,hcapR,hid,hn,hvsL,hvsR,huL,huR⟩ := happ
+  by_cases he : h.xs.length = h.ys.length
+  · have hsep' : g.leftRecords+h.xs.length < g.rightRecords ∨ g.rightRecords+h.ys.length ≤ g.leftRecords := by
+      simp only [accept,if_pos he,List.length_append,List.length_singleton] at hcapL hcapR
+      rcases hrecords with hl | hr
+      · exact Or.inl (by omega)
+      · exact Or.inr (by omega)
+    simp only [if_pos he] at hid
+    subst id
+    simp only [accept,if_pos he] at huL huR
+    obtain ⟨vL,vR,ids,hcursor,hw⟩ := append_left_memory (a:=a) ht he hL hR hsep hsep' hi hr hb
+      hmask hcount hbound hn hvsR huL huR
+    have hm' : u.mem = (Fill.enqueue s t (g.leftRecords+h.xs.length)
+        (Fill.bucket s (2*t) (s.getMem (valPtr (g.leftRecords+h.xs.length))))
+        (Fill.bucket s (2*t+1) (s.getMem (valPtr (g.leftRecords+h.xs.length))))).mem := by
+      simpa [enqueueChild,bucketHere,bucketThere,Queue.selected,Queue.opposite,he] using hm
+    exact ⟨⟨by simpa [accept,he] using bucket_table_mem vL hm',
+        by simpa [accept,he] using bucket_table_mem vR hm'⟩,
+      ids,hcursor.memEq hm',by simpa [he] using hw⟩
+  · have he' : h.xs.length = h.ys.length+1 := by unfold Balanced at hbalance;omega
+    have hsep' : g.leftRecords+h.xs.length ≤ g.rightRecords ∨ g.rightRecords+h.ys.length < g.leftRecords := by
+      simp only [accept,if_neg he,List.length_append,List.length_singleton] at hcapL hcapR
+      rcases hrecords with hl | hr
+      · exact Or.inl (by omega)
+      · exact Or.inr (by omega)
+    simp only [if_neg he] at hid
+    subst id
+    simp only [accept,if_neg he] at huL huR
+    obtain ⟨vL,vR,ids,hcursor,hw⟩ := append_right_memory (a:=a) ht he' hL hR hsep hsep' hi hl hb
+      hmask hcount hbound hn hvsL huL huR
+    have hm' : u.mem = (Fill.enqueue s t (g.rightRecords+h.ys.length)
+        (Fill.bucket s (2*t+1) (s.getMem (valPtr (g.rightRecords+h.ys.length))))
+        (Fill.bucket s (2*t) (s.getMem (valPtr (g.rightRecords+h.ys.length))))).mem := by
+      simpa [enqueueChild,bucketHere,bucketThere,Queue.selected,Queue.opposite,he] using hm
+    exact ⟨⟨by simpa [accept,he] using bucket_table_mem vL hm',
+        by simpa [accept,he] using bucket_table_mem vR hm'⟩,
+      ids,hcursor.memEq hm',by simpa [he] using hw⟩
+
+/-- The complete physical append transition, including the stored bucket
+world, frame, accepted queue and the remaining comparison credit. -/
+theorem AppendInputs.physical {W : Type} {entry s u : MachineState} {p : Word}
+    {t b id rest returned : ℕ} {g : BucketGeometry} {h : Half} {a : St} {x : VT} {w : W}
+    (ha : AppendInputs s t b g h a x id) (ht : 0 < t ∧ t < 512) (hp : 7313504 ≤ p.toNat+8)
+    (hdel : Delivery entry s p t id h (some x,a))
+    (hpc : u.pc = Fill.loopPC (nextHead s t id h))
+    (hpos : u.getReg .x13 = word (nextHead s t id h)) (hctl : Fill.Control u p t)
+    (hkeep : Fill.paused s u) (hm : u.mem = (enqueueChild s t id h).mem)
+    (hbalance : Balanced h) (hroom : 32 ≤ rest+returned) :
+    LocalBuckets u t g (accept b h x a) ∧ ∃ ids,
+      PhysicalLoop entry u p t g.leftCap g.rightCap (accept b h x a)
+        (contiguousPick g.leftRecords g.rightRecords) ⟨w,id,ids,rest+returned⟩ ∧
+      50+(LoopData.budget (⟨w,id,ids,rest+returned⟩ : LoopData W) g.leftCap g.rightCap (accept b h x a)) ≤
+        comparisonReserve g.leftCap g.rightCap h.xs.length h.ys.length 0+50+rest+returned := by
+  obtain ⟨hb,ids,hcursor,hw⟩ := ha.memory ht hdel.limit hbalance hm
+  have hc : (accept b h x a).xs.length+(accept b h x a).ys.length < 2^64 := by
+    have hlim := ha.countBound
+    unfold accept
+    split <;> simp only [List.length_append,List.length_singleton] <;> omega
+  have hf := physical_after_append (w:=(⟨w,id,ids,rest+returned⟩ : LoopData W))
+    (by omega) hp hdel hpc hpos hctl hkeep hm hcursor hbalance hc ha.left ha.right hroom
+  have hcredit := append_credit (returned:=returned) (rest:=rest) ha.left ha.right hw
+  refine ⟨hb,ids,hf,?_⟩
+  dsimp only [LoopData.budget]
+  omega
+
+/-- The reserve is a native fallback child plan at the precise machine
+state produced by the root's failure continuation. -/
+def BatchReserve : Search.Reserve :=
+  fun s xs h d => Nonempty (BatchRoot.Children (toBatch s) xs h d)
+
+theorem batch_reserve_shared : SharedBatch BatchReserve :=
+  BatchRoot.shared (fun _ _ _ _ h _ _ => h)
+
+theorem shared_search_from_model
+    (model : ∀ s xs, FillStart s → Init.Ready s xs → Nonempty (RootLoopModel BatchReserve s xs)) :
+    SearchSpec (425914+(21+Budget.traversal)) :=
+  shared_search (shared_lazy_from_model model) batch_reserve_shared
+
+theorem keygen_from_model
+    (model : ∀ s xs, FillStart s → Init.Ready s xs → Nonempty (RootLoopModel BatchReserve s xs))
+    (sk : SecretKey) : Body .keygen sk :=
+  keygen_shared (shared_lazy_from_model model) batch_reserve_shared Budget.fits sk
 
 end Plan
 end Queue
