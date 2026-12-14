@@ -2192,3 +2192,260 @@ theorem one_chain {s : MachineState} {p : Pos} {l j d : ℕ} {z : HTFields} {end
 
 end PathChains
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace PathChains
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+
+theorem cut_constant {l j : ℕ} (hl : l < 4) (hj : j < L l) :
+    constantAddr (cutAddr l j) ∧ constantAddr (cutAddr l j + 8#64) ∧
+      constantAddr (cutAddr l j + 16#64) := by
+  have := chain_bound hl hj
+  have := cut_addr hl hj
+  unfold constantAddr
+  rw [BitVec.toNat_add,BitVec.toNat_add,show (8#64).toNat = 8 by rfl,show (16#64).toNat = 16 by rfl]
+  exact ⟨Or.inl (by omega),Or.inl (by rw [Nat.mod_eq_of_lt (by omega)];omega),
+    Or.inl (by rw [Nat.mod_eq_of_lt (by omega)];omega)⟩
+
+theorem constants.coord {s u : MachineState} {p : Pos} {l : ℕ}
+    (h : constants s u) (hl : l < 4) (hc : Coordinates s p l) : Coordinates u p l := by
+  constructor <;> rw [h _ (by interval_cases l <;> unfold constantAddr <;> decide)]
+  exact hc.tree
+  exact hc.leaf
+
+theorem constants.params {s u : MachineState} {l : ℕ} (h : constants s u)
+    (hl : l < 4) (hp : Parameters s l) : Parameters u l := by
+  constructor <;> rw [h _ (by interval_cases l <;> unfold constantAddr <;> decide)]
+  exact hp.len
+  exact hp.width
+  exact hp.sum
+
+structure Inputs (s : MachineState) (p : Pos) (z : HTFields) (l : ℕ) : Prop where
+  coord : Coordinates s p l
+  params : Parameters s l
+  nodes : ∀ j, j < L l → NodeAt s (cutAddr l j) (HT.cut z l j)
+
+theorem Inputs.keep {s u : MachineState} {p : Pos} {z : HTFields} {l : ℕ}
+    (h : Inputs s p z l) (hl : l < 4) (hm : constants s u) : Inputs u p z l := by
+  refine ⟨hm.coord hl h.coord,hm.params hl h.params,?_⟩
+  intro j hj
+  obtain ⟨ha,hb,hc⟩ := cut_constant hl hj
+  rw [NodeAt,hm _ ha,hm _ hb,hm _ hc];exact h.nodes j hj
+
+def Segment (s : MachineState) (l j : ℕ) (ds : List ℕ) := ∀ k, k < ds.length →
+  (s.getMem (digs (j+k))).toNat = ds.getD k 0 ∧ ds.getD k 0 < w l
+
+theorem Segment.keep {s u : MachineState} {l j : ℕ} {ds : List ℕ}
+    (h : Segment s l j ds) (hb : j+ds.length ≤ 22) (hm : constants s u) :
+    Segment u l j ds := by
+  intro k hk
+  rw [hm _ (Or.inl (by rw [digs_nat (by omega)];omega))]
+  exact h k hk
+
+theorem Segment.tail {s : MachineState} {l j d : ℕ} {ds : List ℕ}
+    (h : Segment s l j (d::ds)) : Segment s l (j+1) ds := by
+  intro k hk
+  have ht := h (k+1) (by simpa)
+  rw [show j+(k+1) = j+1+k by omega] at ht
+  simpa only [List.getD_eq_getElem?_getD,List.getElem?_cons_succ] using ht
+
+def batchRate (l endIdx : ℕ) : ℕ := if endIdx ≤ L l-3 then 171 else 226
+def Batch (s : MachineState) (l j n : ℕ) (ends : List Node) :=
+  j+n ≤ L l-3 ∨ (L l-3 ≤ j ∧ KnownEnds s l j ends)
+
+theorem Batch.head {s : MachineState} {l j n : ℕ} {ends : List Node}
+    (h : Batch s l j (n+1) ends) : KnownEnds s l j ends ∧ rate l j = batchRate l (j+(n+1)) := by
+  unfold rate batchRate
+  rcases h with h|⟨h,h'⟩
+  · exact ⟨fun _ => by omega,by rw [if_pos (by omega),if_pos h]⟩
+  · exact ⟨h',by rw [if_neg (by omega),if_neg (by omega)]⟩
+
+theorem Batch.tail {s u : MachineState} {l j n : ℕ} {ends : List Node}
+    (h : Batch s l j (n+1) ends) (hj : j < 22) (hm : Retains s u j) :
+    Batch u l (j+1) n ends := by
+  rcases h with h|⟨h,h'⟩
+  · exact Or.inl (by omega)
+  · exact Or.inr ⟨by omega,fun _ => h'.transport hj hm h⟩
+
+def AllAt (s : MachineState) (j : ℕ) (xs : List Node) :=
+  ∀ k, k < xs.length → NodeAt s (slot (j+k)) (xs.getD k 0)
+
+theorem AllAt.cons {s : MachineState} {j : ℕ} {x : Node} {xs : List Node}
+    (h : AllAt s (j+1) xs) (hx : NodeAt s (slot j) x) : AllAt s j (x::xs) := by
+  intro k hk
+  cases k with
+  | zero => simpa [List.getD_eq_getElem?_getD] using hx
+  | succ k =>
+    rw [show j+(k+1) = j+1+k by omega]
+    simpa only [List.getD_eq_getElem?_getD,List.getElem?_cons_succ] using h k (by simpa using hk)
+
+structure Returned (s : MachineState) (l j : ℕ) (ds : List ℕ)
+    (u : MachineState) (xs : List Node) (fee : ExecCost) : Prop where
+  pc : u.pc = next l (j+ds.length)
+  regs : LoopRegs u l (j+ds.length)
+  len : xs.length = ds.length
+  out : AllAt u j xs
+  mem : Retains s u j
+  calls : fee.calls = ds.sum
+  blocks : fee.blocks = ds.sum
+  cycles : fee.cycles ≤ 109*ds.length + batchRate l (j+ds.length)*ds.sum
+
+theorem run_batch {l : ℕ} {p : Pos} {z : HTFields} (hl : l < 4) (ends : List Node)
+    (ds : List ℕ) (s : MachineState) (j : ℕ) (hb : j+ds.length ≤ L l)
+    (hp : s.pc = next l j) (h : LoopRegs s l j) (ht : Inputs s p z l)
+    (hd : Segment s l j ds) (he : Batch s l j ds.length ends) :
+    SimRun verifyImage s (HT.endsM ask p z l ends ds j) (109*ds.length+88*ds.sum)
+      (Returned s l j ds) := by
+  induction ds generalizing s j with
+  | nil =>
+    rw [HT.endsM]
+    refine (SimRun.of_steps_val [] (Steps.refl _)).conseq (by simp) ?_
+    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
+    exact ⟨hp,h,rfl,by simp [AllAt],fun _ _ => rfl,rfl,rfl,by simp⟩
+  | cons d ds ih =>
+    have := smallL hl
+    simp only [List.length_cons] at hb he
+    have hj : j < L l := by omega
+    rw [next,if_neg (by omega)] at hp
+    obtain ⟨ha,hr⟩ := he.head
+    have hv : (s.getMem (digs j)).toNat = d ∧ d < w l := by
+      simpa [List.getD_eq_getElem?_getD] using hd 0 (by simp)
+    have hh := one_chain hl hj hv.2 hp h ht.coord ht.params hv.1 (ht.nodes j hj) ha
+    rw [hr] at hh
+    rw [HT.endsM]
+    refine (SimRun.bind (m₂:=109*ds.length+88*ds.sum)
+      (P₂:=fun v x _ u ys c => ∃ xs, Returned v l (j+1) ds u xs c ∧ ys = x::xs)
+      hh ?_).conseq (by simp only [List.length_cons,List.sum_cons];omega) ?_
+    · rintro v x fee ⟨ht',_⟩ _
+      have tail := ih v (j+1) (by omega) ht'.pc ht'.regs (ht.keep hl ht'.mem.constant)
+        (hd.tail.keep (by omega) ht'.mem.constant) (he.tail (by omega) ht'.mem)
+      have hm := tail.map (List.cons x)
+      rw [map_eq_bind_pure_comp] at hm
+      exact hm
+    · rintro u ys c ⟨v,x,a,b,⟨hv,hc,hb',ha'⟩,_,⟨xs,hu,rfl⟩,_,rfl⟩ _
+      have had := hu.mem.slot_node (by omega) (Nat.lt_succ_self j) hv.out
+      have hk : j+(d::ds).length = j+1+ds.length := by rw [List.length_cons];omega
+      refine ⟨by rw [hk];exact hu.pc,by rw [hk];exact hu.regs,by simp [hu.len],hu.out.cons had,
+        hv.mem.trans hu.mem (by omega),?_,?_,?_⟩
+      · simp [ExecCost.add,hc,hu.calls]
+      · simp [ExecCost.add,hb',hu.blocks]
+      · have ht' := hu.cycles
+        rw [show j+1+ds.length = j+(ds.length+1) by omega] at ht'
+        simp only [ExecCost.add,List.length_cons,List.sum_cons,Nat.mul_add]
+        omega
+
+theorem Segment.prefix {s : MachineState} {l : ℕ} {ds : List ℕ}
+    (h : Segment s l 0 ds) (a : ℕ) : Segment s l 0 (ds.take a) := by
+  intro k hk
+  rw [List.length_take] at hk
+  have he : (ds.take a).getD k 0 = ds.getD k 0 := by
+    rw [List.getD_eq_getElem?_getD,List.getD_eq_getElem?_getD,List.getElem?_take_of_lt (by omega)]
+  rw [he];exact h k (by omega)
+
+theorem Segment.suffix {s : MachineState} {l : ℕ} {ds : List ℕ}
+    (h : Segment s l 0 ds) (a : ℕ) : Segment s l a (ds.drop a) := by
+  intro k hk
+  rw [List.length_drop] at hk
+  have hh := h (a+k) (by omega)
+  simpa only [List.getD_eq_getElem?_getD,List.getElem?_drop,Nat.zero_add] using hh
+
+theorem Segment.sum_bound {s : MachineState} {l j : ℕ} {ds : List ℕ}
+    (h : Segment s l j ds) : ds.sum ≤ ds.length*(w l-1) := by
+  induction ds generalizing j with
+  | nil => simp
+  | cons d ds ih =>
+    have hd : d < w l := by simpa [List.getD_eq_getElem?_getD] using (h 0 (by simp)).2
+    have := ih h.tail
+    rw [List.sum_cons,List.length_cons,Nat.succ_mul];omega
+
+theorem decode_len {l q : ℕ} {ds : List ℕ} {a : Answer}
+    (h : HT.decodeWord l a = some (ds,q)) : ds.length = L l := by
+  simp only [HT.decodeWord] at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  rename_i hv
+  cases h
+  simp only [HT.validDigits,Bool.and_eq_true,beq_iff_eq] at hv
+  exact hv.1.1.1.1
+
+def endLists (p : Pos) (z : HTFields) (l : ℕ) (ds : List ℕ) := do
+  let es ← HT.endsM ask p z l [] (ds.take (L l-3)) 0
+  HT.endsM ask p z l es (ds.drop (L l-3)) (L l-3)
+
+theorem leaf_split (p : Pos) (z : HTFields) (l : ℕ) (ds : List ℕ) :
+    HT.leafM ask p z l ds = (do
+      let ts ← endLists p z l ds
+      let ans ← ask (HT.leafBlock p l ts)
+      pure (reduce merkleRadix ans)) := by
+  rw [HT.leafM,endLists,bind_assoc]
+
+def chainFuel (l : ℕ) := 109*L l + 88*V l
+def chainTime (l : ℕ) := 109*L l + 171*V l + 165*(w l-1)
+
+structure ForLeaf (s u : MachineState) (l : ℕ) (ts : List Node) : Prop where
+  pc : u.pc = 0x28a4
+  regs : LoopRegs u l (L l)
+  len : ts.length = 3
+  out : AllAt u (L l-3) ts
+  mem : Retains s u 0
+
+/-- First record the ordinary outputs, then use that exact table for the
+last three calls. Only these three digits incur the extra folding cost. -/
+theorem all_chains {s : MachineState} {p : Pos} {z : HTFields} {l : ℕ} {ds : List ℕ}
+    (hl : l < 4) (hn : ds.length = L l) (hs : ds.sum = V l)
+    (hp : s.pc = 0x288c) (h : LoopRegs s l 0) (ht : Inputs s p z l) (hd : Segment s l 0 ds) :
+    SimRun verifyImage s (endLists p z l ds) (chainFuel l)
+      (fun u ts c => ForLeaf s u l ts ∧ c.calls = V l ∧ c.blocks = V l ∧
+        c.cycles ≤ chainTime l) := by
+  have := smallL hl
+  let a := L l-3
+  have ha : a = L l-3 := rfl
+  have ht₁ : (ds.take a).length = a := by rw [List.length_take];omega
+  have ht₂ : (ds.drop a).length = 3 := by rw [List.length_drop];omega
+  have hlast : a+(ds.drop a).length = L l := by omega
+  have hadd : (ds.take a).sum + (ds.drop a).sum = V l := by
+    rw [← List.sum_append,List.take_append_drop,hs]
+  have hmax := (hd.suffix a).sum_bound
+  rw [ht₂] at hmax
+  have hx := run_batch hl [] (ds.take a) s 0 (by omega)
+    (by rw [next,if_neg (by omega)];exact hp) h ht (hd.prefix a) (Or.inl (by omega))
+  rw [endLists]
+  refine (SimRun.bind (m₂:=109*(ds.drop a).length+88*(ds.drop a).sum)
+    (P₂:=fun v _ _ => Returned v l a (ds.drop a)) hx ?_).conseq (by unfold chainFuel;omega) ?_
+  · intro v es c hv _
+    have hm := hv.mem.constant
+    have he : KnownEnds v l a es := by
+      intro _
+      have hv' := hv.len.trans ht₁
+      refine ⟨hv',fun k hk => ?_⟩
+      simpa only [Nat.zero_add] using hv.out k (by omega)
+    have hx' : 0+(ds.take a).length = a := by omega
+    exact run_batch hl es (ds.drop a) v a hlast.le (by rw [← hx'];exact hv.pc)
+      (by rw [← hx'];exact hv.regs) (ht.keep hl hm) ((hd.suffix a).keep (by omega) hm)
+      (Or.inr ⟨le_rfl,he⟩)
+  · rintro u ts c ⟨v,es,c₁,c₂,hv,_,hu,_,rfl⟩ _
+    have hr := hu.regs
+    have hu' := hu.pc
+    rw [hlast] at hr hu'
+    rw [next,if_pos rfl] at hu'
+    have hc := hv.cycles
+    have hc' := hu.cycles
+    rw [batchRate,if_pos (by omega)] at hc
+    rw [batchRate,if_neg (by omega)] at hc'
+    refine ⟨⟨hu',hr,hu.len.trans ht₂,hu.out,hv.mem.trans hu.mem (by omega)⟩,?_,?_,?_⟩
+    · exact (congrArg₂ (·+·) hv.calls hu.calls).trans hadd
+    · exact (congrArg₂ (·+·) hv.blocks hu.blocks).trans hadd
+    · simp only [ExecCost.add,chainTime];omega
+
+theorem four_layer_time : chainTime 0 + chainTime 1 + chainTime 2 + chainTime 3 =
+    109*85 + 171*1747 + 165*202 := by decide +kernel
+
+end PathChains
+end ShrincsGolfCandidate.Match.Tapered.Native
