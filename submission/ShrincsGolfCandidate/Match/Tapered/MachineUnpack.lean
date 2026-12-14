@@ -1010,3 +1010,302 @@ theorem wide_then_heads {s : MachineState} {sig : Sig} (h : BeforeWide s sig) :
 
 end VerifyInput
 end ShrincsGolfCandidate.Match.Tapered.Native
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+set_option maxRecDepth 24000
+set_option maxHeartbeats 900000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+namespace VerifyInput
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains PathChains PathVerify
+
+/-- 1 instruction, 1 ordinary cycle. -/
+def fillInitCode : List (BitVec 32) := [
+  0x02060a63#32]
+
+shrincs_block fillInitRun := symRun {noAlias := true} fillInitCode 0x1000#64 1
+
+theorem fillInit_at : CodeAt verifyImage 0x1060#64 fillInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 6 instructions, 6 ordinary cycles. -/
+def fillPushCode : List (BitVec 32) := [
+  0xff010113#32, 0x00113423#32, 0x00813023#32, 0x01010413#32, 0x00c50633#32,
+  0x00050693#32]
+
+shrincs_block fillPushRun := symRun {noAlias := true} fillPushCode 0x1000#64 6
+
+theorem fillPush_at : CodeAt verifyImage 0x1064#64 fillPushCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 2 instructions, 2 ordinary cycles. -/
+def fillNextCode : List (BitVec 32) := [
+  0x00168693#32, 0xfec69ce3#32]
+
+shrincs_block fillNextRun := symRun {noAlias := true} fillNextCode 0x1000#64 2
+
+theorem fillNext_at : CodeAt verifyImage 0x1080#64 fillNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def fillPopCode : List (BitVec 32) := [
+  0x00813083#32, 0x00013403#32, 0x01010113#32]
+
+shrincs_block fillPopRun := symRun {noAlias := true} fillPopCode 0x1000#64 3
+
+theorem fillPop_at : CodeAt verifyImage 0x1088#64 fillPopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 4 instructions, 4 ordinary cycles. -/
+def fillCallCode : List (BitVec 32) := [
+  0xe9840513#32, 0x11000613#32, 0xe9840993#32, 0x00000593#32]
+
+shrincs_block fillCallRun := symRun {noAlias := true} fillCallCode 0x1000#64 4
+
+theorem fillCall_at : CodeAt verifyImage 0x1ab8#64 fillCallCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 3 instructions, 3 ordinary cycles. -/
+def tailStartCode : List (BitVec 32) := [
+  0x7ff90513#32, 0x1c950513#32, 0xf9040613#32]
+
+shrincs_block tailStartRun := symRun {noAlias := true} tailStartCode 0x1000#64 3
+
+theorem tailStart_at : CodeAt verifyImage 0x1ad0#64 tailStartCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+/-- 9 instructions, 9 ordinary cycles. -/
+def tailFillCode : List (BitVec 32) := [
+  0xff853583#32, 0x00053683#32, 0x0225d593#32, 0x01e69693#32, 0x00b6e5b3#32,
+  0x00b9b023#32, 0x00898993#32, 0x00850513#32, 0xfec990e3#32]
+
+shrincs_block tailFillRun := symRun {noAlias := true} tailFillCode 0x1000#64 9
+
+theorem tailFill_at : CodeAt verifyImage 0x1adc#64 tailFillCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def fillAddr (i : ℕ) : Word := BitVec.ofNat 64 (16319976+i)
+def clearPC (i : ℕ) : Word := if i = 272 then 0x1088 else 0x107c
+structure ClearAt (s : MachineState) (i : ℕ) : Prop where
+  pc : s.pc = clearPC i
+  zero : s.getReg .x11 = 0
+  stop : s.getReg .x12 = 16320248
+  cursor : s.getReg .x13 = fillAddr i
+
+theorem fill_nat {i : ℕ} (hi : i ≤ 272) : (fillAddr i).toNat = 16319976+i := by
+  rw [fillAddr,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+
+theorem fill_step {s : MachineState} {i : ℕ} (hi : i < 272) (h : ClearAt s i) :
+    ∃ u, Steps verifyImage s 3 3 u ∧ ClearAt u (i+1) ∧
+      RegsPreserved [.x13] s u ∧ u.mem = (s.setByte (fillAddr i) 0).mem := by
+  have hp := h.pc.trans (if_neg hi.ne)
+  have hf : fetch verifyImage s = some (.base (.SB .x13 .x11 0)) := by
+    unfold fetch;rw [hp];rfl
+  have ha : s.getReg .x13 + signExtend12 0 = fillAddr i := by
+    rw [h.cursor,show signExtend12 0 = (0 : Word) by rfl,add_zero]
+  have hv : accessValid (fillAddr i) 1 = true := by
+    apply accessValid_of_nat <;> rw [fill_nat hi.le]
+    · unfold MEMORY_BYTES;omega
+    · omega
+  let v := (s.setByte (fillAddr i) 0).setPC 0x1080
+  have hu : Steps verifyImage s 1 1 v := by
+    have he := Steps.of_sb hf (by rw [ha];exact hv)
+    rw [ha,h.zero,hp] at he
+    exact he
+  have hg : RegsPreserved [.x13] s v := fun _ _ => rfl
+  have hw := symRun_reloc fillNextRun rfl fillNext_at v rfl (by trivial)
+  have he : v.getReg .x13 + 1#64 = fillAddr (i+1) := by
+    change s.getReg .x13 + 1#64 = _
+    rw [h.cursor,fillAddr,fillAddr,show 1#64 = BitVec.ofNat 64 1 by rfl,bv_ofNat_add,Nat.add_assoc]
+  have hn : v.getReg .x13 + 1#64 = v.getReg .x12 ↔ i+1=272 := by
+    rw [he,hg _ (by decide),h.stop,BitVec.toNat_eq,fill_nat hi,
+      show (16320248 : Word).toNat = 16320248 by rfl];omega
+  refine ⟨_,hu.trans hw,⟨?_,h.zero,h.stop,he⟩,hg.trans
+    (SymState.regsPreserved (clob:=[.x13]) rfl _ _) (fun _ g => g) (fun _ g => g),rfl⟩
+  simp only [SymState.toState_pc,fillNextRun.res,E.eval,BinOp.eval,CmpOp.eval,bne_iff_ne,ne_eq,
+    hn,clearPC]
+  by_cases heq : i+1 = 272
+  · rw [if_neg (not_not.mpr heq),if_pos heq];rfl
+  · rw [if_pos heq,if_neg heq];rfl
+
+theorem fill_bytes {s : MachineState} (h : ClearAt s 0) (i : ℕ) (hi : i ≤ 272) :
+    ∃ u, Steps verifyImage s (3*i) (3*i) u ∧ ClearAt u i ∧ RegsPreserved [.x13] s u ∧
+      (∀ j, j < i → u.getByte (fillAddr j) = 0) ∧ beyond s u 34 := by
+  induction i with
+  | zero =>
+    exact ⟨s,.refl _,h,fun _ _ => rfl,fun _ hj => False.elim (by omega),fun _ _ => rfl⟩
+  | succ i ih =>
+    obtain ⟨v,hv,cv,gv,bv,mv⟩ := ih (by omega)
+    obtain ⟨u,hu,cu,gu,mu⟩ := fill_step hi cv
+    refine ⟨u,(hv.trans hu).of_eq (by omega) (by omega),cu,gv.trans gu
+      (fun _ g => g) (fun _ g => g),?_,?_⟩
+    · intro j hj
+      have he : u.getByte (fillAddr j) = (v.setByte (fillAddr i) 0).getByte (fillAddr j) := by
+        unfold MachineState.getByte MachineState.getMem;rw [mu]
+      rw [he]
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with lt|rfl
+      · rw [getByte_setByte_ne,bv j lt]
+        rw [ne_eq,BitVec.toNat_eq,fill_nat (by omega),fill_nat (by omega)];omega
+      · exact getByte_setByte_eq ..
+    · intro a ha
+      rw [show u.getMem a = (v.setByte (fillAddr i) 0).getMem a from congrFun mu a,
+        getMem_setByte_ne,mv _ ha]
+      unfold outBuffer at ha
+      rw [ne_eq,BitVec.toNat_eq,alignToDword_toNat,fill_nat (by omega)]
+      omega
+
+theorem fill_words {s : MachineState} (h : ClearAt s 0) :
+    ∃ u, Steps verifyImage s 816 816 u ∧ ClearAt u 272 ∧ RegsPreserved [.x13] s u ∧
+      (∀ j, j < 34 → u.getMem (limbCell j) = 0) ∧ beyond s u 34 := by
+  obtain ⟨u,hu,cu,gu,bu,mu⟩ := fill_bytes h 272 le_rfl
+  refine ⟨_,hu,cu,gu,?_,mu⟩
+  intro j hj
+  have hb (i : ℕ) (hi : i < 272) :
+      u.getByte (BitVec.ofNat 64 16319976 + BitVec.ofNat 64 i) =
+        (0 : Bytes 272).extractLsb' (8*i) 8 := by
+    rw [bv_ofNat_add,← fillAddr,bu _ hi];simp
+  have he := getMem_of_getByte _ _ _ (by decide) (by decide) hb j (by omega)
+  rw [bv_ofNat_add] at he
+  simpa [limbCell] using he
+
+def offWork (a : Word) := a.toNat < 16319952 ∨ 16320248 ≤ a.toNat
+def keepWork (s u : MachineState) := ∀ a, offWork a → u.getMem a = s.getMem a
+
+theorem keepWork.frame {s u : MachineState} (h : keepWork s u) (hf : UnpackFrame s)
+    (hs : u.getReg .x2 = 16319968) (hp : u.getReg .x8 = 16320336) : UnpackFrame u :=
+  ⟨hs,hp,(h _ (by unfold offWork;decide)).trans hf.link,
+    (h _ (by unfold offWork;decide)).trans hf.saved,(h _ (by unfold offWork;decide)).trans hf.outer⟩
+
+structure ClearArgs (s : MachineState) : Prop where
+  pc : s.pc = 0x1060
+  ra : s.getReg .x1 = 0x1ad0
+  sp : s.getReg .x2 = 16319968
+  fp : s.getReg .x8 = 16320336
+  start : s.getReg .x10 = 16319976
+  zero : s.getReg .x11 = 0
+  size : s.getReg .x12 = 272
+
+theorem fill_jump {s : MachineState} (hp : s.pc = 0x1ac8) :
+    ∃ u, Steps verifyImage s 2 2 u ∧ u.pc = 0x1060 ∧ u.getReg .x1 = 0x1ad0 ∧
+      RegsPreserved [.x1] s u ∧ u.mem = s.mem := by
+  let v := execInstrBr s (.AUIPC .x1 0xfffff)
+  have hf : fetch verifyImage s = some (.base (.AUIPC .x1 0xfffff)) := by unfold fetch;rw [hp];rfl
+  have h : Steps verifyImage s 1 1 v := Steps.step hf rfl (.refl _)
+  have pv : v.pc = 0x1acc := by change s.pc + 4 = _;rw [hp];rfl
+  have hv : fetch verifyImage v = some (.base (.JALR .x1 .x1 0x598)) := by unfold fetch;rw [pv];rfl
+  have h2 : Steps verifyImage v 1 1 (execInstrBr v (.JALR .x1 .x1 0x598)) :=
+    Steps.step hv rfl (.refl _)
+  refine ⟨_,h.trans h2,?_,?_,?_,rfl⟩
+  · simp only [v,execInstrBr,MachineState.getReg_setPC,
+      MachineState.getReg_setReg_eq (by decide : Reg.x1 ≠ .x0),hp]
+    rfl
+  · change v.pc + 4 = _
+    rw [pv];rfl
+  · intro r hr
+    have ne : r ≠ .x1 := by simpa using hr
+    simp only [v,execInstrBr,MachineState.getReg_setPC,MachineState.getReg_setReg_ne _ _ _ _ ne.symm]
+
+def WireRegs (s : MachineState) :=
+  s.getReg .x9 = 65552#64 ∧ s.getReg .x18 = 70296
+
+theorem prepare_clear {s : MachineState} (hp : s.pc = 0x1ab8) (hf : UnpackFrame s)
+    (hw : WireRegs s) :
+    ∃ u, Steps verifyImage s 6 6 u ∧ ClearArgs u ∧ WireRegs u ∧ u.getReg .x19 = 16319976 ∧
+      u.mem = s.mem := by
+  let v := fillCallRun.res.st.toState s 0x1ac8
+  have hv : Steps verifyImage s 4 4 v := symRun_reloc fillCallRun rfl fillCall_at s hp (by trivial)
+  have he : v.getReg .x10 = 16319976 := by
+    change s.getReg .x8 + 18446744073709551256#64 = _
+    rw [hf.fp];rfl
+  obtain ⟨u,hu,pu,ru,gu,mu⟩ := fill_jump (s:=v) rfl
+  exact ⟨_,hv.trans hu,⟨pu,ru,(gu _ (by decide)).trans hf.sp,(gu _ (by decide)).trans hf.fp,
+    (gu _ (by decide)).trans he,gu _ (by decide),(gu _ (by decide)).trans (by rfl)⟩,
+    ⟨(gu _ (by decide)).trans hw.1,(gu _ (by decide)).trans hw.2⟩,(gu _ (by decide)).trans he,mu⟩
+
+theorem enter_clear {s : MachineState} (h : ClearArgs s) :
+    ∃ u, Steps verifyImage s 7 7 u ∧ ClearAt u 0 ∧ u.getReg .x2 = 16319952 ∧
+      u.getMem 16319960 = 0x1ad0 ∧ u.getMem 16319952 = 16320336 ∧
+      RegsPreserved [.x2,.x8,.x12,.x13] s u ∧ keepWork s u := by
+  have ha := symRun_reloc fillInitRun rfl fillInit_at s h.pc (by trivial)
+  let v := fillInitRun.res.st.toState s 0x1064
+  have hv : Steps verifyImage s 1 1 v := by
+    simp only [fillInitRun.res,E.eval,CmpOp.eval,h.size] at ha
+    exact ha
+  have hs : v.getReg .x2 = 16319968 := h.sp
+  have ho : fillPushRun.res.obligs v := by
+    simp only [Result.obligs,fillPushRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    decide
+  have hu := symRun_reloc fillPushRun rfl fillPush_at v rfl ho
+  have hm (a : Word) :
+      (fillPushRun.res.st.toState v 0x107c).getMem a =
+        if a = 16319952 then 16320336 else if a = 16319960 then 0x1ad0 else s.getMem a := by
+    have hr : v.getReg .x1 = 0x1ad0 := h.ra
+    have hf : v.getReg .x8 = 16320336 := h.fp
+    simp only [SymState.toState_getMem,fillPushRun.res,memEval,Addr.eval,E.eval,hs,hf,hr]
+    rfl
+  refine ⟨_,hv.trans hu,⟨rfl,h.zero,?_,h.start⟩,?_,?_,?_,?_,?_⟩
+  · change s.getReg .x10+s.getReg .x12 = _
+    rw [h.start,h.size];rfl
+  · change s.getReg .x2 + 18446744073709551600#64 = _
+    rw [h.sp];rfl
+  · exact (hm _).trans (by rw [if_neg (by decide),if_pos rfl])
+  · exact (hm _).trans (if_pos rfl)
+  · have gv : RegsPreserved [.x2,.x8,.x12,.x13] s v := SymState.regsPreserved rfl _ _
+    exact gv.trans (SymState.regsPreserved (clob:=[.x2,.x8,.x12,.x13]) rfl v _) (fun _ g => g) (fun _ g => g)
+  · intro a he
+    exact (hm _).trans (by
+      rw [if_neg (by intro e;subst a;exact absurd he (by unfold offWork;decide)),
+        if_neg (by intro e;subst a;exact absurd he (by unfold offWork;decide))])
+
+
+theorem fillReturn_at : CodeAt verifyImage 0x1094#64 [0x00008067#32] :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem leave_clear {s : MachineState} (hp : s.pc = 0x1088) (hs : s.getReg .x2 = 16319952)
+    (hr : s.getMem 16319960 = 0x1ad0) (hf : s.getMem 16319952 = 16320336) :
+    ∃ u, Steps verifyImage s 4 4 u ∧ u.pc = 0x1ad0 ∧ u.getReg .x2 = 16319968 ∧
+      u.getReg .x8 = 16320336 ∧ RegsPreserved [.x1,.x2,.x8] s u ∧ u.mem = s.mem := by
+  let v := fillPopRun.res.st.toState s 0x1094
+  have ho : fillPopRun.res.obligs s := by
+    simp only [Result.obligs,fillPopRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
+    decide
+  have hv : Steps verifyImage s 3 3 v := symRun_reloc fillPopRun rfl fillPop_at s hp ho
+  have hu := Steps.of_ret fillReturn_at 0 rfl v rfl
+  have gv : RegsPreserved [.x1,.x2,.x8] s v := SymState.regsPreserved rfl _ _
+  refine ⟨_,hv.trans hu,?_,?_,?_,fun r h => MachineState.getReg_setPC.trans (gv r h),rfl⟩
+  · change v.getReg .x1 &&& ~~~1#64 = _
+    simp only [v,SymState.toState_getReg,fillPopRun.res,RegFile.get,E.eval,hs]
+    change s.getMem 16319960 &&& ~~~1#64 = _
+    rw [hr];rfl
+  · change s.getReg .x2 + 16#64 = _
+    rw [hs];rfl
+  · change v.getReg .x8 = _
+    simp only [v,SymState.toState_getReg,fillPopRun.res,RegFile.get,E.eval,hs]
+    exact hf
+
+theorem clear_work {s : MachineState} (hp : s.pc = 0x1ab8) (hf : UnpackFrame s)
+    (hw : WireRegs s) :
+    ∃ u, Steps verifyImage s 833 833 u ∧ u.pc = 0x1ad0 ∧ UnpackFrame u ∧ WireRegs u ∧
+      u.getReg .x19 = 16319976 ∧ (∀ j, j < 34 → u.getMem (limbCell j) = 0) ∧ keepWork s u := by
+  obtain ⟨v,hv,cv,wv,xv,mv⟩ := prepare_clear hp hf hw
+  obtain ⟨t,ht,ct,st,rt,ft,gt,mt⟩ := enter_clear cv
+  obtain ⟨y,hy,cy,gy,zy,my⟩ := fill_words ct
+  have py : y.pc = 0x1088 := cy.pc
+  obtain ⟨u,hu,pu,su,fu,gu,mu⟩ := leave_clear py ((gy _ (by decide)).trans st)
+    ((my _ (by unfold outBuffer;decide)).trans rt)
+    ((my _ (by unfold outBuffer;decide)).trans ft)
+  have hm : keepWork s u := by
+    intro a ha
+    have e : outBuffer 34 a := by unfold offWork at ha;unfold outBuffer;omega
+    exact (congrFun mu a).trans ((my a e).trans ((mt a ha).trans (congrFun mv a)))
+  refine ⟨u,((hv.trans ht).trans hy).trans hu,pu,hm.frame hf su fu,⟨?_,?_⟩,?_,
+    fun j hj => (congrFun mu _).trans (zy j hj),hm⟩
+  · rw [gu _ (by decide),gy _ (by decide),gt _ (by decide),wv.1]
+  · rw [gu _ (by decide),gy _ (by decide),gt _ (by decide),wv.2]
+  · rw [gu _ (by decide),gy _ (by decide),gt _ (by decide),xv]
+
+end VerifyInput
+end ShrincsGolfCandidate.Match.Tapered.Native
