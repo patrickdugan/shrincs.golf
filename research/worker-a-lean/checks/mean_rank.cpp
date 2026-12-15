@@ -22,6 +22,7 @@ void advance_poly(vector<Z>& out, const vector<Z>& in, W a,W b,int count) {
     }
 }
 
+#ifndef MEAN_RANK_LIBRARY
 int main(){
     int t,N;
     cin>>t>>N;
@@ -73,3 +74,4 @@ int main(){
         cout<<"\n";
     }
 }
+#endif
