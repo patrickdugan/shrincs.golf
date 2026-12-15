@@ -189,9 +189,9 @@ def main():
     # Import after defining the point-mass helpers used by water_cohorts.
     # The old mask-tail check remains available for historical comparisons.
     if "--direct-only" in sys.argv:
-        from water_cohorts import main as direct
+        from water_phase import main as direct
         return direct()
-    from water_marked import main as joint
+    from water_renewal import main as joint
     return joint()
 
 

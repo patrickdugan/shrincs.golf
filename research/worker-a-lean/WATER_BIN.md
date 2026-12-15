@@ -225,15 +225,15 @@ next block is charged its whole weight since the remaining factors are
 at most one on the actual histories. No conclusion about the full pair
 or virtual contribution follows from these moments.
 
-## Joint calculation with virtual marks and partner splits
+## Historical calculation with virtual marks and partner splits
 
-Run `python3 -B checks/water_bin_dp.py --precompute --write` from this
+Run `python3 -B checks/water_marked.py --precompute --write` from this
 directory. Precomputation uses three threads to prepare the integer word
 kernels. Omitting the flag builds the same tables as needed. Exit 1 means
 at least one sum is open. The [exact fractions](audit/water_marked.json)
 are per-load contributions to each room. The [log](audit/water_marked.log)
 also reports the diagonal part of the pair column. Load 1 is reserved.
-The separate direct-only calculation is available with `--direct-only`.
+The current direct-only calculation is described in WATER_PHASE.md.
 
 ### Charging marks on the same donor paths
 
@@ -325,3 +325,47 @@ mean upper bound at a load at least q, retaining q for the weight
 and partner multiplicities. Take the lesser of this comparison and
 the joint transfer per load and room. No mean row is assumed to meet
 its requested cap.
+
+## Two-ray restart calculation
+
+Run `python3 -B checks/water_bin_dp.py --direct-only --write` followed by
+`python3 -B checks/water_bin_dp.py --write`. See [exact contributions](audit/water_renewal.json)
+and [output](audit/water_renewal.log). The latter command returns 1.
+Neither room closes. The direct calculation in WATER_PHASE.md passes
+both of its separate tests.
+
+The new default has no exponential multiplier on silent slots.
+Split at the first virtual sibling in a retained sequence of blocks.
+Before its block the direct histories give an upper bound on the
+prefix moment. All exclusions of earlier virtual events can be dropped
+once these direct words are used. Choose a prefix ending before the
+virtual node. Conditional on any fixed history through that endpoint,
+fresh bits of distinct donors are independent.
+
+For each required child follow the corresponding outside ray. A known
+unvisited binary node first requires a known unvisited descendant at
+the seam. In the ring, charge both ray endpoints. For distinct labels
+use the product of the two atom upper bounds. For a repeated label
+use the earlier atom times the exact conditional transition to the
+later endpoint. The latter charge can be positive with sufficiently
+long rays. Weight each term by the continuation bound after its last
+exposure. A separate eleven-layer necessary test can be cheaper and
+uses its own continuation date. Discard any block overlapping the
+exposure interval and restart on complete blocks strictly afterward.
+This last relaxation is expensive.
+
+The direct segment after a restart has g fresh bits at entry. Select n
+on labels with factor 2^(-gn) for g capped at eleven. The off labels
+pay for a first contact with no charge for silence. Use at most eleven
+bits before a possible reset and nine thereafter. At the binary root
+use the actual binomial law. Through six active labels retain all five
+split marginals of the word histogram. For larger counts keep the
+outgoing count polynomial and bound the block moment by one.
+
+The partner column uses T(h) from the common-history bound above.
+In a direct prefix it retains the required saturated coordinate for
+each split. When a virtual certificate interrupts that prefix it uses
+all remaining partner counts, with the same witness and suffix price.
+It does not propagate two exact post-split target histories. This
+limits the strength of the pair estimate. The resulting two-ray
+upper sums are 2.554e31 and 3.248e40 rounded upward.
