@@ -1,6 +1,7 @@
 """Combine the mean and two-ray water estimates on the same coverage ranks."""
 from fractions import Fraction as F
 from pathlib import Path
+import csv
 import json
 import sys
 
@@ -10,6 +11,20 @@ from water_marked import partner_counts
 from mean_profile_screen import counts
 
 AUDIT = Path(__file__).resolve().parents[1]/"audit"
+
+
+def write_ratios(report):
+    def row(group,q,value):
+        f = F(value)
+        return group,q,str(f.numerator),str(f.denominator),format(float(f),'.10g'),f<1
+    with (AUDIT/'joint_ratios.csv').open('w',newline='') as stream:
+        out = csv.writer(stream,lineterminator='\n')
+        out.writerow(('estimate','load','numerator','denominator','decimal','below_one'))
+        for key in ('mean_ratios','pinned_plus_gains_ratios','pinned_mean_ratios'):
+            out.writerows(row(key,q,v) for q,v in report[key].items())
+        for key in ('path_ratio','pair_ratio'):
+            out.writerows(row(key,x['q'],x[key]) for x in report['loads'])
+            out.writerow(row(key,'sum',report[key]))
 
 
 def main():
@@ -128,6 +143,7 @@ def main():
                       direct_path_ratio=str(dp),direct_diagonal_ratio=str(dd),
                       direct_below_four_fifths=max(dp,dd)<F(4,5),path_ratio=str(path),pair_ratio=str(pair),
                       mean_ratios={q:str(mean[q]/limits[q]) for q in mean},passed=ok)
+        write_ratios(report)
         (AUDIT/"joint_rooms.json").write_text(json.dumps(report,indent=2)+"\n")
     return 0 if ok else 1
 
