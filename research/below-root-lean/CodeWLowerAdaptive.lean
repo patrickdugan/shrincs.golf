@@ -1538,6 +1538,101 @@ theorem shared_script (u z : D → Answer) {w : (D → Answer) → Tape}
 
 #print axioms shared_script
 
+/-- Reference requests before the first test of q. Keep the two kinds
+of visible answers separate. Both budgets stop this list. -/
+noncomputable def prior (q : Query) (b : Hash) (s : Signer) :
+    Script → Nat → Nat → List (Query ⊕ Message)
+  | .finish _, _, _ => []
+  | .hash _ _, 0, _ => []
+  | .hash y k, m+1, sr => if y = q then [] else
+      Sum.inl y :: prior q b s (k (b y)) m sr
+  | .sign _ _, 0, _ => []
+  | .sign _ _, _+1, 0 => []
+  | .sign x k, m+1, sr+1 => Sum.inr x :: prior q b s (k (s x)) m sr
+
+theorem prior_agrees (q : Query) (b c : Hash) (s r : Signer) (p : Script) (m sr : Nat)
+    (hb : ∀ y, Sum.inl y ∈ prior q b s p m sr → y ≠ q → b y = c y)
+    (hs : ∀ x, Sum.inr x ∈ prior q b s p m sr → s x = r x) :
+    prefixAgrees q b c s r p m sr := by
+  induction p generalizing m sr with
+  | finish => simp [prefixAgrees]
+  | sign x k ih =>
+    cases m with
+    | zero => trivial
+    | succ m =>
+      cases sr with
+      | zero => trivial
+      | succ sr =>
+        rw [prefixAgrees]
+        simp only [prior] at hb hs
+        exact ⟨hs x List.mem_cons_self, ih _ m sr
+          (fun y hy => hb y (List.mem_cons_of_mem _ hy))
+          (fun y hy => hs y (List.mem_cons_of_mem _ hy))⟩
+  | hash y k ih =>
+    cases m with
+    | zero => trivial
+    | succ m =>
+      rw [prefixAgrees]
+      by_cases hy : y = q
+      · exact Or.inl hy
+      simp only [prior,if_neg hy] at hb hs
+      exact Or.inr ⟨hb y List.mem_cons_self hy, ih _ m sr
+        (fun z hz => hb z (List.mem_cons_of_mem _ hz))
+        (fun z hz => hs z (List.mem_cons_of_mem _ hz))⟩
+
+theorem external_address (q : Query) (b : Hash) (s : Signer) (p : Script) (m sr : Nat)
+    (hq : q ∈ others b s p m sr) : address q = none := by
+  induction p generalizing m sr with
+  | finish => simp [other_fin] at hq
+  | sign x k ih =>
+    cases m with
+    | zero => exact (List.not_mem_nil hq).elim
+    | succ m =>
+      cases sr with
+      | zero => exact (List.not_mem_nil hq).elim
+      | succ sr => exact ih (s x) m sr hq
+  | hash y k ih =>
+    cases m with
+    | zero => exact (List.not_mem_nil hq).elim
+    | succ m =>
+      rw [other_hash] at hq
+      cases he : address y with
+      | none =>
+        rw [he,Option.elim_none,List.mem_cons] at hq
+        rcases hq with rfl|h₁
+        · exact he
+        · exact ih _ m sr h₁
+      | some z =>
+        rw [he,Option.elim_some] at hq
+        exact ih _ m sr hq
+
+def diverges (g : Hash) (q : Query) (p : Script) :=
+  let s := tableSign h t a v seed P
+  let xs := prior q (base h f v) s p n LIFETIME
+  (∃ y, Sum.inl y ∈ xs ∧ y ≠ q ∧ address y = none ∧ h y ≠ g y) ∨
+    ∃ x, Sum.inr x ∈ xs ∧ s x ≠ tableSign g t a v seed P x
+
+theorem new_external (g : Hash) (q : Query) (p : Script)
+    (hf : q ∉ externalQueries h t a f v seed P p n LIFETIME)
+    (hg : q ∈ externalQueries g t a f v seed P p n LIFETIME) :
+    diverges h seed t n a f v P g q p := by
+  by_contra hn
+  have ha := external_address q (base g f v) (tableSign g t a v seed P) p n LIFETIME hg
+  apply hf
+  refine (prefix_visit q (base h f v) (base g f v) (tableSign h t a v seed P)
+    (tableSign g t a v seed P) p n LIFETIME ha ?_).mpr hg
+  apply prior_agrees
+  · intro y hy hne
+    cases he : address y with
+    | none =>
+      rw [base_none _ _ _ he,base_none _ _ _ he]
+      exact by_contra fun hchange => hn (Or.inl ⟨y,hy,hne,he,hchange⟩)
+    | some z => rw [← (address_iff ..).mp he,base_at,base_at]
+  · intro x hx
+    exact by_contra fun hchange => hn (Or.inr ⟨x,hx,hchange⟩)
+
+#print axioms new_external
+
 end Adaptive
 
 end Ring

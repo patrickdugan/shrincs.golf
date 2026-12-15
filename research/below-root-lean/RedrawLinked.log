@@ -145,4 +145,7 @@
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.shared_script' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
-peak 3587364 KiB swap 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.new_external' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+peak 3588476 KiB swap 0
