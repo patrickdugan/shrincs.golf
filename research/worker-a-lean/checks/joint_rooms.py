@@ -6,6 +6,7 @@ import json
 import sys
 
 from mean_all30 import caps
+from activation_transfer import LOADS, totals
 from water_cohorts import weight, cut, R, P_ROOM, S_ROOM, N
 from water_marked import partner_counts
 from water_bin_dp import check_gate, witness_bounds, M
@@ -66,6 +67,19 @@ def main():
             check_gate(r)
         assert 0<=F(r['marked'])<=witness[q]<=F(r['transfer'])
         assert witness[q]<=F(r['direct'])+F(r['marked'])
+    # Intersect the new activation-stratified upper bounds only after
+    # adding all their buckets. The same two totals feed both Water rooms.
+    activation = json.loads((AUDIT/'activation_transfer.json').read_text())
+    assert [r['q'] for r in activation]==list(LOADS)
+    marked_upper = {q:F(r['marked']) for q,r in by_load.items()}
+    for row in activation:
+        q = row['q']
+        m,v = totals(q,row['parts'],by_load[q])
+        assert (m,v)==(F(row['coverage']),F(row['marked']))
+        if q==4:
+            exact = F(row['exact_ratio'])
+            assert exact<=m/limits[q]<=exact*F(100001,100000)<1
+        witness[q],marked_upper[q] = m,v
     mean = {}
     pinned = {}
     coverage = {}
@@ -125,7 +139,7 @@ def main():
         dp += a
         dd += b
         q = x["q"]
-        wp,wd = witness_bounds(by_load.get(q),z)
+        wp,wd = witness_bounds(by_load.get(q),z,witness.get(q),marked_upper.get(q))
         # Couple independent histories by adding donors. Only the actual
         # single-target coverage is compared across different loads.
         m,k = min((m,k) for k,m in coverage.items() if k>=q)

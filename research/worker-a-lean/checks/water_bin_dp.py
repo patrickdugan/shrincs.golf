@@ -201,7 +201,7 @@ def check_gate(row):
         assert F(saved['unfinished'])==x.unfinished and F(saved['joint'])==x.joint
 
 
-def witness_bounds(row, direct):
+def witness_bounds(row, direct, coverage, marked):
     """Load the pinned simultaneous certificate used by both water rooms.
 
     Split at the first virtual sibling. With none, the direct phase
@@ -211,12 +211,13 @@ def witness_bounds(row, direct):
     q = direct['q']
     if q==1:
         # Already deducted from the rooms.
-        assert row is None and F(direct['path_ratio'])==F(direct['diagonal_ratio'])==0
+        assert row is coverage is marked is None and F(direct['path_ratio'])==F(direct['diagonal_ratio'])==0
         return F(),F()
     assert 2<=q<=32 and row['q']==q
     check_gate(row)
-    m,v = F(row['coverage']),F(row['marked'])
-    assert 0<=v<=m<=F(row['transfer'])
+    m,v = coverage,marked
+    assert 0<=v<=m<=F(row['coverage'])<=F(row['transfer'])
+    assert v<=F(row['marked'])
     # At most 2^(10/32) bin inflation. For 0<=r<=1 the excess
     # costs <=(A-c)r and the clipped square costs <=A*c*r.
     A,c = F(5,4),F(cut,R**10)
