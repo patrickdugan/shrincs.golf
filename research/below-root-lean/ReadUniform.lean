@@ -1,4 +1,7 @@
 import ReadExchange
+import Mathlib.Data.Finset.Prod
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
 open ShrincsGolf Contest
@@ -242,4 +245,40 @@ theorem mixed_unseen (seen : Finset D) (wins : Finset (D × (D → Answer)))
 
 #print axioms mixed_count
 #print axioms mixed_unseen
+
+/- Lift a union of tagged cells to the original uniform experiment.
+Different reference tables may choose different paid sets. Reversing
+the exchange maps each charged pair back to an original successful
+table and its auxiliary draw. Multiple witnesses need no tie-breaking. -/
+include locality in
+theorem exchange_union (wins : Finset (D → Answer))
+    (rows : (D → Answer) → Finset (D × (D → Answer)))
+    (budget : (D → Answer) → Nat)
+    (nonempty : space.Nonempty)
+    (cover : ∀ u ∈ wins, ∀ v ∈ space, ∃ a : D,
+      let p := exchange atTable seed a.val (u,v)
+      p.1 ∈ space ∧ (a,p.2) ∈ rows p.1)
+    (charge : ∀ u ∈ space, (rows u).card * (135*2^179) ≤
+      budget u * (space.card * (2^59+135))) :
+    wins.card * (135*2^179) ≤ (∑ u ∈ space, budget u) * (2^59+135) := by
+  let back := fun (u : D → Answer) (z : D × (D → Answer)) =>
+    exchange atTable seed z.1.val (u,z.2)
+  let hits := fun u => (rows u).image (back u)
+  have sub : wins ×ˢ space ⊆ space.biUnion hits := by
+    rintro ⟨u,v⟩ h
+    obtain ⟨hu,hv⟩ := Finset.mem_product.mp h
+    obtain ⟨a,hp,hr⟩ := cover u hu v hv
+    exact Finset.mem_biUnion.mpr ⟨_,hp,Finset.mem_image.mpr
+      ⟨_,hr,exchange_twice atTable seed a.val locality (u,v)⟩⟩
+  have count := (Finset.card_le_card sub).trans Finset.card_biUnion_le
+  rw [Finset.card_product] at count
+  apply Nat.le_of_mul_le_mul_right _ (Finset.card_pos.mpr nonempty)
+  rw [Nat.mul_right_comm wins.card,Nat.mul_right_comm (∑ u ∈ space, budget u),
+    Nat.mul_assoc (∑ u ∈ space, budget u)]
+  refine (Nat.mul_le_mul_right _ count).trans ?_
+  rw [Finset.sum_mul,Finset.sum_mul]
+  exact Finset.sum_le_sum fun u hu =>
+    (Nat.mul_le_mul_right _ Finset.card_image_le).trans (charge u hu)
+
+#print axioms exchange_union
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
