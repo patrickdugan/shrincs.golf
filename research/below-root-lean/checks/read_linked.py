@@ -33,10 +33,13 @@ def main():
     full = parser.parse_args().full
     base = Path(__file__).resolve().parents[1]
     names = ("ReadCharge","ReadSite","ReadSource","ReadField","ReadStages",
-             "ReadRedraw","ReadTest","ReadPair","ReadCount","ReadRate","ReadUnion","ReadBudget")
+             "ReadRedraw","ReadTest","ReadPair","ReadCount","ReadRate","ReadUnion","ReadBudget",
+             "ReadOrientation","ReadSeparate","ReadVector","ReadExchange","ReadUniform")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        if not full:
+        if full:
+            print("Full CodeWLowerSplit import",flush=True)
+        else:
             print("Signer and codec with extracted Replay declarations",flush=True)
             path = NS.replace('.','/')
             (directory/path).mkdir(parents=True)
