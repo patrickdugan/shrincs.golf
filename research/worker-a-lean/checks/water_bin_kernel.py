@@ -95,7 +95,7 @@ def primitives(rates, bonus):
     return np.stack([e,unit,f,b,z],axis=-1),ed,fd,zd
 
 
-def distribution(n, m, rates, bonus, states, reference=False, *, selected=False, splits=False):
+def distribution(n, m, rates, bonus, states, reference=False, *, selected=False, splits=False, pin=None):
     """Column j collects outgoing counts through states[j], last uncapped."""
     x, ed, fd, zd = primitives(tuple(rates),bonus)
     if selected:
@@ -106,6 +106,14 @@ def distribution(n, m, rates, bonus, states, reference=False, *, selected=False,
         x[...,2] -= fd
         fd = ed * (3 * sum(rates)) // 2
         assert sum(x[-1,-1,-1,-1,-1,2:4]) == fd
+    if pin is not None:
+        # Add one distinguished activation. For each fixed outgoing
+        # indicator its CDF is an independent scalar multiplier.
+        slot,end = pin
+        assert selected and not bonus and end in (0,1) and 0<=slot<len(rates)
+        u,_,silent,_ = primitives(tuple(int(i==slot) for i in range(len(rates))),0)
+        x[...,4] = u[...,2+end] - (0 if end else silent)
+        zd = ed*3//2
     assert 0 <= n <= 32 and 0 <= m <= 32 and 1 <= len(states) <= 33
     assert sorted(set(states)) == list(states) and states[-1] <= 32 and states[0] == 0
     if reference:
@@ -144,6 +152,18 @@ def distribution(n, m, rates, bonus, states, reference=False, *, selected=False,
                 for i,u in enumerate(which)}
     return {int(u): [int.from_bytes(v[k:k+32],'little')
                      for k in range(i*327*32,(i+1)*327*32,32)] for i,u in enumerate(which)}
+
+
+def pinned(n,j,t,slot,reference=False):
+    assert j>=1 and n+j<=32
+    out = {}
+    for end in range(2):
+        law = distribution(n,j-1,(1,)*t,0,range(n+j) if t==5 else (0,),
+                           reference,selected=True,pin=(slot,end))
+        for k,v in law.items():
+            h = k+end if t==5 else 0
+            out[h] = [x+y for x,y in zip(out.get(h,[0]*327),v)]
+    return out
 
 
 def check():
@@ -190,6 +210,16 @@ def check():
             for i,v in enumerate(a[k]):
                 assert abs(sum(w*s[k][i] for w,s in zip(h,slots))-v*sum(h)) < sum(h)
     print('Nonuniform activation schedules PASS')
+    for t in (4,5):
+     for n,j in ((0,1),(2,2),(1,3)):
+        v=distribution(n,j,(1,)*t,0,range(n+j+1) if t==5 else (0,),selected=True)
+        r=[pinned(n,j,t,u) for u in range(t)]
+        assert r[-1]==pinned(n,j,t,t-1,True)
+        for k,row in v.items():
+            for i,w in enumerate(row):
+                d=sum(z[k][i] for z in r)-w*t
+                assert -t<d<2*t
+    print('Pinned activation CDFs and uniform averages PASS')
     v = [S//3,S,1,0,1]
     w = [S//7,S//2,0,S]
     c = unroll(multiply(packed(v),packed(w)),len(v)+len(w)-1)
