@@ -31,7 +31,9 @@ end ShrincsGolfCandidate.S2795.Red
             ('UpperCounterM',(full_imports if full else subset)+trace),
             ('UpperSigner',IMPORTS+PROOF),
             ('TableCharge',(Path(__file__).resolve().parents[1]/'TableCharge.lean').read_text()),
+            ('TableVisits',(Path(__file__).resolve().parents[1]/'TableVisits.lean').read_text()),
             ('UpperTable',(Path(__file__).resolve().parents[1]/'UpperTable.lean').read_text()),
+            ('UpperVisits',(Path(__file__).resolve().parents[1]/'UpperVisits.lean').read_text()),
             ('UpperFailure',(Path(__file__).resolve().parents[1]/'UpperFailure.lean').read_text())):
             output = check(d,name,content)
             ax = re.findall(r"depends on axioms: \[([^\]]*)\]",output)

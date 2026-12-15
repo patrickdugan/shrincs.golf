@@ -149,7 +149,7 @@ REPLAY_MERGE.md are open.
 
 The subsequent run with `python3 -B checks/upper_linked.py --full`
 checked the actual RedFts import too. See [the log](UpperLinkedFull.log).
-The highest observed RSS was 3,235,748 KiB, with zero swap.
+The highest observed RSS was 3,235,284 KiB, with zero swap.
 
 `TableVisits.lean` derives the rate times remaining-query bound on
 the finite table, including the expected reserved charge. It suffices
@@ -158,3 +158,10 @@ reference run with a fresh test of cost at most the rate, and to fit
 the visit count and reserved charges into the pointwise budget.
 Only membership on successful resamplings is required. This does
 not supply that membership for the whole signer.
+
+The full audit now includes `UpperVisits.lean`.
+`counter_list` allows a finite list of sites with different word
+queries, reference roots, and tests. Each test sees its site's actual
+counter history and the word response. `counter_room` prices their
+union with a reserve under a pointwise cap on the summed fresh tests.
+It leaves open the construction of this list for a full adaptive run.
