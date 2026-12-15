@@ -2194,6 +2194,59 @@ theorem new_read (u z : D → Answer) (x : Query)
 #print axioms changed_site
 #print axioms new_read
 
+/-- Only original-table data enter this set. Inactive tables have no
+signing reads. A probe can enter only at the actual top. -/
+def referenceRead (u : D → Answer) (w : (D → Answer) → Tape) (y : Query) :=
+  let b := hashAt u
+  y ∈ (replayTape seed adv n w b).1 ∨ y ∈ asked b (makeTopM seed) ∨
+    ∃ t, evalWithAnswerFn b (makeTopM seed) = some t ∧
+      ((∃ p, ∃ l : Fin 4, y ∈ asked b (probeM seed t p l.val)) ∨
+        ((pool b seed t).Nonempty ∧
+         (y ∈ asked b (HT.rootM ask (nodes t.pair)) ∨
+           ∃ i d, y ∈ asked b (attemptM seed t (counterNonce i) d))))
+
+/-- Uniform localization for tree and input tests, including exchanges
+that create a live run from an inactive reference. -/
+theorem unseen_reference (u : D → Answer)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (T : Targets D) (x : D)
+    (hx : x ∈ (((requests seed T (replayTape seed adv n w)).raw seed).unseen seed u).image Prod.fst) :
+    ∃ y, redrawAt runTable seed x.val u y ∧ referenceRead seed adv n u w y := by
+  obtain ⟨⟨x,z⟩,hz,rfl⟩ := Finset.mem_image.mp hx
+  obtain ⟨hf,_⟩ := Finset.mem_filter.mp hz
+  obtain ⟨hv,_⟩ := Finset.mem_filter.mp hf
+  let v := (exchange runTable seed x.val (u,z)).1
+  let b := hashAt u
+  let g := hashAt v
+  have hit : (replayTape seed adv n w g).2 = true :=
+    (Finset.mem_filter.mp hv).2.1.1
+  have visit : x.val ∈ (replayTape seed adv n w g).1 :=
+    (Finset.mem_filter.mp hv).2.1.2.1
+  obtain ⟨t,hg,hp⟩ := visit_live seed adv n v hw hit
+  by_cases ht : evalWithAnswerFn b (makeTopM seed) = some t
+  · by_cases he : pool b seed t = pool g seed t
+    · have hu : (pool b seed t).Nonempty := he.symm ▸ hp
+      by_cases hk : rootPK b t = rootPK g t
+      · by_cases ho : x.val ∈ (replayTape seed adv n w b).1
+        · exact ⟨x.val,Or.inl rfl,Or.inl ho⟩
+        obtain ⟨y,hy,ha⟩ := new_read seed t adv n u z x.val hw ht hu hg he hk ho visit
+        refine ⟨y,hy,?_⟩
+        rcases ha with ha | ha
+        · exact Or.inl ha
+        · exact Or.inr (Or.inr ⟨t,ht,Or.inr ⟨hu,Or.inr ha⟩⟩)
+      · obtain ⟨y,hy,hne⟩ := changed_read_on_reference b g (HT.rootM ask (nodes t.pair)) hk
+        exact ⟨y,changed_site seed u z x.val y hne,
+          Or.inr (Or.inr ⟨t,ht,Or.inr ⟨hu,Or.inl hy⟩⟩)⟩
+    · obtain ⟨p,l,hf⟩ := pool_probe b seed t g he
+      obtain ⟨y,hy,hne⟩ := changed_read_on_reference b g (probeM seed t p l.val) hf
+      exact ⟨y,changed_site seed u z x.val y hne,Or.inr (Or.inr ⟨t,ht,Or.inl ⟨p,l,hy⟩⟩)⟩
+  · obtain ⟨y,hy,hne⟩ := changed_read_on_reference b g (makeTopM seed)
+      (fun e => ht (e.trans hg))
+    exact ⟨y,changed_site seed u z x.val y hne,Or.inr (Or.inl hy)⟩
+
+#print axioms unseen_reference
+
 end Adaptive
 
 end Ring
