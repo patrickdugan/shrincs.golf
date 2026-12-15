@@ -53,7 +53,9 @@ def rates(b, flags):
     return tuple(one(i) for i in range(5*b,min(5*b+5,49)))
 
 
-def grades(q):
+def grades(q, exact_counts=False):
+    if exact_counts:
+        return tuple(range(q+1))
     return tuple(x for x in (0,1,2,3,4,6,9,13,19,26) if x<q)+(q,)
 
 
@@ -63,18 +65,18 @@ def quiet(n, states, t, z):
 
 
 @cache
-def branches(n,q,h,z):
-    states = (0,) if len(h)==4 else grades(q)
+def branches(n,q,h,z,exact_counts=False):
+    states = (0,) if len(h)==4 else grades(q,exact_counts)
     base = quiet(n,states,len(h),z)
     out = {}
     for j, v in base.items():
         if any(v):
-            flag = int(n>0 and not (n<=4 and n==j))
+            flag = int(n!=j) if exact_counts else int(n>0 and not (n<=4 and n==j))
             out[j,flag] = packed(v)
     if any(h):
         # Empty and nonempty sets of off activations have distinct
         # continuations. Ceil(A)-ceil(B)+1 is an upper bound on A-B.
-        full = distribution(n,q,h,z,states)
+        full = distribution(n,q-n if exact_counts else q,h,z,states)
         for j, v in full.items():
             w = [a-b+int(a>0 and b>0) for a,b in zip(v,base[j])]
             assert min(w) >= 0
@@ -83,8 +85,11 @@ def branches(n,q,h,z):
     return out
 
 
-def transfer(q,z):
-    states = grades(q)
+def transfer(q,z,exact_counts=False):
+    """Keep one row per count if exact_counts, using exactly q-n off donors.
+    Three blocks of age flags are retained in both modes.
+    """
+    states = grades(q,exact_counts)
     law = {}
     lo = 0
     for hi in states:
@@ -101,12 +106,12 @@ def transfer(q,z):
         width = b*326+1
         for (n,h,history), mass in columns.items():
             v = mass.to_bytes(width*60,'little')
-            for (j,flag), kernel in branches(n,q,h,z).items():
+            for (j,flag), kernel in branches(n,q,h,z,exact_counts).items():
                 # The oldest bit only distinguishes an empty block.
                 key = (j,history+(flag,)) if b<9 else (0,())
                 acc[key] += multiply(v,kernel)
         width += 326
-        # Every input is <2^230 and each sum has <= 327*32*27*3
+        # Every input is <2^230 and each sum has <= 327*33*27*3
         # products. Check the tighter bound used by digit packing.
         # Validate aggregate coefficients also before the next block.
         law = {}

@@ -161,3 +161,27 @@ count of virtual siblings separately from the direct contact history.
 The 2^(-200) grid also loses precision when multiplied by large powers
 of 64. A joint charge for the witnesses and the emitted word coordinates
 is still needed. Neither hp nor hs follows.
+
+### Sensitivity to donor counts
+
+For any load, `transfer(q, z, exact_counts=True)` retains every outgoing
+on count through q and uses exactly q−n possible off donors at input n.
+This keeps the same three-block age flags and the same 3,261 bins.
+At load 11 the direct-only diagnostic decreases from 37.49 to 6.788
+path rooms. The diagonal estimate alone is still 2.896 pair rooms.
+This demonstrates another source of loss independent of virtual masks.
+The full all-load log above uses grouped counts throughout.
+
+To reproduce the sensitivity test from the checks directory, run
+
+```sh
+python3 -B - <<'PY'
+from water_bin_dp import transfer, path, cut, weight, R, N, S, P_ROOM, S_ROOM
+q = 11
+w = transfer(q, 0, exact_counts=True)
+x = sum(n*max(path[j]-cut,0) for j,n in enumerate(w))
+y = sum(n*min(path[j],cut)**2 for j,n in enumerate(w))
+print(float(weight(q)*x/(S*R**10*P_ROOM)))
+print(float(weight(q)*y/(S*R**20*N*S_ROOM)))
+PY
+```
