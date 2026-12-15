@@ -531,7 +531,7 @@ def word_rows(last,a,b,rates):
     return ordinary,single,two_endpoints(last,a,b,rates)
 
 
-def ring_price(q, cap, ages=True):
+def ring_price(q, cap, ages=True, tiers=True):
     first, den = prefix_row(q, True)
     bill = {0: F(1), 5: F(sum(first), den)}
     # Each full block, including all possible marks, has total
@@ -573,14 +573,14 @@ def ring_price(q, cap, ages=True):
             hot = [S] if h==-1 else choices(h-a,PMAX,last)
             for i,u in enumerate(hot):
                 cold = choices(f,hazard,last)
-                use_w2 = ages and block_no==4 and i==0
-                if ages and block_no in (3,4):
+                use_w2 = tiers and ages and block_no==4 and i==0
+                if tiers and ages and block_no in (3,4):
                     cold = scheduled(f,(WARM,)*5)
                 if use_w2:
                     cold = scheduled(f,W2)
                 for j,t in enumerate(cold):
                     rates = ()
-                    if ages and block_no==3 and j==1 and i==0:
+                    if tiers and ages and block_no==3 and j==1 and i==0:
                         rates = (-1,)
                     elif use_w2 and j:
                         rates = W2
@@ -856,7 +856,8 @@ def main():
     print(" q    direct/cap    local/cap     deep/cap   total/cap   status")
     for q, cap in caps().items():
         old, new = (ring_price(q, cap, mode) for mode in (False, True))
-        prefix_bill = {k:min(old[k],new[k]) for k in old}
+        seam_only = ring_price(q,cap,True,False)
+        prefix_bill = {k:min(old[k],new[k],seam_only[k]) for k in old}
         d = prefix_bill[50]
         l, h = gains(q, profiles, prefix_bill)
         by_words = windows(q,profiles)
@@ -874,7 +875,8 @@ def main():
                          deep_upper=str(h), total_upper=str(total), status=status,
                          direct_ratio=str(d/cap), local_ratio=str(l/cap),
                          deep_ratio=str(h/cap), total_ratio=str(total/cap),
-                         seam_age_upper=str(new[50]),restricted=restricted))
+                         seam_age_upper=str(new[50]),seam_only_upper=str(seam_only[50]),
+                         restricted=restricted))
     if "--write" in sys.argv:
         (BASE / "audit" / "mean_all30.json").write_text(json.dumps(rows, indent=2)+"\n")
     return 0 if all(r["status"] == "PASS" for r in rows) else 1
