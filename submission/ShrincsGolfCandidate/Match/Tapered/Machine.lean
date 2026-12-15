@@ -2617,7 +2617,7 @@ def resume (seed : Seed) (m : Answer) (r : Salt) (t : Top) (left : ℕ)
     match ← attemptM seed t n h.digest with
     | .inr sig => pure (some sig)
     | .inl l =>
-      if left = 0 then pure none
+      if stopRetry left bad3.length bad2.length l then pure none
       else
         signLoopM seed m t r h.rest (left-1) (if l = 3 then i::bad3 else bad3)
           (if l = 2 then (i,j)::bad2 else bad2)

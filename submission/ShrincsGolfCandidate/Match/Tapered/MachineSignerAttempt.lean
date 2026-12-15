@@ -3436,19 +3436,14 @@ def traceLoop (seed : Seed) (m : Answer) (t : Top) (r : Salt) :
       match ← traceAttempt seed t n d with
       | .inr sig => pure (some sig)
       | .inl l =>
-        if left = 0 then pure none
+        if stopRetry left a.length b.length l then pure none
         else traceLoop seed m t r f (left-1) (new3 l d a) (new2 l d b)
 
-def TraceSpec (R : Region) (seed : Seed) (t : Top) (m : Answer) (A : ℕ) : Prop :=
-  ∀ (r : Salt) (i : Trial) (left : ℕ) (a : Tops) (b : Pairs) (d : Digest) (s : MachineState),
-    left ≤ REJ_CAP → AttemptEntry R t m r i left a b d s →
-    SimRun signImage s (traceAttempt seed t (trialNonce r i) d) A
-      (fun u y fee => AttemptResult R t m r i left a b d u y ∧ fee.cycles ≤ A)
 def traceFollow (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
     (a : Tops) (b : Pairs) (d : Digest) : ℕ ⊕ Sig → OracleComp HashSpec (Option Sig)
   | .inr y => pure (some y)
   | .inl l =>
-    if left = 0 then pure none else
+    if stopRetry left a.length b.length l then pure none else
       traceLoop seed m t r f (left-1) (new3 l d a) (new2 l d b)
 
 def traceDispatch (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
@@ -3471,6 +3466,7 @@ theorem traceDispatch_eq (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left
     apply congrArg (Bind.bind (traceAttempt seed t (trialNonce r (current (f+1))) d))
     funext y
     cases y <;> rfl
+
 
 theorem same_loop (h : Hash) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
     (a : Tops) (b : Pairs) :
@@ -3527,56 +3523,152 @@ open ShrincsGolfCandidate.S2795.Scheme (compBlocks compBlocks_bind evalWithAnswe
 open ShrincsGolfCandidate.S2795.Transfer (calls calls_bind)
 open ShrincsGolfCandidate.S2769 (fullU)
 open OracleComp.EvalDist
-def TraceFuel (R : Region) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (A f : ℕ) : Prop :=
+/-- An attempt can stop at any of four depths. Charge both the steps and
+cycles of the branch actually taken against its budget. -/
+def Priced {α : Type} (s : MachineState) (p : OracleComp HashSpec α)
+    (cap used : ℕ) (price : α → ℕ) (P : MachineState → α → Prop) :=
+  SimRun signImage s p cap (fun u x fee =>
+    P u x ∧ used + fee.steps ≤ price x ∧ used + fee.cycles ≤ price x)
+
+section
+variable {α β : Type} {s : MachineState} {p : OracleComp HashSpec α}
+  {q : α → OracleComp HashSpec β} {cap used d e : ℕ}
+  {P : MachineState → α → Prop} {Q : MachineState → β → Prop}
+
+theorem Priced.prepend {price : β → ℕ}
+    (h : Within signImage s p d P)
+    (k : ∀ u x, P u x → Priced u (q x) e (used+d) price Q) :
+    Priced s (p >>= q) (d+e) used price Q := by
+  refine (SimRun.bind (P₂ := fun _ _ _ v y fee =>
+    Q v y ∧ used+d+fee.steps ≤ price y ∧ used+d+fee.cycles ≤ price y)
+    h (fun u x _ a _ => k u x a.1)).conseq le_rfl ?_
+  rintro v y _ ⟨_,_,_,_,⟨_,hc⟩,hs,⟨ok,a,b⟩,_,rfl⟩ _
+  exact ⟨ok,by simp only [ExecCost.add];omega,by simp only [ExecCost.add];omega⟩
+
+theorem Priced.finish {price : α → ℕ} (x : α)
+    (h : Within signImage s (pure x) d P) (hc : d ≤ cap) (hb : used+d ≤ price x) :
+    Priced s (pure x) cap used price P := by
+  apply SimRun0.conseq h hc
+  rintro v y c ⟨⟨ok,cy⟩,out⟩ hs
+  have eq : y = x := out (fun z => z = x) (by exact rfl)
+  subst y
+  exact ⟨⟨ok,by omega,by omega⟩,out⟩
+
+theorem Priced.bind {price : α → ℕ} (h : Priced s p cap 0 price P)
+    (bound : cap ≤ e)
+    (k : ∀ u x, P u x → price x ≤ e ∧ Within signImage u (q x) (e-price x) Q) :
+    Within signImage s (p >>= q) e Q := by
+  intro fuel hfuel γ cont R hcont
+  rw [bind_assoc]
+  apply h fuel (by omega) (fun a => q a >>= cont) R
+  rintro t a c₁ ⟨⟨post,hs,hc⟩,oa⟩ _
+  obtain ⟨pay,tail⟩ := k t a post
+  apply tail (fuel - c₁.steps) (by omega) cont
+    (fun r b nb nc =>
+      R (r.charge c₁.cycles c₁.blocks) b (c₁.blocks + nb) (c₁.calls + nc))
+  rintro u b c₂ ⟨⟨done,cy⟩,ob⟩ st
+  have goal := hcont u b (c₁.add c₂) ⟨⟨done,by simp only [ExecCost.add];omega⟩,oa.bind ob⟩
+    (by simp only [ExecCost.add];omega)
+  rw [Nat.sub_sub]
+  refine goal.conseq ?_
+  intro r g nb nc hr
+  simpa [ExecCost.add,charge_charge,Nat.add_assoc] using hr
+
+end
+
+def credit (left : ℕ) (a : Tops) (b : Pairs) := 2*left - (b.length + 2*a.length)
+
+theorem credit_stop {left l : ℕ} {a : Tops} {b : Pairs} :
+    stopRetry left a.length b.length l ↔ credit left a b < retryCharge l := by
+  unfold stopRetry credit retryCharge
+  split_ifs <;> omega
+
+theorem credit_next {left l : ℕ} {a : Tops} {b : Pairs} (d : Digest)
+    (_h : retryCharge l ≤ credit left a b) :
+    credit (left-1) (new3 l d a) (new2 l d b) = credit left a b - retryCharge l := by
+  unfold credit retryCharge at *
+  unfold new3 new2
+  split_ifs at * <;> (try simp only [List.length_cons]) <;> omega
+
+def price : ℕ ⊕ Sig → ℕ
+  | .inl l => 930000000 * retryCharge l
+  | .inr _ => 3720000000
+
+def rest (f c : ℕ) := 258*f + 930003023*c + 3720000042
+def plan (f c : ℕ) := 2981 + rest f c
+
+theorem budget_fits :
+    577196786 + 673138 + 190 + plan (2^26) 50 + 42 < CYCLE_LIMIT := by decide +kernel
+
+theorem paid (f c : ℕ) (y : ℕ ⊕ Sig) : price y + 42 ≤ rest f c := by
+  cases y <;> simp only [price,rest]
+  · unfold retryCharge;split_ifs <;> omega
+  · omega
+
+theorem remaining {f c l : ℕ} (h : retryCharge l ≤ c) :
+    38 + plan f (c-retryCharge l) ≤ rest f c - price (.inl l) := by
+  rw [price]
+  unfold plan rest retryCharge at *
+  split_ifs at * <;> omega
+
+def Costed (R : Region) (seed : Seed) (t : Top) (m : Answer) : Prop :=
+  ∀ (r : Salt) (i : Trial) (left : ℕ) (a : Tops) (b : Pairs) (d : Digest) (s : MachineState),
+    left ≤ 50 → AttemptEntry R t m r i left a b d s →
+    Priced s (traceAttempt seed t (trialNonce r i) d) 3720000000 0 price
+      (AttemptResult R t m r i left a b d)
+
+def ChargedFuel (R : Region) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f : ℕ) : Prop :=
   ∀ (left : ℕ) (a : Tops) (b : Pairs) (s : MachineState), left ≤ REJ_CAP →
-    Ready R t m r (2^26-f) left a b s →
+    Ready R t m r (2^26-f) (credit left a b) a b s →
     s.pc = (if f = 0 then 0x1758 else 0x12dc) →
-    SimRun signImage s (traceLoop seed m t r f left a b) (limit A f left)
-      (fun u out cost => Done u out ∧ cost.cycles ≤ limit A f left)
+    SimRun signImage s (traceLoop seed m t r f left a b) (plan f (credit left a b))
+      (fun u out cost => Done u out ∧ cost.cycles ≤ plan f (credit left a b))
 
 section
 variable {R : Region} {seed : Seed} {t : Top} {m : Answer} {r : Salt}
-  {A f left : ℕ} {a : Tops} {b : Pairs} {s v : MachineState} {d : Digest}
+  {f left : ℕ} {a : Tops} {b : Pairs} {s v : MachineState} {d : Digest}
 
-theorem trace_after (ih : TraceFuel R seed t m r A f) (hf : f+1 ≤ 2^26)
+theorem trace_after (ih : ChargedFuel R seed t m r f) (hf : f+1 ≤ 2^26)
     (hi : (current (f+1)).val = 2^26-(f+1)) (hl : left ≤ REJ_CAP)
-    (y : ℕ ⊕ Sig) (h : AttemptResult R t m r (current (f+1)) left a b d s y) :
-    SimRun signImage s (traceFollow seed t m r f left a b d y) (tailLimit A f left)
-      (fun u out cost => Done u out ∧ cost.cycles ≤ tailLimit A f left) := by
+    (y : ℕ ⊕ Sig) (h : AttemptResult R t m r (current (f+1)) (credit left a b) a b d s y) :
+    SimRun signImage s (traceFollow seed t m r f left a b d y) ((rest f (credit left a b)-price y))
+      (fun u out cost => Done u out ∧ cost.cycles ≤ (rest f (credit left a b)-price y)) := by
+  have hp := paid f (credit left a b) y
   cases y with
   | inr sig =>
     obtain ⟨u,su,hu⟩ := accept_steps s h.1 h.2.1 h.2.2.1 sig h.2.2.2
     rw [traceFollow]
-    refine (SimRun.of_steps_val _ su).conseq (by unfold tailLimit;omega) ?_
+    refine (SimRun.of_steps_val _ su).conseq (by omega) ?_
     rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨hu,by change 4 ≤ _;unfold tailLimit;omega⟩
+    exact ⟨hu,by change 4 ≤ _;omega⟩
   | inl l =>
     rw [traceFollow]
-    cases left with
-    | zero =>
-      obtain ⟨u,su,hu⟩ := exhausted h
-      rw [if_pos rfl]
-      refine (SimRun.of_steps_val _ su).conseq (by unfold tailLimit;omega) ?_
+    by_cases stop : stopRetry left a.length b.length l
+    · obtain ⟨u,su,hu⟩ := exhausted h (credit_stop.mp stop)
+      rw [if_pos stop]
+      refine (SimRun.of_steps_val _ su).conseq (by omega) ?_
       rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-      exact ⟨hu,by change 7 ≤ _;unfold tailLimit;omega⟩
-    | succ left =>
-      rw [if_neg (Nat.succ_ne_zero _),Nat.add_sub_cancel]
-      obtain ⟨u,k,su,hk,pu,hu⟩ := restart h (by omega)
+      exact ⟨hu,by change 11 ≤ _;omega⟩
+    · rw [if_neg stop]
+      have more := le_of_not_gt (mt credit_stop.mpr stop)
+      obtain ⟨u,k,su,hk,pu,hu⟩ := restart h (by omega) more
       have hj : (current (f+1)).val + 1 = 2^26-f := by omega
-      rw [hj] at hu
+      rw [hj,← credit_next d more] at hu
       have pc : u.pc = (if f = 0 then 0x1758 else 0x12dc) := by
         rw [pu]; split_ifs <;> first | rfl | omega
-      have aux := ih left _ _ u (by omega) hu pc
-      refine (SimRun.steps_then su aux).conseq (by unfold limit tailLimit;omega) ?_
+      have aux := ih (left-1) _ _ u (by omega) hu pc
+      have pay := remaining (f:=f) more
+      rw [← credit_next d more] at pay
+      refine (SimRun.steps_then su aux).conseq (by omega) ?_
       rintro _ _ _ ⟨fee,⟨hd,hc⟩,_,rfl⟩ _
-      exact ⟨hd,by simp only [ExecCost.add];unfold tailLimit;unfold limit at hc;omega⟩
+      exact ⟨hd,by simp only [ExecCost.add];omega⟩
 
-theorem trace_tail (spec : TraceSpec R seed t m A) (ih : TraceFuel R seed t m r A f)
+theorem trace_tail (spec : Costed R seed t m) (ih : ChargedFuel R seed t m r f)
     (hf : f+1 ≤ 2^26) (hi : (current (f+1)).val = 2^26-(f+1)) (hl : left ≤ REJ_CAP)
-    (h : Ready R t m r (2^26-(f+1)) left a b s)
+    (h : Ready R t m r (2^26-(f+1)) (credit left a b) a b s)
     (x : Answer) (fee : ExecCost) (he : Decision s v t a b x fee) :
-    SimRun signImage v (traceDispatch seed t m r f left a b x) (3 + limit A f left)
-      (fun u out cost => Done u out ∧ cost.cycles ≤ 3 + limit A f left) := by
+    SimRun signImage v (traceDispatch seed t m r f left a b x) (3 + plan f (credit left a b))
+      (fun u out cost => Done u out ∧ cost.cycles ≤ 3 + plan f (credit left a b)) := by
   unfold traceDispatch
   cases hd : chooseDigest t a b x with
   | none =>
@@ -3592,32 +3684,30 @@ theorem trace_tail (spec : TraceSpec R seed t m A) (ih : TraceFuel R seed t m r 
     exact ⟨ho,Nat.add_le_add_left hc 3⟩
   | some d =>
     obtain ⟨u,k,c,su,hk,hc,hu⟩ := route_hit h he hd hi
-    have call := spec r (current (f+1)) left a b d u hl hu
-    have full := call.bind (ideal₂ := traceFollow seed t m r f left a b d)
-      (m₂ := tailLimit A f left)
-      (P₂ := fun _ _ _ w out cost => Done w out ∧ cost.cycles ≤ tailLimit A f left)
-      (fun w y _ h _ => trace_after ih hf hi hl y h.1)
-    have hbound : 2981 + (A + tailLimit A f left) = limit A f left := by
-      unfold tailLimit limit
-      rw [Nat.mul_succ (A + 3014) left]
-      omega
-    refine (SimRun.steps_then su full).conseq (by omega) ?_
-    rintro _ _ _ ⟨_,⟨_,_,_,_,⟨_,ha⟩,_,⟨ho,hz⟩,_,rfl⟩,_,rfl⟩ _
-    exact ⟨ho,by simp only [ExecCost.add];omega⟩
+    have hcap : credit left a b ≤ 50 := by unfold credit;unfold REJ_CAP at hl;omega
+    have call := spec r (current (f+1)) _ a b d u hcap hu
+    have full : Within signImage u
+        (traceAttempt seed t (trialNonce r (current (f+1))) d >>=
+          traceFollow seed t m r f left a b d) (rest f (credit left a b)) Done :=
+      Priced.bind call (by unfold rest;omega) fun _ y h =>
+        ⟨by have := paid f (credit left a b) y;omega,trace_after ih hf hi hl y h⟩
+    refine (SimRun.steps_then su full).conseq (by unfold plan;omega) ?_
+    rintro _ _ _ ⟨_,⟨ho,hz⟩,_,rfl⟩ _
+    exact ⟨ho,by simp only [ExecCost.add];unfold plan;omega⟩
 
 /-- All oracle answers, including arbitrary sequences of ineligible digests
 and failed layers. Each consumed trial pays at most 258 cycles. A routed
-attempt pays at most 2,981 cycles of setup and 33 of retry control flow. -/
-theorem trace_loop (spec : TraceSpec R seed t m A) (r : Salt) (f : ℕ)
-    (hf : f ≤ 2^26) : TraceFuel R seed t m r A f := by
+attempt pays at most 2,981 cycles of setup and 38 of retry control flow. -/
+theorem trace_loop (spec : Costed R seed t m) (r : Salt) (f : ℕ)
+    (hf : f ≤ 2^26) : ChargedFuel R seed t m r f := by
   induction f with
   | zero =>
     intro left a b s _ h hp
     obtain ⟨u,su,hu⟩ := fail_steps s hp h.frame
     rw [traceLoop]
-    refine (SimRun.of_steps_val _ su).conseq (by unfold limit;omega) ?_
+    refine (SimRun.of_steps_val _ su).conseq (by unfold plan rest;omega) ?_
     rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨hu,by change 1 ≤ _;unfold limit;omega⟩
+    exact ⟨hu,by change 1 ≤ _;unfold plan rest;omega⟩
   | succ f ih =>
     intro left a b s hl h hp
     have hi : (current (f+1)).val = 2^26-(f+1) := by
@@ -3625,21 +3715,24 @@ theorem trace_loop (spec : TraceSpec R seed t m A) (r : Salt) (f : ℕ)
       exact Nat.mod_eq_of_lt (by omega)
     have scanOne := trial s r m (current (f+1)) t a b h.tables (hi.symm ▸ h.loop) hp
     rw [traceDispatch_eq]
-    refine (scanOne.bind (m₂ := 3 + limit A f left)
-      (P₂ := fun _ _ _ u out cost => Done u out ∧ cost.cycles ≤ 3 + limit A f left)
+    refine (scanOne.bind (m₂ := 3 + plan f (credit left a b))
+      (P₂ := fun _ _ _ u out cost => Done u out ∧ cost.cycles ≤ 3 + plan f (credit left a b))
       (fun _ x fee he _ => trace_tail spec (ih (by omega)) hf hi hl h x fee he)).conseq
-      (by unfold limit;omega) ?_
+      (by unfold plan rest;omega) ?_
     rintro _ _ _ ⟨_,_,_,_,he,_,⟨ho,hc⟩,_,rfl⟩ _
     have := he.cycles
-    exact ⟨ho,by simp only [ExecCost.add];unfold limit at *;omega⟩
+    exact ⟨ho,by simp only [ExecCost.add];unfold plan rest at *;omega⟩
+
 
 end
+
+
 theorem run_trace_top {Q : Top → MachineState → Prop} {R : Top → Region}
-    {sk : SecretKey} {m : Message} {P A : ℕ} (init : InitSpec Q R sk m P)
-    (att : ∀ t, TraceSpec (R t) (skSeedOf sk) t m A)
+    {sk : SecretKey} {m : Message} {P : ℕ} (init : InitSpec Q R sk m P)
+    (att : ∀ t, Costed (R t) (skSeedOf sk) t m)
     (s : MachineState) (a : Option Top) (h : TopResult Q s a) :
-    SimRun signImage s (traceTop sk m a) (P + 190 + scanLimit A)
-      (fun u out c => Done u out ∧ c.cycles ≤ P + 190 + scanLimit A) := by
+    SimRun signImage s (traceTop sk m a) (P + 190 + plan (2^26) 50)
+      (fun u out c => Done u out ∧ c.cycles ≤ P + 190 + plan (2^26) 50) := by
   cases a with
   | none =>
     obtain ⟨v,sv,pv,hv,fv⟩ := early_fail .sign (by decide) s h.1 h.2.2 h.2.1
@@ -3656,8 +3749,8 @@ theorem run_trace_top {Q : Top → MachineState → Prop} {R : Top → Region}
     have full := hs.bind
       (ideal₂ := fun x => traceLoop (skSeedOf sk) m t (low (2^SALT_BITS) x.toNat)
         (2^CAP_POW) REJ_CAP [] [])
-      (m₂ := scanLimit A)
-      (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ scanLimit A)
+      (m₂ := plan (2^26) 50)
+      (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ plan (2^26) 50)
       (fun u x _ hh _ => trace_loop (att t) (low (2^SALT_BITS) x.toNat) (2^26)
         le_rfl REJ_CAP [] [] u le_rfl hh.2.1 hh.1)
     rw [traceTop]
@@ -3669,20 +3762,20 @@ theorem run_trace_top {Q : Top → MachineState → Prop} {R : Top → Region}
 the salt query, 2^26 trial opportunities and at most 26 signing attempts.
 The final 42 cycles cover the outer setup, restore and entry/exit stubs. -/
 theorem trace_body {Q : Top → MachineState → Prop} {R : Top → Region}
-    {sk : SecretKey} {m : Message} {T P A : ℕ}
+    {sk : SecretKey} {m : Message} {T P : ℕ}
     (top : TopSpec Q sk m T) (init : InitSpec Q R sk m P)
-    (att : ∀ t, TraceSpec (R t) (skSeedOf sk) t m A)
-    (bound : T + P + 190 + scanLimit A + 42 < CYCLE_LIMIT) :
+    (att : ∀ t, Costed (R t) (skSeedOf sk) t m)
+    (bound : T + P + 190 + plan (2^26) 50 + 42 < CYCLE_LIMIT) :
     Body .sign (sk,m) := by
-  have full := SimRun.bind (ideal₂ := traceTop sk m) (m₂ := P + 190 + scanLimit A)
-    (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ P + 190 + scanLimit A)
+  have full := SimRun.bind (ideal₂ := traceTop sk m) (m₂ := P + 190 + plan (2^26) 50)
+    (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ P + 190 + plan (2^26) 50)
     top (fun s a _ h _ => run_trace_top init att s a h.1)
   refine ⟨makeTopM (skSeedOf sk) >>= traceTop sk m,?_,?_⟩
   case refine_2 =>
     intro h
     obtain ⟨ho,hb,hc⟩ := same_sign h sk m
     exact ⟨ho,hb,hc.ge⟩
-  apply inner_to_body .sign (sk,m) _ (T + (P + 190 + scanLimit A))
+  apply inner_to_body .sign (sk,m) _ (T + (P + 190 + plan (2^26) 50))
   · change 18 + (_ + 16) ≤ CYCLE_LIMIT - 9
     omega
   refine full.conseq le_rfl ?_
@@ -3728,51 +3821,52 @@ def lowerM (seed : Seed) (t : Top) (p : Pos) (n : Nonce) (s0 : Contest.Saved) (f
           let hd : Header := (n.1,n.2,low (2^24) ctr)
           pure (.inr (encode (hd,packFts f,packHT p a b c o)))
 
-def LowerSpec (seed : Seed) (t : Top) (m : Answer) (A : ℕ) :=
+def ChargedLower (seed : Seed) (t : Top) (m : Answer) :=
   ∀ {s w : MachineState} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs} {d : Digest}
     {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ},
-    left ≤ ShrincsGolfCandidate.S2795.REJ_CAP → AttemptEntry (Init.region seed t) t m r i left a b d s →
+    left ≤ 50 → AttemptEntry (Init.region seed t) t m r i left a b d s →
     FirstHit s w d.1 o f j ds →
-    Within signImage w (lowerM seed t d.1 (trialNonce r i) o f j ds) A
+    Priced w (lowerM seed t d.1 (trialNonce r i) o f j ds) 3432132701 287867299 price
       (AttemptResult (Init.region seed t) t m r i left a b d)
 
-theorem attempt_of_lower {A : ℕ} (hl : 18 ≤ A) (lower : LowerSpec seed t m A) :
-    TraceSpec (Init.region seed t) seed t m (287867299+A) := by
+theorem charge_attempt (lower : ChargedLower seed t m) :
+    Costed (Init.region seed t) seed t m := by
   intro r i left a b d s cap entry
   let P := AttemptResult (Init.region seed t) t m r i left a b d
   let k (o : Contest.Saved) (f : Signed) : Option (ℕ × List ℕ) → OracleComp HashSpec (ℕ ⊕ Sig) :=
     fun y => match y with
     | none => pure (.inl 0)
     | some (ctr,ds) => lowerM seed t d.1 (trialNonce r i) o f ctr ds
-  change Within signImage s (saveM seed d.1 0 >>= fun o =>
+  change Priced s (saveM seed d.1 0 >>= fun o =>
     ftsSignM ask d.route seed >>= fun f => counterM d.1 o.leaf.node f.roots >>= k o f)
-    (287867299+A) P
+    3720000000 0 price P
   have c := state entry
-  have eq : 287867299+A = 524422+(3+RingBuild.buildRingCycles+(149267221+A)) := by
-    rw [RingBuild.build_ring_cycles];omega
+  have eq : 3720000000 = 524422+(3+RingBuild.buildRingCycles+(149267221+3432132701)) := by
+    rw [RingBuild.build_ring_cycles]
   rw [eq]
-  refine Within.bind (first_save entry) ?_
+  refine Priced.prepend (first_save entry) ?_
   intro u o ho
-  refine Within.bind (RingBuild.attempt_ring ho.ring) ?_
+  refine Priced.prepend (RingBuild.attempt_ring ho.ring) ?_
   rintro v f ⟨pc,ret⟩
   have hr := after_ring c ho pc ret
-  refine Within.bind (Counter.run_counter hr.setup) ?_
+  refine Priced.prepend (Counter.run_counter hr.setup) ?_
   intro w y hw
   cases y with
-  | none => exact (no_hit entry hr hw).weaken hl (fun _ _ z => z)
+  | none =>
+    change Priced w (pure (.inl 0 : ℕ ⊕ Sig)) 3432132701 _ price P
+    refine Priced.finish (Sum.inl 0 : ℕ ⊕ Sig) (no_hit entry hr hw) (by decide) ?_
+    rw [RingBuild.build_ring_cycles]
+    decide
   | some y =>
     obtain ⟨j,ds⟩ := y
+    rw [RingBuild.build_ring_cycles]
     exact lower cap entry (first_hit hr hw)
 
-
-theorem body_of_lower {sk : SecretKey} {msg : Message} {A : ℕ} (lo : 18 ≤ A)
-    (hi : A ≤ 1667034289)
-    (lower : ∀ t, LowerSpec (ShrincsGolfCandidate.S2795.skSeedOf sk) t msg A) :
+theorem body_of_lower {sk : SecretKey} {msg : Message}
+    (lower : ∀ t, ChargedLower (ShrincsGolfCandidate.S2795.skSeedOf sk) t msg) :
     Body .sign (sk,msg) := by
-  refine trace_body (AVL.TreeInit.Batch.native_batch_top sk msg)
-    (Init.initialization sk msg) (fun t => attempt_of_lower lo (lower t)) ?_
-  apply (CycleBudget.fits_iff _ _).mpr
-  omega
+  exact trace_body (AVL.TreeInit.Batch.native_batch_top sk msg)
+    (Init.initialization sk msg) (fun t => charge_attempt (lower t)) budget_fits
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
 

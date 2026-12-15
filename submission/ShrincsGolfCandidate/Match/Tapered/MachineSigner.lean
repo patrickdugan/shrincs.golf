@@ -3,8 +3,8 @@ import ShrincsGolfCandidate.Match.Tapered.MachineDigits
 /-!
 # Signer control flow
 
-The scan counts hash queries while the retry register counts failed signing
-attempts. The two budgets are independent. The result of an unsuccessful
+The scan counts hash queries. A failed attempt consumes two to four units
+of retry credit according to the last layer reached. The result of an unsuccessful
 attempt determines which exclusion byte is changed before scanning resumes.
 -/
 namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer
@@ -151,11 +151,32 @@ theorem status_at : CodeAt signImage 0x1720#64 statusCode :=
   CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
 
 def budgetCode : List (BitVec 32) := [
-  0x000015b7#32, 0x40b405b3#32, 0x1c85b303#32, 0x02030263#32]
+  0x000015b7#32, 0x40b405b3#32, 0x1c85b303#32, 0x6900506f#32]
 
 shrincs_block budgetRun := symRun {noAlias := true} budgetCode 0x1000#64 4
 
 theorem budget_at : CodeAt signImage 0x1728#64 budgetCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def weightCode : List (BitVec 32) := [0x00153593#32, 0x00a585b3#32, 0x0065e463#32]
+
+shrincs_block weightRun := symRun {noAlias := true} weightCode 0x1000#64 3
+
+theorem weight_at : CodeAt signImage 0x6dc4#64 weightCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def exhaustedCode : List (BitVec 32) := [0x989fa06f#32]
+
+shrincs_block exhaustedRun := symRun {noAlias := true} exhaustedCode 0x1000#64 1
+
+theorem exhausted_at : CodeAt signImage 0x6dd0#64 exhaustedCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def chargeCode : List (BitVec 32) := [0x40b30333#32, 0x961fa06f#32]
+
+shrincs_block chargeRun := symRun {noAlias := true} chargeCode 0x1000#64 2
+
+theorem charge_at : CodeAt signImage 0x6dd4#64 chargeCode :=
   CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
 
 def level3Code : List (BitVec 32) := [
@@ -293,20 +314,70 @@ theorem status_steps (s : MachineState) (hp : s.pc = 0x1720) :
 
 theorem budget_steps (s : MachineState) (hp : s.pc = 0x1728)
     (hs : s.getReg .x8 = 16773152) :
-    ∃ u, Steps signImage s 4 4 u ∧
-      u.pc = (if s.getMem 16769512 = 0 then 0x1758 else 0x1738) ∧
+    ∃ u, Steps signImage s 4 4 u ∧ u.pc = 0x6dc4 ∧
       u.getReg .x6 = s.getMem 16769512 ∧ RegsPreserved [.x6,.x11] s u ∧ u.mem = s.mem := by
   have ho : budgetRun.res.obligs s := by
     simp only [Result.obligs,budgetRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,hs]
     decide
   have h := symRun_reloc budgetRun rfl budget_at s hp ho
-  refine ⟨_,h,?_,?_,SymState.regsPreserved rfl s _,rfl⟩
-  · simp only [SymState.toState_pc,budgetRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,hs]
-    rw [show (16773152 : Word) + 18446744073709547976#64 = 16769512 by decide,
-      show 0#64 = (0 : Word) from rfl]
-    split <;> rfl
-  · simp only [SymState.toState_getReg,budgetRun.res,RegFile.get,E.eval,hs]
-    rfl
+  refine ⟨_,h,rfl,?_,SymState.regsPreserved rfl s _,rfl⟩
+  simp only [SymState.toState_getReg,budgetRun.res,RegFile.get,E.eval,hs]
+  rfl
+
+/-- The reload pays the final unit. The appended check only subtracts the
+rest of the charge, leaving a positive counter on the restart path. -/
+theorem weight_steps (s : MachineState) (hp : s.pc = 0x6dc4)
+    (left l : ℕ) (h6 : (s.getReg .x6).toNat = left)
+    (h10 : (s.getReg .x10).toNat = l) (hl : l < 4) :
+    ∃ u, Steps signImage s 3 3 u ∧
+      u.pc = (if retryCharge l ≤ left then 0x6dd4 else 0x6dd0) ∧
+      (u.getReg .x11).toNat + 1 = retryCharge l ∧
+      RegsPreserved [.x11] s u ∧ u.mem = s.mem := by
+  let x := s.getReg .x10
+  let weight : Word := (if x.ult 1 then 1 else 0) + x
+  have hx : x = BitVec.ofNat 64 l := by
+    apply BitVec.eq_of_toNat_eq
+    rw [h10,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : l < 2^64)]
+  have hw : weight.toNat + 1 = retryCharge l := by
+    dsimp only [weight]
+    rw [hx]
+    interval_cases l <;> decide
+  let u := weightRun.res.st.toState s
+    (if retryCharge l ≤ left then 0x6dd4 else 0x6dd0)
+  have h := symRun_reloc weightRun rfl weight_at s hp (by trivial)
+  have pc : (if weight.ult (s.getReg .x6) then 0x6dd4 else 0x6dd0 : Word)
+      = if retryCharge l ≤ left then 0x6dd4 else 0x6dd0 := by
+    simp only [BitVec.ult_eq_decide,decide_eq_true_eq,h6]
+    have iff : weight.toNat < left ↔ retryCharge l ≤ left := by omega
+    simp only [iff]
+  refine ⟨u,?_,rfl,?_,SymState.regsPreserved rfl s _,rfl⟩
+  · have hp₁ : weightRun.res.pc.eval s =
+        (if weight.ult (s.getReg .x6) then 0x1010 else 0x100c) := rfl
+    have hp₂ : (weightRun.res.pc.eval s + (0x6dc4#64 - 0x1000#64)) =
+        (if weight.ult (s.getReg .x6) then 0x6dd4 else 0x6dd0) := by
+      rw [hp₁]
+      split <;> rfl
+    rw [hp₂,pc] at h
+    exact h
+  · change weight.toNat + 1 = _
+    exact hw
+
+theorem charge_steps (s : MachineState) (hp : s.pc = 0x6dd4) (left charge : ℕ)
+    (h6 : (s.getReg .x6).toNat = left) (h11 : (s.getReg .x11).toNat + 1 = charge)
+    (hc : charge ≤ left) :
+    ∃ u, Steps signImage s 2 2 u ∧ u.pc = 0x1738 ∧
+      (u.getReg .x6).toNat = (left - charge) + 1 ∧
+      RegsPreserved [.x6] s u ∧ u.mem = s.mem := by
+  let u := chargeRun.res.st.toState s 0x1738
+  have h := symRun_reloc chargeRun rfl charge_at s hp (by trivial)
+  have hp' : (chargeRun.res.pc.eval s + (0x6dd4#64 - 0x1000#64)) = 0x1738 := by
+    simp only [chargeRun.res,E.eval]
+    decide
+  rw [hp'] at h
+  refine ⟨u,h,rfl,?_,SymState.regsPreserved (st := chargeRun.res.st) rfl s _,rfl⟩
+  change (s.getReg .x6 - s.getReg .x11).toNat = _
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def,h6]; omega),h6]
+  omega
 
 theorem level3_steps (s : MachineState) (hp : s.pc = 0x1738) :
     ∃ u, Steps signImage s 2 2 u ∧
@@ -478,10 +549,11 @@ variable {R : Region} {t : Top} {m : Answer} {r : Salt} {i left l : ℕ} {a : To
   {s u : MachineState} {d : Digest}
 
 theorem Failed.check (h : Failed R t m r i left a b d s l) :
-    ∃ u, Steps signImage s 6 6 u ∧
-      u.pc = (if left = 0 then 0x1758 else 0x1738) ∧
+    ∃ u, Steps signImage s 9 9 u ∧
+      u.pc = (if retryCharge l ≤ left then 0x6dd4 else 0x6dd0) ∧
       Core R t m r i a b u ∧
-      (u.getReg .x6).toNat = left ∧ (u.getReg .x10).toNat = l ∧
+      (u.getReg .x6).toNat = left ∧ (u.getReg .x11).toNat + 1 = retryCharge l ∧
+      (u.getReg .x10).toNat = l ∧
       u.getReg .x27 = tag3 (index3 d) ∧ u.getMem 16769472 = tag2 (id2 d) := by
   have hne : s.getReg .x10 ≠ 4 := by
     rw [ne_eq,BitVec.toNat_eq,h.level,show (4 : Word).toNat = 4 from rfl]
@@ -490,19 +562,27 @@ theorem Failed.check (h : Failed R t m r i left a b d s l) :
   rw [if_neg hne] at pv
   obtain ⟨w,sw,pw,h6,rw',mw⟩ := budget_steps v pv ((rv _ (by decide)).trans h.core.sp)
   have hv : v.getMem 16769512 = s.getMem 16769512 := congrFun mv _
-  have ht : v.getMem 16769512 = 0 ↔ left = 0 := by
-    rw [BitVec.toNat_eq,hv,h.budget];rfl
-  simp only [ht] at pw
+  have h6' : (w.getReg .x6).toNat = left := by rw [h6,hv,h.budget]
   have hr : RegsPreserved [.x6,.x11] s w := rv.trans rw' (by simp) (fun _ h => h)
-  exact ⟨w,sv.trans sw,pw,h.core.same (hr.mono (by simp [changed])) (mw.trans mv),
-    by rw [h6,hv,h.budget],by rw [hr .x10 (by decide),h.level],
-    (hr _ (by decide)).trans h.topTag,(congrFun (mw.trans mv) _).trans h.pairTag⟩
+  have h10 : (w.getReg .x10).toNat = l := by rw [hr .x10 (by decide),h.level]
+  obtain ⟨u,su,pu,h11,ru,mu⟩ := weight_steps w pw left l h6' h10 h.bound
+  have regs : RegsPreserved [.x6,.x11] s u := hr.trans ru (fun _ h => h) (by simp)
+  have hm := mu.trans (mw.trans mv)
+  exact ⟨u,(sv.trans sw).trans su,pu,h.core.same (regs.mono (by simp [changed])) hm,
+    by rw [ru .x6 (by decide),h6'],h11,by rw [ru .x10 (by decide),h10],
+    (regs _ (by decide)).trans h.topTag,(congrFun hm _).trans h.pairTag⟩
 
-theorem exhausted (h : Failed R t m r i 0 a b d s l) :
-    ∃ u, Steps signImage s 7 7 u ∧ Done u none := by
+theorem exhausted (h : Failed R t m r i left a b d s l) (hb : left < retryCharge l) :
+    ∃ u, Steps signImage s 11 11 u ∧ Done u none := by
   obtain ⟨v,sv,pv,hv,_⟩ := h.check
-  obtain ⟨u,su,hu⟩ := fail_steps v pv hv.frame
-  exact ⟨u,sv.trans su,hu⟩
+  rw [if_neg (Nat.not_le.mpr hb)] at pv
+  have sw := symRun_reloc exhaustedRun rfl exhausted_at v pv (by trivial)
+  have hw : (exhaustedRun.res.pc.eval v + (0x6dd0#64 - 0x1000#64)) = 0x1758 := by
+    simp only [exhaustedRun.res,E.eval]
+    decide
+  rw [hw] at sw
+  obtain ⟨u,su,hu⟩ := fail_steps (exhaustedRun.res.st.toState v 0x1758) rfl hv.frame
+  exact ⟨u,(sv.trans sw).trans su,hu⟩
 
 theorem advance (h : Ready R t m r i left a b s) (hp : s.pc = 0x12d0) (hi : i < 2^26) :
     ∃ u, Steps signImage s 3 3 u ∧
@@ -511,21 +591,27 @@ theorem advance (h : Ready R t m r i left a b s) (hp : s.pc = 0x12d0) (hi : i < 
   obtain ⟨u,su,pu,hi',ru,mu⟩ := tick s i hi hp h.loop.trial
   exact ⟨u,su,pu,h.keep (ru.mono (by simp [volatileRegs])) (fun _ _ => congrFun mu _) hi'⟩
 
-/-- The failed path restores constants from four frame slots and consumes
-one retry and one trial. The branch for the final trial still goes to failure. -/
-theorem restart (h : Failed R t m r i (left+1) a b d s l) (hi : i < 2^26) :
-    ∃ u k, Steps signImage s k k u ∧ k ≤ 33 ∧
+/-- Charge the failed layer and advance one trial after restoring the scan
+constants. The branch for the final trial still goes to failure. -/
+theorem restart (h : Failed R t m r i left a b d s l) (hi : i < 2^26)
+    (hb : retryCharge l ≤ left) :
+    ∃ u k, Steps signImage s k k u ∧ k ≤ 38 ∧
       u.pc = (if i+1 = 2^26 then 0x1758 else 0x12dc) ∧
-      Ready R t m r (i+1) left (new3 l d a) (new2 l d b) u := by
-  obtain ⟨v,sv,pv,hv,h6,h10,h3,h2⟩ := h.check
-  obtain ⟨w,k,sw,hk,pw,rw',mw,h7,hw6⟩ := mark_steps hv d l h10 pv h6 h3 h2
+      Ready R t m r (i+1) (left - retryCharge l) (new3 l d a) (new2 l d b) u := by
+  obtain ⟨v,sv,pv,hv,h6,h11,h10,h3,h2⟩ := h.check
+  rw [if_pos hb] at pv
+  obtain ⟨v',sv',pv',h6',rv',mv'⟩ := charge_steps v pv left (retryCharge l) h6 h11 hb
+  have hv' := hv.same (rv'.mono (by simp [changed])) mv'
+  have h10' : (v'.getReg .x10).toNat = l := by rw [rv' .x10 (by decide),h10]
+  obtain ⟨w,k,sw,hk,pw,rw',mw,h7,hw6⟩ := mark_steps hv' d l h10' pv' h6'
+    ((rv' _ (by decide)).trans h3) ((congrFun mv' _).trans h2)
   have hw : Core R t m r i (new3 l d a) (new2 l d b) w :=
-    hv.keep (rw'.mono (by simp [changed]))
-      (MemEqOutside.trans (flag_changes v l d) (fun _ _ => congrFun mw _))
-      ((flag_ready hv.tables l d).keep (fun _ _ => congrFun mw _))
+    hv'.keep (rw'.mono (by simp [changed]))
+      (MemEqOutside.trans (flag_changes v' l d) (fun _ _ => congrFun mw _))
+      ((flag_ready hv'.tables l d).keep (fun _ _ => congrFun mw _))
   obtain ⟨z,sz,pz,hz⟩ := reload_steps hw pw hw6 h7
   obtain ⟨u,su,pu,hu⟩ := advance hz pz hi
-  exact ⟨u,_,((sv.trans sw).trans sz).trans su,by omega,pu,hu⟩
+  exact ⟨u,_,(((sv.trans sv').trans sw).trans sz).trans su,by omega,pu,hu⟩
 
 end
 
@@ -599,21 +685,11 @@ def AttemptResult (R : Region) (t : Top) (m : Answer) (r : Salt) (i : Trial) (le
   | .inl l => Failed R t m r i.val left a b d s l
   | .inr y => s.pc = 0x1720 ∧ Frame .sign s ∧ s.getReg .x10 = 4 ∧ readBuffer s 80 SZ = y
 
-def AttemptSpec (R : Region) (seed : Seed) (t : Top) (m : Answer) (A : ℕ) : Prop :=
-  ∀ (r : Salt) (i : Trial) (left : ℕ) (a : Tops) (b : Pairs) (d : Digest) (s : MachineState),
-    left ≤ REJ_CAP → AttemptEntry R t m r i left a b d s →
-    SimRun signImage s (attemptM seed t (trialNonce r i) d) A
-      (fun u y fee => AttemptResult R t m r i left a b d u y ∧ fee.cycles ≤ A)
-
-/-- Fuel counts all digests including exclusions. Each retry allows a
-further invocation, hence at most left + 1 attempts during a scan. -/
-def limit (A f left : ℕ) : ℕ := 258 * f + (A + 3014) * (left + 1) + 1
-
 def follow (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
     (a : Tops) (b : Pairs) (d : Digest) : ℕ ⊕ Sig → OracleComp HashSpec (Option Sig)
   | .inr y => pure (some y)
   | .inl l =>
-    if left = 0 then pure none else
+    if stopRetry left a.length b.length l then pure none else
       signLoopM seed m t r f (left-1) (new3 l d a) (new2 l d b)
 
 def dispatch (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
@@ -639,116 +715,6 @@ theorem dispatch_eq (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : �
     funext y
     cases y <;> rfl
 
-def AtFuel (R : Region) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (A f : ℕ) : Prop :=
-  ∀ (left : ℕ) (a : Tops) (b : Pairs) (s : MachineState), left ≤ REJ_CAP →
-    Ready R t m r (2^26-f) left a b s →
-    s.pc = (if f = 0 then 0x1758 else 0x12dc) →
-    SimRun signImage s (signLoopM seed m t r f left a b) (limit A f left)
-      (fun u out cost => Done u out ∧ cost.cycles ≤ limit A f left)
-
-def tailLimit (A f left : ℕ) : ℕ := 33 + 258 * f + (A + 3014) * left + 1
-
-section
-variable {R : Region} {seed : Seed} {t : Top} {m : Answer} {r : Salt}
-  {A f left : ℕ} {a : Tops} {b : Pairs} {s v : MachineState} {d : Digest}
-
-theorem after_attempt (ih : AtFuel R seed t m r A f) (hf : f+1 ≤ 2^26)
-    (hi : (current (f+1)).val = 2^26-(f+1)) (hl : left ≤ REJ_CAP)
-    (y : ℕ ⊕ Sig) (h : AttemptResult R t m r (current (f+1)) left a b d s y) :
-    SimRun signImage s (follow seed t m r f left a b d y) (tailLimit A f left)
-      (fun u out cost => Done u out ∧ cost.cycles ≤ tailLimit A f left) := by
-  cases y with
-  | inr sig =>
-    obtain ⟨u,su,hu⟩ := accept_steps s h.1 h.2.1 h.2.2.1 sig h.2.2.2
-    rw [follow]
-    refine (SimRun.of_steps_val _ su).conseq (by unfold tailLimit;omega) ?_
-    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨hu,by change 4 ≤ _;unfold tailLimit;omega⟩
-  | inl l =>
-    rw [follow]
-    cases left with
-    | zero =>
-      obtain ⟨u,su,hu⟩ := exhausted h
-      rw [if_pos rfl]
-      refine (SimRun.of_steps_val _ su).conseq (by unfold tailLimit;omega) ?_
-      rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-      exact ⟨hu,by change 7 ≤ _;unfold tailLimit;omega⟩
-    | succ left =>
-      rw [if_neg (Nat.succ_ne_zero _),Nat.add_sub_cancel]
-      obtain ⟨u,k,su,hk,pu,hu⟩ := restart h (by omega)
-      have hj : (current (f+1)).val + 1 = 2^26-f := by omega
-      rw [hj] at hu
-      have pc : u.pc = (if f = 0 then 0x1758 else 0x12dc) := by
-        rw [pu]; split_ifs <;> first | rfl | omega
-      have aux := ih left _ _ u (by omega) hu pc
-      refine (SimRun.steps_then su aux).conseq (by unfold limit tailLimit;omega) ?_
-      rintro _ _ _ ⟨fee,⟨hd,hc⟩,_,rfl⟩ _
-      exact ⟨hd,by simp only [ExecCost.add];unfold tailLimit;unfold limit at hc;omega⟩
-
-theorem trial_tail (spec : AttemptSpec R seed t m A) (ih : AtFuel R seed t m r A f)
-    (hf : f+1 ≤ 2^26) (hi : (current (f+1)).val = 2^26-(f+1)) (hl : left ≤ REJ_CAP)
-    (h : Ready R t m r (2^26-(f+1)) left a b s)
-    (x : Answer) (fee : ExecCost) (he : Decision s v t a b x fee) :
-    SimRun signImage v (dispatch seed t m r f left a b x) (3 + limit A f left)
-      (fun u out cost => Done u out ∧ cost.cycles ≤ 3 + limit A f left) := by
-  unfold dispatch
-  cases hd : chooseDigest t a b x with
-  | none =>
-    have hn : ¬ eligible t a b x := by rw [choose_spec,hd];simp
-    have pv : v.pc = 0x12d0 := he.destination.elim (fun e => (hn e.2).elim) And.left
-    have hv := h.keep he.regs he.mem (j := 2^26-(f+1)) (by rw [he.counter,h.loop.trial])
-    obtain ⟨u,su,pu,hu⟩ := advance hv pv (by omega)
-    rw [show 2^26-(f+1)+1 = 2^26-f by omega] at hu
-    have pc : u.pc = (if f = 0 then 0x1758 else 0x12dc) := by
-      rw [pu];split_ifs <;> first | rfl | omega
-    refine (SimRun.steps_then su (ih left a b u hl hu pc)).conseq le_rfl ?_
-    rintro _ _ _ ⟨fee,⟨ho,hc⟩,_,rfl⟩ _
-    exact ⟨ho,Nat.add_le_add_left hc 3⟩
-  | some d =>
-    obtain ⟨u,k,c,su,hk,hc,hu⟩ := route_hit h he hd hi
-    have call := spec r (current (f+1)) left a b d u hl hu
-    have full := call.bind (ideal₂ := follow seed t m r f left a b d)
-      (m₂ := tailLimit A f left)
-      (P₂ := fun _ _ _ w out cost => Done w out ∧ cost.cycles ≤ tailLimit A f left)
-      (fun w y _ h _ => after_attempt ih hf hi hl y h.1)
-    have hbound : 2981 + (A + tailLimit A f left) = limit A f left := by
-      unfold tailLimit limit
-      rw [Nat.mul_succ (A + 3014) left]
-      omega
-    refine (SimRun.steps_then su full).conseq (by omega) ?_
-    rintro _ _ _ ⟨_,⟨_,_,_,_,⟨_,ha⟩,_,⟨ho,hz⟩,_,rfl⟩,_,rfl⟩ _
-    exact ⟨ho,by simp only [ExecCost.add];omega⟩
-
-/-- All oracle answers, including arbitrary sequences of ineligible digests
-and failed layers. Each consumed trial pays at most 258 cycles. A routed
-attempt pays at most 2,981 cycles of setup and 33 of retry control flow. -/
-theorem sign_loop (spec : AttemptSpec R seed t m A) (r : Salt) (f : ℕ)
-    (hf : f ≤ 2^26) : AtFuel R seed t m r A f := by
-  induction f with
-  | zero =>
-    intro left a b s _ h hp
-    obtain ⟨u,su,hu⟩ := fail_steps s hp h.frame
-    rw [signLoopM]
-    refine (SimRun.of_steps_val _ su).conseq (by unfold limit;omega) ?_
-    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨hu,by change 1 ≤ _;unfold limit;omega⟩
-  | succ f ih =>
-    intro left a b s hl h hp
-    have hi : (current (f+1)).val = 2^26-(f+1) := by
-      change (2^26-(f+1)) % 2^26 = _
-      exact Nat.mod_eq_of_lt (by omega)
-    have scanOne := trial s r m (current (f+1)) t a b h.tables (hi.symm ▸ h.loop) hp
-    rw [dispatch_eq]
-    refine (scanOne.bind (m₂ := 3 + limit A f left)
-      (P₂ := fun _ _ _ u out cost => Done u out ∧ cost.cycles ≤ 3 + limit A f left)
-      (fun _ x fee he _ => trial_tail spec (ih (by omega)) hf hi hl h x fee he)).conseq
-      (by unfold limit;omega) ?_
-    rintro _ _ _ ⟨_,_,_,_,he,_,⟨ho,hc⟩,_,rfl⟩ _
-    have := he.cycles
-    exact ⟨ho,by simp only [ExecCost.add];unfold limit at *;omega⟩
-
-end
-
 /-! ### Salt computation and first scan setup -/
 
 namespace SaltSetup
@@ -766,7 +732,7 @@ theorem pre_at : CodeAt signImage 0x1198#64 preCode :=
   CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
 
 def armCode : List (BitVec 32) := [
-  0x0a89ba83#32, 0x0b09bb03#32, 0x01900313#32, 0x0001fc37#32, 0x00300393#32,
+  0x0a89ba83#32, 0x0b09bb03#32, 0x03200313#32, 0x0001fc37#32, 0x00300393#32,
   0xffffd537#32, 0x43750d1b#32, 0x00fff537#32, 0x04853e03#32, 0x00fff537#32,
   0x06853e83#32, 0x01d4f537#32, 0x15150b9b#32, 0x00026537#32, 0x99050a1b#32,
   0x00fff537#32, 0x05053f03#32, 0xfffda537#32, 0x67050f9b#32, 0x80040093#32,
@@ -960,7 +926,7 @@ theorem arm_salt (h : Start R t prf m s) (x : Answer) :
   omega
 
 theorem arm_ready (h : Start R t prf m s) (x : Answer) :
-    Ready R t m (low (2^SALT_BITS) x.toNat) 0 REJ_CAP [] [] (armed s x) := by
+    Ready R t m (low (2^SALT_BITS) x.toNat) 0 50 [] [] (armed s x) := by
   have hm := (arm_steps h x).2
   have hs := stored_mem h x
   have h8 : (stored s x).getReg .x8 = 16773152 := h.fp
@@ -977,7 +943,7 @@ theorem arm_ready (h : Start R t prf m s) (x : Answer) :
 theorem run (h : Start R t prf m s) :
     SimRun signImage s (ask (saltBlock prf m)) 61
       (fun u x c => u.pc = 0x12dc ∧
-        Ready R t m (low (2^SALT_BITS) x.toNat) 0 REJ_CAP [] [] u ∧
+        Ready R t m (low (2^SALT_BITS) x.toNat) 0 50 [] [] u ∧
         c.cycles = 190 ∧ c.blocks = 1 ∧ c.calls = 1) := by
   obtain ⟨ha,hb,hd,hz⟩ := args h
   have hf : fetch signImage (preState s) = some (.base .ECALL) := by
@@ -990,7 +956,7 @@ theorem run (h : Start R t prf m s) :
   have hh := SimRun.of_hash hf hz hv (query h)
   have hu := hh.then_steps_var (M := 35)
     (Q := fun u x c => u.pc = 0x12dc ∧
-      Ready R t m (low (2^SALT_BITS) x.toNat) 0 REJ_CAP [] [] u ∧
+      Ready R t m (low (2^SALT_BITS) x.toNat) 0 50 [] [] u ∧
       c.cycles = 165 ∧ c.blocks = 1 ∧ c.calls = 1) (by
       rintro _ x _ ⟨rfl,rfl⟩ _
       exact ⟨35,35,_,le_rfl,(arm_steps h x).1,rfl,arm_ready h x,rfl,rfl,rfl⟩)
@@ -1031,66 +997,5 @@ theorem sign_program (sk : SecretKey) (m : Message) :
   apply congrArg (Bind.bind (makeTopM (skSeedOf sk)))
   funext a
   cases a <;> rfl
-
-def scanLimit (A : ℕ) := limit A (2^26) REJ_CAP
-
-theorem run_after_top {Q : Top → MachineState → Prop} {R : Top → Region}
-    {sk : SecretKey} {m : Message} {P A : ℕ} (init : InitSpec Q R sk m P)
-    (att : ∀ t, AttemptSpec (R t) (skSeedOf sk) t m A)
-    (s : MachineState) (a : Option Top) (h : TopResult Q s a) :
-    SimRun signImage s (afterTop sk m a) (P + 190 + scanLimit A)
-      (fun u out c => Done u out ∧ c.cycles ≤ P + 190 + scanLimit A) := by
-  cases a with
-  | none =>
-    obtain ⟨v,sv,pv,hv,fv⟩ := early_fail .sign (by decide) s h.1 h.2.2 h.2.1
-    have he : Done v none := by
-      refine ⟨pv,fv,?_⟩
-      rw [sign_return,hv]; rfl
-    rw [afterTop]
-    refine (SimRun.of_steps_val _ (show Steps signImage s 2 2 v from sv)).conseq (by omega) ?_
-    rintro _ _ _ ⟨rfl,rfl,rfl⟩ _
-    exact ⟨he,by change 2 ≤ _;omega⟩
-  | some t =>
-    obtain ⟨v,k,c,sv,hk,hc,hv⟩ := init t s h
-    have hs := SaltSetup.run hv
-    have full := hs.bind
-      (ideal₂ := fun x => signLoopM (skSeedOf sk) m t (low (2^SALT_BITS) x.toNat)
-        (2^CAP_POW) REJ_CAP [] [])
-      (m₂ := scanLimit A)
-      (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ scanLimit A)
-      (fun u x _ hh _ => sign_loop (att t) (low (2^SALT_BITS) x.toNat) (2^26)
-        le_rfl REJ_CAP [] [] u le_rfl hh.2.1 hh.1)
-    rw [afterTop]
-    refine (SimRun.steps_then sv full).conseq (by omega) ?_
-    rintro _ _ _ ⟨_,⟨_,_,_,_,⟨_,_,hsalt,_⟩,_,⟨ho,hz⟩,_,rfl⟩,_,rfl⟩ _
-    exact ⟨ho,by simp only [ExecCost.add];omega⟩
-
-/-- The cycle envelope includes one top-tree construction, one initialization,
-the salt query, 2^26 trial opportunities and at most 26 signing attempts.
-The final 42 cycles cover the outer setup, restore and entry/exit stubs. -/
-theorem sign_body {Q : Top → MachineState → Prop} {R : Top → Region}
-    {sk : SecretKey} {m : Message} {T P A : ℕ}
-    (top : TopSpec Q sk m T) (init : InitSpec Q R sk m P)
-    (att : ∀ t, AttemptSpec (R t) (skSeedOf sk) t m A)
-    (bound : T + P + 190 + scanLimit A + 42 < CYCLE_LIMIT) :
-    Body .sign (sk,m) := by
-  have full := SimRun.bind (ideal₂ := afterTop sk m) (m₂ := P + 190 + scanLimit A)
-    (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ P + 190 + scanLimit A)
-    top (fun s a _ h _ => run_after_top init att s a h.1)
-  apply body_of_lockstep
-  apply inner_to_body .sign (sk,m) _ (T + (P + 190 + scanLimit A))
-  · change 18 + (_ + 16) ≤ CYCLE_LIMIT - 9
-    omega
-  rw [idealProgram,sign_program]
-  refine full.conseq le_rfl ?_
-  rintro u y _ ⟨_,_,_,_,⟨_,hc⟩,_,⟨⟨pu,fu,hu⟩,hz⟩,_,rfl⟩ _
-  refine ⟨pu,fu,hu,?_⟩
-  simp only [ExecCost.add,setupCost,restoreCost,exitSteps,reduceCtorEq,↓reduceIte]
-  omega
-
-theorem scanLimit_exact (A : ℕ) :
-    scanLimit A = 17314086912 + 26 * (A + 3014) + 1 := by
-  unfold scanLimit limit REJ_CAP
-  ring
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer

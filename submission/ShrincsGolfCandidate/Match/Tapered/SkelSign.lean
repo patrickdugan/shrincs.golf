@@ -289,6 +289,14 @@ def attemptM (seed : Seed) (t : Top) (n : Nonce) (d : Digest) :
           let hd : Header := (n.1,n.2,low (2^24) ctr)
           pure (.inr (encode (hd,packFts f,packHT p a b c o)))
 
+def retryCharge (l : ℕ) : ℕ := if l = 3 then 4 else if l = 2 then 3 else 2
+
+def stopRetry (left a b l : ℕ) : Prop := 2 * left < b + 2 * a + retryCharge l
+
+instance (left a b l : ℕ) : Decidable (stopRetry left a b l) := by
+  unfold stopRetry
+  infer_instance
+
 /-- The total fuel includes misses and previously failed subtrees.
 A failed layer 3 or 2 is excluded from subsequent attempts. -/
 def signLoopM (seed : Seed) (msg : Message) (t : Top) (r : Salt) :
@@ -308,7 +316,7 @@ def signLoopM (seed : Seed) (msg : Message) (t : Top) (r : Salt) :
         match ← attemptM seed t n d with
         | .inr sig => pure (some sig)
         | .inl l =>
-          if left = 0 then pure none
+          if stopRetry left bad3.length bad2.length l then pure none
           else
             signLoopM seed msg t r fuel (left-1) (if l = 3 then i::bad3 else bad3)
               (if l = 2 then (i,j)::bad2 else bad2)

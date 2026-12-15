@@ -442,7 +442,7 @@ private def sign_run_0 : List (BitVec 32) := [
   0x00000c93#32, 0xfff00513#32, 0x02055913#32, 0x00000513#32, 0x00053583#32, 0x00853503#32, 0x00200613#32, 0x06c9b423#32,
   0x06b9b823#32, 0x06a9bc23#32, 0x03003503#32, 0x03803583#32, 0x04003603#32, 0x04803683#32, 0x08a9b023#32, 0x08b9b423#32,
   0x08c9b823#32, 0x08d9bc23#32, 0x0a09b023#32, 0x80040513#32, 0xa5050513#32, 0x04000593#32, 0x80040613#32, 0xa9060613#32,
-  0x00000293#32, 0x00000073#32, 0x0a89ba83#32, 0x0b09bb03#32, 0x01900313#32, 0x0001fc37#32, 0x00300393#32, 0xffffd537#32,
+  0x00000293#32, 0x00000073#32, 0x0a89ba83#32, 0x0b09bb03#32, 0x03200313#32, 0x0001fc37#32, 0x00300393#32, 0xffffd537#32,
   0x43750d1b#32, 0x00fff537#32, 0x04853e03#32, 0x00fff537#32, 0x06853e83#32, 0x01d4f537#32, 0x15150b9b#32, 0x00026537#32,
   0x99050a1b#32, 0x00fff537#32, 0x05053f03#32, 0xfffda537#32, 0x67050f9b#32, 0x80040093#32, 0xab008093#32, 0x00000493#32,
   0x00001537#32, 0x40a40533#32, 0x1dc53023#32, 0x00001537#32, 0x40a40533#32, 0x1bd53c23#32, 0x00001537#32, 0x40a40533#32,
@@ -486,7 +486,7 @@ private def sign_run_3 : List (BitVec 32) := [
   0x00561593#32, 0x00a61613#32, 0x40b60633#32, 0x00a60633#32, 0x3c053593#32, 0x0015c693#32, 0x00d7b423#32, 0xfff58593#32,
   0xe205f593#32, 0x62033683#32, 0x00a58533#32, 0x00a73423#32, 0xfec2b823#32, 0x2006b513#32, 0x00154593#32, 0x0eb3bc23#32,
   0xfff50513#32, 0xf0057513#32, 0x00d50533#32, 0x10ae3c23#32, 0x80040513#32, 0x9d050513#32, 0x00000097#32, 0x50c080e7#32,
-  0x00000097#32, 0x71c080e7#32, 0x00400593#32, 0x06b50c63#32, 0x000015b7#32, 0x40b405b3#32, 0x1c85b303#32, 0x02030263#32,
+  0x00000097#32, 0x71c080e7#32, 0x00400593#32, 0x06b50c63#32, 0x000015b7#32, 0x40b405b3#32, 0x1c85b303#32, 0x6900506f#32,
   0x00300393#32, 0xb47508e3#32, 0x000015b7#32, 0x40b405b3#32, 0x1a05bd83#32, 0x00200593#32, 0xb2b50ee3#32, 0xb41ff06f#32,
   0x00100513#32, 0x67010113#32, 0x7e813083#32, 0x7e013403#32, 0x7d813483#32, 0x7d013903#32, 0x7c813983#32, 0x7c013a03#32,
   0x7b813a83#32, 0x7b013b03#32, 0x7a813b83#32, 0x7a013c03#32, 0x79813c83#32, 0x79013d03#32, 0x78813d83#32, 0x7f010113#32,
@@ -1299,6 +1299,11 @@ private def sign_ringWalk_0 : List (BitVec 32) := [
   0x08813083#32, 0x08013403#32, 0x07813483#32, 0x07013903#32, 0x06813983#32, 0x09010113#32, 0x01083503#32, 0x00883583#32,
   0x00083603#32, 0x00a8b823#32, 0x00b8b423#32, 0x00c8b023#32, 0x00008067#32]
 
+-- 0x6dc4  retry budget check
+private def sign_retry_0 : List (BitVec 32) := [
+  0x00153593#32, 0x00a585b3#32, 0x0065e463#32,
+  0x989fa06f#32, 0x40b30333#32, 0x961fa06f#32]
+
 private def signBlocks : List (List (BitVec 32)) := [
   sign_boot_0, sign_memcpy_0, sign_memset_0, sign_run_0,
   sign_run_1, sign_run_2, sign_run_3, sign_topTree_0,
@@ -1315,10 +1320,10 @@ private def signBlocks : List (List (BitVec 32)) := [
   sign_rebalance_2, sign_unrank_0, sign_unrank_1, sign_saveLeaf_0,
   sign_buildRing_0, sign_buildRing_1, sign_buildRing_2, sign_buildRing_3,
   sign_openTop_0, sign_openTop_1, sign_pack_0, sign_pack_1,
-  sign_pack_2, sign_pack_3, sign_pack_4, sign_ringWalk_0]
+  sign_pack_2, sign_pack_3, sign_pack_4, sign_ringWalk_0, sign_retry_0]
 def signCode := signBlocks.flatten
 
-theorem signCode_length : signCode.length = 6001 := by decide +kernel
+theorem signCode_length : signCode.length = 6007 := by decide +kernel
 
 private def signWords : List Nat := [
   0x9444455824778eb, 0xffff64c29511e7d3, 0x1a628d34dd058, 0x60a3aa450eaaf4b8, 0x842108421084211,
@@ -1432,7 +1437,7 @@ theorem signData_length : signData.length = 4048 := by
 
 def signImage : Image := ⟨signCode, signData⟩
 
-theorem sign_bytes : signImage.byteSize = 28052 := by
+theorem sign_bytes : signImage.byteSize = 28076 := by
   exact imageSize signCode_length signData_length
 
 theorem sign_base : dataBase signImage = 16773168 := by
@@ -1900,7 +1905,7 @@ def candidate : Submission where
     | .verify => verifyImage
 
 theorem image_bytes :
-    keygenImage.byteSize + signImage.byteSize + verifyImage.byteSize = 501280 := by
+    keygenImage.byteSize + signImage.byteSize + verifyImage.byteSize = 501304 := by
   rw [keygen_bytes, sign_bytes, verify_bytes]
 
 theorem admission : candidate.Admission := by

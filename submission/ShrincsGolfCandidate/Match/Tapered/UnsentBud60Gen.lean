@@ -2328,6 +2328,86 @@ theorem attempt_failure (seed : Seed) (t : Top) (n : Nonce) (d : Digest)
   simp only [roRun_pure]
   simp [rejected]
 
+def failed (l : ℕ) (x : (ℕ ⊕ Sig) × RCache) : Prop := x.1 = .inl l
+
+/-- The two upper layers retain their fresh rejection bounds even after a low
+position has been visited. -/
+theorem attempt_failure_upper (seed : Seed) (t : Top) (n : Nonce) (d : Digest)
+    {l : ℕ} (hl : l = 2 ∨ l = 3) (h2fresh : FreshAt d.1 2 start)
+    (h3fresh : FreshAt d.1 3 start) :
+    Pr[failed l | roRun (attemptM seed t n d) start] ≤ gate l := by
+  classical
+  have h0ne : (0 : ℕ) ≠ l := by omega
+  have h1ne : (1 : ℕ) ≠ l := by omega
+  rw [attemptM, roRun_bind]
+  refine probEvent_bind_le_of_forall_le fun y hy => ?_
+  have h0 := (Keep.refl d.1 start).plain (Budget.save_plain ..) y hy
+  rw [roRun_bind]
+  refine probEvent_bind_le_of_forall_le fun z hz => ?_
+  have h0' := h0.plain (fts_plain ..) z hz
+  rw [roRun_bind]
+  refine probEvent_bind_le_of_forall_le ?_
+  rintro ⟨v,c0⟩ hv
+  have h1 : Keep d.1 1 start c0 := h0'.step
+    (onlyQueries_mono (fun _ => Or.inr) (counter_only ..)) _ hv
+  rcases v with _ | ⟨ctr,ds⟩
+  · simp [roRun_pure, probEvent_pure, failed, h0ne]
+  dsimp only
+  rw [roRun_bind]
+  refine probEvent_bind_le_of_forall_le fun u hu => ?_
+  have h1' := h1.plain (Budget.save_plain ..) u hu
+  rw [roRun_bind]
+  refine probEvent_bind_le_of_forall_le ?_
+  rintro ⟨v1,c1⟩ hv1
+  have h2 : Keep d.1 2 start c1 := h1'.step (cached_only _ _ (l := 0) (by decide) ..) _ hv1
+  rcases v1 with _ | ⟨a,xs⟩
+  · simp [roRun_pure, probEvent_pure, failed, h1ne]
+  dsimp only
+  rw [roRun_bind]
+  refine probEvent_bind_le_of_forall_le fun w hw => ?_
+  have h2' := h2.plain (Budget.save_plain ..) w hw
+  rw [roRun_bind]
+  rcases hl with rfl | rfl
+  · have hB := Offers.cached_failure seed d.1 (l := 1) (by decide) u.1 xs w.1.leaf.node w.2
+      (FreshAt.layer (by decide) (h2'.next h2fresh))
+    refine (probEvent_bind_le_probEvent ?_).trans hB
+    rintro ⟨v2,c2⟩ _ ho2
+    rcases v2 with _ | ⟨b,ys⟩
+    · exact (ho2 rfl).elim
+    dsimp only
+    rw [roRun_bind]
+    apply le_antisymm ?_ zero_le
+    refine probEvent_bind_le_of_forall_le fun _ _ => ?_
+    rw [roRun_bind]
+    refine probEvent_bind_le_of_forall_le ?_
+    rintro ⟨v3,c3⟩ _
+    rcases v3 with _ | ⟨a3,zs⟩
+    · simp [roRun_pure, probEvent_pure, failed]
+    dsimp only
+    rw [roRun_bind]
+    simp [roRun_pure, failed]
+  · refine probEvent_bind_le_of_forall_le ?_
+    rintro ⟨v2,c2⟩ hv2
+    have h3 : Keep d.1 3 start c2 := h2'.step (cached_only _ _ (l := 1) (by decide) ..) _ hv2
+    rcases v2 with _ | ⟨b,ys⟩
+    · simp [roRun_pure, probEvent_pure, failed]
+    dsimp only
+    rw [roRun_bind]
+    refine probEvent_bind_le_of_forall_le fun s hs => ?_
+    have hp : OnlyQueries Plain (siblingM seed t d.1 3) := by
+      rw [siblingM, if_pos rfl]; exact onlyQueries_pure _ _
+    have h3' := h3.plain hp s hs
+    have hC := Offers.cached_failure seed d.1 (l := 2) (by decide) w.1 ys s.1 s.2
+      (FreshAt.layer (by decide) (h3'.next h3fresh))
+    rw [roRun_bind]
+    refine (probEvent_bind_le_probEvent ?_).trans hC
+    rintro ⟨v3,c3⟩ _ ho3
+    rcases v3 with _ | ⟨a3,zs⟩
+    · exact (ho3 rfl).elim
+    dsimp only
+    rw [roRun_bind]
+    simp [roRun_pure, failed]
+
 def decoded (t : Pos → Carry) (a : Answer) : Prop :=
   ∃ d, decodeHMsgTarget t a = some d
 
@@ -2389,7 +2469,6 @@ theorem group_probability (t : Pos → Carry) (d : ℕ) (ks : List ℕ) :
 def rate : ℚ := 15 / (16 * (HMSG_T+1 : ℕ) : ℕ)
 def δ : ℚ := 1 / 2^16
 def κ : ℚ := (1 - rate) + rate * δ
-noncomputable def tail (fuel left : ℕ) : ENNReal := qE κ ^ fuel + qE δ ^ (left+1)
 
 theorem nonusable (t : Pos → Carry) (hb : b3.length + b2.length ≤ 25) :
     Pr[fun a => Scan.usable t b3 b2 a ≠ true | ($ᵗ Answer : ProbComp Answer)] ≤ qE (1 - rate) := by
@@ -2425,22 +2504,51 @@ theorem adverse (t : Pos → Carry) (ho : old.length ≤ 25) :
   apply qE_mono
   decide +kernel
 
-theorem next_tail (fuel left : ℕ) :
-    qE (1 - rate) * tail fuel left + qE rate * qE δ * (qE κ ^ fuel + qE δ ^ left) =
-      tail (fuel+1) left := by
-  have hm : qE (1 - rate) + qE rate = 1 := by
-    rw [← S2795.Budgets.SignV.qE_add (by decide +kernel) (by decide +kernel),
-      sub_add_cancel, S2795.Budgets.SignV.qE_one]
-  have hk : qE (1 - rate) + qE rate * qE δ = qE κ := by
-    rw [← S2795.Budgets.SignV.qE_mul (by decide +kernel), ← S2795.Budgets.SignV.qE_add
-      (by decide +kernel) (by decide +kernel)]; rfl
-  unfold tail
-  calc
-    _ = (qE (1 - rate) + qE rate * qE δ) * qE κ ^ fuel +
-        (qE (1 - rate) + qE rate) * qE δ ^ (left+1) := by rw [pow_succ]; ring
-    _ = _ := by rw [hk,hm,one_mul,pow_succ' (qE κ)]
+open S2795.Budgets.SignV (qE_add qE_mul qE_pow qE_nat qE_one)
 
-theorem final_tail : tail (2 ^ CAP_POW) REJ_CAP ≤ ENNReal.ofReal (1 / 2 ^ 402) := by
+def retryCredits (left a b : ℕ) : ℕ := 2 * left + 1 - b - 2 * a
+
+noncomputable def retryPotential (left a b : ℕ) : ENNReal :=
+  qE (1 / 256) ^ retryCredits left a b
+
+noncomputable def weightedTail (fuel left a b : ℕ) : ENNReal :=
+  qE κ ^ fuel + retryPotential left a b
+
+theorem retryCredits_stop {left a b l : ℕ} (h : stopRetry left a b l) :
+    retryCredits left a b ≤ retryCharge l := by
+  unfold stopRetry at h
+  unfold retryCredits
+  omega
+
+theorem retryCredits_next {left a b l : ℕ} (h : ¬ stopRetry left a b l) :
+    retryCredits left a b =
+      retryCharge l + retryCredits (left-1) (if l = 3 then a+1 else a)
+        (if l = 2 then b+1 else b) := by
+  unfold stopRetry at h
+  unfold retryCharge at h
+  unfold retryCredits retryCharge
+  split_ifs at * <;> omega
+
+theorem retryPotential_cancel (k : ℕ) :
+    (256 : ENNReal)^k * qE (1/256)^k = 1 := by
+  rw [← mul_pow]
+  have h : (256 : ENNReal) * qE (1/256) = 1 := by
+    rw [show (256 : ENNReal) = qE 256 by norm_num [qE], ← qE_mul (by norm_num)]
+    norm_num [qE]
+  rw [h,one_pow]
+
+theorem retryPotential_stop {left a b l : ℕ} (h : stopRetry left a b l) :
+    1 ≤ (256 : ENNReal)^retryCharge l * retryPotential left a b := by
+  rw [← retryPotential_cancel (retryCredits left a b)]
+  exact mul_le_mul' (pow_le_pow_right₀ (by norm_num) (retryCredits_stop h)) le_rfl
+
+theorem retryPotential_next {left a b l : ℕ} (h : ¬ stopRetry left a b l) :
+    (256 : ENNReal)^retryCharge l * retryPotential left a b =
+      retryPotential (left-1) (if l = 3 then a+1 else a) (if l = 2 then b+1 else b) := by
+  unfold retryPotential
+  rw [retryCredits_next h,pow_add,← mul_assoc,retryPotential_cancel,one_mul]
+
+theorem final_tail : weightedTail (2 ^ CAP_POW) REJ_CAP 0 0 ≤ ENNReal.ofReal (1 / 2 ^ 402) := by
   let x := (1:ℝ) - (κ : ℝ)
   have hκ : 0 ≤ (κ : ℝ) := by exact_mod_cast (by decide +kernel : (0:ℚ) ≤ κ)
   have hx : 0 ≤ x := sub_nonneg.mpr (by exact_mod_cast (by decide +kernel : κ ≤ 1))
@@ -2449,24 +2557,79 @@ theorem final_tail : tail (2 ^ CAP_POW) REJ_CAP ≤ ENNReal.ofReal (1 / 2 ^ 402)
       _ = (1-x) ^ (2 ^ CAP_POW) := by simp [x]
       _ ≤ _ := S2795.Budgets.SignV.one_sub_pow_le hx (by unfold x; linarith)
         (by norm_num [x,κ,rate,δ,HMSG_T,CAP_POW])
-  unfold tail qE
-  rw [← ENNReal.ofReal_pow hκ, ← ENNReal.ofReal_pow (by norm_num [δ]),
-    ← ENNReal.ofReal_add (by positivity) (by norm_num [δ,REJ_CAP])]
-  exact ENNReal.ofReal_le_ofReal ((add_le_add hstep le_rfl).trans (by norm_num [δ,REJ_CAP]))
+  unfold weightedTail retryPotential qE
+  rw [← ENNReal.ofReal_pow hκ, ← ENNReal.ofReal_pow (by norm_num : 0 ≤ ((1/256:ℚ):ℝ)),
+    ← ENNReal.ofReal_add (by positivity) (by norm_num)]
+  exact ENNReal.ofReal_le_ofReal ((add_le_add hstep le_rfl).trans (by norm_num [retryCredits,REJ_CAP]))
 
-theorem average (t : Pos → Carry) (fuel left : ℕ)
+theorem weighted_adverse (t : Pos → Carry) (ho : old.length ≤ 25) :
+    (Pr[inGroup t 1 old | ($ᵗ Answer : ProbComp Answer)] +
+      Pr[decoded t | ($ᵗ Answer : ProbComp Answer)] * ENNReal.ofReal (1 / 2^18)) * 256^2 +
+      Pr[decoded t | ($ᵗ Answer : ProbComp Answer)] * (gate 2 * 256^3 + gate 3 * 256^4) ≤ qE rate := by
+  rw [decoded_probability]
+  let upper : ℚ := ((25 * HT.span 1 * mult : ℕ) : ℚ) / 2 ^ 256
+  have he : Pr[inGroup t 1 old | ($ᵗ Answer : ProbComp Answer)] ≤ qE upper := by
+    refine (group_probability t 1 old).trans ?_
+    have h := S2795.Budgets.SignV.qE_div (25 * HT.span 1 * mult) (b := 2^256) (by positivity)
+    simp only [Nat.cast_pow,Nat.cast_ofNat] at h
+    rw [show qE upper = _ from h]
+    exact ENNReal.div_le_div_right (Nat.cast_le.mpr (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ ho))) _
+  have h18 : ENNReal.ofReal (1 / 2^18) = qE (1 / 2^18) := by norm_num [qE]
+  have hcost : gate 2 * 256^3 + gate 3 * 256^4 = qE (5/16) := by
+    have hp (n : ℕ) : (256 : ENNReal)^n = qE (256^n) := by
+      rw [qE_pow (by norm_num)]
+      congr 1
+      norm_num [qE]
+    rw [show gate 2 = qE (1/2^28) by norm_num [gate,B,qE],
+      show gate 3 = qE (1/2^34) by norm_num [gate,B,qE], hp 3, hp 4,
+      ← qE_mul (by norm_num), ← qE_mul (by norm_num), ← qE_add (by norm_num) (by norm_num)]
+    norm_num
+  have hscale : (256 : ENNReal)^2 = qE (256^2) := by
+    norm_num [qE, ENNReal.ofReal_ofNat]
+  rw [h18,hcost,hscale]
+  refine (add_le_add (mul_le_mul' (add_le_add he le_rfl) le_rfl) le_rfl).trans ?_
+  rw [← qE_mul (by decide +kernel : 0 ≤ acc), ← qE_add (by decide +kernel)
+    (by decide +kernel), ← qE_mul (by decide +kernel), ← qE_mul (by decide +kernel : 0 ≤ acc),
+    ← qE_add (by decide +kernel) (by decide +kernel)]
+  exact qE_mono (by decide +kernel)
+
+theorem weighted_step (fuel left a b : ℕ) (R D : ENNReal)
+    (hr : R ≤ qE rate * qE δ)
+    (hw : R * 256^2 + D ≤ qE rate) :
+    qE (1 - rate) * weightedTail fuel left a b +
+      (R * (qE κ ^ fuel + 256^2 * retryPotential left a b) +
+        D * retryPotential left a b) ≤ weightedTail (fuel+1) left a b := by
+  have hsum : qE (1 - rate) + qE rate = 1 := by
+    rw [← qE_add (by decide +kernel) (by decide +kernel),sub_add_cancel,qE_one]
+  have hk : qE (1 - rate) + qE rate * qE δ = qE κ := by
+    rw [← qE_mul (by decide +kernel), ← qE_add (by decide +kernel) (by decide +kernel)]; rfl
+  unfold weightedTail
+  calc
+    _ = (qE (1 - rate) + R) * qE κ ^ fuel +
+        (qE (1 - rate) + (R * 256^2 + D)) * retryPotential left a b := by ring
+    _ ≤ (qE (1 - rate) + qE rate * qE δ) * qE κ ^ fuel +
+        (qE (1 - rate) + qE rate) * retryPotential left a b :=
+      add_le_add (mul_le_mul' (add_le_add_right hr _) le_rfl)
+        (mul_le_mul' (add_le_add_right hw _) le_rfl)
+    _ = _ := by rw [hk,hsum,one_mul,pow_succ' (qE κ)]
+
+theorem weighted_average (t : Pos → Carry) (fuel left : ℕ)
     (hb : b3.length + b2.length ≤ 25) (ho : old.length ≤ 25) (g : Answer → ENNReal)
-    (hm : ∀ a, Scan.usable t b3 b2 a ≠ true → g a ≤ tail fuel left)
+    (hm : ∀ a, Scan.usable t b3 b2 a ≠ true → g a ≤ weightedTail fuel left b3.length b2.length)
     (hs : ∀ a d, decodeHMsgTarget t a = some d → usablePos b3 b2 d.1 →
       g a ≤ (if (key d.1 1 ∈ old) then 1 else ENNReal.ofReal (1 / 2^18)) *
-        (qE κ ^ fuel + qE δ ^ left)) :
-    expectedValue ($ᵗ Answer : ProbComp Answer) g ≤ tail (fuel+1) left := by
+        (qE κ ^ fuel + 256^2 * retryPotential left b3.length b2.length) +
+        (gate 2 * 256^3 + gate 3 * 256^4) * retryPotential left b3.length b2.length) :
+    expectedValue ($ᵗ Answer : ProbComp Answer) g ≤ weightedTail (fuel+1) left b3.length b2.length := by
   classical
-  let A := qE κ ^ fuel + qE δ ^ left
+  let C := retryPotential left b3.length b2.length
+  let A := qE κ ^ fuel + 256^2 * C
   let B := ENNReal.ofReal (1 / 2^18)
+  let D := gate 2 * 256^3 + gate 3 * 256^4
   let P := fun a => Scan.usable t b3 b2 a ≠ true
-  have h (a : Answer) : g a ≤ (if P a then 1 else 0) * tail fuel left +
-      ((if inGroup t 1 old a then 1 else 0) + (if decoded t a then 1 else 0) * B) * A := by
+  have h (a : Answer) : g a ≤ (if P a then 1 else 0) * weightedTail fuel left b3.length b2.length +
+      (((if inGroup t 1 old a then 1 else 0) + (if decoded t a then 1 else 0) * B) * A +
+        (if decoded t a then 1 else 0) * D * C) := by
     by_cases hp : P a
     · rw [if_pos hp,one_mul]
       exact (hm a hp).trans le_self_add
@@ -2477,18 +2640,18 @@ theorem average (t : Pos → Carry) (fuel left : ℕ)
     | some d =>
       have hu : usablePos b3 b2 d.1 := by simpa [e,usablePos] using hp
       have hd : decoded t a := ⟨d,e⟩
-      rw [if_pos hd, one_mul]
-      refine (hs a d e hu).trans (mul_le_mul' ?_ le_rfl)
+      rw [if_pos hd, one_mul, one_mul]
+      refine (hs a d e hu).trans (add_le_add (mul_le_mul' ?_ le_rfl) le_rfl)
       split
       · rename_i he
         rw [if_pos (show inGroup t 1 old a from ⟨d,e,he⟩)]
         exact le_self_add
       · exact le_add_self
   refine (expectedValue_mono _ h).trans ?_
-  rw [expectedValue_add,expectedValue_mul_const,expectedValue_mul_const,
-    expectedValue_add,expectedValue_mul_const,expectedValue_ite_one,expectedValue_ite_one,
-    expectedValue_ite_one, ← next_tail]
-  exact add_le_add (mul_le_mul' (nonusable t hb) le_rfl) (mul_le_mul' (adverse t ho) le_rfl)
+  simp only [expectedValue_add,expectedValue_mul_const,expectedValue_ite_one]
+  rw [expectedValue_ite_one ($ᵗ Answer) P]
+  refine (add_le_add (mul_le_mul' (nonusable t hb) le_rfl) le_rfl).trans ?_
+  exact weighted_step _ _ _ _ _ _ (adverse t ho) (weighted_adverse t ho)
 
 theorem Inv.fresh {d : Digest} (h : Inv msg r j b3 b2 old c)
     (hu : usablePos b3 b2 d.1) (hn : key d.1 1 ∉ old) :
@@ -2513,16 +2676,54 @@ theorem next_step (fuel : ℕ) (hf : fuel+1 ≤ 2^CAP_POW) :
 
 open S2795.Budgets (expectedValue_ro_fresh)
 
+theorem weighted_attempt {U : ProbComp ((ℕ ⊕ Sig) × RCache)}
+    {K : (ℕ ⊕ Sig) × RCache → ProbComp (Option Sig × RCache)}
+    {R A C : ENNReal}
+    (hr : Pr[rejected | U] ≤ R)
+    (h2 : Pr[failed 2 | U] ≤ gate 2)
+    (h3 : Pr[failed 3 | U] ≤ gate 3)
+    (hs : ∀ sig c', (.inr sig,c') ∈ support U → Pr[fun x => x.1 = none | K (.inr sig,c')] = 0)
+    (hf : ∀ l c', (.inl l,c') ∈ support U →
+      Pr[fun x => x.1 = none | K (.inl l,c')] ≤ A + 256^retryCharge l * C) :
+    Pr[fun x => x.1 = none | U >>= K] ≤
+      R * (A + 256^2 * C) + (gate 2 * 256^3 + gate 3 * 256^4) * C := by
+  classical
+  rw [probEvent_bind_eq_expectedValue]
+  have h (x : (ℕ ⊕ Sig) × RCache) (hx : x ∈ support U) :
+      Pr[fun y => y.1 = none | K x] ≤
+        (if rejected x then 1 else 0) * (A + 256^2 * C) +
+          ((if failed 2 x then 1 else 0) * 256^3 +
+            (if failed 3 x then 1 else 0) * 256^4) * C := by
+    rcases x with ⟨o,c'⟩
+    cases o with
+    | inr sig => rw [hs sig c' hx]; exact zero_le
+    | inl l =>
+      rw [if_pos (show rejected (.inl l,c') from ⟨l,rfl⟩),one_mul]
+      refine (hf l c' hx).trans ?_
+      by_cases e3 : l = 3
+      · subst l
+        simp [retryCharge, failed]
+        exact add_le_add le_self_add le_rfl
+      by_cases e2 : l = 2
+      · subst l
+        simp [retryCharge, failed]
+        exact add_le_add le_self_add le_rfl
+      · simp [retryCharge, failed, e3, e2]
+  refine (expectedValue_mono_of_support h).trans ?_
+  simp only [expectedValue_add,expectedValue_mul_const,expectedValue_ite_one]
+  exact add_le_add (mul_le_mul' hr le_rfl)
+    (mul_le_mul' (add_le_add (mul_le_mul' h2 le_rfl) (mul_le_mul' h3 le_rfl)) le_rfl)
+
 theorem loop_failure (seed : Seed) (t : Top) (msg : Message) (r : Salt) :
     ∀ fuel left b3 b2 old c, fuel ≤ 2^CAP_POW → left + old.length = REJ_CAP →
       b3.length + b2.length ≤ old.length →
       Inv msg r (2^CAP_POW - fuel) b3 b2 old c →
-      Pr[fun x => x.1 = none | roRun (signLoopM seed msg t r fuel left b3 b2) c] ≤ tail fuel left := by
+      Pr[fun x => x.1 = none | roRun (signLoopM seed msg t r fuel left b3 b2) c] ≤ weightedTail fuel left b3.length b2.length := by
   intro fuel
   induction fuel with
   | zero =>
     intro left b3 b2 old c _ _ _ _
-    unfold tail
+    unfold weightedTail
     rw [pow_zero]
     exact probEvent_le_one.trans le_self_add
   | succ fuel ih =>
@@ -2538,7 +2739,7 @@ theorem loop_failure (seed : Seed) (t : Top) (msg : Message) (r : Salt) :
       exact h.advance a
     rw [signLoopM, roRun_bind, ask, roRun_hQuery, probEvent_bind_eq_expectedValue]
     erw [expectedValue_ro_fresh _ _ (h.future (step fuel) le_rfl)]
-    refine average (topTarget t) fuel left (hb.trans ho) ho _ ?_ ?_
+    refine weighted_average (topTarget t) fuel left (hb.trans ho) ho _ ?_ ?_
     · intro a hm
       dsimp only
       unfold Scan.usable at hm
@@ -2566,25 +2767,30 @@ theorem loop_failure (seed : Seed) (t : Top) (msg : Message) (r : Salt) :
         · exact probEvent_le_one
         · rename_i hn
           exact attempt_failure _ _ _ _ ((ha a).fresh (d := d) hu hn)
-      refine (probEvent_bind_le_probEvent_mul ?_ ?_).trans (mul_le_mul' hrej le_rfl)
-      · rintro ⟨o,c'⟩ hx ho'
-        obtain ⟨l,hl⟩ := ho'
-        change o = Sum.inl l at hl
-        subst o
+      have h2fresh := (ha a).second _ hu
+      have h3fresh := (ha a).third _ hu.1
+      refine weighted_attempt hrej (attempt_failure_upper _ _ _ _ (Or.inl rfl) h2fresh h3fresh)
+        (attempt_failure_upper _ _ _ _ (Or.inr rfl) h2fresh h3fresh) ?_ ?_
+      · intro sig c' _
+        simp [roRun_pure,probEvent_pure]
+      · intro l c' hx
         dsimp only
         obtain ⟨h3,hk⟩ := attempt_exit _ _ _ _ hx
-        cases left with
-        | zero =>
-          rw [pow_zero]
-          exact probEvent_le_one.trans le_add_self
-        | succ k =>
-          rw [if_neg (Nat.succ_ne_zero k)]
-          exact ih k _ _ (key d.1 1 :: old) c' (by omega) (by simp only [List.length_cons]; omega)
+        by_cases hstop : stopRetry left b3.length b2.length l
+        · rw [if_pos hstop]
+          exact probEvent_le_one.trans ((retryPotential_stop hstop).trans le_add_self)
+        · rw [if_neg hstop, retryPotential_next hstop]
+          have hleft : 0 < left := by
+            unfold stopRetry retryCharge at hstop
+            split_ifs at hstop <;> omega
+          have hlen3 : (if l = 3 then HT.leaf d.1 3 :: b3 else b3).length =
+              if l = 3 then b3.length + 1 else b3.length := by split <;> rfl
+          have hlen2 : (if l = 2 then (HT.leaf d.1 3,HT.leaf d.1 2) :: b2 else b2).length =
+              if l = 2 then b2.length + 1 else b2.length := by split <;> rfl
+          have hh := ih (left - 1) _ _ (key d.1 1 :: old) c' (by omega)
+            (by simp only [List.length_cons]; omega)
             (by split_ifs <;> simp only [List.length_cons] <;> omega) ((ha a).reject h3 hk)
-      · rintro ⟨o,c'⟩ _ hn
-        cases o with
-        | inl l => exact (hn ⟨l,rfl⟩).elim
-        | inr sig => simp [roRun_pure]
+          simpa only [weightedTail, hlen3, hlen2] using hh
 
 end ShrincsGolfCandidate.Match.Tapered.Contest.Retry
 
@@ -3044,13 +3250,15 @@ theorem V_loop (seed : Seed) (t : Top) (msg : Message) (r : Salt) :
         exact (V_pure ..).le
       · intro l hl c' hk
         dsimp only
-        cases left with
-        | zero =>
-          rw [if_pos rfl, V_pure]
+        by_cases hstop : stopRetry left b3.length b2.length l
+        · rw [if_pos hstop, V_pure]
           exact one_U (by omega)
-        | succ k =>
-          rw [if_neg (Nat.succ_ne_zero k)]
-          exact ih k _ _ (key d.1 1 :: old) c' (by omega) (by simp only [List.length_cons]; omega)
+        · rw [if_neg hstop]
+          have hleft : 0 < left := by
+            unfold stopRetry retryCharge at hstop
+            split_ifs at hstop <;> omega
+          exact ih (left - 1) _ _ (key d.1 1 :: old) c' (by omega)
+            (by simp only [List.length_cons]; omega)
             (by split_ifs <;> simp only [List.length_cons] <;> omega) ((ha a).reject hl hk)
 
 end ShrincsGolfCandidate.Match.Tapered.Contest.Retry
