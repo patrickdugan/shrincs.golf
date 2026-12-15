@@ -1,0 +1,424 @@
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.from_bin' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.diag_edge' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.diag_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.late_edge' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.late_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.early_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.raw' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_square' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.total_mono' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.total_add' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.total_mul' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.sumLoad' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.sumLoad_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.total_const' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.belowMass' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.aboveMass' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.partition' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_zero' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_restrict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.below_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.smallMass' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.millionth' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_ident' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.sole_support' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Lone' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.lone_sum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.lone_bin' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.lone_pair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.sameChannel' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.same_block' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clone' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clone_lone' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clone_raw' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.two_raw' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.lone_path' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Flat' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flatPart' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flat_sum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.tapes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flatPathPrice' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flatPairPrice' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_at' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flat_path' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flat_pair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flat_total' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.cost' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.cut' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.P' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.S' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.base' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.pathRoom' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.pairD' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.pairRoom' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.path_bill' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.FlatNum.pair_bill' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.weighted_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathFund' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairFund' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flat_path_cost' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flat_pair_cost' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.paid' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.openPart' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.paid_split' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.paid_path_cost' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.add_pair_bound' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.add_pair_rest' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.paid_pair_cost' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_of_open' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_of_open' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.word_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Forced' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Live' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.forced_cost' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.dead_cost' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Paths' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.openBlocks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.targets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.unpack' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.raw_prod' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.zero_outside' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_ceiling' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.room' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.history_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Same' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathRisk' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairRisk' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.flat_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_needed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.room_low' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.TestPaths' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.retain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.excluded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.partition_paths' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_omit' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_omit' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.routeAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.loc' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Apart' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Clear' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clear_parent' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clear_direct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.target_slot' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.target_known' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.target_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.few_targets' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clear_forces' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.few_open' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clear_excluded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.layerAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.layerAt_card' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.near' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.near_card' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.forbidden' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.cover_card' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.forbidden_card' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.away' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.separate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.ClearNum.guaranteed' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.ClearNum.minimum' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.ClearNum.coverage' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.safe' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clean' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.safe_size' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clear_cons' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clean_step' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clean_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.ones' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.ones_value' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clear_min' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.covered' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.covered_both' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.oneAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.twoAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.sdAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.oneAt_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.twoAt_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.one_sum' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.candidates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathAt_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.livePair' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clear_early' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.clear_late' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.livePair_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.lateAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.earlyAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.lateAt_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.earlyAt_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairAt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairAt_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.restricted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.restricted_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_reduced' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_reduced' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_difference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_difference' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_of_remaining' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_of_remaining' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

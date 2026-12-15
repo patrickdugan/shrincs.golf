@@ -1,0 +1,21 @@
+Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)
+WaterSquare  exit=0  seconds=3.07  peak_KiB=3875920
+WaterSmall  exit=0  seconds=2.84  peak_KiB=3878856
+WaterLone  exit=0  seconds=2.69  peak_KiB=3891512
+WaterTwins  exit=0  seconds=2.87  peak_KiB=3896024
+WaterFlat  exit=0  seconds=2.73  peak_KiB=3889784
+WaterFlatNum  exit=0  seconds=0.40  peak_KiB=517404
+WaterCharge  exit=0  seconds=2.90  peak_KiB=3881452
+WaterEnvelope  exit=0  seconds=2.81  peak_KiB=3885456
+WaterRisk  exit=0  seconds=2.71  peak_KiB=3883992
+WaterClear  exit=0  seconds=2.97  peak_KiB=3890696
+WaterSeparation  exit=0  seconds=2.57  peak_KiB=3888828
+WaterClearNum  exit=0  seconds=0.32  peak_KiB=506688
+WaterClearCount  exit=0  seconds=2.67  peak_KiB=3884388
+WaterCovered  exit=0  seconds=2.78  peak_KiB=3888720
+WaterAt  exit=0  seconds=2.60  peak_KiB=3881808
+WaterPairAt  exit=0  seconds=2.85  peak_KiB=3881384
+WaterResidual  exit=0  seconds=2.55  peak_KiB=3883476
+AuditBounds  exit=0  seconds=2.45  peak_KiB=3855836
+Axiom allowlist passed for 158 declarations
+Cgroup swap before and after each module: zero
