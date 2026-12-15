@@ -149,15 +149,16 @@ def classes():
 
 A = suffix(0, 0, 0)
 assert all(suffix(0, t, 0) == A for t in range(16))
-cl = classes()
-assert len(cl) == 13 and sum(cl.values()) == 2**14
-print("classes", len(cl), sum(cl.values()))
-ss = [0, 0]
-for code, num in cl.items():
-    charges = calc(A, dict(code), 10)
-    for i in range(2):
-        ss[i] += num * charges[i] / 16384
-print("avg path and diagonal", *[float(e) for e in ss])
+if __name__ == "__main__":
+    cl = classes()
+    assert len(cl) == 13 and sum(cl.values()) == 2**14
+    print("classes", len(cl), sum(cl.values()))
+    ss = [0, 0]
+    for code, num in cl.items():
+        charges = calc(A, dict(code), 10)
+        for i in range(2):
+            ss[i] += num * charges[i] / 16384
+    print("avg path and diagonal", *[float(e) for e in ss])
 
 
 def unitmask(j, val):
@@ -275,21 +276,22 @@ def check_exit():
     print("q=11 prefix witness passed. On-target counts through layer 45: 6, then 1.")
 
 
-check_exit()
-H = Fraction(525, 10**6)
-R = Fraction(32, 10**6)
-assert H > Fraction("0.0005247422934897129")
-assert R > 110 * (Fraction(1003, 1000) * H) ** 2 * Fraction(1027, 1000)
-z = proxy_upper(H, R)
-print("rounded-up proxy", *[float(t) for t in z])
-for x, y in zip(ss, z):
-    print("exact mean over suffixes", x)
-    print("exact proxy upper bound", y)
-    print("ratio", float(x / y))
-    assert x > y
+if __name__ == "__main__":
+    check_exit()
+    H = Fraction(525, 10**6)
+    R = Fraction(32, 10**6)
+    assert H > Fraction("0.0005247422934897129")
+    assert R > 110 * (Fraction(1003, 1000) * H) ** 2 * Fraction(1027, 1000)
+    z = proxy_upper(H, R)
+    print("rounded-up proxy", *[float(t) for t in z])
+    for x, y in zip(ss, z):
+        print("exact mean over suffixes", x)
+        print("exact proxy upper bound", y)
+        print("ratio", float(x / y))
+        assert x > y
 
-assert ss[0] * 10000 > z[0] * 10928
-assert ss[1] * 10000 > z[1] * 11150
+    assert ss[0] * 10000 > z[0] * 10928
+    assert ss[1] * 10000 > z[1] * 11150
 
 
 def corrected():
@@ -314,9 +316,10 @@ def corrected():
     return charge(delta(dist(A).astype(object) * F**10), 16 * N * fd**10)
 
 
-v = corrected()
-print("age-specific direct upper", *[float(e) for e in v])
-assert all(x <= y for x, y in zip(ss, v))
+if __name__ == "__main__":
+    v = corrected()
+    print("age-specific direct upper", *[float(e) for e in v])
+    assert all(x <= y for x, y in zip(ss, v))
 
 
 def every_slot():
@@ -352,9 +355,10 @@ def every_slot():
     print("All 39 ring slots admit both first-contact sides at rate 1/1024 each.")
 
 
-every_slot()
-# A second independent test. Lower bound one row of a proposed constant-rate
-# replacement, in exact integers. This concerns the model, not the contest game.
+if __name__ == "__main__":
+    every_slot()
+    # A second independent test. Lower bound one row of a proposed constant-rate
+    # replacement, in exact integers. This concerns the model, not the contest game.
 
 TOP = 4
 SCALE = 2**220
@@ -521,26 +525,27 @@ ws = [
 # Local diagonal obstruction. Keep the same prefix, changing the
 # number of opposite-root donors from five to Q-6. Target 975 falls
 # in a class represented by 6710 of the 16384 suffixes.
-witness = suffix(10, 975)
-assert cl[tuple(sorted(witness.items()))] == 6710
-h0 = Fraction(620, 10**6)
-for q in range(13, 24):
-    cascade = Fraction(107, 100)
-    check_cascade(q, cascade)
-    c = q * (q - 1) * (Fraction(1003, 1000) * h0) ** 2 * cascade
-    ref = calc(A, witness, q - 1)
-    top = proxy_upper(h0, c, q - 1)
-    print("local diagonal ratio at 620 ppm", q, float(ref[1] / top[1]), flush=True)
-    assert 1000 * ref[1] > 1005 * top[1]
-# A single load at exactly 1/1024. Use the exact denominator.
-x, y = uniform_test(18, 1, 1, 1024)
-print("q=18 at 1/1024, lower ratios", float(x), float(y), flush=True)
-assert x > 4 and 100 * y > 147
-total = 0
-for q in range(13, 24):
-    x, y = uniform_test(q, 620, 1954)
-    total += x
-    print("path lower ratio", q, float(x), "cumulative", float(total), flush=True)
-print("aggregate path lower ratio", total)
-assert total > 1
-print("All checks passed.")
+if __name__ == "__main__":
+    witness = suffix(10, 975)
+    assert cl[tuple(sorted(witness.items()))] == 6710
+    h0 = Fraction(620, 10**6)
+    for q in range(13, 24):
+        cascade = Fraction(107, 100)
+        check_cascade(q, cascade)
+        c = q * (q - 1) * (Fraction(1003, 1000) * h0) ** 2 * cascade
+        ref = calc(A, witness, q - 1)
+        top = proxy_upper(h0, c, q - 1)
+        print("local diagonal ratio at 620 ppm", q, float(ref[1] / top[1]), flush=True)
+        assert 1000 * ref[1] > 1005 * top[1]
+    # A single load at exactly 1/1024. Use the exact denominator.
+    x, y = uniform_test(18, 1, 1, 1024)
+    print("q=18 at 1/1024, lower ratios", float(x), float(y), flush=True)
+    assert x > 4 and 100 * y > 147
+    total = 0
+    for q in range(13, 24):
+        x, y = uniform_test(q, 620, 1954)
+        total += x
+        print("path lower ratio", q, float(x), "cumulative", float(total), flush=True)
+    print("aggregate path lower ratio", total)
+    assert total > 1
+    print("All checks passed.")
