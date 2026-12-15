@@ -7,6 +7,7 @@ import sys
 from mean_all30 import caps
 from water_cohorts import weight, cut, R, P_ROOM, S_ROOM, N
 from water_marked import partner_counts
+from mean_profile_screen import counts
 
 AUDIT = Path(__file__).resolve().parents[1]/"audit"
 
@@ -16,6 +17,8 @@ def main():
     marked = json.loads((AUDIT/"water_word_rays.json").read_text())
     direct = json.loads((AUDIT/"water_phase.json").read_text())
     assert [x["q"] for x in direct]==list(range(1,33))
+    extra = {x['q']:x for x in json.loads((AUDIT/'water_caps.json').read_text())}
+    assert list(extra)==list(range(2,33))
     limits = caps()
     assert [x["q"] for x in prices] == list(limits)
     assert [x["q"] for x in marked] == list(range(1,33))
@@ -77,6 +80,28 @@ def main():
         # partners at each split. For late partners use capped AM-GM.
         p = min(F(x["path_ratio"]),m*(A-c)/P_ROOM)
         s = min(F(x["pair_ratio"]),m*c*(A+partners+15*B)/(S_ROOM*N))
+        if q in (2,3):
+            p = min(p,F(extra[q]['path']))
+            s = min(s,F(extra[q]['pair']))
+        elif q>=4:
+            # Clip the first target before paying for any partner.
+            # The support estimate includes the first target only.
+            # The partner count must hold for *every* donor history.
+            m = min(m,weight(q)*F(extra[q]['mean']))
+            u = min(m,weight(q)*c*F(extra[q]['support']))
+            p = min(p,m*(A-c)/P_ROOM)
+            cost = c*u/(S_ROOM*N)
+            suffix = counts(q,suffix=True)
+            split = list(map(F,x['early_split_ratios']))
+            # A terminal occupant is necessary. Integrating over
+            # remaining fair bits bounds the number of positive partners
+            # with this split for each fixed first target and donor family.
+            early = sum(min(split[h],cost*min(v,suffix[h]*(1<<(49-h))))
+                        for h,v in enumerate(partner_counts(q)))
+            # All the split classes are disjoint within the full set
+            # of positive targets. Late partners have their own rounding.
+            early = min(early,cost*suffix[-1]*N)
+            s = min(s,early+cost*(A+15*B))
         assert 0 <= p and 0 <= s
         rows.append(dict(q=q,mean_load=k,path_ratio=str(p),pair_ratio=str(s),
                          direct_path_ratio=str(a),direct_diagonal_ratio=str(b),
