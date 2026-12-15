@@ -16,23 +16,27 @@ def changeSources (v : Run call) : Prop :=
     (∀ r i x, i < 50 → Consumes r i x q → w ≠ producerWire u r seed i) →
       u.out (call w) = v.out (call w)
 
+theorem vector_wire (v : Run call) (away : changeSources u seed q v)
+    {r : Route} {i : Nat} {x : Node} (hi : i < 50)
+    (hc : Consumes r i x q) : producerWire u r seed i = producerWire v r seed i := by
+  apply wire_agree u v r seed i hi
+  intro s hs hl a b
+  apply away
+  · intro e
+    obtain ⟨c,d,hq,_⟩ := read_wire hc
+    have hm := (producer_info r i hi).2
+    rw [(wire_injective hs (consumer_info r i hi).1 (e.trans hq)).1] at hl
+    omega
+  · intro t j x hj hx e
+    rw [(wire_inj hs (producer_info t j hj).1 e).1,same_stage hj hi hx hc] at hl
+    omega
+
 theorem vector_hit (v : Run call) (away : changeSources u seed q v)
     {r : Route} {i : Nat} (hi : i < 50)
     (hc : Consumes r i (fieldValue (packFts (v.out (ftsSignM call r seed))) i) q) :
     let w := producerWire u r seed i
     asQuery w ≠ q ∧ cylinder u seed q (rightInput r i) (w,v.out (call w)) := by
-  have he : producerWire u r seed i = producerWire v r seed i := by
-    apply wire_agree u v r seed i hi
-    intro s hs hl a b
-    apply away
-    · intro e
-      obtain ⟨c,d,hq,_⟩ := read_wire hc
-      have hm := (producer_info r i hi).2
-      rw [(wire_injective hs (consumer_info r i hi).1 (e.trans hq)).1] at hl
-      omega
-    · intro t j x hj hx e
-      rw [(wire_inj hs (producer_info t j hj).1 e).1,same_stage hj hi hx hc] at hl
-      omega
+  have he := vector_wire u seed q v away hi hc
   refine ⟨source_ne_read hi hc _ _,r,i,hi,rfl,rfl,?_⟩
   rw [packed_eq v r seed i hi,← he] at hc
   exact hc
@@ -82,6 +86,7 @@ theorem vector_rate {Ω : Type} (runs : Ω → Run call) (wins : Finset Ω) (m :
   rw [Finset.filter_true_of_mem (fun z hz => Finset.mem_image_of_mem sel hz)] at h
   exact (Nat.mul_le_mul_right _ h).trans (by rw [Nat.mul_assoc]; exact Nat.mul_le_mul_left _ cost)
 
+#print axioms vector_wire
 #print axioms vector_hit
 #print axioms vector_rate
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
