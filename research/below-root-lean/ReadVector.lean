@@ -52,6 +52,7 @@ theorem vector_rate {Ω : Type} (runs : Ω → Run call) (wins : Finset Ω) (m :
         (fieldValue (packFts ((runs z).out (ftsSignM call r seed))) i) q) :
     wins.card * (135*2^179) ≤ m * ((2^59+135)*2^256) := by
   classical
+  letI : DecidableEq Ω := Classical.typeDecidableEq Ω
   have cover (z) (hz : z ∈ wins) :
       ∃ b, asQuery b ≠ q ∧ ∃ side, cylinder u seed q side (b,(runs z).out (call b)) := by
     obtain ⟨ha,r,i,hi,hc⟩ := win z hz
