@@ -1436,6 +1436,70 @@ theorem same_tape (g : Hash)
 #print axioms tape_active
 #print axioms same_tape
 
+/-- Equality of all visible responses up to the first test of q. The
+continuation is chosen by the reference table. A sign request with no
+signatures left stops the run. -/
+def prefixAgrees (q : Query) (b c : Hash) (s r : Signer) : Script → Nat → Nat → Prop
+  | .finish _, _, _ => True
+  | .hash _ _, 0, _ => True
+  | .hash y k, m+1, sr => y = q ∨
+      (b y = c y ∧ prefixAgrees q b c s r (k (b y)) m sr)
+  | .sign _ _, 0, _ => True
+  | .sign _ _, _+1, 0 => True
+  | .sign x k, m+1, sr+1 =>
+      s x = r x ∧ prefixAgrees q b c s r (k (s x)) m sr
+
+theorem prefix_visit (q : Query) (b c : Hash) (s r : Signer) (p : Script) (m sr : Nat)
+    (ha : address q = none) (ok : prefixAgrees q b c s r p m sr) :
+    q ∈ others b s p m sr ↔ q ∈ others c r p m sr := by
+  induction p generalizing m sr with
+  | finish => simp only [other_fin]
+  | sign x k ih =>
+    cases m with
+    | zero => rfl
+    | succ m =>
+      cases sr with
+      | zero => rfl
+      | succ sr =>
+        rw [prefixAgrees] at ok
+        rw [other_sign,other_sign,← ok.1]
+        exact ih _ m sr ok.2
+  | hash y k ih =>
+    cases m with
+    | zero => rfl
+    | succ m =>
+      rw [prefixAgrees] at ok
+      rw [other_hash,other_hash]
+      rcases ok with rfl|⟨he,ok⟩
+      · simp [ha]
+      rw [← he]
+      have h₁ := ih (b y) m sr ok
+      cases address y <;> simp only [Option.elim_none,Option.elim_some,List.mem_cons,h₁]
+
+theorem selected_support {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D))) (u : D → Answer) :
+    w (slot (tapes seed adv n D) u) ∈ support (tape (hashAt u) seed adv n) := by
+  let m := tapes seed adv n D
+  change w (slot m u) ∈ support (m u)
+  rw [mem_support_iff,← probOutput_evalSPMF,← slot_law m u,probOutput_evalSPMF,← mem_support_iff]
+  exact S2795.Security.Proj.mem_support_tab hw _
+
+theorem tape_script {τ : Tape} (hτ : τ ∈ support (tapeAt h seed t adv n P)) :
+    ∃ (f : Fibers) (p : Script) (a : Message → Answer) (v : Values),
+      p ∈ support (strategies adv (rootPK h t)) ∧
+      ∀ g, τ g = visits g seed t n a f v P p := by
+  unfold tapeAt at hτ
+  obtain ⟨f,_,h₁⟩ := support_bind_exists hτ
+  obtain ⟨p,hp,h₂⟩ := support_bind_exists h₁
+  obtain ⟨a,_,h₃⟩ := support_bind_exists h₂
+  obtain ⟨v,_,h₄⟩ := support_bind_exists h₃
+  simp only [support_pure,Set.mem_singleton_iff] at h₄
+  exact ⟨f,p,a,v,hp,fun g => congrFun h₄ g⟩
+
+#print axioms prefix_visit
+#print axioms selected_support
+#print axioms tape_script
+
 end Adaptive
 
 end Ring
