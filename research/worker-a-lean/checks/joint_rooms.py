@@ -20,7 +20,7 @@ def write_ratios(report):
     with (AUDIT/'joint_ratios.csv').open('w',newline='') as stream:
         out = csv.writer(stream,lineterminator='\n')
         out.writerow(('estimate','load','numerator','denominator','decimal','below_one'))
-        for key in ('mean_ratios','pinned_plus_gains_ratios','pinned_mean_ratios'):
+        for key in ('mean_ratios','coverage_ratios','pinned_mean_ratios'):
             out.writerows(row(key,q,v) for q,v in report[key].items())
         for key in ('path_ratio','pair_ratio'):
             out.writerows(row(key,x['q'],x[key]) for x in report['loads'])
@@ -39,7 +39,10 @@ def main():
     assert [x["q"] for x in marked] == list(range(1,33))
     mean = {}
     pinned = {}
-    combined = {}
+    coverage = {}
+    joint = json.loads((AUDIT/'reader_rooms.json').read_text())
+    assert [r['q'] for r in joint['means']]==list(limits)
+    assert [r['q'] for r in joint['water']]==list(range(1,33))
     # Both Lean expressions retain the two renewal charges verbatim.
     # Guard against accidentally treating a direct experiment as their
     # majorant. The source check alone proves no inequality between them.
@@ -52,19 +55,21 @@ def main():
     pinned_source = {x['q']:F(x['direct_mean_upper']) for x in
                      json.loads((AUDIT/'mean_pinned.json').read_text())}
     assert list(pinned_source)==list(limits)
-    print(" q     pinned/cap    renewal/cap      local/cap       deep/cap      total/cap")
-    for x in prices:
+    print(" q     pinned/cap    renewal/cap      local/cap       deep/cap      rowPrice/cap   coverage/cap")
+    for x,y in zip(prices,joint['means'],strict=True):
         q = x["q"]
         m = sum(F(x[k+"_upper"]) for k in ("direct","local","deep"))
         assert m == F(x["total_upper"]) == limits[q]*F(x["total_ratio"])
-        mean[q] = m
+        mean[q] = F(y['row_price'])
+        coverage[q] = F(y['coverage'])
+        assert 0<=coverage[q]<=mean[q]<=m
+        assert F(x['direct_upper'])+F(y['local'])+F(y['deep'])==mean[q]
+        assert 0<=F(y['union_local'])<=F(y['local'])<=F(x['local_upper'])
+        assert 0<=F(y['deep'])<=F(x['deep_upper']) and F(y['ring'])>=0
         pinned[q] = F(x["pinned_upper"])/limits[q]
         assert pinned[q]==F(x["pinned_ratio"])==pinned_source[q]/limits[q]
-        combined[q] = pinned[q]+(F(x['local_upper'])+F(x['deep_upper']))/limits[q]
-        assert combined[q]==F(x['pinned_total_ratio'])
-        assert F(x['direct_upper'])/limits[q]==F(x['direct_ratio'])
-        print(f"{q:2}",*(f"{float(F(x[k+'_ratio'])):14.8g}"
-                      for k in ("pinned","direct","local","deep","total")))
+        parts = (x['pinned_upper'],x['direct_upper'],y['local'],y['deep'],mean[q],coverage[q])
+        print(f"{q:2}",*(f"{float(F(v)/limits[q]):14.8g}" for v in parts))
     # Ten path bins inflate the true rank product by at most 2^(10/32).
     # Late pair rounding costs at most 2^(1/16) on the last two words.
     A = F(5,4)
@@ -75,7 +80,11 @@ def main():
     path = pair = F()
     print(" q   mean load      path/room       pair/room")
     dp = dd = rp = rs = F()
-    for x,z in zip(marked,direct,strict=True):
+    for x,z,y in zip(marked,direct,joint['water'],strict=True):
+        assert len(y['early_split_ratios'])==46
+        assert all(F(v)>=0 for v in y['early_split_ratios'])
+        assert sum(map(F,y['early_split_ratios']))<=F(y['pair_ratio'])
+        assert F(y['path_ratio'])==F(z['path_ratio'])+weight(z['q'])*(A-c)*F(y['virtual_mean'])/P_ROOM
         a,b = F(z["path_ratio"]),F(z["diagonal_ratio"])
         assert 0<=a<=F(x["path_ratio"]) and 0<=b<=F(x["pair_ratio"])
         assert len(x['early_split_ratios'])==46
@@ -87,14 +96,14 @@ def main():
         q = x["q"]
         # Couple independent histories by adding donors. Only the actual
         # single-target coverage is compared across different loads.
-        m,k = min((m,k) for k,m in mean.items() if k>=q)
+        m,k = min((m,k) for k,m in coverage.items() if k>=q)
         m *= weight(q)
         partners = sum(partner_counts(q))
         # Heavy uses max(A*r-c,0) <= (A-c)*r. A clipped diagonal costs
         # <= A*c*r. For early partners use x*y <= x*c and count positive
         # partners at each split. For late partners use capped AM-GM.
-        p = min(F(x["path_ratio"]),m*(A-c)/P_ROOM)
-        s = min(F(x["pair_ratio"]),m*c*(A+partners+15*B)/(S_ROOM*N))
+        p = min(F(x["path_ratio"]),F(y["path_ratio"]),m*(A-c)/P_ROOM)
+        s = min(F(x["pair_ratio"]),F(y["pair_ratio"]),m*c*(A+partners+15*B)/(S_ROOM*N))
         if q in (2,3):
             p = min(p,F(extra[q]['path']))
             s = min(s,F(extra[q]['pair']))
@@ -107,7 +116,7 @@ def main():
             p = min(p,m*(A-c)/P_ROOM)
             cost = c*u/(S_ROOM*N)
             suffix = counts(q,suffix=True)
-            split = list(map(F,x['early_split_ratios']))
+            split = [min(F(a0),F(a1)) for a0,a1 in zip(x['early_split_ratios'],y['early_split_ratios'],strict=True)]
             # A terminal occupant is necessary. Integrating over
             # remaining fair bits bounds the number of positive partners
             # with this split for each fixed first target and donor family.
@@ -120,6 +129,7 @@ def main():
         assert 0 <= p and 0 <= s
         rows.append(dict(q=q,mean_load=k,path_ratio=str(p),pair_ratio=str(s),
                          direct_path_ratio=str(a),direct_diagonal_ratio=str(b),
+                         reader_path_ratio=y["path_ratio"],reader_pair_ratio=y["pair_ratio"],
                          ray_path_ratio=x["path_ratio"],ray_pair_ratio=x["pair_ratio"]))
         print(f"{q:2} {k:8} {float(p):16.9g} {float(s):16.9g}")
         path += p
@@ -128,7 +138,7 @@ def main():
     mean_ok = sum(mean[q]<limits[q] for q in mean)
     print("Direct path and diagonal",float(dp),float(dd),"below 4/5",max(dp,dd)<F(4,5))
     print("Underlying direct means below cap",sum(v<1 for v in pinned.values()),"of",len(pinned))
-    print("Pinned plus local and deep below cap",sum(v<1 for v in combined.values()),"of",len(combined))
+    print("Coverage means below cap",sum(coverage[q]<limits[q] for q in limits),"of",len(limits))
     print("Pinned upper covers renewal upper",sum(F(x['pinned_upper'])>=F(x['direct_upper'])
           for x in prices),"of",len(prices))
     print("Word-weighted ray estimates",float(rp),float(rs))
@@ -138,7 +148,7 @@ def main():
     print("Combined gate","PASS" if ok else "OPEN")
     if "--write" in sys.argv:
         report = dict(loads=rows,pinned_mean_ratios={q:str(v) for q,v in pinned.items()},
-                      pinned_plus_gains_ratios={q:str(v) for q,v in combined.items()},
+                      coverage_ratios={q:str(coverage[q]/limits[q]) for q in limits},
                       ray_path_ratio=str(rp),ray_pair_ratio=str(rs),
                       direct_path_ratio=str(dp),direct_diagonal_ratio=str(dd),
                       direct_below_four_fifths=max(dp,dd)<F(4,5),path_ratio=str(path),pair_ratio=str(pair),
