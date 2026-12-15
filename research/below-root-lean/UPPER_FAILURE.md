@@ -84,3 +84,13 @@ build_part "$t/SkelSign"
 
 SkelSignData checked at 3,399,380 KiB RSS and SkelSign at
 3,172,024 KiB with zero swap.
+
+## Linked audit
+
+After building SkelSign as above, run `python3 -B checks/upper_linked.py`.
+The counter, signer and failure modules all passed using the compiled
+signer. The only extracted definition in this mode is the ordered list
+of queries, `asked`, copied verbatim from RedFts.lean. The 12 axiom
+reports used only propext, Classical.choice and Quot.sound. Peak RSS
+was 3,152,072 KiB with zero swap. The separate --full mode imports
+RedFts in its entirety and remains unchecked.
