@@ -88,10 +88,55 @@ def check_mark(last):
     assert cohort(last)[0][0,0][1] == [up(S*v, R*R*1024**steps) for v in out]
 
 
+def check_two_marks(last):
+    from mean_all30 import two_suffixes
+    steps = 4 if last else 5
+    slots = 3 if last else 5
+    out = [0]*3
+    for u in range(slots):
+        for v in range(u+1,slots):
+            laws = []
+            for m in (u,v):
+                # Explicit integer path counts. The promoted donor
+                # starts on immediately following the marked slot.
+                off,on = 0,S
+                for _ in range(steps-1-m):
+                    off,on = off*1023//1024+on//2,off//1024+on//2
+                assert on+off == S
+                laws.append((off,on))
+            for i,x in enumerate(laws[0]):
+                for j,y in enumerate(laws[1]):
+                    assert x*y % S == 0
+                    out[i+j] += x*y//S
+    assert tuple(out) == two_suffixes(last)
+
+
+def check_sleep():
+    # Compare the full five-digit formula with the no-reactivation
+    # enumeration for every count covered by both kernels.
+    table = cohort(False,True)[0]
+    for a in range(LIMIT+1):
+        xs,den = prefix_row(a,False)
+        assert [up(x*S,den) for x in xs] == table[a,0][0]
+    chain = (BASE / "CodeWMeanChain.lean").read_text()
+    bridge = (BASE / "CodeWMeanBridge.lean").read_text()
+    end = chain.split("def endState :",1)[1].split("def isOn :",1)[0]
+    hit = bridge.split("def hitHaz ",1)[1].split("theorem hitHaz_nonneg",1)[0]
+    assert re.search(r"\.ofR \.ON_0\s*=> 0",hit)
+    for k in ("a","b"):
+        assert re.search(rf"\.C2_0{k}\s*=> \.S1_{k}",end)
+        assert re.search(rf"\.ofR \.S1_{k}\s*=> \.W1_{k}",end)
+        assert re.search(rf"\.C2_0{k}\s*=> 0",hit)
+        assert re.search(rf"\.ofR \.S1_{k}\s*=> 0",hit)
+        assert re.search(rf"def w1{k}Hi [^\n]*\n  \| ⟨0, _⟩ => 0",chain)
+
+
 if __name__ == "__main__":
     check_schedule()
     check_prefix()
+    check_sleep()
     for final in (False, True):
         check_activations(final)
         check_mark(final)
-    print("Prefix mixture, activation intervals and single marks passed.")
+        check_two_marks(final)
+    print("Prefix mixture, sleep states, activation intervals and both mark tests passed.")
