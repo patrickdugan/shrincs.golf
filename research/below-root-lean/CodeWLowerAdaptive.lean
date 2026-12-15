@@ -1833,6 +1833,78 @@ theorem tree_prior_read (u z : D → Answer) (q : Query) (ht : treeAddress q)
 #print axioms signature_read
 #print axioms tree_prior_read
 
+/-- One full rate per 28445 queries fits the exact margin left by
+the isolated-merge payment. -/
+theorem deficit_room (k : Nat) (hk : k ≤ n / 28445) :
+    rate * k ≤ ENNReal.ofReal ((n : ℝ) / (30000 * 2^127)) := by
+  have hn : 28445*k ≤ n := by omega
+  have h : 28445 * (k : ℝ) ≤ n := by exact_mod_cast hn
+  rw [rate,queryCharge,← ENNReal.ofReal_natCast k,← ENNReal.ofReal_mul (by positivity)]
+  apply ENNReal.ofReal_le_ofReal
+  calc
+    _ ≤ (28445 / (30000 * (2:ℝ)^127)) * k :=
+      mul_le_mul_of_nonneg_right (by norm_num) (by positivity)
+    _ = (28445 * k : ℝ) / (30000 * 2^127) := by ring
+    _ ≤ _ := div_le_div_of_nonneg_right h (by positivity)
+
+/-- Only supported live runs need a passing upper opportunity. -/
+def UpperCover (T : Targets D) : Prop :=
+  ∀ t P, Represents h seed adv n t P →
+    ∀ f ∈ support (fiberDraw (pool h seed t) (topTarget t)),
+    ∀ p ∈ support (strategies adv (rootPK h t)),
+    ∀ a ∈ support salts, ∀ v ∈ support (valueDraw (pool h seed t) (topTarget t)),
+      withoutIsolated h t seed P n f p a v ≠ 0 → Upper h seed t n a f v P p →
+        opportunity T h (externalQueries h t a f v seed P p n LIFETIME)
+
+theorem missed_zero (T : Targets D) (hc : UpperCover h seed adv n T) :
+    live h adv seed n (missed T) = 0 := by
+  rcases live_cases h seed adv n with hz|⟨u,params,hl⟩
+  · exact hz _
+  rw [hl,average]
+  rw [← ev_const (fiberDraw (pool h seed u) (topTarget u)) 0]
+  apply expectedValue_congr_of_support
+  intro f hf
+  rw [← ev_const (strategies adv (rootPK h u)) 0]
+  apply expectedValue_congr_of_support
+  intro p hp
+  rw [← ev_const salts 0]
+  apply expectedValue_congr_of_support
+  intro a ha
+  rw [← ev_const (valueDraw (pool h seed u) (topTarget u)) 0]
+  apply expectedValue_congr_of_support
+  intro v hv
+  unfold missed unitCost
+  exact if_neg fun hn => hn.2.2 (hc u params hl f hf p hp a ha v hv hn.1 hn.2.1)
+
+/-- A deterministic sufficient check on the actual finite tables.
+It retains spare observed visits and charges only successful unseen
+pairs. The averaged alternative below_of_excess is often weaker. -/
+def PairRoom (T : Targets D) (u : D → Answer) : Prop :=
+  ∀ w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)),
+    let c := (requests seed T (replayTape seed adv n w)).raw seed
+    (c.unseen seed u).card * (135*2^179) ≤
+      (n / 28445 + ((c.seen (hashAt u)).card - (c.observed seed u).card)) *
+        ((Finset.univ : Finset (D → Answer)).card * (2^59+135))
+
+theorem plans_of_pairs (T : Targets D) (hd : Full D)
+    (cover : ∀ g ∈ support (drawHash D), UpperCover g seed adv n T)
+    (room : ∀ u, PairRoom seed adv n T u) : PlanBound adv n D seed := by
+  apply plans_of_charge seed adv n T hd
+  intro g hg
+  refine (charge_le g seed adv n T hg).trans (add_le_add le_rfl ?_)
+  rw [excess,missed_zero g seed adv n T (cover g hg),zero_add]
+  rw [← ev_const (S2795.Security.Proj.tab (tapes seed adv n D))
+    (ENNReal.ofReal ((n : ℝ) / (30000 * 2^127)))]
+  apply expectedValue_mono_of_support
+  intro w hw
+  let c := (requests seed T (replayTape seed adv n w)).raw seed
+  let u := fun a : D => g a.val
+  exact deficit_room n _ ((c.deficit_le seed u _).mpr (room u w hw))
+
+#print axioms deficit_room
+#print axioms missed_zero
+#print axioms plans_of_pairs
+
 end Adaptive
 
 end Ring
