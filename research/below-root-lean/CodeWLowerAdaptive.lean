@@ -708,6 +708,61 @@ theorem fibre_stable (want : Hash → D → Prop) (h : Hash) (a : D) (y : Answer
 #print axioms fibre_shape
 #print axioms fibre_stable
 
+namespace Redraw
+
+/-- Exact successful auxiliary mass, rounded up once per reference
+table. Even a single address can have many successful auxiliary tables. -/
+private theorem affordable (D : Finset Query) (k : Nat) :
+    ∃ n : Nat, k * (135*2^179) ≤
+      n * ((Finset.univ : Finset (D → Answer)).card * (2^59+135)) := by
+  refine ⟨k * (135*2^179),Nat.le_mul_of_pos_right _ ?_⟩
+  exact Nat.mul_pos (Finset.card_pos.mpr Finset.univ_nonempty) (by decide)
+
+noncomputable def units (D : Finset Query) (k : Nat) : Nat :=
+  Nat.find (affordable D k)
+
+theorem units_iff (k n : Nat) :
+    units D k ≤ n ↔ k * (135*2^179) ≤
+      n * ((Finset.univ : Finset (D → Answer)).card * (2^59+135)) :=
+  ⟨fun hn => (Nat.find_spec (affordable D k)).trans (Nat.mul_le_mul_right _ hn),
+   fun h => Nat.find_min' (affordable D k) h⟩
+
+variable (c : Redraw D)
+
+noncomputable def unpaid (u : D → Answer) :=
+  (c.row seed u).filter fun z => z.1 ∉ c.paid (hashAt u)
+
+noncomputable def observed (u : D → Answer) :=
+  ((c.unpaid seed u).filter fun z => z.1 ∈ c.seen (hashAt u)).image Prod.fst
+
+noncomputable def unseen (u : D → Answer) :=
+  (c.unpaid seed u).filter fun z => z.1 ∉ c.seen (hashAt u)
+
+noncomputable def settle : Redraw D :=
+  { c with rem := 0, free := fun h =>
+      let u : D → Answer := fun a => h a.val
+      (c.observed seed u).card + units D (c.unseen seed u).card }
+
+theorem settle_free (u : D → Answer) :
+    (c.settle seed).free (hashAt u) =
+      (c.observed seed u).card + units D (c.unseen seed u).card := by
+  have ht : (fun a : D => hashAt u a.val) = u := by
+    funext a
+    exact dif_pos a.property
+  simp only [settle,ht]
+
+theorem settle_room (u : D → Answer) :
+    (c.observed seed u).card ≤ (c.settle seed).free (hashAt u) ∧
+    (c.unseen seed u).card * (135*2^179) ≤
+      ((c.settle seed).free (hashAt u) - (c.observed seed u).card + 0 / 28445) *
+        ((Finset.univ : Finset (D → Answer)).card * (2^59+135)) := by
+  rw [settle_free,Nat.add_sub_cancel_left,Nat.zero_div,Nat.add_zero]
+  exact ⟨Nat.le_add_right _ _,(units_iff _ _).mp le_rfl⟩
+
+#print axioms units_iff
+#print axioms settle_room
+end Redraw
+
 end Adaptive
 
 end Ring
