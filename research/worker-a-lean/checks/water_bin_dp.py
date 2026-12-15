@@ -185,13 +185,44 @@ def archived_tail_check():
     return 0 if ok else 1
 
 
+def witness_bounds(row, direct):
+    """Load the pinned simultaneous certificate used by both water rooms.
+
+    Split at the first virtual sibling. With none, the direct phase
+    bounds apply. With one or more, keep the entire marked mean and
+    use the path and clipped-diagonal envelopes on that same history.
+    """
+    from leaf_bridge import profiles
+    q = direct['q']
+    if q==1:
+        # Already deducted from the rooms.
+        assert row is None and F(direct['path_ratio'])==F(direct['diagonal_ratio'])==0
+        return F(),F()
+    assert 2<=q<=32 and row['q']==q
+    cert = profiles(q)
+    assert list(map(F,row['slot_weights']))==[x.weight for x in cert]
+    for saved,x in zip(row['witnesses'],cert,strict=True):
+        assert tuple(map(F,saved['complete']))==x.complete
+        assert F(saved['unfinished'])==x.unfinished and F(saved['joint'])==x.joint
+    m,v = F(row['coverage']),F(row['marked'])
+    assert 0<=v<=m<=F(row['transfer'])
+    # At most 2^(10/32) bin inflation. For 0<=r<=1 the excess
+    # costs <=(A-c)r and the clipped square costs <=A*c*r.
+    A,c = F(5,4),F(cut,R**10)
+    assert A**32 >= 2**10 and 0<c<1
+    return (min(weight(q)*m*(A-c)/P_ROOM,
+                F(direct['path_ratio'])+weight(q)*v*(A-c)/P_ROOM),
+            min(weight(q)*m*A*c/(S_ROOM*N),
+                F(direct['diagonal_ratio'])+weight(q)*v*A*c/(S_ROOM*N)))
+
+
 def main():
     # Import after defining the point-mass helpers used by water_cohorts.
     # The old mask-tail check remains available for historical comparisons.
     if "--direct-only" in sys.argv:
         from water_phase import main as direct
         return direct()
-    from water_word_rays import main as joint
+    from joint_rooms import main as joint
     return joint()
 
 
