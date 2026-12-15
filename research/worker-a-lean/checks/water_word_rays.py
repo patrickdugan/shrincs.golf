@@ -8,6 +8,7 @@ import sys
 from mean_all30 import BASE,first_live,sites,up
 from mean_rank import build,denomin
 from mean_profile_screen import counts,envelopes
+from mask_counts import both,integral
 from water_rays import charge,point
 from water_cohorts import weight,cut,R,S,P_ROOM,S_ROOM,N
 
@@ -55,6 +56,14 @@ def row(q,direct,kernel):
         # sqrt(number of terminal occupants) <= number of occupants.
         return min(F(1),sqrt_hi(z)*tails[l])
 
+    def paired(t,i,j):
+        # After dropping the prefix and witness event the x marginal
+        # pays its own mask tail. For each fixed donor family and split
+        # prefix the y suffix costs at most tails[j], and conversely.
+        # Intersect both bounds with the original common mass cap.
+        return min(t*half(i)*half(j),
+                   both(q,t*tails[i]*tails[j],i,j,tails[j],tails[i]))
+
     @cache
     def reach(l,h):
         # Conditional known-index checkpoints from l+1 up to h.
@@ -72,19 +81,21 @@ def row(q,direct,kernel):
     for r in range(first_live(q)+1,49):
         trials = [(d,x,charge(q,r,d,constant)) for d,x in prefix.items() if d<r]
         common = min(x*w for d,x,w in trials)
-        virtual += common*one(r)
+        # Grant r masks for the r earlier coordinates (including
+        # the first virtual one), retaining every later mask count.
+        virtual += min(common*one(r),integral(q,common*tails[r],r))
         for h in range(46):
             if h>r:
                 # Both targets see the same first virtual sibling.
                 # Follow the common segment, then two independent tails
                 # with opposite bits at h. The word draws stay shared.
-                charge_h = common*reach(r,h)*half(h)**2
+                charge_h = paired(common*reach(r,h),h,h)
             else:
                 # Either side can have a first virtual sibling. A prefix
                 # ending before the split pays its mean on both sides.
                 # Beyond the split apply Cauchy to the first side only.
                 cost = min((x if d<h else sqrt_hi(x))*w for d,x,w in trials)
-                charge_h = 2*cost*half(r)*half(h)
+                charge_h = 2*paired(cost,r,h)
             splits[h] += charge_h
     p = F(direct['path_ratio'])+weight(q)*(A-C)*virtual/P_ROOM
     d = F(direct['diagonal_ratio'])
@@ -93,7 +104,7 @@ def row(q,direct,kernel):
     factor = weight(q)*A*C/(N*S_ROOM)
     for h in range(46):
         left = min(x*reach(l,h) for l,x in prefix.items() if l<h)
-        splits[h] = (splits[h]+left*half(h)**2)*factor*(1<<(49-h))
+        splits[h] = (splits[h]+paired(left,h,h))*factor*(1<<(49-h))
     # For each of the fifteen late partners, 2*21/20 times the capped
     # diagonal suffices after averaging the two orientations.
     pair = F(65,2)*(d+factor*virtual)+sum(splits)
