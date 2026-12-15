@@ -1633,6 +1633,61 @@ theorem new_external (g : Hash) (q : Query) (p : Script)
 
 #print axioms new_external
 
+/-- A changed hash response away from the tested query can only
+come from one of the producer wires selected on the original table. -/
+theorem producer_change (u z : D → Answer) (q y : Query)
+    (hne : y ≠ q)
+    (hy : hashAt u y ≠ hashAt (exchange runTable seed q (u,z)).1 y) :
+    ∃ r i x, i < 50 ∧ Consumes r i x q ∧
+      asQuery (producerWire (runTable u) r seed i) = y := by
+  by_contra hn
+  have no : ¬ redrawAt runTable seed q u y := fun h => h.elim hne hn
+  apply hy
+  by_cases hm : y ∈ D
+  · simp only [hashAt,S2795.Budgets.extend,dif_pos hm,exchange,if_neg no]
+  · simp only [hashAt,S2795.Budgets.extend,dif_neg hm]
+
+/-- A changed signature in the reference prefix or an earlier query
+at one of the producer sites. All data refer to the same script. -/
+def sensitive (u z : D → Answer) (q : Query) :=
+  let b := hashAt u
+  let g := hashAt (exchange runTable seed q (u,z)).1
+  ∃ (f : Fibers) (p : Script) (a : Message → Answer) (v : Values),
+    p ∈ support (strategies adv (rootPK b t)) ∧
+    let s := tableSign b t a v seed P
+    let xs := prior q (base b f v) s p n LIFETIME
+    (∃ y, Sum.inl y ∈ xs ∧ y ≠ q ∧ address y = none ∧ b y ≠ g y ∧
+      ∃ r i x, i < 50 ∧ Consumes r i x q ∧
+        asQuery (producerWire (runTable u) r seed i) = y) ∨
+    ∃ x, Sum.inr x ∈ xs ∧ s x ≠ tableSign g t a v seed P x
+
+theorem new_sensitive (u z : D → Answer) (q : Query)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (hu : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t)
+    (hp : (pool (hashAt u) seed t).Nonempty) :
+    let b := hashAt u
+    let g := hashAt (exchange runTable seed q (u,z)).1
+    evalWithAnswerFn g (makeTopM seed) = some t →
+    pool b seed t = pool g seed t → rootPK b t = rootPK g t →
+    q ∉ (replayTape seed adv n w b).1 → q ∈ (replayTape seed adv n w g).1 →
+    sensitive seed t adv n (det hp (topTarget t) (pure false)) u z q := by
+  intro b g hg he hk hf hx
+  obtain ⟨f,p,a,v,hs,hr,hg'⟩ :=
+    shared_script seed t adv n u (exchange runTable seed q (u,z)).1 hw hu hg hp he hk
+  unfold b at hf
+  unfold g at hx
+  rw [hr] at hf
+  rw [hg'] at hx
+  refine ⟨f,p,a,v,hs,?_⟩
+  rcases new_external b seed t n a f v (det hp (topTarget t) (pure false)) g q p hf hx with
+    ⟨y,hy,hn,ha,hc⟩|hsig
+  · exact Or.inl ⟨y,hy,hn,ha,hc,producer_change seed u z q y hn hc⟩
+  · exact Or.inr hsig
+
+#print axioms producer_change
+#print axioms new_sensitive
+
 end Adaptive
 
 end Ring
