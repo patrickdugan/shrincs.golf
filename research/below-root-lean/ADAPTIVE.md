@@ -66,3 +66,30 @@ fresh fees over the union once, even for repeated visits. The choice of
 a site for each query is fixed before drawing the table. This theorem
 does not build the site assignment for every outstanding replay event
 or bound the sum of these fees by allowance.
+
+## Joint reference-table debit
+
+AdaptiveUnion prices the erased-table and history tests on one fresh
+answer. The payable set keeps precisely those cells that can win under
+some redraw. The same cell can trigger both tests and is billed once.
+
+AdaptiveAllowance proves the rational inequality for the query charge
+in CodeWCovFrontier. After the isolated slice, q/(30000·2^127) covers
+one full extra fee per 28445 queries. Thus even at q = 381547 there
+is room for thirteen such fees. The proof also allows any number of
+fees already paid from the reserved saving.
+
+AdaptiveDebit.adaptive_debit applies this to the table expectation.
+Subtract funded cells, then intersect the remaining payable set with
+the actual observed set. Unused ordinary debits can pay unseen cells
+before applying the 28445 test. Every unseen cell must have a changed
+observable prefix and a reference read by makeTopM or the prior signer.
+
+The hypotheses full, paid, external and sensitiveCap must still be
+proved for a choice of concrete tests, site assignment, free count and
+savings. In particular no bound of thirteen changed cells follows just
+from a signing trace. A specialization must cover the outstanding
+Upper or MissingCut event outside the isolated fee and transport the
+bound to total with the actual externalQueries and all its deductions.
+The audit checks the table lemmas against the extracted Replay
+definitions. It does not check a specialization of below_of_split.
