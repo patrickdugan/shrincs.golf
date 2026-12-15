@@ -430,7 +430,7 @@ structure RowLoop (o s : MachineState) (p : Pos) (l i j : ℕ) (fp : Word)
 theorem row_loop_step {o s : MachineState} {p : Pos} {l i j : ℕ} {fp : Word}
     {co ds : List ℕ} {saved : Contest.Saved} {xs : List Leaf}
     (h : RowLoop o s p l i j fp co ds saved xs) (hi : i < j) :
-    Within signImage s (rowProgram p l i co ds saved) 400017
+    Within signImage s (rowProgram p l i co ds saved) (rowCycles l)
       (fun u x => RowLoop o u p l (i+1) j fp co ds saved (xs++[x])) := by
   let a := h.input hi
   have ha := (execute_row a (h.pc.trans (if_neg hi.ne)) hi h.jBound h.stop h.sibling h.coeff h.count h.tables h.digits h.room)
@@ -525,7 +525,7 @@ theorem row_loop {o s : MachineState} {p : Pos} {l g j n : ℕ} {fp : Word}
     {co ds : List ℕ} {saved : Contest.Saved} {xs : List Leaf}
     (h : RowLoop o s p l (12*g+j) (12*g+grpLeaves l g) fp co ds saved xs)
     (bound : j+n ≤ grpLeaves l g) :
-    Within signImage s (seqM (fun k => residueRow p l g k co ds saved) n j) (400017*n)
+    Within signImage s (seqM (fun k => residueRow p l g k co ds saved) n j) (rowCycles l*n)
       (fun u ys => ys.length = n ∧
         RowLoop o u p l (12*g+(j+n)) (12*g+grpLeaves l g) fp co ds saved (xs++ys)) := by
   refine seqRows (R:=fun k ys u => RowLoop o u p l (12*g+k) (12*g+grpLeaves l g) fp co ds saved ys) h bound ?_
@@ -818,7 +818,7 @@ theorem group_to_rows {o s u : MachineState} {seed : Seed} {p : Pos} {l g : ℕ}
     exact h.cuts (by omega) c hc
 
 def groupCost (p : Pos) (l g : ℕ) :=
-  (if sibIndex p l/12 = g then 257 else 124017) + (7+400017*grpLeaves l g+5)
+  (if sibIndex p l/12 = g then 257 else 124017) + (7+rowCycles l*grpLeaves l g+5)
 
 theorem one_group {o s : MachineState} {seed : Seed} {p : Pos} {l g : ℕ} {fp : Word} {ds : List ℕ}
     {saved : Contest.Saved} {xs : List Leaf} (h : GroupEnv o s seed p l g fp ds saved xs)
@@ -841,13 +841,13 @@ theorem one_group {o s : MachineState} {seed : Seed} {p : Pos} {l g : ℕ} {fp :
     omega
   have limit : 1887488+24*(LowerLeaf.layerOff l+L l) ≤ 1890368 := by interval_cases l <;> decide
   unfold residueGroup groupCost
-  refine (coefficient_group h hg).bind (e:=7+400017*grpLeaves l g+5) ?_
+  refine (coefficient_group h hg).bind (e:=7+rowCycles l*grpLeaves l g+5) ?_
   intro u co c
   obtain ⟨v,hv,rv,pr,pm⟩ := group_to_rows h hg c
   have rows := row_loop (j:=0) (n:=grpLeaves l g) (by simpa only [Nat.add_zero] using rv) (by simp)
   have loop : Within signImage u
       (seqM (fun k => residueRow p l g k co ds saved) (grpLeaves l g) 0)
-      (7+400017*grpLeaves l g)
+      (7+rowCycles l*grpLeaves l g)
       (fun w out => out.length = grpLeaves l g ∧ RowLoop v w p l j j fp co ds saved (xs++out)) := by
     simpa only [Nat.zero_add] using Within.prefix_steps hv rows (e:=7) le_rfl le_rfl
   refine loop.suffix_steps (e:=5) ?_
@@ -1110,22 +1110,22 @@ theorem group_fee_inside {start n k : ℕ} (lo : start ≤ k) (hi : k < start+n)
 theorem group_cost_sum (p : Pos) (l start n : ℕ) :
     ((List.range' start n).map (groupCost p l)).sum =
       ((List.range' start n).map (fun g => groupFee g (sibIndex p l/12))).sum
-      +400017*((List.range' start n).map (grpLeaves l)).sum+12*n := by
+      +rowCycles l*((List.range' start n).map (grpLeaves l)).sum+12*n := by
   induction n generalizing start with
   | zero => simp
   | succ n ih =>
-    simp only [List.range'_succ,List.map_cons,List.sum_cons,ih,groupCost,groupFee]
+    simp only [List.range'_succ,List.map_cons,List.sum_cons,ih,groupCost,groupFee,Nat.mul_add]
     omega
 
 theorem make_cost_exact (p : Pos) {l : ℕ} (hl : l < 3) :
-    makeCost p l = 73+400017*N l+12*nGrps l+124017*(nGrps l-1)+257 := by
+    makeCost p l = 73+rowCycles l*N l+12*nGrps l+124017*(nGrps l-1)+257 := by
   have g := (LowerSave.sibling_index_bound (p:=p) hl).2
   rw [makeCost,group_cost_sum,group_fee_inside (Nat.zero_le _) (by omega),← List.range_eq_range',
     LowerArithmetic.total_leaves hl]
   omega
 
 theorem remaining_calls (p : Pos) {l : ℕ} (hl : l < 3) :
-    makeCost p l = ([210018264, 406987584, 210018264] : List ℕ).getD l 0 := by
+    makeCost p l = ([147747800, 223262240, 131515352] : List ℕ).getD l 0 := by
   rw [make_cost_exact p hl]
   interval_cases l <;> decide
 

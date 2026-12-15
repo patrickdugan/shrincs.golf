@@ -9131,10 +9131,20 @@ structure LeafReturn (s u : MachineState) (l : ℕ) (fp : Word) (keep : Bool) (l
   chainCount : leaf.chains.length = L l
   cuts : keep = true → ∀ c < L l, NodeAt u (cutAt l c) (leaf.chains.getD c default).cut
 
+/-- An empty endpoint list is used for the ordinary chains. Only the
+final three chains require the folded walk. -/
+def stepRate (es : List Node) : ℕ := if es.length = 0 then 171 else 226
+
+def leafCost (l : ℕ) : ℕ :=
+  62 + ((2253+171*(w l-1))*(L l-3) + ((2253+226*(w l-1))*3+231))
+
+theorem leaf_limit {l : ℕ} (hl : l < 3) : leafCost l ≤ 400000 := by
+  interval_cases l <;> decide
+
 def LeafSpec : Prop :=
   ∀ {s : MachineState} {p : Pos} {l : ℕ} {fp : Word} {co ds : List ℕ} {keep : Bool},
     LeafInput s p l fp co ds keep →
-    Within signImage s (buildLeafM p l co (if keep then ds else [])) 400000
+    Within signImage s (buildLeafM p l co (if keep then ds else [])) (leafCost l)
       (fun u leaf => LeafReturn s u l fp keep leaf)
 
 def Saved (s u : MachineState) (fp : Word) :=
@@ -9347,12 +9357,17 @@ theorem WalkArgs.finished {s u : MachineState} {p : Pos} {l j i last : ℕ} {fp 
 theorem walk {s : MachineState} {p : Pos} {l j i n : ℕ} {fp : Word} {x : Node} {es : List Node}
     (hl : l < 4) (hj : j < L l) (hn : i+n ≤ w l-1) (r : Room fp)
     (h : WalkArgs s p l j i (i+n) fp x) (e : Ends s fp es) (len : L l-3 ≤ j → es.length = L l-3) :
-    Within signImage s (HT.walkM ask p l j es n i x) (71+226*n) (fun u y => WalkDone s u fp y) := by
+    Within signImage s (HT.walkM ask p l j es n i x) (71+stepRate es*n) (fun u y => WalkDone s u fp y) := by
   by_cases hc : j < L l-3
-  · have hb : w l-1 ≤ 128 := by interval_cases l <;> decide
+  · have le : 171*n ≤ stepRate es*n := Nat.mul_le_mul_right _ (by unfold stepRate;split <;> decide)
+    have hb : w l-1 ≤ 128 := by interval_cases l <;> decide
     exact (Chains.ordinary (h.incoming r) hl hc (by omega) rfl es).conseq
       (by omega) (fun _ _ _ q _ => ⟨h.finished q.1,by have := q.2.2.2;omega⟩)
-  · exact (Chains.folded (h.incoming r) hl (by omega) hj hn rfl (h.endpoints hl r e (len (by omega)))).conseq
+  · have nz : es.length ≠ 0 := by
+      rw [len (by omega)]
+      interval_cases l <;> decide
+    rw [stepRate,if_neg nz]
+    exact (Chains.folded (h.incoming r) hl (by omega) hj hn rfl (h.endpoints hl r e (len (by omega)))).conseq
       (by omega) (fun _ _ _ q _ => ⟨h.finished q.1,by have := q.2.2.2;omega⟩)
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.LowerLeaf
@@ -10244,7 +10259,7 @@ theorem first_no_keep {s : MachineState} {p : Pos} {l c : ℕ} {fp : Word} {es :
     (count : s.getReg .x23 = BitVec.ofNat 64 (c+1)) (size : s.getReg .x25 = BitVec.ofNat 64 (L l))
     (ends : Ends s fp es) (hLen : es.length ≤ L l) (fold : L l-3 ≤ c → es.length = L l-3) :
     Within signImage s ((fun y => (⟨y,y,[]⟩ : Chain)) <$> HT.walkM ask p l c es (w l-1) 0 x)
-      (111+226*(w l-1)) (fun u a => ChainStored s u l c fp a) := by
+      (111+stepRate es*(w l-1)) (fun u a => ChainStored s u l c fp a) := by
   obtain ⟨v,n,hv,hn,f⟩ := first_call hl hc r h
   have hl' : l < 4 := by omega
   have a : WalkArgs v p l c 0 (0+(w l-1)) fp x := by
@@ -10278,7 +10293,7 @@ theorem chain_no_keep {s : MachineState} {p : Pos} {l c : ℕ} {fp : Word} {co :
     (count : s.getReg .x23 = BitVec.ofNat 64 (c+1)) (size : s.getReg .x25 = BitVec.ofNat 64 (L l))
     (ends : Ends s fp es) (hLen : es.length ≤ L l) (fold : L l-3 ≤ c → es.length = L l-3) :
     Within signImage s (chainM p l co [] es c)
-      (111+226*(w l-1)) (fun u a => ChainStored s u l c fp a) := by
+      (111+stepRate es*(w l-1)) (fun u a => ChainStored s u l c fp a) := by
   rw [LowerArithmetic.no_keep_shape p l co es c hl,bind_pure_comp]
   exact first_no_keep h hl hc r count size ends hLen fold
 
@@ -10592,7 +10607,7 @@ theorem row_step {s u : MachineState} {p : Pos} {l c : ℕ} {fp : Word} {co : Li
     {es : List Node} (r : Room fp) (hl : l < 3) (hc : c < L l) (h : Row s u p l fp co c cs)
     (he : es.length ≤ c) (heq : ∀ j < es.length, es.getD j 0 = (cs.map Chain.last).getD j 0)
     (hfold : L l-3 ≤ c → es.length = L l-3) :
-    Within signImage u (chainM p l co [] es c) (2153+226*(w l-1))
+    Within signImage u (chainM p l co [] es c) (2153+stepRate es*(w l-1))
       (fun v a => Row s v p l fp co (c+1) (cs++[a])) := by
   have hl' : l < 4 := by omega
   have hc' := hc.trans_le (length_limit hl').2
@@ -10671,7 +10686,7 @@ set_option maxHeartbeats 900000
 set_option Elab.async false
 set_option backward.isDefEq.respectTransparency false
 
-def rowCharge (l : ℕ) := 2153+226*(w l-1)
+def rowCharge (l rate : ℕ) := 2153+rate*(w l-1)
 
 def RowPlan (l c n : ℕ) (cs : List Chain) (es : List Node) :=
   (es = [] ∧ c+n ≤ L l-3) ∨
@@ -10691,7 +10706,7 @@ theorem RowPlan.advance {l c n : ℕ} {cs : List Chain} {es : List Node}
 theorem rows {s u : MachineState} {p : Pos} {l c n : ℕ} {fp : Word} {co : List ℕ} {cs : List Chain}
     {es : List Node} (r : Room fp) (hl : l < 3) (h : Row s u p l fp co c cs) (hn : c+n ≤ L l)
     (plan : RowPlan l c n cs es) :
-    Within signImage u (seqM (chainM p l co [] es) n c) (rowCharge l*n)
+    Within signImage u (seqM (chainM p l co [] es) n c) (rowCharge l (stepRate es)*n)
       (fun v as => as.length = n ∧ Row s v p l fp co (c+n) (cs++as)) := by
   induction n generalizing u c cs with
   | zero =>
@@ -10709,7 +10724,7 @@ theorem rows {s u : MachineState} {p : Pos} {l c n : ℕ} {fp : Word} {co : List
     have fold (hc : L l-3 ≤ c) : es.length = L l-3 := by
       rcases plan with ⟨_,a⟩|⟨_,a,_⟩ <;> omega
     have one := row_step r hl (by omega) h fit heq fold
-    rw [seqM,Nat.mul_succ,Nat.add_comm (rowCharge l*n)]
+    rw [seqM,Nat.mul_succ,Nat.add_comm (rowCharge l (stepRate es)*n)]
     refine one.bind ?_
     intro v a av
     have next := ih av (by omega) (plan.advance h.number a)
@@ -10737,20 +10752,24 @@ theorem ready {s u : MachineState} {p : Pos} {l : ℕ} {fp : Word} {co : List �
 
 theorem build_no_keep {s : MachineState} {p : Pos} {l : ℕ} {fp : Word} {co : List ℕ}
     (h : LeafInput s p l fp co [] false) :
-    Within signImage s (buildLeafM p l co []) 400000
+    Within signImage s (buildLeafM p l co []) (leafCost l)
       (fun u a => LeafReturn s u l fp false a) := by
   have hl := h.layerBound
   have ll := (length_limit (by omega : l < 4)).1
   obtain ⟨v,hv,iv⟩ := enter_leaf h
-  have running : Within signImage v (buildLeafM p l co []) (rowCharge l*(L l-3)+(rowCharge l*3+231))
+  have running : Within signImage v (buildLeafM p l co []) (rowCharge l 171*(L l-3)+(rowCharge l 226*3+231))
       (fun u a => LeafReturn s u l fp false a) := by
     rw [buildLeafM]
     have first := rows (n:=L l-3) (es:=[]) h.room hl (initial_row hl iv) (by omega) (Or.inl ⟨rfl,by omega⟩)
-    refine first.bind (e:=rowCharge l*3+231) ?_
+    refine first.bind (e:=rowCharge l 226*3+231) ?_
     rintro w xs ⟨xlen,hw⟩
     have rw' : Row s w p l fp co (L l-3) xs := by simpa only [Nat.zero_add,List.nil_append] using hw
     have second := rows (n:=3) (es:=xs.map Chain.last) h.room hl rw' (by omega)
       (Or.inr ⟨le_rfl,by simp [xlen],fun _ _ => rfl⟩)
+    have rate : stepRate (xs.map Chain.last) = 226 := by
+      unfold stepRate
+      rw [List.length_map,xlen,if_neg (by omega)]
+    rw [rate] at second
     refine second.bind (e:=231) ?_
     rintro u ts ⟨tlen,hu⟩
     have finrow : Row s u p l fp co (L l) (xs++ts) := by
@@ -11035,7 +11054,7 @@ theorem chain_keep {s : MachineState} {p : Pos} {l c : ℕ} {fp : Word} {co ds :
     (count : s.getReg .x23 = BitVec.ofNat 64 (c+1)) (size : s.getReg .x25 = BitVec.ofNat 64 (L l))
     (ends : Ends s fp es) (hLen : es.length ≤ L l) (fold : L l-3 ≤ c → es.length = L l-3) :
     Within signImage s (chainM p l co ds es c)
-      (211+226*(w l-1)) (fun u a => ChainKept s u l c fp a) := by
+      (211+stepRate es*(w l-1)) (fun u a => ChainKept s u l c fp a) := by
   obtain ⟨v,n,hv,hn,f⟩ := first_call hl hc r h
   let d := ds.getD c 0
   let first := firstStop l d
@@ -11048,10 +11067,10 @@ theorem chain_keep {s : MachineState} {p : Pos} {l c : ℕ} {fp : Word} {co ds :
     (source_preserves_ends hl' r hLen ends f.memory) fold
   have start := Within.prefix_steps hv one (e:=26) hn hn
   have full : Within signImage s (chainM p l co ds es c)
-      (26+(71+226*first)+(29+(71+226*d)+14))
+      (26+(71+stepRate es*first)+(29+(71+stepRate es*d)+14))
       (fun u a => ChainKept s u l c fp a) := by
     rw [chainM,if_neg (by omega : l ≠ 3)]
-    refine start.bind (e:=29+(71+226*d)+14) ?_
+    refine start.bind (e:=29+(71+stepRate es*d)+14) ?_
     intro jstate y z
     have rr (q : Reg) (hp : q ∈ FtsVerify.preserved) (hq : q ∉ PlainWrites) :
         jstate.getReg q = s.getReg q := (z.regs q hp).trans (f.regs q hq)
@@ -11128,6 +11147,7 @@ theorem chain_keep {s : MachineState} {p : Pos} {l c : ℕ} {fp : Word} {co ds :
       · rintro q ⟨dis,src,dst,ep⟩ cut
         exact (cv.memory q ep).trans ((cu.frame q dis src dst).trans ((b.memory q src cut).trans (old q dis src dst))))
     simpa only [map_eq_bind_pure_comp,Function.comp_def,first,firstStop,d] using post
+  have charge : stepRate es*first + stepRate es*d = stepRate es*(w l-1) := by rw [← Nat.mul_add,total]
   exact full.weaken (by omega) (fun _ _ z => z)
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.LowerLeaf
@@ -11193,7 +11213,7 @@ theorem kept_step {s u : MachineState} {p : Pos} {l c : ℕ} {fp : Word} {co ds 
     {es : List Node} (r : Room fp) (hl : l < 3) (hf : 1890368 ≤ fp.toNat-1056) (hc : c < L l) (h : KeptRow s u p l fp co ds c cs)
     (he : es.length ≤ c) (heq : ∀ j < es.length, es.getD j 0 = (cs.map Chain.last).getD j 0)
     (hfold : L l-3 ≤ c → es.length = L l-3) :
-    Within signImage u (chainM p l co ds es c) (2253+226*(w l-1))
+    Within signImage u (chainM p l co ds es c) (2253+stepRate es*(w l-1))
       (fun v a => KeptRow s v p l fp co ds (c+1) (cs++[a])) := by
   have hl' : l < 4 := by omega
   have hc' := hc.trans_le (length_limit hl').2
@@ -11316,12 +11336,12 @@ set_option maxHeartbeats 900000
 set_option Elab.async false
 set_option backward.isDefEq.respectTransparency false
 
-def keptCharge (l : ℕ) := 2253+226*(w l-1)
+def keptCharge (l rate : ℕ) := 2253+rate*(w l-1)
 
 theorem kept_rows {s u : MachineState} {p : Pos} {l c n : ℕ} {fp : Word} {co ds : List ℕ} {cs : List Chain}
     {es : List Node} (r : Room fp) (hl : l < 3) (hf : 1890368 ≤ fp.toNat-1056) (h : KeptRow s u p l fp co ds c cs) (hn : c+n ≤ L l)
     (plan : RowPlan l c n cs es) :
-    Within signImage u (seqM (chainM p l co ds es) n c) (keptCharge l*n)
+    Within signImage u (seqM (chainM p l co ds es) n c) (keptCharge l (stepRate es)*n)
       (fun v as => as.length = n ∧ KeptRow s v p l fp co ds (c+n) (cs++as)) := by
   induction n generalizing u c cs with
   | zero =>
@@ -11339,7 +11359,7 @@ theorem kept_rows {s u : MachineState} {p : Pos} {l c n : ℕ} {fp : Word} {co d
     have fold (hc : L l-3 ≤ c) : es.length = L l-3 := by
       rcases plan with ⟨_,a⟩|⟨_,a,_⟩ <;> omega
     have one := kept_step r hl hf (by omega) h fit heq fold
-    rw [seqM,Nat.mul_succ,Nat.add_comm (keptCharge l*n)]
+    rw [seqM,Nat.mul_succ,Nat.add_comm (keptCharge l (stepRate es)*n)]
     refine one.bind ?_
     intro v a av
     have next := ih av (by omega) (plan.advance h.number a)
@@ -11367,20 +11387,24 @@ theorem kept_ready {s u : MachineState} {p : Pos} {l : ℕ} {fp : Word} {co ds :
 
 theorem build_keep {s : MachineState} {p : Pos} {l : ℕ} {fp : Word} {co ds : List ℕ}
     (h : LeafInput s p l fp co ds true) :
-    Within signImage s (buildLeafM p l co ds) 400000
+    Within signImage s (buildLeafM p l co ds) (leafCost l)
       (fun u a => LeafReturn s u l fp true a) := by
   have hl := h.layerBound
   have ll := (length_limit (by omega : l < 4)).1
   obtain ⟨v,hv,iv⟩ := enter_leaf h
-  have running : Within signImage v (buildLeafM p l co ds) (keptCharge l*(L l-3)+(keptCharge l*3+231))
+  have running : Within signImage v (buildLeafM p l co ds) (keptCharge l 171*(L l-3)+(keptCharge l 226*3+231))
       (fun u a => LeafReturn s u l fp true a) := by
     rw [buildLeafM]
     have first := kept_rows (n:=L l-3) (es:=[]) h.room hl (h.digitFrame rfl) (initial_kept hl iv) (by omega) (Or.inl ⟨rfl,by omega⟩)
-    refine first.bind (e:=keptCharge l*3+231) ?_
+    refine first.bind (e:=keptCharge l 226*3+231) ?_
     rintro w xs ⟨xlen,hw⟩
     have rw' : KeptRow s w p l fp co ds (L l-3) xs := by simpa only [Nat.zero_add,List.nil_append] using hw
     have second := kept_rows (n:=3) (es:=xs.map Chain.last) h.room hl (h.digitFrame rfl) rw' (by omega)
       (Or.inr ⟨le_rfl,by simp [xlen],fun _ _ => rfl⟩)
+    have rate : stepRate (xs.map Chain.last) = 226 := by
+      unfold stepRate
+      rw [List.length_map,xlen,if_neg (by omega)]
+    rw [rate] at second
     refine second.bind (e:=231) ?_
     rintro u ts ⟨tlen,hu⟩
     have finrow : KeptRow s u p l fp co ds (L l) (xs++ts) := by
@@ -11993,7 +12017,7 @@ theorem save_spec {s : MachineState} {seed : Seed} {p : Pos} {l : ℕ} {fp : Wor
         rfl,ltable,data,(coef_keep _ (by decide)).trans cw.count,fun no => Bool.noConfusion no,
         fun no => Bool.noConfusion no⟩
     have hlen := cw.value.length.2
-    have pre := Within.prefix_steps ((ws.trans hu).trans ha) (LowerLeaf.build_no_keep leafIn)
+    have pre := Within.prefix_steps ((ws.trans hu).trans ha) ((LowerLeaf.build_no_keep leafIn).weaken (LowerLeaf.leaf_limit hl) (fun _ _ z => z))
       (e:=268) (by omega) (by omega)
     have mapped := pre.map (fun x => (⟨co,x⟩ : Contest.Saved))
       (Q:=fun t out => ∃ x, out = ⟨co,x⟩ ∧ LowerLeaf.LeafReturn a t l (saveAdjusted fp) false x)
@@ -12641,6 +12665,8 @@ theorem sibling_ne_target (p : Pos) (l : ℕ) : sibIndex p l ≠ HT.leaf p l := 
   rw [sibIndex,S2795.Red.xor_one_eq]
   split_ifs <;> omega
 
+def rowCycles (l : ℕ) := 12 + LowerLeaf.leafCost l + 5
+
 theorem execute_row {s : MachineState} {p : Pos} {l i j : ℕ} {fp : Word} {co ds : List ℕ} {saved : Contest.Saved}
     (h : RowInput s p l i fp) (pc : s.pc = 0x25a8) (hij : i < j) (hj : j ≤ N l)
     (dest : s.getReg .x27 = rowSlot j)
@@ -12649,7 +12675,7 @@ theorem execute_row {s : MachineState} {p : Pos} {l i j : ℕ} {fp : Word} {co d
     (tables : Meta .signer s p l)
     (digits : LowerLeaf.Digits s l ds)
     (room : 1890368 ≤ (adjusted fp).toNat-1056) :
-    Within signImage s (rowProgram p l i co ds saved) 400017
+    Within signImage s (rowProgram p l i co ds saved) (rowCycles l)
       (fun u x => RowEffect s u p l i j fp x) := by
   obtain ⟨v,hv,hpc,vr,vm⟩ := lower_dispatch h pc
   have adj : (adjusted fp).toNat = fp.toNat-144 := slot_nat h.room (by decide)
@@ -12680,7 +12706,7 @@ theorem execute_row {s : MachineState} {p : Pos} {l i j : ℕ} {fp : Word} {co d
       exact sibling_ne_target p l
     have run : Within signImage u (pure saved.leaf) 0 (fun u x => RowEffect s u p l i j fp x) :=
       Within.ret _ ⟨upc,ui,ud,ux,rs,fun q hq _ _ => m q hq,by rw [noKeep];intro no;cases no⟩
-    exact (Within.prefix_steps ((hv.trans hw).trans hu) run (e:=11) le_rfl le_rfl).weaken (by decide) (fun _ _ z => z)
+    exact (Within.prefix_steps ((hv.trans hw).trans hu) run (e:=11) le_rfl le_rfl).weaken (by unfold rowCycles;omega) (fun _ _ z => z)
   · rw [rowProgram,if_neg isSibling]
     have vtab : Meta .signer v p l := by
       constructor <;> rw [vread]
