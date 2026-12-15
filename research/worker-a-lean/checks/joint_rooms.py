@@ -8,7 +8,7 @@ import sys
 from mean_all30 import caps
 from water_cohorts import weight, cut, R, P_ROOM, S_ROOM, N
 from water_marked import partner_counts
-from water_bin_dp import witness_bounds, M
+from water_bin_dp import check_gate, witness_bounds, M
 from mean_profile_screen import counts
 
 AUDIT = Path(__file__).resolve().parents[1]/"audit"
@@ -62,6 +62,8 @@ def main():
     by_load = {r['q']:r for r in table}
     witness = {q:F(r['coverage']) for q,r in by_load.items()}
     for q,r in by_load.items():
+        if q>32:  # Smaller loads are replayed inside witness_bounds.
+            check_gate(r)
         assert 0<=F(r['marked'])<=witness[q]<=F(r['transfer'])
         assert witness[q]<=F(r['direct'])+F(r['marked'])
     mean = {}
