@@ -100,11 +100,11 @@ def distribution(n, m, rates, bonus, states, reference=False, *, selected=False,
     x, ed, fd, zd = primitives(tuple(rates),bonus)
     if selected:
         # Exactly m off donors interact. Remove the silent term from each
-        # factor before exponentiation. Normalize to uniform slot/action.
-        assert all(a == 1 for a in rates)
+        # factor before exponentiation. Normalize slot weights and choose a uniform action.
+        assert sum(rates) > 0
         x = x.copy()
         x[...,2] -= fd
-        fd = ed * (3 * len(rates)) // 2
+        fd = ed * (3 * sum(rates)) // 2
         assert sum(x[-1,-1,-1,-1,-1,2:4]) == fd
     assert 0 <= n <= 32 and 0 <= m <= 32 and 1 <= len(states) <= 33
     assert sorted(set(states)) == list(states) and states[-1] <= 32 and states[0] == 0
@@ -180,6 +180,16 @@ def check():
         assert d == distribution(*args,True,selected=True,splits=True)
         assert all(all(x<=y for x,y in zip(w,a[0])) for a in d.values() for w in a[1:])
     print('Five split-slot marginals PASS')
+    for h in ((0,0,32,16,16),(64,32,16,16)):
+        args = (1,1,h,0,(0,1,2))
+        a = distribution(*args,selected=True)
+        assert a == distribution(*args,True,selected=True)
+        slots = [distribution(1,1,tuple(int(i==j) for j in range(len(h))),0,
+                              (0,1,2),selected=True) for i in range(len(h))]
+        for k in a:
+            for i,v in enumerate(a[k]):
+                assert abs(sum(w*s[k][i] for w,s in zip(h,slots))-v*sum(h)) < sum(h)
+    print('Nonuniform activation schedules PASS')
     v = [S//3,S,1,0,1]
     w = [S//7,S//2,0,S]
     c = unroll(multiply(packed(v),packed(w)),len(v)+len(w)-1)
