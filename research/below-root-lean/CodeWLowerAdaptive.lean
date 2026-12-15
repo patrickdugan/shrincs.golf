@@ -876,6 +876,79 @@ theorem valid : (p.plan seed).Valid seed := by
 #print axioms valid
 end Trace
 
+/-- A strategy outcome retains its whole external list even in a losing
+run. This is the reference list used after an exchange. -/
+abbrev Visits := List Query × Bool
+abbrev Targets (D : Finset Query) := Hash → D → UpperShape
+
+def treeTest (T : Targets D) (h : Hash) (a : D) : Prop :=
+  (T (Function.update h a.val 0) a).passes (h a.val)
+
+def opportunity (T : Targets D) (h : Hash) (xs : List Query) :=
+  ∃ a : D, a.val ∈ xs ∧ treeAddress a.val ∧ treeTest T h a
+
+noncomputable def requests (T : Targets D) (v : Hash → Visits) : Trace D where
+  want h a := (v h).2 = true ∧ a.val ∈ (v h).1 ∧ (treeAddress a.val → treeTest T h a)
+  seen h := D.attach.filter fun a => a.val ∈ (v h).1
+  reserve h := D.attach.filter fun a => ∃ b ∈ reserved h seed (v h).1,
+    asQuery b = a.val ∧ savedFee b = fr (Trace.wireCost a.val) (2^256)
+
+theorem requests_fit (T : Targets D) (v : Hash → Visits) (a : D)
+    (ht : treeAddress a.val) : Fits (requests seed T v).want h a := by
+  refine ⟨T (Function.update h a.val 0) a,?_⟩
+  intro y hy
+  simpa only [treeTest,Function.update_idem,Function.update_self] using hy.2.2 ht
+
+def contact (T : Targets D) (h : Hash) (w : Visits) :=
+  w.2 = true ∧ (opportunity T h w.1 ∨
+    ∃ a : D, a.val ∈ w.1 ∧ proper h seed a.val ∧ ∃ r i, i < 50 ∧
+      Consumes r i (fieldValue (genuine h seed r) i) a.val ∧
+      (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) ≤ Trace.wireCost a.val)
+
+theorem requests_hit (T : Targets D) (v : Hash → Visits)
+    (hc : contact seed T h (v h)) : ((requests seed T v).plan seed).hit h := by
+  rcases hc with ⟨ha,⟨a,hx,ht,hy⟩|⟨a,hx,hp,r,i,hi,hc,hw⟩⟩
+  · exact ⟨a,⟨ha,hx,fun _ => hy⟩,Or.inl ⟨ht,requests_fit h seed T v a ht⟩⟩
+  · exact ⟨a,⟨ha,hx,fun ht => (tree_not_input ht hc).elim⟩,Or.inr ⟨hp,r,i,hi,hc,hw⟩⟩
+
+noncomputable def visits (p : Script) : Visits :=
+  (externalQueries h t a f v seed P p n LIFETIME,
+    decide (withoutIsolated h t seed P n f p a v ≠ 0))
+
+noncomputable def missed (T : Targets D) : RateFn := fun h t i P n f p a v =>
+  unitCost (withoutIsolated h t i P n f p a v ≠ 0 ∧ Upper h i t n a f v P p ∧
+    ¬ opportunity T h (externalQueries h t a f v i P p n LIFETIME))
+
+theorem visits_cover (T : Targets D) (hd : Full D) {p : Script}
+    (hp : p ∈ support (strategies adv (rootPK h t))) :
+    withoutIsolated h t seed P n f p a v ≤
+      missed T h t seed P n f p a v + unitCost (contact seed T h (visits h seed t n a f v P p)) := by
+  have hone : withoutIsolated h t seed P n f p a v ≤ 1 := by
+    apply le_trans tsub_le_self
+    unfold outstanding unitCost
+    split <;> simp
+  by_cases ha : withoutIsolated h t seed P n f p a v = 0
+  · rw [ha]; exact zero_le
+  have active : (visits h seed t n a f v P p).2 = true := decide_eq_true ha
+  by_cases hm : Upper h seed t n a f v P p ∧
+      ¬ opportunity T h (externalQueries h t a f v seed P p n LIFETIME)
+  · apply hone.trans
+    unfold missed unitCost
+    rw [if_pos (And.intro ha hm)]
+    exact le_self_add
+  have hit : contact seed T h (visits h seed t n a f v P p) := by
+    refine ⟨active,?_⟩
+    rcases (residual_contact h seed t adv n a f v P hp ha).2 with hu|⟨d,i,b,hi,hx,hp,hc,_,hw⟩
+    · exact Or.inl (by_contra fun hn => hm ⟨hu,hn⟩)
+    · exact Or.inr ⟨⟨asQuery b,hd b⟩,hx,hp,d.route,i,hi,hc,Trace.wire_le b _ hw⟩
+  apply hone.trans
+  rw [unitCost,if_pos hit]
+  exact le_add_self
+
+#print axioms requests_fit
+#print axioms requests_hit
+#print axioms visits_cover
+
 end Adaptive
 
 end Ring
