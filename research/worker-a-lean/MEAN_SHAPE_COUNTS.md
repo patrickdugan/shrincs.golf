@@ -88,3 +88,41 @@ sibling, so the same conditioning argument cannot directly apply there.
 Continue the previous replay with `MeanLastGain`, `MeanLastAverage`,
 and `MeanLastAudit` in that order. The [audit](audit/MeanLast.log)
 covers the eight additional declarations.
+
+## Four target indices
+
+The unconditional theorem `MeanJoint.deep_gain_four_numeric` strengthens
+the bound on the same average to **less than 71 / 10^27**. The following
+steps are proved in Lean.
+
+1. A nonzero payoff forces the target index at every relevant level to
+   be known. If a known index at level i is absent from direct donor
+   paths, follow the left child through the extra-node recursion until
+   a donor supplies its external parent. It must occur by level 48.
+   Hence a list of at most q(50 − i) positions covers all possibilities.
+2. For fixed donors, test levels 16, 27, 38 and 49 in order. Earlier
+   tests depend only on the prefix preceding the next eleven-bit
+   interval. `avgPaths1_before_index_le` bounds the chance of each
+   specific next index by 1/2048 conditionally on the earlier prefix.
+   No independence assumption about the donor paths or the tests is
+   required.
+3. For eleven donors the product is
+   `(374 * 253 * 132 * 11) / 2048^4`, approximately 7.810e-6.
+   Apply the product inside the conditional expectation for every
+   fixed donor event, then multiply by the certified deep mass ceiling.
+
+This still exceeds the illustrative deep allocation by about eleven
+orders of magnitude. There is also a formal obstruction to reducing
+this particular upper bound far enough merely by testing more indices.
+For **any** set of levels, choosing a target path identical to the first
+donor passes all tests. Thus `screen_floor` and
+`screen_exceeds_deep_allocation` show that even the exact test
+probability is at least 2^−50, strictly above the allocated conditional
+factor of 5e-17. This is a floor on the test probability only. The
+weighted gain can vanish on such histories or be suppressed by the
+word-depth payoff. Closing the inequality needs a bound using that
+additional structure or a different allocation.
+
+Replay `MeanKnownIndices`, `MeanScreens`, `MeanFourGain` and
+`MeanFourAudit` after the previous modules. The [audit](audit/MeanFour.log)
+covers 23 additional declarations.
