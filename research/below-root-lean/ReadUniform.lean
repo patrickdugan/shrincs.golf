@@ -175,4 +175,71 @@ theorem mixed_rate (a : D) (wins : Finset (D → Answer)) (sub : wins ⊆ space)
 #print axioms tree_not_input
 #print axioms upper_marginal
 #print axioms mixed_rate
+
+include locality lookup full closed cost in
+theorem mixed_count (cells : Finset D) (wins : Finset (D × (D → Answer)))
+    (member : ∀ z ∈ wins, z.1 ∈ cells)
+    (sub : ∀ z ∈ wins, z.2 ∈ space)
+    (win : ∀ z ∈ wins, mixedHit atTable seed f tests z.1 z.2) :
+    wins.card * (135*2^179) ≤ cells.card * (space.card * (2^59+135)) := by
+  induction cells using Finset.induction_on generalizing wins with
+  | empty =>
+    have h : wins = ∅ := Finset.eq_empty_of_forall_notMem fun z hz =>
+      Finset.notMem_empty _ (member z hz)
+    simp [h]
+  | @insert a cells ha ih =>
+    let same := wins.filter (fun z => z.1 = a)
+    let rest := wins.filter (fun z => ¬z.1 = a)
+    have parts : same.card + rest.card = wins.card :=
+      Finset.card_filter_add_card_filter_not (fun z : D × (D → Answer) => z.1 = a)
+    have inj : Set.InjOn Prod.snd (same : Set (D × (D → Answer))) := by
+      intro x hx y hy eq
+      exact Prod.ext ((Finset.mem_filter.mp hx).2.trans (Finset.mem_filter.mp hy).2.symm) eq
+    have hrate := mixed_rate atTable seed f space tests locality lookup full closed cost
+      a (same.image Prod.snd) (by
+        intro g hg
+        obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp hg
+        exact sub _ (Finset.mem_filter.mp hz).1) (by
+        intro g hg
+        obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp hg
+        obtain ⟨hw,he⟩ := Finset.mem_filter.mp hz
+        rw [← he]
+        exact win z hw)
+    rw [Finset.card_image_iff.mpr inj] at hrate
+    have hrest := ih rest (by
+      intro z hz
+      obtain ⟨hw,hne⟩ := Finset.mem_filter.mp hz
+      exact (Finset.mem_insert.mp (member z hw)).resolve_left hne)
+      (fun z hz => sub z (Finset.mem_filter.mp hz).1)
+      (fun z hz => win z (Finset.mem_filter.mp hz).1)
+    rw [← parts,Nat.add_mul,Finset.card_insert_of_notMem ha,Nat.add_mul,Nat.one_mul,
+      Nat.add_comm (cells.card * _)]
+    exact Nat.add_le_add hrate hrest
+
+/- Count the actual successful redraws at newly visible cells. This permits
+arbitrarily many sensitive addresses if their combined mass is small.
+The unused observed budget is available before charging the residual. -/
+include locality lookup full closed cost in
+theorem mixed_unseen (seen : Finset D) (wins : Finset (D × (D → Answer)))
+    (sub : ∀ z ∈ wins, z.2 ∈ space)
+    (win : ∀ z ∈ wins, mixedHit atTable seed f tests z.1 z.2)
+    (free rem : Nat)
+    (eligible : ((wins.filter fun z => z.1 ∈ seen).image Prod.fst).card ≤ free)
+    (sensitive :
+      (wins.filter fun z => z.1 ∉ seen).card * (135*2^179) ≤
+        (free - ((wins.filter fun z => z.1 ∈ seen).image Prod.fst).card + rem / 28445) *
+          (space.card * (2^59+135))) :
+    wins.card * (135*2^179) ≤ (free + rem / 28445) * (space.card * (2^59+135)) := by
+  let obs := wins.filter fun z => z.1 ∈ seen
+  have visible := mixed_count atTable seed f space tests locality lookup full closed cost
+    (obs.image Prod.fst) obs (fun _ h => Finset.mem_image_of_mem _ h)
+    (fun z hz => sub z (Finset.mem_filter.mp hz).1)
+    (fun z hz => win z (Finset.mem_filter.mp hz).1)
+  have h := Nat.add_le_add visible sensitive
+  rw [← Nat.add_mul,← Nat.add_mul,← Nat.add_assoc, Nat.add_sub_of_le eligible] at h
+  exact (show obs.card + (wins.filter fun z => z.1 ∉ seen).card = wins.card from
+    Finset.card_filter_add_card_filter_not (fun z : D × (D → Answer) => z.1 ∈ seen)) ▸ h
+
+#print axioms mixed_count
+#print axioms mixed_unseen
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
