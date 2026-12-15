@@ -1905,6 +1905,37 @@ theorem plans_of_pairs (T : Targets D) (hd : Full D)
 #print axioms missed_zero
 #print axioms plans_of_pairs
 
+/-- On live tables the counted set can be replaced by the
+reference exposure set. The spare credits are kept on that table. -/
+theorem room_of_exposed (u : D → Answer) (hp : (pool (hashAt u) seed t).Nonempty)
+    (hu : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t)
+    (T : Targets D) (hd : Full D)
+    (hcount : ∀ w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)),
+      let c := (requests seed T (replayTape seed adv n w)).raw seed
+      (D.attach.filter (exposed seed t adv n u hp w T)).card ≤
+        n / 28445 + ((c.seen (hashAt u)).card - (c.observed seed u).card)) :
+    PairRoom seed adv n T u := by
+  intro w hw
+  exact (Redraw.units_iff ..).mp
+    ((excess_exposed seed t adv n u hp hu hw T hd).trans (hcount w hw))
+
+/-- Finite pointwise sufficient conditions over the full large-query range. -/
+theorem below_of_pairs
+    (check : ∀ (adv : Adversary sizes) (q : Nat), 381547 ≤ q → q ≤ 2^127 →
+      ∃ D, Covers adv D ∧ Full D ∧ ∀ seed, ∃ T : Targets D,
+        (∀ g ∈ support (drawHash D), UpperCover g seed adv q T) ∧
+        ∀ u, PairRoom seed adv q T u) : BelowRoot := by
+  apply below_of_plans
+  intro a q hlo hhi
+  obtain ⟨D,hc,hd,hh⟩ := check a q hlo hhi
+  refine ⟨D,hc,hd,?_⟩
+  intro seed
+  obtain ⟨T,cover,room⟩ := hh seed
+  exact plans_of_pairs seed a q T hd cover room
+
+#print axioms room_of_exposed
+#print axioms below_of_pairs
+
 end Adaptive
 
 end Ring
