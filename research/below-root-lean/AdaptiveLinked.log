@@ -1,21 +1,21 @@
-ReplaySlice peak so far KiB 3224040 swap count 0
+ReplaySlice peak so far KiB 3207636 swap count 0
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.TableCharge.one' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.TableCharge.joint' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
-TableCharge peak so far KiB 3224040 swap count 0
+TableCharge peak so far KiB 3207636 swap count 0
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.TableCharge.capped' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
-TableVisits peak so far KiB 3224040 swap count 0
+TableVisits peak so far KiB 3207636 swap count 0
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.unchanged' does not depend on any axioms
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.first_move' depends on axioms: [propext]
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.first_mem' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
-AdaptiveTrace peak so far KiB 3224040 swap count 0
+AdaptiveTrace peak so far KiB 3207636 swap count 0
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.visit_cap' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
@@ -25,7 +25,7 @@ AdaptiveTrace peak so far KiB 3224040 swap count 0
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.adaptive_cap' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
-AdaptiveTable peak so far KiB 3224040 swap count 0
+AdaptiveTable peak so far KiB 3207636 swap count 0
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.exposed_move' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
@@ -35,5 +35,16 @@ AdaptiveTable peak so far KiB 3224040 swap count 0
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.ideal_joint' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
-AdaptiveIdeal peak so far KiB 3224040 swap count 0
+AdaptiveIdeal peak so far KiB 3207636 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.transport' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.observed_move' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+AdaptiveVisible peak so far KiB 3207736 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.residual_cap' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+AdaptiveResidual peak so far KiB 3207736 swap count 0
 Adaptive table audit passed
