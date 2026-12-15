@@ -189,3 +189,35 @@ successful updates, deal with reserved input guesses using their saved
 fees, bound unseen successes, and pass from the finite cardinality
 inequality to Replay.total. The mixed theorem proves no unconditional
 bound on the number of signer-dependent cells.
+
+## Paying proper redraws from saved input fees
+
+In reserved_projection fix any route and slot consuming the external
+wire. On each successful redraw, take the genuine verifier read for
+that fixed route. Its site agrees with the external site. If both
+queries are proper, uniqueness at that site forces equality of the
+two input pairs. This fixes one projection even when the winning
+witness changes merge orientation. The corresponding producer wire
+is unchanged under the exchange. Its answer therefore costs at most
+2^128 preimages for a terminal half or chainCount otherwise. This is
+the numerator over 2^256, without doubling the merge fee.
+
+The premises on correct wires correspond to source and to field_read
+followed by verifier. They are required on the exchanged table. A
+reservation on the reference table is compatible with a proper wire
+on the exchanged table. reserved_rows sums over the reserved queries,
+including ones with no successes. billed_union then permits the
+reference bill to depend on the entire first table.
+
+funded_average combines this calculation with the upper tests and
+unreserved input tests. In units of 1/(135 * 2^256) the bill is
+
+    135 * sum(saved numerators)
+      + (free + floor(rem / 28445)) * (2^59 + 135) * 2^77.
+
+This still requires identifying actual charged events, proving their
+upper targets stable, showing that the reserved successes admit the
+saved fee (in particular excluding unpaid layer-zero merges), and
+bounding the remaining unseen successes. The conclusion is a finite
+uniform table count. The other sampling laws in total remain to be
+accounted for.
