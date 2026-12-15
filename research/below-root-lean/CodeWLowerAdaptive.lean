@@ -1074,12 +1074,73 @@ theorem drawn {h : Hash} (hx : h ∈ support (drawHash D)) :
 #print axioms tab_event
 #print axioms drawn
 
+/-- Keep the strategy, fibre, salts and values fixed inside a sampled
+function. The replay itself still runs against its argument hash. -/
+abbrev Tape := Hash → Visits
+
+noncomputable def tapeAt : ProbComp Tape :=
+  fiberDraw (pool h seed t) (topTarget t) >>= fun f =>
+  strategies adv (rootPK h t) >>= fun p =>
+  salts >>= fun a =>
+  valueDraw (pool h seed t) (topTarget t) >>= fun v =>
+  pure (fun g => visits g seed t n a f v P p)
+
+noncomputable def tape : ProbComp Tape :=
+  if hp : ∃ u params, Represents h seed adv n u params then
+    tapeAt h seed hp.choose adv n hp.choose_spec.choose
+  else pure (fun _ => ([],false))
+
+theorem tape_eval :
+    (fun w : Tape => w h) <$> tape h seed adv n = sampleVisits h seed adv n := by
+  unfold tape sampleVisits
+  split
+  · simp only [tapeAt,sampleAt,map_eq_pure_bind,bind_assoc,pure_bind]
+  · simp
+
+/-- Hashes with the same tape law use one common coordinate. -/
+noncomputable def slot {I : Type} (m : I → ProbComp Tape) (i : I) :=
+  Classical.choose (show ∃ j, 𝒮[m j] = 𝒮[m i] from ⟨i,rfl⟩)
+
+theorem slot_law {I : Type} (m : I → ProbComp Tape) (i : I) :
+    𝒮[m (slot m i)] = 𝒮[m i] :=
+  Classical.choose_spec (show ∃ j, 𝒮[m j] = 𝒮[m i] from ⟨i,rfl⟩)
+
+theorem slot_same {I : Type} (m : I → ProbComp Tape) (i j : I)
+    (he : 𝒮[m i] = 𝒮[m j]) : slot m i = slot m j := by
+  unfold slot
+  have same (p q : I → Prop) (hp : ∃ x, p x) (hq : ∃ x, q x) (eq : p = q) :
+      hp.choose = hq.choose := by subst q; rfl
+  apply same
+  funext x
+  rw [he]
+
+noncomputable def tapes (D : Finset Query) (u : D → Answer) :=
+  tape (hashAt u) seed adv n
+
+noncomputable def replayTape (w : (D → Answer) → Tape) (g : Hash) : Visits :=
+  w (slot (tapes seed adv n D) (fun a => g a.val)) g
+
+theorem replay_event {g : Hash} (hg : g ∈ support (drawHash D)) (e : Visits → Prop) :
+    Pr[fun w => e (replayTape seed adv n w g) | S2795.Security.Proj.tab (tapes seed adv n D)] =
+      Pr[e | sampleVisits g seed adv n] := by
+  let m := tapes seed adv n D
+  let i := fun a : D => g a.val
+  have hm : m i = tape g seed adv n := by unfold m tapes i; rw [drawn hg]
+  rw [← tape_eval,probEvent_map,← hm]
+  refine (tab_event m (slot m i) (fun w => e (w g))).trans ?_
+  rw [← probEvent_evalSPMF,slot_law,probEvent_evalSPMF]
+  rfl
+
+#print axioms tape_eval
+#print axioms slot_same
+#print axioms replay_event
+
 /-- One joint distribution over deterministic traces of every finite
 table. The marginal at each sampled hash agrees with its replay. -/
 noncomputable def visitPlans (T : Targets D) : ProbComp (Redraw D) :=
-  (fun w : (D → Answer) → Visits =>
-    (requests seed T (fun g => w (fun a => g a.val))).plan seed) <$>
-    S2795.Security.Proj.tab (fun u : D → Answer => sampleVisits (hashAt u) seed adv n)
+  (fun w : (D → Answer) → Tape =>
+    (requests seed T (replayTape seed adv n w)).plan seed) <$>
+    S2795.Security.Proj.tab (tapes seed adv n D)
 
 theorem visitPlans_valid (T : Targets D) :
     ∀ c ∈ support (visitPlans seed adv n T), c.Valid seed := by
@@ -1092,14 +1153,9 @@ theorem visitPlans_cover (T : Targets D) (hd : Full D) (hx : h ∈ support (draw
     live h adv seed n withoutIsolated ≤ live h adv seed n (missed T) +
       Pr[fun c => c.hit h | visitPlans seed adv n T] := by
   refine (sample_cover h seed adv n T hd).trans (add_le_add le_rfl ?_)
-  let m := fun u : D → Answer => sampleVisits (hashAt u) seed adv n
-  let i := fun a : D => h a.val
-  have hm : m i = sampleVisits h seed adv n := by
-    unfold m i
-    rw [drawn hx]
-  rw [← hm,← tab_event m i,visitPlans,probEvent_map]
+  rw [← replay_event seed adv n hx,visitPlans,probEvent_map]
   exact probEvent_mono fun w _ hw =>
-    requests_hit h seed T (fun g => w (fun a => g a.val)) hw
+    requests_hit h seed T (replayTape seed adv n w) hw
 
 #print axioms visitPlans_valid
 #print axioms visitPlans_cover
@@ -1267,27 +1323,33 @@ theorem tab_value {I B : Type} [Finite I] [DecidableEq I] [Inhabited B]
 #print axioms sample_credit
 #print axioms tab_value
 
+theorem replay_value {g : Hash} (hg : g ∈ support (drawHash D)) (e : Visits → ENNReal) :
+    (expectedValue (S2795.Security.Proj.tab (tapes seed adv n D))
+      fun w => e (replayTape seed adv n w g)) =
+      expectedValue (sampleVisits g seed adv n) e := by
+  let m := tapes seed adv n D
+  let i := fun a : D => g a.val
+  have hm : m i = tape g seed adv n := by unfold m tapes i; rw [drawn hg]
+  rw [← tape_eval,expectedValue_map,← hm]
+  exact (tab_value m (slot m i) (fun w => e (w g))).trans (ev_same (slot_law m i) _)
+
+#print axioms replay_value
+
 noncomputable def excess (T : Targets D) :=
   live h adv seed n (missed T) +
-    expectedValue (S2795.Security.Proj.tab
-      (fun u : D → Answer => sampleVisits (hashAt u) seed adv n))
-      (fun w => extra h seed T (fun g => w (fun a => g a.val)))
+    expectedValue (S2795.Security.Proj.tab (tapes seed adv n D))
+      (fun w => extra h seed T (replayTape seed adv n w))
 
 theorem charge_le (T : Targets D) (hx : h ∈ support (drawHash D)) :
     visitCharge h seed adv n T ≤ live h adv seed n allowance + excess h seed adv n T := by
-  let m := fun u : D → Answer => sampleVisits (hashAt u) seed adv n
-  let i := fun a : D => h a.val
-  have hm : m i = sampleVisits h seed adv n := by
-    unfold m i
-    rw [drawn hx]
   have hc := sample_credit h seed adv n D
-  rw [← hm,← tab_value m i] at hc
+  rw [← replay_value seed adv n hx] at hc
   rw [visitCharge,visitPlans,expectedValue_map,excess,add_left_comm (live h adv seed n allowance)]
   apply add_le_add le_rfl
   refine le_trans ?_ (add_le_add hc le_rfl)
   rw [← expectedValue_add]
   exact expectedValue_mono_of_support fun w _ =>
-    bill_split h seed T (fun g => w (fun a => g a.val)) hx
+    bill_split h seed T (replayTape seed adv n w) hx
 
 #print axioms charge_le
 
