@@ -21,6 +21,19 @@ def main():
     assert [x["q"] for x in marked] == list(range(1,33))
     mean = {}
     pinned = {}
+    combined = {}
+    # Both Lean expressions retain the two renewal charges verbatim.
+    # Guard against accidentally treating a direct experiment as their
+    # majorant. The source check alone proves no inequality between them.
+    base = AUDIT.parent
+    common = 'seamDirectExact q + ringCombBothDirectExact q + '
+    assert 'def rowPrice (q : ℕ) : ℚ :=\n  '+common+'∑ i ∈ live q, splitPrice p q i' in (
+        base/'MeanSeparated.lean').read_text()
+    assert 'def quotaBound (q : ℕ) : ℚ :=\n  '+common+'avgPaths1 (fun y => quotaSum p y q)' in (
+        base/'MeanQuota.lean').read_text()
+    pinned_source = {x['q']:F(x['direct_mean_upper']) for x in
+                     json.loads((AUDIT/'mean_pinned.json').read_text())}
+    assert list(pinned_source)==list(limits)
     print(" q     pinned/cap    renewal/cap      local/cap       deep/cap      total/cap")
     for x in prices:
         q = x["q"]
@@ -28,7 +41,10 @@ def main():
         assert m == F(x["total_upper"]) == limits[q]*F(x["total_ratio"])
         mean[q] = m
         pinned[q] = F(x["pinned_upper"])/limits[q]
-        assert pinned[q]==F(x["pinned_ratio"])
+        assert pinned[q]==F(x["pinned_ratio"])==pinned_source[q]/limits[q]
+        combined[q] = pinned[q]+(F(x['local_upper'])+F(x['deep_upper']))/limits[q]
+        assert combined[q]==F(x['pinned_total_ratio'])
+        assert F(x['direct_upper'])/limits[q]==F(x['direct_ratio'])
         print(f"{q:2}",*(f"{float(F(x[k+'_ratio'])):14.8g}"
                       for k in ("pinned","direct","local","deep","total")))
     # Ten path bins inflate the true rank product by at most 2^(10/32).
@@ -72,6 +88,9 @@ def main():
     mean_ok = sum(mean[q]<limits[q] for q in mean)
     print("Direct path and diagonal",float(dp),float(dd),"below 4/5",max(dp,dd)<F(4,5))
     print("Underlying direct means below cap",sum(v<1 for v in pinned.values()),"of",len(pinned))
+    print("Pinned plus local and deep below cap",sum(v<1 for v in combined.values()),"of",len(combined))
+    print("Pinned upper covers renewal upper",sum(F(x['pinned_upper'])>=F(x['direct_upper'])
+          for x in prices),"of",len(prices))
     print("Word-weighted ray estimates",float(rp),float(rs))
     print("Water sums / rooms",float(path),float(pair))
     print("Mean rows below cap",mean_ok,"of",len(mean))
@@ -79,6 +98,7 @@ def main():
     print("Combined gate","PASS" if ok else "OPEN")
     if "--write" in sys.argv:
         report = dict(loads=rows,pinned_mean_ratios={q:str(v) for q,v in pinned.items()},
+                      pinned_plus_gains_ratios={q:str(v) for q,v in combined.items()},
                       ray_path_ratio=str(rp),ray_pair_ratio=str(rs),
                       direct_path_ratio=str(dp),direct_diagonal_ratio=str(dd),
                       direct_below_four_fifths=max(dp,dd)<F(4,5),path_ratio=str(path),pair_ratio=str(pair),
