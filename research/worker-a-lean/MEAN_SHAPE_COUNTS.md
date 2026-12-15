@@ -60,3 +60,31 @@ done
 
 [The audit](audit/MeanShape.log) covers all 82 new declarations.
 The numerical modules peaked at 683,572 KiB on the recorded runs.
+
+## Sharper weighted bound from the final leaf
+
+`MeanJoint.miss_final_zero` in `MeanLastGain` proves the full
+ten-block value vanishes unless at least one donor matches the target
+leaf index at level 49. The last coordinate cannot be masked. Its empty
+donor set forces a zero five-dimensional CDF payoff. For any fixed donor
+history and any endpoint difference starting at or before level 49,
+`gain_avg_final` bounds its average over targets by q times the marginal
+probability of a specified leaf.
+
+`MeanLastAverage` moves this bound through the conditional quota average
+without any independence assumption between donors. The conditioning
+event depends only on the donor history. In particular, the unconditional
+theorem `deep_gain_numeric` gives
+
+```
+avgPaths1 (fun y => deepProfile p y 11) < 49 / 10^24
+```
+
+This improves the previous unit-gain estimate by a factor above 185.
+The example deep allocation is about 4.53e-37 and still needs a
+substantially stronger estimate. The local families depend on the target
+sibling, so the same conditioning argument cannot directly apply there.
+
+Continue the previous replay with `MeanLastGain`, `MeanLastAverage`,
+and `MeanLastAudit` in that order. The [audit](audit/MeanLast.log)
+covers the eight additional declarations.

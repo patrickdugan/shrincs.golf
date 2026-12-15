@@ -1,0 +1,32 @@
+MeanLastGain.lean
+exit 0 duration 2.944 peakKiB 3933096
+
+MeanLastAverage.lean
+exit 0 duration 3.168 peakKiB 3943424
+
+MeanLastAudit.lean
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.miss_final_zero' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.value_avg_final' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.gain_avg_final' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.avg1_onQuota' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.avg1_conditional_final' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.mass_nn' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_gain_eleven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_gain_numeric' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+exit 0 duration 2.644 peakKiB 3894112
