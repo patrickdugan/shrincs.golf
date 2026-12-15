@@ -1203,6 +1203,112 @@ theorem paid_cost (T : Targets D) (w : Hash → Visits) :
 #print axioms credit_allowance
 #print axioms paid_cost
 
+noncomputable def extra (T : Targets D) (w : Hash → Visits) :=
+  rate * Redraw.units D ((((requests seed T w).raw seed).unseen seed
+    (fun a : D => h a.val)).card)
+
+theorem Redraw.obs_le (c : Redraw D) (u : D → Answer) :
+    (c.observed seed u).card ≤ (c.seen (hashAt u)).card := by
+  apply Finset.card_le_card
+  intro a ha
+  obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp ha
+  exact (Finset.mem_filter.mp hz).2
+
+theorem num_allowance (k j r x y z : Nat) (hf : j = x+y) (hr : r = 0) (ho : x ≤ z) :
+    fr (k * 135 + (j + r / 28445) * ((2^59+135)*2^77)) (135*2^256) ≤
+      (rate * z + fr k (2^256)) + rate * y := by
+  rw [split_numerator,hr,hf,Nat.zero_div,Nat.add_zero,Nat.cast_add,mul_add,
+    add_comm (rate * _ : ENNReal) (fr _ _),add_assoc]
+  exact add_le_add le_rfl (add_le_add (mul_le_mul_right (Nat.cast_le.mpr ho) _) le_rfl)
+
+theorem Redraw.settle_price (c : Redraw D) (hx : h ∈ support (drawHash D)) :
+    fr ((c.settle seed).numerator h) (135*2^256) ≤
+      (rate * (c.seen h).card + fr (∑ a ∈ c.paid h, c.fee h a) (2^256)) +
+        rate * Redraw.units D (c.unseen seed (fun a : D => h a.val)).card := by
+  let u := fun a : D => h a.val
+  have obs := c.obs_le seed u
+  have free := c.settle_free seed u
+  have he : hashAt u = h := drawn hx
+  rw [he] at obs free
+  unfold Redraw.numerator
+  exact num_allowance (∑ a ∈ c.paid h, c.fee h a) _ (c.settle seed).rem _ _ _ free rfl obs
+
+theorem bill_split (T : Targets D) (w : Hash → Visits) (hx : h ∈ support (drawHash D)) :
+    fr (((requests seed T w).plan seed).numerator h) (135*2^256) ≤
+      credit h seed D (w h) + extra h seed T w := by
+  refine (Redraw.settle_price h seed ((requests seed T w).raw seed) hx).trans ?_
+  exact add_le_add (add_le_add le_rfl (paid_cost h seed T w)) le_rfl
+
+#print axioms bill_split
+
+theorem sample_credit (D : Finset Query) :
+    expectedValue (sampleVisits h seed adv n) (credit h seed D) ≤ live h adv seed n allowance := by
+  by_cases hp : ∃ u params, Represents h seed adv n u params
+  · rw [hp.choose_spec.choose_spec allowance,sampleVisits,dif_pos hp]
+    simp only [sampleAt,expectedValue_bind,expectedValue_pure,average]
+    refine expectedValue_mono_of_support fun f _ =>
+      expectedValue_mono_of_support fun p _ =>
+      expectedValue_mono_of_support fun a _ =>
+      expectedValue_mono_of_support fun v _ => ?_
+    exact credit_allowance h seed _ n a f v _ D p
+  · rw [sampleVisits,dif_neg hp,expectedValue_pure]
+    have ha : availableVisits h seed D [] = ∅ := by
+      ext; simp [availableVisits]
+    have hr : reserved h seed [] = ∅ := by ext; simp [reserved]
+    simp [credit,ha,hr]
+
+theorem tab_value {I B : Type} [Finite I] [DecidableEq I] [Inhabited B]
+    (m : I → ProbComp B) (i : I) (e : B → ENNReal) :
+    (expectedValue (S2795.Security.Proj.tab m) fun w => e (w i)) = expectedValue (m i) e := by
+  have he := marginal m i (fun x => pure x)
+  rw [bind_pure] at he
+  simpa only [expectedValue_bind,expectedValue_pure] using ev_same he e
+
+#print axioms sample_credit
+#print axioms tab_value
+
+noncomputable def excess (T : Targets D) :=
+  live h adv seed n (missed T) +
+    expectedValue (S2795.Security.Proj.tab
+      (fun u : D → Answer => sampleVisits (hashAt u) seed adv n))
+      (fun w => extra h seed T (fun g => w (fun a => g a.val)))
+
+theorem charge_le (T : Targets D) (hx : h ∈ support (drawHash D)) :
+    visitCharge h seed adv n T ≤ live h adv seed n allowance + excess h seed adv n T := by
+  let m := fun u : D → Answer => sampleVisits (hashAt u) seed adv n
+  let i := fun a : D => h a.val
+  have hm : m i = sampleVisits h seed adv n := by
+    unfold m i
+    rw [drawn hx]
+  have hc := sample_credit h seed adv n D
+  rw [← hm,← tab_value m i] at hc
+  rw [visitCharge,visitPlans,expectedValue_map,excess,add_left_comm (live h adv seed n allowance)]
+  apply add_le_add le_rfl
+  refine le_trans ?_ (add_le_add hc le_rfl)
+  rw [← expectedValue_add]
+  exact expectedValue_mono_of_support fun w _ =>
+    bill_split h seed T (fun g => w (fun a => g a.val)) hx
+
+#print axioms charge_le
+
+/-- The only additional budget in this reduction is for missed upper
+events and successful auxiliary pairs outside the reference credits. -/
+theorem below_of_excess
+    (budget : ∀ (a : Adversary sizes) (q : Nat), 381547 ≤ q → q ≤ 2^127 →
+      ∃ (D : Finset Query) (T : Seed → Targets D), Covers a D ∧ Full D ∧
+      onKeys D (fun g i => excess g i a q (T i)) ≤
+        ENNReal.ofReal ((q : ℝ) / (30000 * 2^127))) : BelowRoot := by
+  apply below_of_visit_charge
+  intro a q hlo hhi
+  obtain ⟨D,T,hc,hd,hb⟩ := budget a q hlo hhi
+  refine ⟨D,T,hc,hd,le_trans ?_ (add_le_add le_rfl hb)⟩
+  rw [total,← onKeys_add,onKeys_hash,onKeys_hash]
+  exact expectedValue_mono_of_support fun k _ =>
+    expectedValue_mono_of_support fun g hg =>
+      charge_le g (S2795.skSeedOf k) a q _ hg
+
+#print axioms below_of_excess
+
 end Adaptive
 
 end Ring
