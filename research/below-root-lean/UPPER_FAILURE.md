@@ -111,3 +111,15 @@ python3 -B checks/upper_signer.py --emit > "$tmp/UpperSigner.lean"
 build_part UpperSigner
 lean -j1 -M3750 -DautoImplicit=false UpperSuccess.lean
 ```
+
+## Top without lower search results
+
+`UpperTop.lean` uses the same UpperSigner import. Run
+`lean -j1 -M3750 -DautoImplicit=false UpperTop.lean` with the same paths.
+The top pair supplied by makeTopM suffices for top_only. Lower fields
+in the comparison are padded with zeroes of the required lengths.
+The proof needs no lower good pairs or successful attempt. Its
+earlier-opening conclusion compares against no disclosed top word.
+Using that conclusion to price a transcript still requires checking
+whether that top site was previously disclosed. Both axiom reports
+passed at 3,145,696 KiB with zero swap.
