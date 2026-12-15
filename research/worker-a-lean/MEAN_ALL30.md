@@ -261,3 +261,13 @@ the original known-index estimate separately per local layer or deep
 start. The two estimates may involve the same bits and are never
 multiplied. In particular this does not bound the load-eleven residual
 within the remaining 141 / 10^39 budget.
+
+## Small-count checks
+
+Run `python3 -B research/worker-a-lean/checks/mean_age_check.py` to
+compare the hazard constants and silent transitions with `CodeWMeanChain`.
+The script independently expands the first bit for q up to nine and
+checks the ordinary and terminal activation bounds through five donors
+against the history enumeration. A separate one-mark check uses all
+1,190² ordered word pairs and enumerates the remaining single-donor
+steps after the mark.
