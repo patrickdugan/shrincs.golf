@@ -1152,6 +1152,57 @@ theorem below_of_visit_charge
 #print axioms visit_total
 #print axioms below_of_visit_charge
 
+theorem split_numerator (k j : Nat) :
+    fr (k * 135 + j * ((2^59+135)*2^77)) (135*2^256) =
+      fr k (2^256) + rate * j := by
+  have a : fr (k * 135) (135*2^256) = fr k (2^256) := by
+    apply le_antisymm <;> apply fr_le_fr (by decide) (by decide) <;> apply le_of_eq <;> ring
+  have b : fr (j * ((2^59+135)*2^77)) (135*2^256) = rate * j := by
+    rw [rate_frac,show (j : ENNReal) = fr j 1 by simp [fr],fr_product (by decide)]
+    apply le_antisymm <;> apply fr_le_fr (by decide) (by decide) <;> apply le_of_eq <;> ring
+  rw [← a,← b]
+  simp only [fr,Nat.cast_add,div_eq_mul_inv,add_mul]
+
+noncomputable def credit (D : Finset Query) (w : Visits) :=
+  rate * (availableVisits h seed D w.1).card +
+    ∑ b ∈ reserved h seed w.1, savedFee b
+
+theorem credit_allowance (D : Finset Query) (p : Script) :
+    credit h seed D (visits h seed t n a f v P p) ≤ allowance h t seed P n f p a v := by
+  unfold credit allowance combine remaining
+  dsimp only [visits]
+  refine add_le_add (mul_le_mul_right (Nat.cast_le.mpr (available_count h seed t _)) _) ?_
+  simp only [reserved,Finset.sum_filter,aggregate,saving,scaleFee,offer,unitCost,
+    mul_ite,mul_one,mul_zero]
+  exact le_rfl
+
+theorem paid_cost (T : Targets D) (w : Hash → Visits) :
+    let c := (requests seed T w).raw seed
+    fr (∑ a ∈ c.paid h, c.fee h a) (2^256) ≤ ∑ b ∈ reserved h seed (w h).1, savedFee b := by
+  dsimp only
+  let s := ((requests seed T w).raw seed).paid h
+  have saved (a : D) (ha : a ∈ s) :
+      ∃ b ∈ reserved h seed (w h).1, asQuery b = a.val ∧
+        savedFee b = fr (Trace.wireCost a.val) (2^256) :=
+    (Finset.mem_filter.mp (Finset.mem_filter.mp ha).1).2
+  choose! b hb he hv using saved
+  have hi : Set.InjOn b s := by
+    intro x hx y hy hxy
+    exact Subtype.ext ((he x hx).symm.trans ((congrArg asQuery hxy).trans (he y hy)))
+  calc
+    _ = ∑ z ∈ s.image b, savedFee z := by
+      rw [Finset.sum_image hi]
+      simp only [fr,Nat.cast_sum,div_eq_mul_inv,Finset.sum_mul]
+      exact Finset.sum_congr rfl fun a ha => (hv a ha).symm
+    _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg (by
+      intro z hz
+      obtain ⟨a,ha,rfl⟩ := Finset.mem_image.mp hz
+      exact hb a ha) (fun _ _ _ => zero_le)
+
+#print axioms split_numerator
+#print axioms credit_allowance
+#print axioms paid_cost
+
 end Adaptive
 
 end Ring
