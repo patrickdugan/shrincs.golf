@@ -101,3 +101,49 @@ and one eligible, unreserved plain block per payable observed cell
 outside the funded set. The block choices are injective because each
 encodes its own query. This leaves the eligibility proof and transport
 from signIdeal to the actual tableSign list to the application.
+
+## Packed input tests under simultaneous redraws
+
+From the repository root with the pinned toolchain and packages run
+
+```sh
+export LEAN_NUM_THREADS=1
+lake build Mathlib.Data.Finset.Card
+lake env python3 -B research/below-root-lean/checks/read_linked.py
+```
+
+The [linked audit](ReadLinked.log) compiles SkelParams, SkelScheme and
+SkelCodec verbatim, then extracts the query, packing, replay field and
+Consumes declarations. ReadCharge uses the actual mathlib import.
+The audit substitutes this slice only for the CodeWLowerSplit import in
+ReadSite. The remaining read modules are unchanged. The optional
+`--full` mode needs a prebuilt CodeWLowerSplit on LEAN_PATH. This log
+covers the slice, without a full replay build.
+
+* ReadSite and ReadSource recover the layer, depth and input positions
+  from a consuming wire. The two orientations can disagree only for
+  a merge at depth zero. The producer is strictly earlier in the
+  computation, even when the chain length is zero.
+* ReadField, ReadStages and ReadRedraw identify the precise producing
+  query on the original signer. Redrawing its answer leaves its inputs
+  unchanged. ReadPair also permits changing the consuming answer.
+  A consuming-only redraw preserves the packed field.
+* ReadTest, ReadRate and ReadUnion fix one answer test for a query
+  across all routes. The integer preimage count covers either half
+  of a seed pair, either reduction alphabet, and both possible merge
+  inputs together at the full non-root rate.
+* ReadCount and ReadBudget apply genuine_count to distinct external
+  addresses. For a set W of winning (cell, fresh answer) pairs satisfying
+  the hypotheses of packed_budget, the checked inequality is
+
+      |W| · 135 · 2^179 ≤
+        (length − probes − roots − reserved) · (2^59+135) · 2^256.
+
+The fresh answer here is one common variable. Choosing a route as a
+function of that variable is allowed. Sampling different producer
+answers independently and then picking a successful route is a different
+experiment. Also, the observed consuming-redraw read in `seen` cannot
+be deduced just from a read after a source change. The replay still
+needs a transport argument, a joint price for the remaining upper and
+input events, and a bound on sensitive unseen cells. The isolated
+merge payment alone does not discharge the hypothesis of below_of_split.

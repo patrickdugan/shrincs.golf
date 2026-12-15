@@ -33,7 +33,7 @@ def main():
     full = parser.parse_args().full
     base = Path(__file__).resolve().parents[1]
     names = ("ReadCharge","ReadSite","ReadSource","ReadField","ReadStages",
-             "ReadRedraw","ReadTest","ReadPair","ReadCount","ReadRate","ReadUnion")
+             "ReadRedraw","ReadTest","ReadPair","ReadCount","ReadRate","ReadUnion","ReadBudget")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         if not full:
