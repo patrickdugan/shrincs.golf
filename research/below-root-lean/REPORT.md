@@ -27,11 +27,28 @@ The contest base for this research is Gate 4 commit `cdd599f474b8172a03273c382eb
 
 `conditional_gap` proves the unconditional input fee alone underestimates the cost of a second visit after a nonmatch. `no_uniform_step` shows a stronger obstruction. With `31 * 2^122` excluded low-half values and the next value outside the excluded set, the mass reaching that visit is `33/64`. Its genuine-input event has mass `1/2^128`, strictly larger than `(rate + 1/(20000 * 2^127)) * (33/64)`. Thus the induction hypothesis of `Inspection.adaptive` fails at the full requested range, even granting the full per-query residual. This is a statement about the proposed local induction. It does not establish failure of the original game inequality.
 
+## An independent transcript through the full query cap
+
+`CodeWLowerGhost.lean` proves `Inspection.terminal_cap` and `Inspection.chain_cap` for every positive cap `q`, including `2^127`. A transcript that does not stop on genuine inputs pays at most `rate` times its expected visit count. The count is at most `q` for a policy with at most `q` fresh visits on each branch. This proof bypasses the failed next-visit estimate.
+
+`CodeWLowerJointGhost.lean` applies the calculation to the actual `Replay.others` recursion. `Joint.planted_bound` uses two independent tables from `drawHash D`. Every block shares the same private table and the same public transcript. The map `pick` can reuse private source addresses across blocks. The test plan assigns one test to each eligible block. The choices include terminal and chain input-or-output tests, HT parent, Merkle, and HT word-and-sibling tests.
+
+For any fixed signer, script, message tables and test plan, the probability of any hit is bounded by both
+
+* `rate * rem`, where `rem` is the deterministic cap
+* the expected value of `rate * (xs.length - (probes xs).card - (rootPairs t xs).card)` computed on the independent transcript.
+
+The event itself can be evaluated with arbitrarily replaced responses at every genuine-input address, even when the replacements depend on both random tables. `Joint.transfer` and `Joint.first_hit` prove that this change preserves the bound despite adaptive branching.
+
+### Why this does not establish BelowRoot
+
+`Replay.BelowRoot` uses the expected query budget of the real replay. That budget can be smaller than the independent one. `Inspection.ghost_strict` proves strict inequality of expected counts for a two-candidate policy. Therefore monotonicity cannot substitute the real visit count on the right. The deterministic cap bypasses the count difference only for a goal that permits the full cap. The replay also builds its signer, key, live pool, and targets from the same oracle. Independence of the two tables from these choices requires a separate argument.
+
 ## Remaining work
 
 1. Bind the rest of the HT computation, including attempts that failed, changed digits, changed counters, and the actual adaptive targets at path and chain sites.
-2. Couple replay to the single-source calculation, accounting for shared answers, disclosures, and adaptive target selection. Handle the depth-zero merge at index zero separately.
-3. Supply an aggregate argument across long histories that does not depend on a uniform next-visit inequality. Prove the joint budget in `below_of_split` through `q = 2^127`.
+2. Couple the full replay to the independent transcript, accounting for key generation, signer outputs, disclosures, and the test plan. Handle the depth-zero merge at index zero separately.
+3. Relate the independent budget to the actual remaining budget or charge the deterministic cap against a different global inequality. Prove the joint budget in `below_of_split` through `q = 2^127`.
 
 ## Reproduce
 
@@ -39,13 +56,13 @@ Use Lean 4.33.1 in a workspace whose Lean search path includes compiled Gate 4 m
 
 ```sh
 export LEAN_NUM_THREADS=1 LEAN_PATH="$PWD:$LEAN_PATH"
-for m in CodeWLowerSplit SmallRank WordMass LayerPrice CodeWLowerAdaptive; do
+for m in CodeWLowerSplit SmallRank WordMass LayerPrice CodeWLowerAdaptive CodeWLowerGhost CodeWLowerJointGhost; do
   lean -j1 -M4070 -DautoImplicit=false -o "$m.olean" "$m.lean" || exit 1
 done
 lean -j1 -M4070 -DautoImplicit=false Audit.lean
 ```
 
-All 107 named declarations passed the axiom audit. Their dependencies are confined to `propext`, `Classical.choice` and `Quot.sound`. See [Audit.log](Audit.log). The following are measured Linux maximum resident sizes for successful single-threaded checks. Observed swap use was zero.
+All 138 named declarations passed the axiom audit. Their dependencies are confined to `propext`, `Classical.choice` and `Quot.sound`. See [Audit.log](Audit.log). The following are measured Linux maximum resident sizes for successful single-threaded checks. Observed swap use was zero.
 
 | Module | Peak RSS in KiB |
 |---|---:|
@@ -54,4 +71,6 @@ All 107 named declarations passed the axiom audit. Their dependencies are confin
 | `WordMass` | 3,191,036 |
 | `LayerPrice` | 3,889,304 |
 | `CodeWLowerAdaptive` | 3,922,348 |
-| `Audit` | 3,855,996 |
+| `CodeWLowerGhost` | 3,889,676 |
+| `CodeWLowerJointGhost` | 3,945,668 |
+| `Audit` | 3,851,004 |

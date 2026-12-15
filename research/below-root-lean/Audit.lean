@@ -1,4 +1,4 @@
-import LayerPrice
+import CodeWLowerJointGhost
 import CodeWLowerAdaptive
 
 namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring
@@ -119,5 +119,41 @@ namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring
 #print axioms mass_low
 #print axioms mass_remaining
 #print axioms no_uniform_step
+
+
+-- CodeWLowerGhost
+#print axioms Inspection.ghost
+#print axioms Inspection.ghost_first
+#print axioms Inspection.ghost_cap
+#print axioms Inspection.terminal_mass
+#print axioms Inspection.chain_mass
+#print axioms Inspection.terminal_ghost
+#print axioms Inspection.chain_ghost
+#print axioms Inspection.terminal_cap
+#print axioms Inspection.chain_cap
+#print axioms Inspection.twoCandidates
+#print axioms Inspection.ghost_strict
+
+-- CodeWLowerJointGhost
+#print axioms Joint.Test
+#print axioms Joint.fires
+#print axioms Joint.only_output
+#print axioms Joint.joint_mass
+#print axioms Joint.Eligible
+#print axioms Joint.room
+#print axioms Joint.visited
+#print axioms Joint.visit_eq
+#print axioms Joint.worlds
+#print axioms Joint.charged
+#print axioms Joint.joint_refresh
+#print axioms Joint.charged_price
+#print axioms Joint.anyHit
+#print axioms Joint.remaining
+#print axioms Joint.shared_price
+#print axioms Joint.shared_cap
+#print axioms Joint.transfer
+#print axioms Joint.planted
+#print axioms Joint.first_hit
+#print axioms Joint.planted_bound
 
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring
