@@ -473,4 +473,81 @@ theorem mixed_average
   · exact Or.inr hi
 
 #print axioms mixed_average
+
+/-- Count mixed visits directly on the external list. In particular
+tag 8 (word) and non-root tag 7 (parent) are allowed here, although
+neither is Budget.Plain. Use images of the root pairs and reservations
+under their respective injective query encodings. -/
+theorem mixed_observed (xs : List Query) (cells : Finset D)
+    (probes roots reserved : Finset Query)
+    (probe : ∀ a ∈ probes, a ∈ xs ∧ a.2.toNat % 256 = 2)
+    (root : ∀ a ∈ roots, a ∈ xs ∧ a.2.toNat % 256 = 7)
+    (reserve : ∀ a ∈ reserved, a ∈ xs ∧ a.2.toNat % 256 = 64)
+    (visit : ∀ a ∈ cells, a.val ∈ xs)
+    (kind : ∀ a ∈ cells, (treeAddress a.val ∧ a.val ∉ roots) ∨
+      ((∃ r i x, Consumes r i x a.val) ∧ a.val ∉ reserved)) :
+    cells.card ≤ xs.length - probes.card - roots.card - reserved.card := by
+  let used := cells.image (fun a : D => a.val)
+  have separate (a : Query) (ha : a ∈ used) :
+      a ∉ probes ∧ a ∉ roots ∧ a ∉ reserved := by
+    obtain ⟨b,hb,rfl⟩ := Finset.mem_image.mp ha
+    rcases kind b hb with ⟨ht,hr⟩ | ⟨⟨r,i,x,hc⟩,hs⟩
+    · have h : 5 ≤ b.val.2.toNat % 256 ∧ b.val.2.toNat % 256 ≤ 8 := by
+        obtain ⟨tag,l,tr,idx,c,st,ctr,u,v,w,hlo,hhi,e⟩ := ht
+        rw [e]
+        simp only [asQuery,HT.block,BitVec.toNat_ofNat]
+        omega
+      refine ⟨fun hm => ?_,hr,fun hm => ?_⟩
+      · have := (probe _ hm).2
+        omega
+      · have := (reserve _ hm).2
+        omega
+    · obtain ⟨u,v,e,_⟩ := read_wire hc
+      have h : b.val.2.toNat % 256 = 64 := by
+        rw [e]
+        exact wire_tag _ _ _
+      refine ⟨fun hm => ?_,fun hm => ?_,hs⟩
+      · have := (probe _ hm).2
+        omega
+      · have := (root _ hm).2
+        omega
+  have dp : Disjoint used probes :=
+    Finset.disjoint_left.mpr fun a h => (separate a h).1
+  have dr : Disjoint (used ∪ probes) roots := by
+    apply Finset.disjoint_left.mpr
+    intro a h hr
+    rcases Finset.mem_union.mp h with hu|hp
+    · exact (separate a hu).2.1 hr
+    · have := (root _ hr).2
+      have := (probe _ hp).2
+      omega
+  have ds : Disjoint (used ∪ probes ∪ roots) reserved := by
+    apply Finset.disjoint_left.mpr
+    intro a h hs
+    have := (reserve _ hs).2
+    rcases Finset.mem_union.mp h with h|hr
+    · rcases Finset.mem_union.mp h with hu|hp
+      · exact (separate a hu).2.2 hs
+      · have := (probe _ hp).2
+        omega
+    · have := (root _ hr).2
+      omega
+  have sub : used ∪ probes ∪ roots ∪ reserved ⊆ xs.toFinset := by
+    intro a ha
+    apply List.mem_toFinset.mpr
+    rcases Finset.mem_union.mp ha with h|hs
+    · rcases Finset.mem_union.mp h with h|hr
+      · rcases Finset.mem_union.mp h with hu|hp
+        · obtain ⟨b,hb,rfl⟩ := Finset.mem_image.mp hu
+          exact visit _ hb
+        · exact (probe _ hp).1
+      · exact (root _ hr).1
+    · exact (reserve _ hs).1
+  have h := (Finset.card_le_card sub).trans xs.toFinset_card_le
+  rw [Finset.card_union_of_disjoint ds,Finset.card_union_of_disjoint dr,
+    Finset.card_union_of_disjoint dp,show used.card = cells.card from
+      Finset.card_image_of_injective _ Subtype.val_injective] at h
+  omega
+
+#print axioms mixed_observed
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
