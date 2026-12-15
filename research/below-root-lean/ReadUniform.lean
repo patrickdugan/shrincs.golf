@@ -282,6 +282,141 @@ theorem exchange_union (wins : Finset (D → Answer))
 
 #print axioms exchange_union
 
+
+/-- The four upper tree answer shapes. A word is specified before
+unranking by its packed residue (rank plus carry times NX). -/
+inductive UpperShape where
+  | chain (x : Node)
+  | leaf (x : Node)
+  | parent (x : Node)
+  | word (l residue : Nat)
+
+def UpperShape.passes (target : UpperShape) (a : Answer) : Prop :=
+  match target with
+  | .chain x => reduce chainRadix a = x
+  | .leaf x => reduce merkleRadix a = x
+  | .parent x => HT.parentNode a = x
+  | .word l residue =>
+      a.toNat % 2^144 < KH * (CT l * NX l) ∧
+      a.toNat % 2^144 % (CT l * NX l) = residue
+
+private theorem fibre_cap (s : Finset Answer) (n : Nat) (index : Answer → Nat)
+    (bound : ∀ a ∈ s, index a < n)
+    (inj : ∀ a ∈ s, ∀ b ∈ s, index a = index b → a = b)
+    (pay : n * (135*2^179) ≤ 2^256 * (2^59+135)) :
+    s.card * (135*2^179) ≤ 2^256 * (2^59+135) := by
+  have le : s.card ≤ (Finset.range n).card :=
+    Finset.card_le_card_of_injOn index (fun a h => Finset.mem_range.mpr (bound a h)) inj
+  rw [Finset.card_range] at le
+  exact (Nat.mul_le_mul_right _ le).trans pay
+
+private theorem recover {n x y : Nat} (r : x % n = y % n) (q : x / n = y / n) :
+    x = y := by
+  rw [← Nat.mod_add_div x n,r,q,Nat.mod_add_div]
+
+private theorem fields {n a b c d : Nat} (ha : a < n) (hc : c < n)
+    (e : a + n*b = c + n*d) : a = c ∧ b = d := by
+  have hp : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le _) ha
+  have h := congrArg (fun x => x%n) e
+  simp only [Nat.add_mul_mod_self_left,Nat.mod_eq_of_lt ha,Nat.mod_eq_of_lt hc] at h
+  rw [h] at e
+  exact ⟨h,Nat.eq_of_mul_eq_mul_left hp (Nat.add_left_cancel e)⟩
+
+theorem upper_shape_price (target : UpperShape) (s : Finset Answer)
+    (passes : ∀ a ∈ s, target.passes a) :
+    s.card * (135*2^179) ≤ 2^256 * (2^59+135) := by
+  cases target with
+  | chain x =>
+    exact (Nat.mul_le_mul_right _ (reduce_count _ (Or.inl rfl) x s passes)).trans (by decide)
+  | leaf x =>
+    refine fibre_cap s (2^256 / merkleRadix + 1) (fun a => a.toNat / merkleRadix)
+      ?_ ?_ (by decide)
+    · intro a _
+      exact Nat.lt_succ_of_le (Nat.div_le_div_right a.isLt.le)
+    · intro a ha b hb he
+      have h := congrArg BitVec.toNat ((passes a ha).trans (passes b hb).symm)
+      have small (z : Answer) : z.toNat % merkleRadix < 2^129 :=
+        (Nat.mod_lt _ (by decide : 0 < merkleRadix)).trans_le (by decide)
+      simp only [reduce,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (small _)] at h
+      exact BitVec.eq_of_toNat_eq (recover h he)
+  | parent x =>
+    -- The two discarded slices have widths 8 and 64. Store those
+    -- bits together with the quotient of the reduced 64-bit slice.
+    refine fibre_cap s ((2^64 / 135 + 1)*2^72) (fun a =>
+      (a.toNat / 2^120 % 2^8 + 2^8*(a.toNat / 2^192)) +
+        2^72*((a.toNat / 2^128 % 2^64) / 135)) ?_ ?_ (by decide)
+    · intro a _
+      have := a.isLt
+      omega
+    · intro a ha b hb he
+      have h := congrArg BitVec.toNat ((passes a ha).trans (passes b hb).symm)
+      simp only [HT.parentNode,BitVec.toNat_ofNat,BitVec.extractLsb'_toNat,
+        Nat.shiftRight_eq_div_pow,Nat.pow_zero,Nat.div_one,A] at h
+      have sm (y : Answer) :
+          y.toNat % 2^120 + (y.toNat / 2^128 % 2^64 % 135)*2^120 < 2^129 := by
+        have hl := Nat.mod_lt y.toNat (by decide : 0 < 2^120)
+        have hu := Nat.mod_lt (y.toNat / 2^128 % 2^64) (by decide : 0 < 135)
+        omega
+      rw [Nat.mod_eq_of_lt (sm a),Nat.mod_eq_of_lt (sm b),Nat.mul_comm _ (2^120),
+        Nat.mul_comm _ (2^120)] at h
+      have ⟨hl,hm⟩ := fields (Nat.mod_lt _ (by decide : 0 < 2^120))
+        (Nat.mod_lt _ (by decide)) h
+      have parts (y : Answer) :
+          y.toNat / 2^120 % 2^8 + 2^8*(y.toNat / 2^192) < 2^72 := by
+        have hy : y.toNat / 2^192 < 2^64 :=
+          (Nat.div_lt_iff_lt_mul (by decide)).mpr y.isLt
+        omega
+      obtain ⟨hs,hq⟩ := fields (parts a) (parts b) he
+      obtain ⟨hmiddle,hhi⟩ := fields (Nat.mod_lt _ (by decide : 0 < 2^8))
+        (Nat.mod_lt _ (by decide)) hs
+      apply BitVec.eq_of_toNat_eq
+      apply recover hl
+      apply recover hmiddle
+      rw [Nat.div_div_eq_div_mul,Nat.div_div_eq_div_mul]
+      change a.toNat / 2^128 = b.toNat / 2^128
+      apply recover (recover hm hq)
+      rw [Nat.div_div_eq_div_mul,Nat.div_div_eq_div_mul]
+      exact hhi
+  | word l r =>
+    let d := CT l * NX l
+    refine fibre_cap s (2^112*KH) (fun a =>
+      a.toNat % 2^144 / d + KH * (a.toNat / 2^144)) ?_ ?_ (by decide)
+    · intro a ha
+      have h : a.toNat % 2^144 < KH * d := (passes a ha).1
+      have hd : 0 < d := Nat.pos_of_mul_pos_left (Nat.zero_le _ |>.trans_lt h)
+      have hq := (Nat.div_lt_iff_lt_mul hd).mpr h
+      have := a.isLt
+      unfold KH A at *
+      omega
+    · intro a ha b hb he
+      have limit (z : Answer) (hz : z ∈ s) : z.toNat % 2^144 / d < KH := by
+        have h : z.toNat % 2^144 < KH * d := (passes z hz).1
+        exact (Nat.div_lt_iff_lt_mul (Nat.pos_of_mul_pos_left
+          ((Nat.zero_le _).trans_lt h))).mpr h
+      have h1 := limit a ha
+      have h2 := limit b hb
+      have hm : a.toNat % 2^144 % d = b.toNat % 2^144 % d :=
+        (passes a ha).2.trans (passes b hb).2.symm
+      obtain ⟨hq,hhi⟩ := fields h1 h2 he
+      exact BitVec.eq_of_toNat_eq (recover (recover hm hq) hhi)
+
+#print axioms upper_shape_price
+
+theorem tree_exchange (a : D) (ht : treeAddress a.val) (u v : D → Answer) :
+    (exchange atTable seed a.val (u,v)).1 = Function.update u a (v a) := by
+  funext b
+  by_cases hb : b = a
+  · subst b
+    have h : redrawAt atTable seed a.val u a.val := Or.inl rfl
+    simp only [exchange,if_pos h,Function.update_self]
+  have h : ¬redrawAt atTable seed a.val u b.val := by
+    rintro (he|⟨r,i,x,_,hc,_⟩)
+    · exact hb (Subtype.ext he)
+    · exact tree_not_input ht hc
+  simp only [exchange,if_neg h,Function.update_of_ne hb]
+
+#print axioms tree_exchange
+
 variable (event : (D → Answer) → D → Prop)
 
 /-- Exact rows in the reference experiment. Only the original table
@@ -297,13 +432,13 @@ theorem mixed_average
     (seen : (D → Answer) → Finset D) (free : (D → Answer) → Nat) (rem : Nat)
     (sources : ∀ u (a : D) b y side,
       cylinder (atTable u) seed a.val side (b,y) → asQuery b ∈ D)
-    (price : ∀ u (a : D), treeAddress a.val →
-      (upper u a).card * (135*2^179) ≤ 2^256 * (2^59+135))
+    (targets : ∀ u (a : D), treeAddress a.val →
+      ∃ target : UpperShape, ∀ y ∈ upper u a, target.passes y)
     (classify : ∀ u (a : D), event u a → treeAddress a.val ∨
       ∃ r i, i < 50 ∧ Consumes r i
         (fieldValue (packFts ((atTable u).out (ftsSignM call r seed))) i) a.val)
-    (stable : ∀ u v (a : D), treeAddress a.val → event u a →
-      u a ∈ upper (exchange atTable seed a.val (u,v)).1 a)
+    (stable : ∀ u (a : D), treeAddress a.val → event u a →
+      ∀ y, u a ∈ upper (Function.update u a y) a)
     (eligible : ∀ u, let row := referenceRow atTable seed space event u
       ((row.filter fun z => z.1 ∈ seen u).image Prod.fst).card ≤ free u)
     (sensitive : ∀ u, let row := referenceRow atTable seed space event u
@@ -321,17 +456,20 @@ theorem mixed_average
     change event (exchange atTable seed a.val (exchange atTable seed a.val (u,v))).1 a
     rwa [exchange_twice atTable seed a.val locality]
   intro u _
+  have price (a : D) (ht : treeAddress a.val) :
+      (upper u a).card * (135*2^179) ≤ 2^256 * (2^59+135) := by
+    obtain ⟨target,hit⟩ := targets u a ht
+    exact upper_shape_price target _ hit
   refine mixed_unseen atTable seed u space (upper u) locality lookup (sources u)
-    (fun _ _ _ _ => allTables _) (price u) (seen u) _ (fun _ _ => allTables _) ?_
+    (fun _ _ _ _ => allTables _) price (seen u) _ (fun _ _ => allTables _) ?_
     (free u) rem (eligible u) (sensitive u)
   rintro ⟨a,v⟩ hz
   have he : event (exchange atTable seed a.val (u,v)).1 a := (Finset.mem_filter.mp hz).2
   rcases classify _ a he with ht|hi
   · refine Or.inl ⟨ht,?_⟩
-    have h := stable _ (exchange atTable seed a.val (u,v)).2 a ht he
-    rw [exchange_twice atTable seed a.val locality] at h
-    have hq : redrawAt atTable seed a.val u a.val := Or.inl rfl
-    simpa only [exchange,if_pos hq] using h
+    have h := stable _ a ht he (u a)
+    simpa only [tree_exchange atTable seed a ht,Function.update_self,
+      Function.update_idem,Function.update_eq_self] using h
   · exact Or.inr hi
 
 #print axioms mixed_average
