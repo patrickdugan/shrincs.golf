@@ -94,6 +94,30 @@ def pair_bound(x,y):
     return prod(square(g)*square(h) for g,h in zip(laws(x),laws(y),strict=True))
 
 
+def reader_test():
+    # Keep all ordinary masks and reads of the nine other donors.
+    # Supply both witnesses as readers throughout both touched blocks.
+    # This deliberately tests the proposed single-mask replacement.
+    others = [0]+[1<<(48-i) for i in range(5,15) if i not in (9,10)]
+    donors = others+[1102<<39,(1103<<39)+(1<<38)]
+    occ,known = geometry(list(map(points,donors)))
+    assert len(donors)==11 and 1 in known[10]-occ[10]
+    actual = profile(0,donors)
+    proxy = list(profile(0,others))
+    for i in range(5,15):
+        m,r = proxy[i]
+        proxy[i] = m or i==9,r+(9,10)
+    assert all(m for m,r in actual[5:15])
+    assert [i for i in range(5,15) if not proxy[i][0]]==[10]
+    # Adding reader labels even on a masked slot is harmless.
+    exact = mean(actual)
+    replacement = mean(proxy)
+    assert 0<replacement<exact
+    print('Load eleven exact ten-block mean',exact)
+    print('Single-mask replacement',replacement)
+    print('Replacement divided by actual',float(replacement/exact))
+
+
 def check():
     target = 0
     donors = [0,1102<<39,(1103<<39)+(1<<38)]
@@ -131,6 +155,7 @@ def check():
     print('First target exact mean',mean(x))
     print('Second target exact mean',mean(y))
     print('Squared joint mean upper',pair_bound(x,y))
+    reader_test()
 
 
 if __name__=='__main__':
