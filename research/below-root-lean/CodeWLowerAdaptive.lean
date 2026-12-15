@@ -949,6 +949,77 @@ theorem visits_cover (T : Targets D) (hd : Full D) {p : Script}
 #print axioms requests_hit
 #print axioms visits_cover
 
+
+
+noncomputable def sampleAt : ProbComp Visits :=
+  fiberDraw (pool h seed t) (topTarget t) >>= fun f =>
+  strategies adv (rootPK h t) >>= fun p =>
+  salts >>= fun a =>
+  valueDraw (pool h seed t) (topTarget t) >>= fun v =>
+  pure (visits h seed t n a f v P p)
+
+theorem sample_price (T : Targets D) :
+    Pr[contact seed T h | sampleAt h seed t adv n P] =
+      average h t adv seed (fun f p a v =>
+        unitCost (contact seed T h (visits h seed t n a f v P p))) := by
+  simp only [sampleAt,average,probEvent_bind_eq_expectedValue,probEvent_pure,unitCost]
+
+theorem at_cover (T : Targets D) (hd : Full D) :
+    average h t adv seed (withoutIsolated h t seed P n) ≤
+      average h t adv seed (missed T h t seed P n) +
+        Pr[contact seed T h | sampleAt h seed t adv n P] := by
+  rw [sample_price,← average_add]
+  unfold average
+  refine expectedValue_mono_of_support fun f _ =>
+    expectedValue_mono_of_support fun p hs =>
+    expectedValue_mono_of_support fun a _ =>
+    expectedValue_mono_of_support fun v _ => ?_
+  exact visits_cover h seed t adv n a f v P T hd hs
+
+/-- Use the same active average for every factor. The representation
+is selected before the choice of upper targets. -/
+def Represents (u : Contest.Top) (params : Bgs4.Ext2899.R97.Prm Counter Digest) :=
+  ∀ g : RateFn, live h adv seed n g = average h u adv seed (g h u seed params n)
+
+noncomputable def sampleVisits : ProbComp Visits :=
+  if hp : ∃ u params, Represents h seed adv n u params then
+    sampleAt h seed hp.choose adv n hp.choose_spec.choose
+  else pure ([],false)
+
+theorem sample_cover (T : Targets D) (hd : Full D) :
+    live h adv seed n withoutIsolated ≤ live h adv seed n (missed T) +
+      Pr[contact seed T h | sampleVisits h seed adv n] := by
+  by_cases hp : ∃ u params, Represents h seed adv n u params
+  · have he := hp.choose_spec.choose_spec
+    rw [he withoutIsolated,he (missed T),sampleVisits,dif_pos hp]
+    exact at_cover h seed _ adv n _ T hd
+  · have hz := (live_cases h seed adv n).resolve_right hp
+    rw [hz]
+    exact zero_le
+
+theorem tab_event {I B : Type} [Finite I] [DecidableEq I] [Inhabited B]
+    (m : I → ProbComp B) (i : I) (e : B → Prop) :
+    Pr[fun w => e (w i) | S2795.Security.Proj.tab m] = Pr[e | m i] := by
+  have he := marginal m i (fun x => pure x)
+  rw [bind_pure] at he
+  rw [← probEvent_evalSPMF (p := e) (mx := m i),← he,probEvent_evalSPMF,
+    ← map_eq_pure_bind,probEvent_map]
+  rfl
+
+theorem drawn {h : Hash} (hx : h ∈ support (drawHash D)) :
+    hashAt (D := D) (fun a => h a.val) = h := by
+  obtain ⟨u,_,hu⟩ := support_bind_exists hx
+  change h ∈ support (pure (hashAt u) : ProbComp Hash) at hu
+  simp only [support_pure,Set.mem_singleton_iff] at hu
+  subst h
+  apply congrArg (hashAt (D := D))
+  funext a
+  exact dif_pos a.property
+
+#print axioms sample_cover
+#print axioms tab_event
+#print axioms drawn
+
 end Adaptive
 
 end Ring
