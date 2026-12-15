@@ -55,6 +55,17 @@ for mod in (
     "WaterAt",
     "WaterPairAt",
     "WaterResidual",
+    "WaterHistogram",
+    "WaterAlign",
+    "WaterInvariant",
+    "WaterTransfer",
+    "WaterMixed",
+    "WaterCompression",
+    "WaterPotential",
+    "WaterSuffix",
+    "WaterTailNum",
+    "WaterTailBound",
+    "WaterPayoff",
     "AuditBounds",
 ):
     run(mod, ["lean","-j1","-M4550","-DautoImplicit=false","-R",str(src),
@@ -64,9 +75,9 @@ expected = set(re.findall(r"^#print axioms (.*)$", (src/"AuditBounds.lean").read
 audited = re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",(out/"AuditBounds.log").read_text())
 independent = re.findall(r"'([^']+)' does not depend on any axioms", (out/"AuditBounds.log").read_text())
 audited.extend((name,"") for name in independent)
-assert len(audited) == len(expected) == 158
+assert len(audited) == len(expected) == 269
 assert {name for name,_ in audited} == expected
 allowed = {"propext","Classical.choice","Quot.sound"}
 assert all(set(a.replace(","," ").split()) <= allowed for _,a in audited)
-print("Axiom allowlist passed for 158 declarations")
+print("Axiom allowlist passed for 269 declarations")
 print("Cgroup swap before and after each module:", "zero" if swap.exists() else "unavailable")
