@@ -1,0 +1,47 @@
+pathRoots verified all 3270 brackets with 32 roots
+pairRoots verified all 327 brackets with 16 roots
+path q >= 33 consumes 10.895364634624% of the budget
+pair q = 1 consumes 2.115641062239e-37% of the budget
+Both inequalities for q = 2..32 remain open.
+Load 1 has zero excess and its pair charge is already deducted.
+upper load 4 tilted excess 7.930155739574318e-37
+q 2 path and pair room fractions 400398082.4242455 279678773288.8628
+q 3 path and pair room fractions 35273151707.36801 189416677424950.16
+q 4 path and pair room fractions 1927150689679.924 1.308560853993106e+17
+upper load 8 tilted excess 1.4705240284588602e-33
+q 5 path and pair room fractions 8890150944134584.0 1.3929119993812256e+21
+q 6 path and pair room fractions 1.732174928086688e+17 1.1098453323105101e+23
+q 7 path and pair room fractions 2.0081289764163996e+18 1.8650027514033737e+24
+q 8 path and pair room fractions 2.280534768586527e+19 7.79568409940525e+25
+upper load 11 tilted excess 6.889031898043789e-32
+q 9 path and pair room fractions 1.4995208192975495e+21 1.8774642914950448e+27
+q 10 path and pair room fractions 7.217201111280184e+21 5.290504661111343e+27
+q 11 path and pair room fractions 2.5614222387804016e+22 1.2380944879804763e+28
+upper load 16 tilted excess 8.675146142808785e-30
+q 12 path and pair room fractions 9.298491592277812e+23 2.416549017982049e+28
+q 13 path and pair room fractions 2.1888879249764381e+24 4.190516396165722e+28
+q 14 path and pair room fractions 5.588066939883244e+24 6.517920747444995e+28
+q 15 path and pair room fractions 1.248498797052932e+25 9.007323296007943e+28
+q 16 path and pair room fractions 2.3354937386656308e+25 1.1031761805004522e+29
+upper load 21 tilted excess 4.132615751596498e-28
+q 17 path and pair room fractions 9.56681645818431e+25 1.1765754632547389e+29
+q 18 path and pair room fractions 1.098056630229439e+26 1.1410770227689034e+29
+q 19 path and pair room fractions 1.2417044321461789e+26 1.0273903380619558e+29
+q 20 path and pair room fractions 1.1000843351779194e+26 8.608178184557973e+28
+q 21 path and pair room fractions 1.0388823773665428e+26 6.82288870794405e+28
+upper load 26 tilted excess 1.099267367345263e-26
+q 22 path and pair room fractions 1.4265825448924518e+26 5.020834445138445e+28
+q 23 path and pair room fractions 1.0322676543999926e+26 3.5474576358368683e+28
+q 24 path and pair room fractions 6.761050952658293e+25 2.3398161657821164e+28
+q 25 path and pair room fractions 4.063554532269224e+25 1.4736949082431364e+28
+q 26 path and pair room fractions 2.2051744680678517e+25 8.665179004564593e+27
+upper load 32 tilted excess 3.098606943806845e-25
+q 27 path and pair room fractions 1.192546538199575e+25 4.744634573825197e+27
+q 28 path and pair room fractions 5.227580551356525e+24 2.482595610366558e+27
+q 29 path and pair room fractions 2.2029746131541486e+24 1.2434143821623793e+27
+q 30 path and pair room fractions 8.905053558243671e+23 5.927691805055833e+26
+q 31 path and pair room fractions 3.4727870643437076e+23 2.7178465682916878e+26
+q 32 path and pair room fractions 1.3067092778465189e+23 1.1974873676032501e+26
+All loads upper / room 9.850293223907768e+26 9.820226697083847e+29
+Uniform bin gate OPEN
+KiB 183528 swaps 0 exit 1
