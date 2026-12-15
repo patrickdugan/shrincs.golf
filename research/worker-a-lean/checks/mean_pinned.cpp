@@ -80,9 +80,12 @@ vector<Weights> polynomial(int q,int t,bool shared){
     return v;
 }
 
-V run(int q){
+// The same age recursion also applies to nonnegative coefficients
+// with saturated multiplication and componentwise maxima.
+template<class Cost, class Law>
+Cost transfer(int q, Law law, Cost unit){
     int size=pos(0,0,0,q+1);
-    vector<V> a(size),b(size);
+    vector<Cost> a(size),b(size);
     vector<Weights> weights;
     for(int layer=9;layer>=0;layer--){
         int t=layer==9?4:5;
@@ -93,30 +96,30 @@ V run(int q){
             if(layer==0 && n+s!=q)continue;
             for(int d=0;d<=q-n-s;d++){
                 if(layer==1 && n+s+d!=q)continue;
-                V sums[Q],rates[3][5];
+                Cost sums[Q],rates[3][5];
                 int cap=min(m,max(1,min(4,8-n)));
                 for(int j=0;j<=m;j++){
                     int last=layer<2?min(d,q-n-s):min(d,m-j);
                     bool pin=j>0 && j<=cap;
-                    V slot[5];
+                    Cost slot[5];
                     for(int u=0;u<(pin?t:1);u++){
-                        const auto& row=block.law[n][j][pin?u+1:0];
+                        const auto& row=law(layer,n,j,pin?u+1:0);
                         assert(!row.empty());
-                        V& z=pin?slot[u]:sums[j];
+                        Cost& z=pin?slot[u]:sums[j];
                         for(int k=0;k<int(row.size());k++)
-                            z=z+row[k]*(layer==9?V::integer(1):b[pos(k,n+j-k,s,last)]);
+                            z=z+row[k]*(layer==9?unit:b[pos(k,n+j-k,s,last)]);
                     }
                     if(!pin)continue;
                     for(int u=0;u<t;u++)rates[0][j]=rates[0][j]+slot[u]*V::integer(45,-16);
                     rates[1][j]=rates[0][j];
                     for(int r:{int(layer>=4),2})for(auto& schedule:block.rate[r]){
-                        V z;
+                        Cost z;
                         for(int u=0;u<t;u++)z=z+slot[u]*V::integer(3*schedule[u],-16);
                         rates[r==2?1:2][j].maximize(z);
                     }
                 }
                 for(int c=layer==2?m-d:0;c<=(layer<2?0:m-d);c++){
-                    V z=sums[0];
+                    Cost z=sums[0];
                     if(m){
                         auto& w=weights[tri(m,d,c)];
                         for(int j=1;j<=cap;j++)for(int g=0;g<3;g++)
@@ -131,9 +134,15 @@ V run(int q){
     }
     V choose[Q];choose[0]=V::integer(1,-q);
     for(int i=0;i<q;i++)for(int j=i+1;j;j--)choose[j]=choose[j]+choose[j-1];
-    V sum;
+    Cost sum;
     for(int n=0;n<=q;n++)sum=sum+b[pos(n,q-n,0,0)]*choose[n];
     return sum;
+}
+#ifndef MEAN_PINNED_LIBRARY
+V run(int q){
+    return transfer(q,[](int layer,int n,int j,int u) -> const vector<V>& {
+        return blocks[layer==9].law[n][j][u];
+    },V::integer(1));
 }
 int main(){
     int limit,q;
@@ -147,3 +156,4 @@ int main(){
         cout<<q<<" "<<z.x<<" "<<z.e<<endl;
     }
 }
+#endif
