@@ -28,22 +28,24 @@ def shapes(n, runs, count):
     return rows
 
 
-def price(q, weights, limit, *, start=0, complete=None):
+def price(q, weights, limit, *, start=0, complete=None, unfinished=False):
     """Positive union certificate per root, without rounding.
 
     For completion at d pay at least d-start+1 distinct site hits.
     Otherwise stop at the indicated frontier width after ten steps.
+    With unfinished=True count only nonempty frontiers at depth ten.
     With start=1 the initial state is just the outer child.
     """
     assert len(weights)==10 and 0<=start<10 and limit>=0
     assert all(isinstance(w,(int,F)) and w>=0 for w in weights)
     assert complete is None or start<complete<=10
+    assert not (unfinished and complete is not None)
     stop = complete or 10
 
     @cache
-    def go(n,k,m):
+    def go(n,k,m,max_runs):
         if not n:
-            if complete is not None and k!=stop:
+            if unfinished or (complete is not None and k!=stop):
                 return F()
             assert q-m >= k-start+1
             return F(1)
@@ -62,18 +64,22 @@ def price(q, weights, limit, *, start=0, complete=None):
             return F(1)
         costs = [perm(m,j)*weights[k]**j for j in range(min(2*n,m)+1)]
         best = F()
-        for runs in range(1,n+1):
+        for runs in range(1,min(n,max_runs)+1):
             total = F()
             for j,left,mult in shapes(n,runs,min(2*n,m)):
                 if not costs[j]:
                     continue
-                total += mult*costs[j]*go(left,k+1,m-j)
+                # Doubling preserves the run count. Removing a pair of
+                # adjacent children can split at most one run. In
+                # particular a level without hits cannot fragment it.
+                interiors = 2*n-left-j
+                total += mult*costs[j]*go(left,k+1,m-j,min(left,runs+interiors))
                 if total>=1:
                     return F(1)
             best = max(best,total)
         return best
 
-    result = go(1,start,q)
+    result = go(1,start,q,1)
     go.cache_clear()
     return result
 
@@ -111,7 +117,12 @@ def check():
         print('q',q,'unconditional completion bounds')
         for d,v in enumerate(p,1):
             print(d,v)
-        print('with truncated frontier',price(q,(a,)*10,max(sites(q).values())))
+        width = max(sites(q).values())
+        tail = price(q,(a,)*10,width,unfinished=True)
+        assert price(q,(a,)*10,width) <= sum(p)+tail
+        assert price(q,(a,)*10,0,unfinished=True)==0
+        assert price(q,(0,)*10,1024,unfinished=True)==1
+        print('with truncated frontier',price(q,(a,)*10,width))
 
 
 if __name__=='__main__':
