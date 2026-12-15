@@ -121,3 +121,30 @@ direct terms are still open.
 
 Replay `MeanDistantMass`, `MeanMeet`, `MeanCrowd`, `MeanCrowdGain` and
 `MeanFarAudit`. The [audit](audit/MeanFar.log) covers 30 declarations.
+
+## Two donor meetings at separate levels
+
+The second union bound uses two levels at least eleven layers apart,
+each distant from the entire paid window. It covers a three-donor and
+a five-donor coincidence in either order, or two four-donor coincidences.
+The donor subsets may overlap. A donor present in both groups has
+three specified positions including its certificate payment.
+`triple_payment` bounds all three by 2048^−3 through two successive
+prefix conditionings. There are at most 100 eligible level pairs
+per family and at most 261,360 ordered pairs of such donor subsets.
+
+`two_crowds_bound` leaves a sufficient budget of 31 / 10^39 for the
+average of `afterRemoving origin y (doubleCrowd origin)`. It combines
+the previous rank threshold with both probability bounds, without
+assuming that the three classes are disjoint.
+
+The second case in [the diagnostic](checks/word_history.py) has maximum
+multiplicity three at each distant level. Its exact endpoint
+difference is approximately 6.01008e-10. It passes neither of the
+two crowd tests and exceeds the rank-product threshold even using
+the actual payoff. The retained set is nonempty. Its joint weight must
+still be bounded.
+
+Replay `MeanTripleIndex`, `MeanTwoMeets`, `MeanDoubleCrowd`,
+`MeanRemoval` and `MeanDoubleAudit`. The [audit](audit/MeanDouble.log)
+covers 27 new declarations.

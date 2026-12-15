@@ -66,15 +66,25 @@ def payoff(contributors, free):
     return Fraction(count,1190**12)
 
 
-def check():
+def check(low_multiplicity):
     goals=[(i,X(i)) for i in range(39,49)]+[(48,-X(48)%M)]
-    paths=[route(v,i,dest) for v,(i,dest) in zip([1]*9+[1101,1102],goals)]
+    if low_multiplicity:
+        starts=[9,17,25,33,41,49,1,1,1,1101,1102]
+    else:
+        starts=[1]*9+[1101,1102]
+    paths=[route(v,i,dest) for v,(i,dest) in zip(starts,goals)]
     paths[0],paths[8]=paths[8],paths[0]
     print(paths)
     assert len(set(paths))==11
     data=list(map(trace,paths))
     direct=[{a[i] for a,s in data} for i in range(50)]
     cuts=[{s[i] for a,s in data} for i in range(49)]
+    peaks=[max(sum(u[i]==v for u,_ in data) for v in direct[i]) for i in range(10,29)]
+    print("distant-layer maximum multiplicity:",peaks)
+    if low_multiplicity:
+        assert max(peaks)==3
+    else:
+        assert max(peaks)==9
     known=[None]*49+[direct[49]]
     for i in reversed(range(49)):
         allowed=known[i+1]|cuts[i]
@@ -118,11 +128,12 @@ def check():
     f,g=amounts(full),amounts(base)
     assert all(f[b]==Fraction(1,1190) for b in solo)
     delta=prod(f)-prod(g)
-    assert delta>0
+    assert delta>Fraction(1,200000000000)
     print("per-block full payoffs:", [float(v) for v in f])
     print("per-block base payoffs:", [float(v) for v in g])
     print("exact endpoint difference:",delta)
     print("approximate endpoint difference:",float(delta))
 
 if __name__=="__main__":
-    check()
+    check(False)
+    check(True)

@@ -1,0 +1,29 @@
+import MeanRemoval
+
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.gap11
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.triple_index
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.triple_payment
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.divided_mass
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.dates
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.meetings
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.paidBoth
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.paidBoth_bound
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.occurs_both
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cert_both
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.days
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.days_card
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Teams
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.twoTeams
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.eightSet
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.eight_sum
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.eight_card
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.crowdChoices
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.doubleCrowd
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.doubleRate
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.double_mass
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.double_sum
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.afterRemoving
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.residual_avg_four
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.remove_one
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.removal_cost
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.two_crowds_bound
