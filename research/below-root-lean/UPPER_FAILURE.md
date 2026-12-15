@@ -47,3 +47,40 @@ generate UpperSigner.lean and UpperCounterM.lean in a temporary directory
 using the respective scripts with --emit, then compile those modules
 and UpperFailure.lean with the complete project import path. This
 second check is pending the full dependency build.
+
+## Building the complete SkelSign declarations
+
+The original Shape.words_nodup enumeration and the original verifier
+proof reached Lean's internal -M3750 limit. The alternative builds
+below retain all public definitions and theorem statements. The Shape
+proof uses induction on the list of caps. SkelSign checks all 2,428
+paths in groups of at most 64 and factors verify_payload through
+the generic Run interface. The temporary module boundary comes after
+the honest signing steps. No project sources need to be overwritten.
+
+Set OUT to an absolute standalone Lean output directory on LEAN_PATH
+containing the other compiled prerequisites. Run from this directory.
+Build Shape before the intervening modules, including Pos, Scheme,
+Bind2Fts, SkelSearch and Infra. Then run the second group.
+
+```sh
+set -e
+tmp=$(mktemp -d)
+base=ShrincsGolfCandidate
+t=$base/Match/Tapered
+mkdir -p "$tmp/$base/S2795" "$tmp/$t" "$OUT/$base/S2795" "$OUT/$t"
+build_part() {
+  lean --root="$tmp" -j1 -M3750 -DautoImplicit=false -o "$OUT/$1.olean" "$tmp/$1.lean"
+}
+python3 -B checks/shape.py --emit > "$tmp/$base/S2795/Shape.lean"
+build_part "$base/S2795/Shape"
+
+# After building the intervening modules
+python3 -B checks/signer_parts.py --head > "$tmp/$t/SkelSignData.lean"
+python3 -B checks/signer_parts.py > "$tmp/$t/SkelSign.lean"
+build_part "$t/SkelSignData"
+build_part "$t/SkelSign"
+```
+
+SkelSignData checked at 3,399,380 KiB RSS and SkelSign at
+3,172,024 KiB with zero swap.
