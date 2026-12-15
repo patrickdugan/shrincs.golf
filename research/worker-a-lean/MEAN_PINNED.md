@@ -1,7 +1,7 @@
 # Direct coverage mean
 
 Run `python3 -B checks/mean_pinned.py --write`, followed by
-`python3 -B checks/mean_pinned_check.py`. The [thirty upper ratios](audit/mean_pinned.json)
+`python3 -B checks/mean_pinned_check.py --write`. The [thirty upper ratios](audit/mean_pinned.json)
 are for the product of ten direct word ranks divided by 1190^10.
 The largest ratio is below 0.747. The row at eleven is below 0.706.
 These are bounds for the underlying direct path experiment. The Lean
@@ -31,3 +31,7 @@ enumerates subsets by all three cohort counts for loads 4, 8 and 11.
 The [check](audit/mean_pinned_check.log) compares the exact rational
 expansion to the native upper endpoint. Their relative difference
 is below 0.000001 on each checked load.
+
+The [unrounded rational expansions](audit/mean_pinned_exact.json)
+include each exact check value, the corresponding cap ratio and
+the relative error from outward rounding in the native recurrence.

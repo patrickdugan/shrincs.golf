@@ -4,7 +4,8 @@ from functools import cache
 from itertools import product
 from math import comb
 import json
-from mean_all30 import BASE
+import sys
+from mean_all30 import BASE,caps
 from mean_rank import build,denomin
 from water_slot_ages import schedules
 
@@ -55,13 +56,19 @@ def reference(q,kernels):
 def main():
     data = json.loads((BASE/'audit/mean_pinned.json').read_text())
     kernels = {t:build(t,11) for t in (4,5)}
+    exact = []
     for item,q in zip(data,(4,8,11)):
         assert item['q']==q
         x = reference(q,kernels)
         y = F(item['direct_mean_upper'])
         assert x<=y<=x*F(100001,100000)
+        exact.append(dict(q=q,expansion=str(x),expansion_ratio=str(x/caps()[q]),
+                          relative_rounding=str(y/x-1)))
         print(q,"relative upward error",float(y/x-1),flush=True)
     assert len(data)==30 and all(0<F(x['ratio'])<1 for x in data)
+    assert len(exact)==3
+    if '--write' in sys.argv:
+        (BASE/'audit/mean_pinned_exact.json').write_text(json.dumps(exact,indent=2)+'\n')
     print("All thirty direct coverage bounds below cap")
 
 
