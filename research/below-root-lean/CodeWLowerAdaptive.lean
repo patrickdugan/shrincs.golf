@@ -2427,6 +2427,92 @@ theorem word_opportunity (spec : D → Nat × OracleComp HashSpec Answer)
 #print axioms decoded_passes
 #print axioms word_opportunity
 
+/-- Exchange a table coordinate with an independent answer. This is
+an exact marginal identity, including when the accepted set is empty. -/
+theorem answer_count (x : D) (s : Finset Answer) :
+    ((Finset.univ : Finset (D → Answer)).filter fun g => g x ∈ s).card * 2^256 =
+    (Finset.univ : Finset (D → Answer)).card * s.card := by
+  let all := (Finset.univ : Finset (D → Answer))
+  let answers := (Finset.univ : Finset Answer)
+  have hc : answers.card = 2^256 := by simp [answers,Answer]
+  let flip := fun p : (D → Answer) × Answer => (Function.update p.1 x p.2,p.1 x)
+  have inv : Function.Involutive flip := by
+    rintro ⟨g,y⟩
+    simp [flip]
+  rw [← hc,← Finset.card_product,← Finset.card_product]
+  apply Finset.card_bij' (fun p _ => flip p) (fun p _ => flip p)
+  · intro p hp
+    exact Finset.mem_product.mpr ⟨Finset.mem_univ _,
+      (Finset.mem_filter.mp (Finset.mem_product.mp hp).1).2⟩
+  · intro p hp
+    refine Finset.mem_product.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _,?_⟩,
+      Finset.mem_univ _⟩
+    simpa only [flip,Function.update_self] using (Finset.mem_product.mp hp).2
+  · exact fun p _ => inv p
+  · exact fun p _ => inv p
+
+/-- Keep successful answers, including the actual replay, at an
+unpaid tree coordinate. A passing shape alone need not cause a hit. -/
+noncomputable def accepted (c : Redraw D) (u : D → Answer) (x : D) :=
+  (Finset.univ : Finset Answer).filter fun y =>
+    c.event (Function.update (hashAt u) x.val y) x ∧
+    x ∉ c.paid (hashAt u) ∧ x ∉ c.seen (hashAt u)
+
+theorem tree_unseen_iff (c : Redraw D) (u z : D → Answer) (x : D)
+    (ht : treeAddress x.val) :
+    (x,z) ∈ c.unseen seed u ↔ z x ∈ accepted c u x := by
+  simp only [Redraw.unseen,Redraw.unpaid,Redraw.rowsOf,referenceRow,
+    Finset.mem_filter,Finset.mem_product,Finset.mem_attach,Finset.mem_univ,
+    accepted,tree_exchange runTable seed x ht,hash_update,true_and,and_assoc]
+
+theorem tree_unseen_count (c : Redraw D) (u : D → Answer) (x : D)
+    (ht : treeAddress x.val) :
+    ((c.unseen seed u).filter fun p => p.1 = x).card * 2^256 =
+      (Finset.univ : Finset (D → Answer)).card * (accepted c u x).card := by
+  rw [← answer_count x]
+  apply congrArg (fun k : Nat => k * 2^256)
+  refine Finset.card_bij' (fun p _ => p.2) (fun z _ => (x,z)) ?_ ?_ ?_ ?_
+  · rintro ⟨a,z⟩ hp
+    simp only [Finset.mem_filter] at hp
+    change (a,z) ∈ c.unseen seed u ∧ a = x at hp
+    obtain ⟨hm,rfl⟩ := hp
+    simp only [Finset.mem_filter,Finset.mem_univ,true_and]
+    exact (tree_unseen_iff seed c u z a ht).mp hm
+  · intro z hz
+    simp only [Finset.mem_filter,Finset.mem_univ,true_and] at hz
+    simp only [Finset.mem_filter,and_true]
+    exact (tree_unseen_iff seed c u z x ht).mpr hz
+  · intro p hp
+    exact Prod.ext (Finset.mem_filter.mp hp).2.symm rfl
+  · exact fun _ _ => rfl
+
+#print axioms answer_count
+#print axioms tree_unseen_iff
+#print axioms tree_unseen_count
+
+noncomputable def treeCells (D : Finset Query) :=
+  D.attach.filter fun x => treeAddress x.val
+
+noncomputable def treeMass (c : Redraw D) (u : D → Answer) : Nat :=
+  ∑ x ∈ treeCells D, (accepted c u x).card
+
+noncomputable def otherPairs (c : Redraw D) (u : D → Answer) :=
+  (c.unseen seed u).filter fun z => z.1 ∉ treeCells D
+
+theorem unseen_split_count (c : Redraw D) (u : D → Answer) :
+    (c.unseen seed u).card * 2^256 =
+      (Finset.univ : Finset (D → Answer)).card * treeMass c u +
+        (otherPairs seed c u).card * 2^256 := by
+  have e := Finset.card_filter_add_card_filter_not
+    (s := c.unseen seed u) (fun z => z.1 ∈ treeCells D)
+  rw [← e,Nat.add_mul]
+  apply congrArg (fun k : Nat => k + (otherPairs seed c u).card * 2^256)
+  rw [← Finset.sum_card_fiberwise_eq_card_filter (c.unseen seed u) (treeCells D) Prod.fst,
+    Finset.sum_mul,treeMass,Finset.mul_sum]
+  exact Finset.sum_congr rfl fun x hx => tree_unseen_count seed c u x (Finset.mem_filter.mp hx).2
+
+#print axioms unseen_split_count
+
 end Adaptive
 
 end Ring
