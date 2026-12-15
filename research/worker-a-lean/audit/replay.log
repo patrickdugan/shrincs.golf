@@ -1,0 +1,18 @@
+Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)
+CodeWMeanExactCov  exit=0  seconds=30.38  peak_KiB=3329116
+MeanWeighted  exit=0  seconds=3.45  peak_KiB=3882452
+MeanBridgeBudget  exit=0  seconds=3.08  peak_KiB=3928916
+MeanBudgetFloor  exit=0  seconds=2.99  peak_KiB=3951444
+MeanMarginal  exit=0  seconds=3.37  peak_KiB=3936268
+MeanGainIE  exit=0  seconds=5.24  peak_KiB=3937792
+MeanSupport  exit=0  seconds=3.38  peak_KiB=3926208
+MeanGainNum  exit=0  seconds=2.90  peak_KiB=3922228
+MeanPivotal  exit=0  seconds=3.01  peak_KiB=3932756
+Audit  exit=0  seconds=2.51  peak_KiB=3893604
+Axiom allowlist passed for 65 declarations
+bridge_obstruction  exit=0  seconds=0.03  peak_KiB=10368
+check_marginal  exit=0  seconds=0.91  peak_KiB=28644
+check_projection  exit=0  seconds=1.71  peak_KiB=25468
+marginal_lut  exit=0  seconds=0.50  peak_KiB=9600
+submission  exit=0  seconds=4.26  peak_KiB=63820
+Pinned submission layout check passed. The commit changes research files only.
