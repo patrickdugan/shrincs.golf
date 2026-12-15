@@ -2309,6 +2309,86 @@ theorem below_of_witnesses
 #print axioms witnesses_cover
 #print axioms below_of_witnesses
 
+/-- The four tree tags lie outside the message address space. -/
+theorem tree_none {x : Query} (hx : treeAddress x) : address x = none := by
+  have ht : TreeTag x := by
+    obtain ⟨tag,l,tr,idx,c,st,ctr,a,b,d,hlo,hhi,rfl⟩ := hx
+    rw [TreeTag,Budget.tag _ _ _ _ _ _ _ _ _ _ (by omega)]
+    exact hlo
+  cases he : address x with
+  | none => rfl
+  | some p => exact (message_low p ((address_iff ..).mp he ▸ ht)).elim
+
+theorem word_tree (p : Pos) (l ctr : Nat) (r : Node × Node) :
+    treeAddress (asQuery (HT.wordBlock p l ctr r)) :=
+  ⟨8,l,HT.tree p l,HT.leaf p l,0,0,if l = 0 then ctr else 0,r.1,r.2,0,
+    by decide,by decide,rfl⟩
+
+theorem word_range {l : Nat} {y : Answer} {ds : List Nat} {c : Nat}
+    (hd : HT.decodeWord l y = some (ds,c)) :
+    y.toNat % 2^144 < KH * (CT l * NX l) := by
+  rw [← Nat.mul_assoc]
+  simp only [HT.decodeWord] at hd
+  split at hd
+  · assumption
+  · contradiction
+
+/-- Every successful layer in the replayed ascent has a real verifier
+word query. This includes the counter-bearing bottom word. -/
+theorem ascent_word (x : ParsedSig) (p : Pos) (top : Nat) (pk : PublicKey)
+    (last : Node × Node) (ls : List Nat) (start : Node × Node)
+    (ha : Ascent h x p top last ls start) (l : Nat) (hl : l ∈ ls) :
+    ∃ r ds c, let q := asQuery (HT.wordBlock p l x.1.2.2.val r)
+      q ∈ asked h (HT.levelsM ask pk p x.2.2 x.1.2.2.val top ls start) ∧
+      HT.decodeWord l (h q) = some (ds,c) := by
+  induction ls generalizing start with
+  | nil => cases hl
+  | cons i is ih =>
+    rw [Ascent] at ha
+    obtain ⟨b,he,hr⟩ := ha
+    rw [HT.levelsM,asked_bind,he]
+    rcases List.mem_cons.mp hl with rfl|hs
+    · rw [HT.layerM,evalWithAnswerFn_bind,ask,S2795.Scheme.evalWithAnswerFn_hQuery] at he
+      cases hd : HT.decodeWord l (h (asQuery (HT.wordBlock p l x.1.2.2.val start))) with
+      | none => rw [hd] at he; contradiction
+      | some pair =>
+        obtain ⟨ds,c⟩ := pair
+        refine ⟨start,ds,c,?_,hd⟩
+        apply List.mem_append_left
+        rw [HT.layerM,asked_bind,ask,asked_hQuery]
+        exact List.mem_append_left _ List.mem_cons_self
+    · obtain ⟨r,ds,c,hq,hd⟩ := ih b hr hs
+      exact ⟨r,ds,c,List.mem_append_right _ hq,hd⟩
+
+#print axioms tree_none
+#print axioms word_tree
+#print axioms word_range
+#print axioms ascent_word
+
+/-- Each of the four actual layer words is externally visited on
+Upper. Its packed answer satisfies the rejection cutoff. -/
+theorem upper_words {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
+    (hu : Upper h seed t n a f v P p) (l : Nat) (hl : l < 4) :
+    ∃ (pos : Pos) (ctr : Nat) (r : Node × Node), ∃ ds c,
+      let q := asQuery (HT.wordBlock pos l ctr r)
+      q ∈ externalQueries h t a f v seed P p n LIFETIME ∧
+        HT.decodeWord l (h q) = some (ds,c) ∧
+        (h q).toNat % 2^144 < KH * (CT l * NX l) := by
+  obtain ⟨hw,w,x,d,top,ho,hk,hj,ha,_⟩ := hu
+  rw [← fts_untouched h f v d.route x.2.1] at ha
+  have hm : l ∈ [0,1,2,3] := by simp; omega
+  obtain ⟨r,ds,c,hq,hd⟩ :=
+    ascent_word (base h f v) x d.1 top (rootPK h t) _ _ _ ha l hm
+  have hn := tree_none (word_tree d.1 l x.1.2.2.val r)
+  rw [base_none h f v hn] at hd
+  refine ⟨d.1,x.1.2.2.val,r,ds,c,?_,hd,word_range hd⟩
+  apply visit_of_asked h seed t adv n a f v P hp hw ho hn
+  apply checked_path_query _ _ hk hj
+  rw [HT.verifyPath,asked_bind]
+  exact List.mem_append_right _ hq
+
+#print axioms upper_words
+
 end Adaptive
 
 end Ring
