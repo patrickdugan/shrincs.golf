@@ -116,14 +116,11 @@ theorem tree_not_input {a : Query} (ha : treeAddress a)
   rw [← eq,HT.block,BitVec.toNat_ofNat] at h
   omega
 
-/-- A reference-table test on the exchanged upper query. No conditioning
-on the complement of a successful input event is required. -/
-theorem upper_marginal (a : D) (space wins : Finset (D → Answer))
+theorem table_tests (a : D) (space wins : Finset (D → Answer))
     (tests : Finset Answer)
     (closed : ∀ g ∈ space, ∀ y, Function.update g a y ∈ space)
     (sub : wins ⊆ space) (hit : ∀ g ∈ wins, g a ∈ tests)
-    (cost : tests.card * (135*2^179) ≤ 2^256 * (2^59+135)) :
-    wins.card * (135*2^179) ≤ space.card * (2^59+135) := by
+    : wins.card ≤ space.card / 2^256 * tests.card := by
   have bound (s : Finset Answer) :
       (wins.filter fun g => g a ∈ s).card ≤ space.card / 2^256 * s.card := by
     induction s using Finset.induction_on with
@@ -142,6 +139,19 @@ theorem upper_marginal (a : D) (space wins : Finset (D → Answer))
           (fun _ h => (Finset.mem_filter.mp h).2) closed) ih))
   have h := bound tests
   rw [Finset.filter_true_of_mem hit] at h
+  exact h
+
+#print axioms table_tests
+
+/-- A reference-table test on the exchanged upper query. No conditioning
+on the complement of a successful input event is required. -/
+theorem upper_marginal (a : D) (space wins : Finset (D → Answer))
+    (tests : Finset Answer)
+    (closed : ∀ g ∈ space, ∀ y, Function.update g a y ∈ space)
+    (sub : wins ⊆ space) (hit : ∀ g ∈ wins, g a ∈ tests)
+    (cost : tests.card * (135*2^179) ≤ 2^256 * (2^59+135)) :
+    wins.card * (135*2^179) ≤ space.card * (2^59+135) := by
+  have h := table_tests a space wins tests closed sub hit
   refine (Nat.mul_le_mul_right _ h).trans ?_
   rw [Nat.mul_assoc]
   refine (Nat.mul_le_mul_left _ cost).trans ?_
@@ -550,4 +560,49 @@ theorem mixed_observed (xs : List Query) (cells : Finset D)
   omega
 
 #print axioms mixed_observed
+
+/- On a proper query one fixed route suffices, even if both sides of a
+merge are possible. The two hypotheses on proper queries are uniqueness
+of the inputs at a site and existence of the genuine verifier read. -/
+include locality lookup closed in
+theorem reserved_projection (a : D) (r : Route) (i : Nat) (x : Node)
+    (hi : i < 50) (hx : Consumes r i x a.val)
+    (src : asQuery (producerWire (atTable f) r seed i) ∈ D)
+    (properAt : (D → Answer) → Query → Prop)
+    (unique : ∀ g (s : Site), s.Valid → ∀ u v b c,
+      properAt g (asQuery (wire s u v)) → properAt g (asQuery (wire s b c)) →
+      (u,v) = (b,c))
+    (realized : ∀ g, ∃ z, properAt g z ∧
+      Consumes r i (fieldValue (packFts ((atTable g).out (ftsSignM call r seed))) i) z)
+    (wins : Finset (D → Answer)) (sub : wins ⊆ space)
+    (win : ∀ g ∈ wins, properAt (exchange atTable seed a.val (f,g)).1 a.val) :
+    wins.card * 2^256 ≤
+      space.card * (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) := by
+  let b : D := ⟨_,src⟩
+  have fixed (g) (hg : g ∈ wins) : projection r i (g b) = x := by
+    let h := (exchange atTable seed a.val (f,g)).1
+    obtain ⟨z,hz,hc⟩ := realized h
+    obtain ⟨u,v,he,hx'⟩ := read_wire hx
+    obtain ⟨u',v',he',hp⟩ := read_wire hc
+    have hit : properAt h a.val := win g hg
+    rw [he] at hit
+    rw [he'] at hz
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (unique h _ (consumer_info r i hi).1 _ _ _ _ hit hz)
+    have hv := vector_wire _ _ _ _ (exchange_away atTable seed a.val locality f g) hi hx
+    have hb : redrawAt atTable seed a.val f b.val := Or.inr ⟨r,i,x,hi,hx,rfl⟩
+    have hu : h b = g b := by simp only [h,exchange,if_pos hb]
+    rw [packed_eq (atTable h) r seed i hi,← hv,lookup h _ b rfl,hu] at hp
+    exact hp.trans hx'.symm
+  let answers := wins.image (fun g => g b)
+  have price := projected_count r i x answers (by
+    intro y hy
+    obtain ⟨g,hg,rfl⟩ := Finset.mem_image.mp hy
+    exact fixed g hg)
+  have bound := table_tests b space wins answers (fun g hg => closed g hg b) sub
+    (fun _ hg => Finset.mem_image_of_mem _ hg)
+  refine (Nat.mul_le_mul_right _ (bound.trans (Nat.mul_le_mul_left _ price))).trans ?_
+  rw [Nat.mul_right_comm]
+  exact Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
+
+#print axioms reserved_projection
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
