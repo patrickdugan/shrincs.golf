@@ -1,0 +1,89 @@
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.suffix_known' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.parent_absent' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.next_absent' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.virtual_step' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.expand' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.known_edge' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.endpoints' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.endpoints_size' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.reach' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.Leaf' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.descend' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.index_form' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.descend_inj' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.sources' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.sources_size' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.image_in' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.fifty' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.traffic' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.routeSet' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.included' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.saturated' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.select_missing' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.missing_or_saturated' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.peak' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.peak_bits' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.allBits' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.halve' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.bit_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.peak_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.peak_scaled' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.peakPrice' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.peakUp' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.price_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.peak_limit' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.ZeroMerge.price_total' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+exit 0 duration 3.395 peakKiB 3848236 swap 0
