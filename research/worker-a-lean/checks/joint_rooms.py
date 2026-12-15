@@ -27,6 +27,23 @@ def write_ratios(report):
             out.writerow(row(key,'sum',report[key]))
 
 
+def branch_caps(q):
+    """Bound the two positive suffix counts on a single donor history.
+
+    In a fixed prefix bucket let L,R be the numbers of positive paths in
+    the two branches, X,Y their sums of fully clipped ten-word ranks.
+    Both orientations together contribute 2XY. Since X<=cL and Y<=cR,
+    2XY <= c sqrt(LR) (X+Y). The two sides use the SAME donor words.
+    Bound sqrt(LR) by the individual caps and by half the parent cap.
+    The prefix buckets partition X+Y at each split. Average only now.
+    """
+    suffix = counts(q,suffix=True)
+    sides = [min(F(v),suffix[h]*(1<<(49-h))) for h,v in enumerate(partner_counts(q))]
+    whole = suffix[-1]*N
+    assert len(sides)==46 and all(x>=0 for x in sides)
+    return whole,[min(x,parent/2) for x,parent in zip(sides,[whole]+sides[:-1],strict=True)]
+
+
 def main():
     prices = json.loads((AUDIT/"mean_all30.json").read_text())
     marked = json.loads((AUDIT/"water_word_rays.json").read_text())
@@ -37,6 +54,12 @@ def main():
     limits = caps()
     assert [x["q"] for x in prices] == list(limits)
     assert [x["q"] for x in marked] == list(range(1,33))
+    table = json.loads((AUDIT/'coverage_transfer.json').read_text())
+    assert [r['q'] for r in table]==sorted(set(limits)|set(range(2,33)))
+    classes = {r['q']:tuple(map(F,r['classes'])) for r in table}
+    for r in table:
+        v = classes[r['q']]
+        assert len(v)==4 and min(v)>=0 and sum(v)==F(r['coverage'])
     mean = {}
     pinned = {}
     coverage = {}
@@ -61,12 +84,13 @@ def main():
         m = sum(F(x[k+"_upper"]) for k in ("direct","local","deep"))
         assert m == F(x["total_upper"]) == limits[q]*F(x["total_ratio"])
         mean[q] = F(y['row_price'])
-        coverage[q] = F(y['coverage'])
+        coverage[q] = min(F(y['coverage']),sum(classes[q]))
         assert 0<=coverage[q]<=mean[q]<=m
         assert F(x['direct_upper'])+F(y['local'])+F(y['deep'])==mean[q]
         assert 0<=F(y['union_local'])<=F(y['local'])<=F(x['local_upper'])
         assert 0<=F(y['deep'])<=F(x['deep_upper']) and F(y['ring'])>=0
         pinned[q] = F(x["pinned_upper"])/limits[q]
+        assert classes[q][0]<=F(x['pinned_upper'])
         assert pinned[q]==F(x["pinned_ratio"])==pinned_source[q]/limits[q]
         parts = (x['pinned_upper'],x['direct_upper'],y['local'],y['deep'],mean[q],coverage[q])
         print(f"{q:2}",*(f"{float(F(v)/limits[q]):14.8g}" for v in parts))
@@ -104,30 +128,28 @@ def main():
         # partners at each split. For late partners use capped AM-GM.
         p = min(F(x["path_ratio"]),F(y["path_ratio"]),m*(A-c)/P_ROOM)
         s = min(F(x["pair_ratio"]),F(y["pair_ratio"]),m*c*(A+partners+15*B)/(S_ROOM*N))
+        both_sides = []
         if q in (2,3):
             p = min(p,F(extra[q]['path']))
             s = min(s,F(extra[q]['pair']))
         elif q>=4:
-            # Clip the first target before paying for any partner.
-            # The support estimate includes the first target only.
-            # The partner count must hold for *every* donor history.
-            m = min(m,weight(q)*F(extra[q]['mean']))
+            # On V=0 the direct bin estimate applies. Charge V>=1
+            # through the full transfer, without an independent ray factor.
+            virtual = weight(q)*sum(classes[q][1:])
+            p = min(p,a+(A-c)*virtual/P_ROOM)
+            m = min(m,weight(q)*min(F(extra[q]['mean']),sum(classes[q])))
             u = min(m,weight(q)*c*F(extra[q]['support']))
             p = min(p,m*(A-c)/P_ROOM)
             cost = c*u/(S_ROOM*N)
-            suffix = counts(q,suffix=True)
-            split = [min(F(a0),F(a1)) for a0,a1 in zip(x['early_split_ratios'],y['early_split_ratios'],strict=True)]
-            # A terminal occupant is necessary. Integrating over
-            # remaining fair bits bounds the number of positive partners
-            # with this split for each fixed first target and donor family.
-            early = sum(min(split[h],cost*min(v,suffix[h]*(1<<(49-h))))
-                        for h,v in enumerate(partner_counts(q)))
-            # All the split classes are disjoint within the full set
-            # of positive targets. Late partners have their own rounding.
-            early = min(early,cost*suffix[-1]*N)
-            s = min(s,early+cost*(A+15*B))
+            whole,branches = branch_caps(q)
+            both_sides = [min(F(a0),F(a1),cost*cap) for a0,a1,cap in
+                          zip(x['early_split_ratios'],y['early_split_ratios'],branches,strict=True)]
+            # Also bound the disjoint union of partner classes at once.
+            early = min(sum(both_sides),cost*whole)
+            diagonal = min(cost*A,b+A*c*virtual/(S_ROOM*N))
+            s = min(s,early+diagonal+cost*15*B)
         assert 0 <= p and 0 <= s
-        rows.append(dict(q=q,mean_load=k,path_ratio=str(p),pair_ratio=str(s),
+        rows.append(dict(q=q,mean_load=k,early_bounds=list(map(str,both_sides)),path_ratio=str(p),pair_ratio=str(s),
                          direct_path_ratio=str(a),direct_diagonal_ratio=str(b),
                          reader_path_ratio=y["path_ratio"],reader_pair_ratio=y["pair_ratio"],
                          ray_path_ratio=x["path_ratio"],ray_pair_ratio=x["pair_ratio"]))
