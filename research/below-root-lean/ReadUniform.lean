@@ -692,4 +692,81 @@ theorem billed_union (allTables : ∀ g, g ∈ space)
     (Nat.mul_le_mul_right _ Finset.card_image_le).trans (charge u)
 
 #print axioms billed_union
+
+/- Use one denominator for the full-rate and reserved terms. A reserved
+cell is removed on the reference table before counting the observed
+and unseen successes. Its winning redraws must make the wire proper. -/
+include locality lookup in
+theorem funded_average
+    (allTables : ∀ g, g ∈ space) (allBlocks : ∀ b, asQuery b ∈ D)
+    (upper : (D → Answer) → D → Finset Answer)
+    (paid seen : (D → Answer) → Finset D)
+    (fee : (D → Answer) → D → Nat) (free : (D → Answer) → Nat) (rem : Nat)
+    (properAt : (D → Answer) → Query → Prop)
+    (unique : ∀ g (s : Site), s.Valid → ∀ u v b c,
+      properAt g (asQuery (wire s u v)) → properAt g (asQuery (wire s b c)) →
+      (u,v) = (b,c))
+    (realized : ∀ g r i, i < 50 → ∃ z, properAt g z ∧
+      Consumes r i (fieldValue (packFts ((atTable g).out (ftsSignM call r seed))) i) z)
+    (targets : ∀ u (a : D), treeAddress a.val →
+      ∃ target : UpperShape, ∀ y ∈ upper u a, target.passes y)
+    (classify : ∀ u (a : D), event u a → treeAddress a.val ∨
+      ∃ r i, i < 50 ∧ Consumes r i
+        (fieldValue (packFts ((atTable u).out (ftsSignM call r seed))) i) a.val)
+    (stable : ∀ u (a : D), treeAddress a.val → event u a →
+      ∀ y, u a ∈ upper (Function.update u a y) a)
+    (funded : ∀ u z, z ∈ referenceRow atTable seed space event u → z.1 ∈ paid u →
+      properAt (exchange atTable seed z.1.val (u,z.2)).1 z.1.val ∧
+      ∃ r i x, i < 50 ∧ Consumes r i x z.1.val ∧
+        (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) ≤ fee u z.1)
+    (room : ∀ u, let row := (referenceRow atTable seed space event u).filter
+                        fun z => z.1 ∉ paid u
+      let used := ((row.filter fun z => z.1 ∈ seen u).image Prod.fst).card
+      used ≤ free u ∧
+      (row.filter fun z => z.1 ∉ seen u).card * (135*2^179) ≤
+        (free u - used + rem / 28445) * (space.card * (2^59+135))) :
+    (space.filter fun u => ∃ a, event u a).card * (135*2^256) ≤
+      ∑ u ∈ space, ((∑ a ∈ paid u, fee u a) * 135 +
+        (free u + rem / 28445) * ((2^59+135)*2^77)) := by
+  apply billed_union atTable seed space locality event allTables
+  intro u
+  let row := referenceRow atTable seed space event u
+  let saved := row.filter fun z => z.1 ∈ paid u
+  let other := row.filter fun z => z.1 ∉ paid u
+  have hs := reserved_rows atTable seed u space locality lookup (fun _ _ _ _ => allTables _)
+    (paid u) (fee u) properAt unique realized saved
+    (fun z hz => ⟨(Finset.mem_filter.mp hz).2,allTables _⟩) (by
+      intro z hz
+      obtain ⟨hr,ha⟩ := Finset.mem_filter.mp hz
+      obtain ⟨hp,r,i,x,hi,hx,hc⟩ := funded u z hr ha
+      exact ⟨hp,r,i,x,hi,hx,allBlocks _,hc⟩)
+  have price (a : D) (ht : treeAddress a.val) :
+      (upper u a).card * (135*2^179) ≤ 2^256 * (2^59+135) := by
+    obtain ⟨target,hit⟩ := targets u a ht
+    exact upper_shape_price target _ hit
+  have ho := mixed_unseen atTable seed u space (upper u) locality lookup
+    (fun _ b _ _ _ => allBlocks b) (fun _ _ _ _ => allTables _) price (seen u) other
+    (fun _ _ => allTables _) (by
+      rintro ⟨a,v⟩ hz
+      have he : event (exchange atTable seed a.val (u,v)).1 a :=
+        (Finset.mem_filter.mp (Finset.mem_filter.mp hz).1).2
+      rcases classify _ a he with ht|hi
+      · refine Or.inl ⟨ht,?_⟩
+        have h := stable _ a ht he (u a)
+        simpa only [tree_exchange atTable seed a ht,Function.update_self,
+          Function.update_idem,Function.update_eq_self] using h
+      · exact Or.inr hi) (free u) rem (room u).1 (room u).2
+  have parts : saved.card + other.card = row.card :=
+    Finset.card_filter_add_card_filter_not (fun z : D × (D → Answer) => z.1 ∈ paid u)
+  change row.card * _ ≤ _
+  rw [← parts,Nat.add_mul,Nat.mul_add]
+  apply Nat.add_le_add
+  · rw [Nat.mul_comm 135,← Nat.mul_assoc,← Nat.mul_assoc]
+    exact Nat.mul_le_mul_right _ hs
+  · rw [show 135*2^256 = 135*2^179*2^77 from rfl,← Nat.mul_assoc,
+      ← Nat.mul_assoc (free u + _),← Nat.mul_assoc space.card,
+      Nat.mul_left_comm space.card (free u + _)]
+    exact Nat.mul_le_mul_right _ ho
+
+#print axioms funded_average
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
