@@ -426,6 +426,96 @@ theorem draw_bill (E : Hash → Prop) (bill : Hash → Nat) (den : Nat)
 #print axioms run_lookup
 #print axioms run_local
 #print axioms draw_bill
+
+noncomputable abbrev hashAt (u : D → Answer) := S2795.Budgets.extend D ∅ u
+
+theorem hash_update (u : D → Answer) (a : D) (y : Answer) :
+    hashAt (Function.update u a y) = Function.update (hashAt u) a.val y := by
+  funext z
+  by_cases h : z = a.val
+  · subst z
+    simp [hashAt,S2795.Budgets.extend,a.property]
+  · rw [Function.update_of_ne h]
+    by_cases hz : z ∈ D
+    · have ha : (⟨z,hz⟩ : D) ≠ a := fun e => h (congrArg Subtype.val e)
+      simp [hashAt,S2795.Budgets.extend,hz,Function.update_of_ne ha]
+    · simp [hashAt,S2795.Budgets.extend,hz]
+
+/-- The address, the reserved wires and the bill can all vary with the hash. -/
+structure Redraw (D : Finset Query) where
+  event : Hash → D → Prop
+  upper : Hash → D → Finset Answer
+  paid : Hash → Finset D
+  seen : Hash → Finset D
+  fee : Hash → D → Nat
+  free : Hash → Nat
+  rem : Nat
+
+namespace Redraw
+variable (c : Redraw D)
+
+def hit (h : Hash) := ∃ a, c.event h a
+
+def numerator (h : Hash) :=
+  (∑ a ∈ c.paid h, c.fee h a) * 135 +
+    (c.free h + c.rem / 28445) * ((2^59+135)*2^77)
+
+noncomputable def row (u : D → Answer) :=
+  referenceRow runTable seed Finset.univ (fun g => c.event (hashAt g)) u
+
+structure Valid : Prop where
+  targets : ∀ h (a : D), treeAddress a.val →
+    ∃ t : UpperShape, ∀ y ∈ c.upper h a, t.passes y
+  classify : ∀ h (a : D), c.event h a → treeAddress a.val ∨
+    ∃ r i, i < 50 ∧ Consumes r i (fieldValue (genuine h seed r) i) a.val
+  stable : ∀ h (a : D), treeAddress a.val → c.event h a →
+    ∀ y, h a.val ∈ c.upper (Function.update h a.val y) a
+  saved : ∀ u z, z ∈ c.row seed u → z.1 ∈ c.paid (hashAt u) →
+    proper (hashAt (exchange runTable seed z.1.val (u,z.2)).1) seed z.1.val ∧
+    ∃ r i x, i < 50 ∧ Consumes r i x z.1.val ∧
+      (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) ≤ c.fee (hashAt u) z.1
+  room : ∀ u,
+    let h := hashAt u
+    let rest := (c.row seed u).filter fun z => z.1 ∉ c.paid h
+    let used := ((rest.filter fun z => z.1 ∈ c.seen h).image Prod.fst).card
+    used ≤ c.free h ∧
+    (rest.filter fun z => z.1 ∉ c.seen h).card * (135*2^179) ≤
+      (c.free h - used + c.rem / 28445) * ((Finset.univ : Finset (D → Answer)).card * (2^59+135))
+
+/-- The draw in onKeys_hash. Both proper-wire obligations are discharged
+on the exchanged hash using the full split and the genuine verifier. -/
+theorem funded_draw (hd : Full D) (hc : c.Valid seed) :
+    Pr[c.hit | drawHash D] ≤
+      expectedValue (drawHash D) fun h => fr (c.numerator h) (135*2^256) := by
+  apply draw_bill _ _ _ (by decide)
+  unfold hit numerator
+  have eqFilter : (Finset.univ.filter fun u : D → Answer => c.hit (hashAt u)) =
+      (Finset.univ.filter fun u : D → Answer => ∃ a, c.event (hashAt u) a) := by
+    ext; simp only [Finset.mem_filter,hit]
+  unfold hit hashAt at eqFilter
+  rw [eqFilter]
+  refine (funded_average (D := D) (call := ask) runTable seed Finset.univ (run_local hd) run_lookup
+    (fun u => c.event (hashAt u)) (fun _ => Finset.mem_univ _) hd
+    (fun u => c.upper (hashAt u)) (fun u => c.paid (hashAt u))
+    (fun u => c.seen (hashAt u)) (fun u => c.fee (hashAt u))
+    (fun u => c.free (hashAt u)) c.rem
+    (fun u => proper (hashAt u) seed) ?_ ?_ (fun u => hc.targets (hashAt u))
+    (fun u => hc.classify (hashAt u)) ?_ (by exact hc.saved) (by exact hc.room))
+  · intro u s hs x y b d h₁ h₂
+    exact (Ring.source _ _ hs h₁).trans (Ring.source _ _ hs h₂).symm
+  · intro u r i hi
+    obtain ⟨z,hz,hcons⟩ := field_read (hashAt u) r (genuine (hashAt u) seed r) i hi
+    exact ⟨z,verifier (hashAt u) seed r z hz,hcons⟩
+  · intro u a ht he y
+    have h₁ : hashAt u a.val = u a := by
+      change (if h : a.val ∈ D then u ⟨a.val,h⟩ else 0) = _
+      exact dif_pos a.property
+    rw [hash_update,← h₁]
+    exact hc.stable _ a ht he y
+
+#print axioms hash_update
+#print axioms funded_draw
+end Redraw
 end Adaptive
 
 end Ring
