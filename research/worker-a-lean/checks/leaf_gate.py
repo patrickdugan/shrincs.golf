@@ -1,8 +1,8 @@
 """Check near contacts in the actual ring and at the binary seam.
 
 A cut of the target child is a fourth outcome. It has no direct emission
-in the three-action kernel. When required it can be charged separately
-by enlarging it to one off read with a fresh departure of radius two.
+in the three-action kernel. The silent branch charges both occupied
+parent sites and retains the donor suffix.
 """
 from collections import Counter
 from fractions import Fraction as F
@@ -38,7 +38,8 @@ def check():
         assert children(near)==({1,2} if sign==1 else {M-1,0})
         assert children(sign) <= children(near)|children(far)
         cases = {(b,d):action(near,d,b) for b,d in product(range(2),repeat=2)}
-        assert Counter(cases.values())==Counter(['join','mask','read','target_cut'])
+        outcomes = ('mask','read','join','target_cut')
+        assert tuple(cases.values())==outcomes[::sign]
         print('sibling',sign,'relative parent',near,'actions',cases)
         # At slot 9 the absolute layer-10 prefix must be below 2048.
         # An immediate completion requires BOTH parents to be feasible.
@@ -54,7 +55,7 @@ def check():
                 assert sibling(u,9)==x+sign
                 test = (v[11]==u[11],v[11]==sibling(u,10),sibling(v,10)==sibling(u,10))
                 assert test==tuple(cases[b,d]==a for a in ('join','mask','read'))
-        assert sum(feasible.values())==1024 and feasible[True,True] and feasible[False,False]
+        assert feasible=={(True,True):946,(False,False):77,(False,True):1}
         print('seam (near, outer) feasible',dict(feasible))
 
     # Positive conditional mean even though NO off donor masks, reads
@@ -73,6 +74,10 @@ def check():
     assert real[10]==(False,(0,))
     ratio = mean(real)/mean(direct)
     assert ratio==F(551012801,228911843)
+    from gate_bridge import gates
+    seam = gates(len(donors))[9]
+    assert seam.cut==F(4*3,120**2) and 0<seam.cut<=seam.off<seam.on
+    print("silent seam charge",seam.cut)
     print('target',t,'donors',donors,'actual / direct',ratio)
 
 
