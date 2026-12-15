@@ -2119,6 +2119,81 @@ theorem read_fits (f : D → OracleComp HashSpec UpperShape) (x : D)
 #print axioms coherent_fits
 #print axioms read_fits
 
+/-- An unmasked hash in the stopped reference prefix really occurs in
+the full external list, even when the script later loses. -/
+theorem prior_external (x y : Query) (b : Hash) (s : Signer) (p : Script) (m sr : Nat)
+    (hy : Sum.inl y ∈ prior x b s p m sr) (ha : address y = none) :
+    y ∈ others b s p m sr := by
+  induction p generalizing m sr with
+  | finish => simp [prior] at hy
+  | sign z k ih =>
+    cases m with
+    | zero => simp [prior] at hy
+    | succ m =>
+      cases sr with
+      | zero => simp [prior] at hy
+      | succ sr =>
+        simp only [prior,List.mem_cons,reduceCtorEq,false_or] at hy
+        rw [other_sign]
+        exact ih _ m sr hy
+  | hash z k ih =>
+    cases m with
+    | zero => simp [prior] at hy
+    | succ m =>
+      by_cases he : z = x
+      · simp [prior,he] at hy
+      simp only [prior,if_neg he,List.mem_cons,Sum.inl.injEq] at hy
+      rw [other_hash]
+      rcases hy with rfl|hrest
+      · simp [ha]
+      have hh := ih (b z) m sr hrest
+      cases address z <;> simp [hh]
+
+theorem changed_site (u z : D → Answer) (x y : Query)
+    (he : hashAt u y ≠ hashAt (exchange runTable seed x (u,z)).1 y) :
+    redrawAt runTable seed x u y := by
+  by_cases hxy : y = x
+  · exact Or.inl hxy
+  exact Or.inr (producer_change seed u z x y hxy he)
+
+/-- In a common context every new address can be traced to the
+actual external list or a reference signing attempt. This includes
+multi-cell input exchanges, where the earlier read may be a producer. -/
+theorem new_read (u z : D → Answer) (x : Query)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (hu : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t)
+    (hp : (pool (hashAt u) seed t).Nonempty) :
+    let b := hashAt u
+    let g := hashAt (exchange runTable seed x (u,z)).1
+    evalWithAnswerFn g (makeTopM seed) = some t →
+    pool b seed t = pool g seed t → rootPK b t = rootPK g t →
+    x ∉ (replayTape seed adv n w b).1 → x ∈ (replayTape seed adv n w g).1 →
+    ∃ y, redrawAt runTable seed x u y ∧
+      (y ∈ (replayTape seed adv n w b).1 ∨
+        ∃ i d, y ∈ asked b (attemptM seed t (counterNonce i) d)) := by
+  intro b g hg he hk hf hx
+  obtain ⟨f,p,a,v,_,hr,hg'⟩ :=
+    shared_script seed t adv n u (exchange runTable seed x (u,z)).1 hw hu hg hp he hk
+  unfold b at hf
+  unfold g at hx
+  rw [hr] at hf
+  rw [hg'] at hx
+  let params := det hp (topTarget t) (pure false)
+  rcases new_external b seed t n a f v params g x p hf hx with
+    ⟨y,hy,_,ha,hc⟩|⟨m,_,hs⟩
+  · refine ⟨y,changed_site seed u z x y hc,Or.inl ?_⟩
+    unfold b
+    rw [hr]
+    exact prior_external x y (base (hashAt u) f v) (tableSign (hashAt u) t a v seed params)
+      p n LIFETIME hy ha
+  · obtain ⟨i,d,_,y,hy,hne⟩ := signature_read b seed t a v params g m hs
+    exact ⟨y,changed_site seed u z x y hne,Or.inr ⟨i,d,hy⟩⟩
+
+#print axioms prior_external
+#print axioms changed_site
+#print axioms new_read
+
 end Adaptive
 
 end Ring
