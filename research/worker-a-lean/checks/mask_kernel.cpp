@@ -57,7 +57,9 @@ Row step(const Row& v,int g){
     return out;
 }
 
-int main(){
+int main(int argc,char** argv){
+    bool joint=argc==2 && string(argv[1])=="--joint";
+    assert(argc==1 || joint);
     int b;
     while(cin>>b){
         if(b<0){
@@ -67,9 +69,14 @@ int main(){
             cout<<"\n";
             continue;
         }
-        Row reward{},early{};
+        Row reward{},early{},end{};
         for(U& x:reward)cin>>x;
         cin>>early[1];
+        end[1]=early[1];
+        if(joint){
+            cin>>early[0]>>end[0]>>end[2];
+            assert(reward[1]>=early[1]);
+        }
         assert(cin && b<49);
         vector<Row> last;
         vector<U> mass;
@@ -85,8 +92,9 @@ int main(){
                 Row c=step(last[last.size()-g],g);
                 for(int i=0;i<M;i++)add(w[i],c[i]);
             }
-            if(j==49)terminal=w[0]; // terminal match, before the sibling increment
-            const Row& inc=j>=10 && j<49?reward:early;
+            const Row& inc=j==49?end:j>=10?reward:early;
+            // A terminal label can also read the preceding sibling.
+            if(j==49)terminal=ceil2(W(w[0])*((W(1)<<24)+inc[0]),24);
             for(int i=0;i<M;i++)w[i]=ceil2(W(w[i])*inc[i],24);
             last.push_back(w);
             mass.push_back(sum(w));
