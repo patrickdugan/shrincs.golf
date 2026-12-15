@@ -123,3 +123,24 @@ earlier-opening conclusion compares against no disclosed top word.
 Using that conclusion to price a transcript still requires checking
 whether that top site was previously disclosed. Both axiom reports
 passed at 3,145,696 KiB with zero swap.
+
+## Random-table counter charge
+
+The linked audit also runs TableCharge and UpperTable. The former moves
+each possible witness query into an independent inner answer draw using
+the actual S2795.Budgets.tableDraw law. It sums the resulting charges on
+a common reference table. This permits an adaptive visit set provided
+the sum on each reference table fits the chosen bill.
+
+UpperTree.counter_bill applies this law at the verifier word query.
+For a different pair of roots, or a decoded word with the right sibling
+that the counter did not select, changing that answer back preserves the
+counter result and the ordered counter queries. The test of the answer
+can depend on both pieces of this history. It cannot yet depend on other
+parts of a signing transcript unless their invariance is proved too.
+
+The default audit used compiled SkelSign and the extracted definition
+of asked. Its peak was 3,112,452 KiB with zero swaps. The printed axioms
+are contained in propext, Classical.choice and Quot.sound. The transfer
+to the entire adaptive signing transcript and the residual in
+REPLAY_MERGE.md are open.
