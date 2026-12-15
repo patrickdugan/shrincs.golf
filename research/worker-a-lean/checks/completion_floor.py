@@ -11,21 +11,26 @@ import json
 from coverage_transfer import AUDIT, caps, coefficients
 from gate_bridge import gates
 from activation_bridge import gates as active_gates
+import activation_sites
 from mean_rank import failure_laws
 from water_cohorts import N, R, S_ROOM, cut, weight
 
 
 def quiet(q, laws, weights):
-    assert len(weights)==48
+    assert weights is None or len(weights)==48
     v = [F(comb(q,n),2**q) for n in range(q+1)]
     for b in range(10):
         t = 4 if b==9 else 5
-        w = weights[5*b:5*b+5]
-        prices = [prod(x for i,x in enumerate(w) if s>>i&1) for s in range(1<<len(w))]
         out = [F()]*(1 if t==4 else q+1)
         for n,p in enumerate(v):
             # j=0 has multiplier one at every age. The outgoing counts
             # still distinguish staying on the target from departing.
+            if weights is None:
+                assert q==activation_sites.Q
+                w = [activation_sites.at(i)(n,0,0)[0] for i in range(5*b+1,min(5*b+6,49))]
+            else:
+                w = weights[5*b:5*b+5]
+            prices = [prod(x for i,x in enumerate(w) if s>>i&1) for s in range(1<<len(w))]
             vals,d = coefficients(laws,t,n,0,-1)
             for row,c in zip(vals,prices,strict=True):
                 for k,x in enumerate(row):
@@ -59,7 +64,8 @@ def main():
         base = quiet(q,laws,[F()]*48)
         cut_only = quiet(q,laws,[min(x.cut,x.off) for x in g])
         full = quiet(q,laws,[x.off for x in g])
-        refined = quiet(q,laws,[x.off for x in active_gates(q,0)])
+        refined = quiet(q,laws,None if q==activation_sites.Q else
+                        [x.off for x in active_gates(q,0)])
         native = F(rows[q]['parts'][0]['transfer'])/caps()[q]
         assert refined<=native<=refined*F(100001,100000)
         assert old>1 and 0<=base<=cut_only<=full and base<=refined<=full
