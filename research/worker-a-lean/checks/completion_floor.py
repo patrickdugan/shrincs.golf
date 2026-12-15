@@ -10,6 +10,7 @@ import json
 
 from coverage_transfer import AUDIT, caps, coefficients
 from gate_bridge import gates
+from activation_bridge import gates as active_gates
 from mean_rank import failure_laws
 from water_cohorts import N, R, S_ROOM, cut, weight
 
@@ -49,6 +50,7 @@ def main():
     if not __debug__:
         raise RuntimeError('Assertions required')
     laws = {t:failure_laws(t,11) for t in (4,5)}
+    rows = {r['q']:r for r in json.loads((AUDIT/'activation_transfer.json').read_text())}
     for q in (4,8,11):
         g = gates(q)
         # No action in any slot, including across a block boundary.
@@ -57,9 +59,13 @@ def main():
         base = quiet(q,laws,[F()]*48)
         cut_only = quiet(q,laws,[min(x.cut,x.off) for x in g])
         full = quiet(q,laws,[x.off for x in g])
-        assert old>1 and 0<=base<=cut_only<=full
+        refined = quiet(q,laws,[x.off for x in active_gates(q,0)])
+        native = F(rows[q]['parts'][0]['transfer'])/caps()[q]
+        assert refined<=native<=refined*F(100001,100000)
+        assert old>1 and 0<=base<=cut_only<=full and base<=refined<=full
         for label,v in (('historical ungated',old),('single outer gated',base),
-                        ('including target cuts',cut_only),('all silent branches',full)):
+                        ('including target cuts',cut_only),('all silent branches',full),
+                        ('zero-activation prices',refined)):
             print(q,label,'/ cap',v,float(v),flush=True)
     v = direct_late(16)
     assert v>1
