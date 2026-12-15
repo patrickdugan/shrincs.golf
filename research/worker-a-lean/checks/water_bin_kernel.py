@@ -27,7 +27,7 @@ def native():
                         '-o',lib,'-lgmpxx','-lgmp'],check=True)
         h = ct.CDLL(lib)
     assert ct.sizeof(ct.c_long) == 8
-    h.dist.argtypes = [ct.c_void_p]*3+[ct.c_int]*3+[ct.c_ulong]*3+[ct.c_void_p]
+    h.dist.argtypes = [ct.c_void_p]*3+[ct.c_int]*3+[ct.c_ulong]*3+[ct.c_int,ct.c_void_p]
     h.dist.restype = None
     h.convolution.argtypes = [ct.c_void_p,ct.c_int,ct.c_void_p,ct.c_int,ct.c_void_p]
     h.convolution.restype = None
@@ -95,7 +95,7 @@ def primitives(rates, bonus):
     return np.stack([e,unit,f,b,z],axis=-1),ed,fd,zd
 
 
-def distribution(n, m, rates, bonus, states, reference=False, *, selected=False):
+def distribution(n, m, rates, bonus, states, reference=False, *, selected=False, splits=False):
     """Column j collects outgoing counts through states[j], last uncapped."""
     x, ed, fd, zd = primitives(tuple(rates),bonus)
     if selected:
@@ -119,14 +119,29 @@ def distribution(n, m, rates, bonus, states, reference=False, *, selected=False)
             c = sum(A[u]*B[v] for u in range(n+1) for v in range(m+1)
                     if prev < u+v and (hi == states[-1] or u+v <= hi))
             out[hi] = hist(c*z,ed**n*fd**m*zd)
+            if splits:
+                h = [out[hi]]
+                for axis in range(5):
+                    # Exclude the outcomes below the full-depth level
+                    # on one axis, then difference the remaining CDF.
+                    diff = np.zeros_like(c)
+                    top = (slice(None),)*axis+(7,)
+                    diff[top] = (c*z)[top] - (c*z)[(slice(None),)*axis+(6,)]
+                    h.append(hist(diff,ed**n*fd**m*zd))
+                out[hi] = h
             prev = hi
         return out
     which = np.array(states,dtype=np.int64)
-    out = ct.create_string_buffer(len(which)*327*32)
+    lanes = 6 if splits else 1
+    out = ct.create_string_buffer(len(which)*lanes*327*32)
     assert x.flags.c_contiguous and BIN.flags.c_contiguous
     native().dist(x.ctypes.data,BIN.ctypes.data,which.ctypes.data,n,m,len(which),
-                  ed,fd,zd,out)
+                  ed,fd,zd,lanes,out)
     v = out.raw
+    if splits:
+        a = np.frombuffer(v,dtype="V32").reshape(len(which),6,327)
+        return {int(u): [[int.from_bytes(x,"little") for x in row] for row in a[i]]
+                for i,u in enumerate(which)}
     return {int(u): [int.from_bytes(v[k:k+32],'little')
                      for k in range(i*327*32,(i+1)*327*32,32)] for i,u in enumerate(which)}
 
@@ -159,6 +174,12 @@ def check():
             assert all(-den < u-den*v < (65536+3*steps*h)**m
                        for u,v in zip(acc[k],full[k]))
     print('Selected-donor expansion PASS')
+    for steps in (4,5):
+        args = (2,1,(1,)*steps,6,[0,1,2,3])
+        d = distribution(*args,selected=True,splits=True)
+        assert d == distribution(*args,True,selected=True,splits=True)
+        assert all(all(x<=y for x,y in zip(w,a[0])) for a in d.values() for w in a[1:])
+    print('Five split-slot marginals PASS')
     v = [S//3,S,1,0,1]
     w = [S//7,S//2,0,S]
     c = unroll(multiply(packed(v),packed(w)),len(v)+len(w)-1)

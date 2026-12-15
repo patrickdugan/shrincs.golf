@@ -23,11 +23,12 @@ static void powers(vector<Z>&v,unsigned long no, unsigned long yes,int n, int ca
     }
 }
 extern "C" void dist(const long *x,const long *bins,const long *which,int n,int m,int rows,
-                      unsigned long ed,unsigned long fd,unsigned long zd, unsigned char *out){
+                      unsigned long ed,unsigned long fd,unsigned long zd, int lanes,unsigned char *out){
     // Matrix rows indexed by coarse outgoing count. Each integer
     // polynomial coefficient stays exact up to the final ceiling.
     const int cap=rows==1?0:which[rows-2]+1;
-    vector<Z> a(n+1),b(m+1),mat(rows*CELLS),h(B);
+    vector<Z> a(n+1),b(m+1),mat(rows*CELLS),h(lanes*B);
+    assert(lanes==1 || lanes==6);
     int row[66]={0};
     for(int k=1;k<=cap;k++)row[k]=row[k-1]+(k>which[row[k-1]]);
     Z den, y;
@@ -51,7 +52,10 @@ extern "C" void dist(const long *x,const long *bins,const long *which,int n,int 
         fill(h.begin(),h.end(),0);
         for(int i=0;i<CELLS;i++){
            assert(p[i]>=0);
-           if(bins[i]<B)h[bins[i]]+=p[i];
+           if(bins[i]>=B || p[i]==0)continue;
+           h[bins[i]]+=p[i];
+           for(int l=1;l<lanes;l++)
+               if(((i>>(3*(5-l)))&7)==7)h[l*B+bins[i]]+=p[i];
         }
         for(auto& v:h){
            v<<=SHIFT;
