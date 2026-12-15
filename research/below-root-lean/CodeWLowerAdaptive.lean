@@ -1,5 +1,7 @@
 import CodeWLowerSplit
 import ReadUniform
+import ZeroPaid
+import ResidualSplit
 
 namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
 open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
@@ -382,6 +384,32 @@ theorem no_uniform_step (target : Node) :
   exact frac_strict (by decide) (by decide) (by unfold m; decide)
 
 
+/-- Pointwise operations on all nine arguments of the live rate.
+The isolated charge is removed before any of the averages. -/
+noncomputable def withoutIsolated : RateFn := fun h t i P n f p a v =>
+  outstanding h t i P n f p a v - ZeroMerge.isolatedFee h t i P n f p a v
+
+theorem below_of_residual
+    (hr : ∀ (a : Adversary sizes) (q : ℕ), 381547 ≤ q → q ≤ 2^127 →
+      ∃ D, Covers a D ∧ Full D ∧
+        total a q D withoutIsolated ≤
+          total a q D allowance + ENNReal.ofReal ((q : ℝ) / (30000 * 2^127))) :
+    BelowRoot := by
+  let _ : Sub RateFn := ⟨fun g j b t i P q f p y v => g b t i P q f p y v - j b t i P q f p y v⟩
+  let _ : Add RateFn := ⟨combine⟩
+  let _ : Preorder RateFn := {
+    le := fun g j => ∀ b t i P q f p y v, g b t i P q f p y v ≤ j b t i P q f p y v
+    le_refl := fun _ _ _ _ _ _ _ _ _ _ => le_rfl
+    le_trans := fun _ _ _ e d b t i P q f p y v => (e b t i P q f p y v).trans (d b t i P q f p y v) }
+  refine residual_split Covers Full total outstanding allowance ZeroMerge.isolatedFee
+    BelowRoot below_of_split ZeroMerge.isolated_paid ?_ total_add ?_ hr
+  · intro a q D g j h
+    exact total_mono a q D fun b t i P f p y v _ _ _ => h b t i P q f p y v
+  · intro b t i P q f p y v
+    exact le_tsub_add
+
+#print axioms below_of_residual
+
 namespace Adaptive
 open scoped Classical
 open S2795.Budgets (tableDraw)
@@ -554,32 +582,30 @@ def PlanBound (adv : Adversary sizes) (q : Nat) (D : Finset Query) (seed : Seed)
   ∃ plans : ProbComp (Redraw D),
     (∀ c ∈ support plans, Redraw.Valid seed c) ∧
     ∀ h ∈ support (drawHash D),
-      (live h adv seed q outstanding + ENNReal.ofReal (1 / (2 : ℝ)^160)) +
+      live h adv seed q withoutIsolated +
         expectedValue plans (fun c => fr (c.numerator h) (135*2^256)) ≤
-      (live h adv seed q allowance + ENNReal.ofReal ((q : ℝ) / (20000 * 2^127))) +
+      (live h adv seed q allowance + ENNReal.ofReal ((q : ℝ) / (30000 * 2^127))) +
         Pr[fun c => c.hit h | plans]
 
 theorem below_of_plans
     (cert : ∀ (adv : Adversary sizes) (q : Nat), 381547 ≤ q → q ≤ 2^127 →
       ∃ D, Covers adv D ∧ Full D ∧ ∀ seed, PlanBound adv q D seed) : BelowRoot := by
-  apply below_of_split
+  apply below_of_residual
   intro a q hlo hhi
   obtain ⟨D,hc,hd,plans⟩ := cert a q hlo hhi
   refine ⟨D,hc,hd,?_⟩
   rw [total,total,onKeys_hash,onKeys_hash]
-  let δ := ENNReal.ofReal (1 / (2 : ℝ)^160)
-  let ε := ENNReal.ofReal ((q : ℝ) / (20000 * 2^127))
+  let ε := ENNReal.ofReal ((q : ℝ) / (30000 * 2^127))
   let keys := ($ᵗ SecretKey : ProbComp SecretKey)
   change (expectedValue keys fun k => expectedValue (drawHash D) fun h =>
-    live h a (S2795.skSeedOf k) q outstanding) + δ ≤
+    live h a (S2795.skSeedOf k) q withoutIsolated) ≤
     (expectedValue keys fun k => expectedValue (drawHash D) fun h =>
     live h a (S2795.skSeedOf k) q allowance) + ε
-  rw [← ev_const keys δ,← ev_const keys ε,← expectedValue_add,← expectedValue_add]
+  rw [← ev_const keys ε,← expectedValue_add]
   apply expectedValue_mono_of_support
   intro k _
   obtain ⟨m,hv,he⟩ := plans (S2795.skSeedOf k)
-  rw [← ev_const (drawHash D) δ,← ev_const (drawHash D) ε,
-    ← expectedValue_add,← expectedValue_add]
+  rw [← ev_const (drawHash D) ε,← expectedValue_add]
   exact plan_price (S2795.skSeedOf k) m hd hv _ _ he
 
 #print axioms plan_price
