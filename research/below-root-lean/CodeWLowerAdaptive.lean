@@ -516,6 +516,74 @@ theorem funded_draw (hd : Full D) (hc : c.Valid seed) :
 #print axioms hash_update
 #print axioms funded_draw
 end Redraw
+
+open Bgs4.Ext2899.R97 (ev_swap)
+
+/-- Sampling the plan before the hash lets the strategy, fibres and values
+be functions of the hash and common randomness. Only the distribution
+of the plans must be fixed at a given key. -/
+theorem plan_price (plans : ProbComp (Redraw D)) (hd : Full D)
+    (valid : ∀ c ∈ support plans, Redraw.Valid seed c)
+    (left right : Hash → ENNReal)
+    (cover : ∀ h ∈ support (drawHash D),
+      left h + expectedValue plans (fun c => fr (c.numerator h) (135*2^256)) ≤
+      right h + Pr[fun c => c.hit h | plans]) :
+    expectedValue (drawHash D) left ≤ expectedValue (drawHash D) right := by
+  have hprice :
+      (expectedValue (drawHash D) fun h => Pr[fun c => c.hit h | plans]) ≤
+      expectedValue (drawHash D) fun h =>
+        expectedValue plans fun c => fr (c.numerator h) (135*2^256) := by
+    simp only [← expectedValue_ite_one]
+    rw [ev_swap,ev_swap (drawHash D) plans]
+    apply expectedValue_mono_of_support
+    intro c hc
+    rw [expectedValue_ite_one]
+    exact Redraw.funded_draw seed c hd (valid c hc)
+  have finite : (expectedValue (drawHash D) fun h => Pr[fun c => c.hit h | plans]) ≠ ∞ := by
+    apply ne_top_of_le_ne_top ENNReal.one_ne_top
+    rw [← ev_const (drawHash D) 1]
+    exact expectedValue_mono_of_support fun _ _ => probEvent_le_one
+  apply ENNReal.le_of_add_le_add_right finite
+  refine (add_le_add le_rfl hprice).trans ?_
+  rw [← expectedValue_add,← expectedValue_add]
+  exact expectedValue_mono_of_support cover
+
+/-- A sufficient condition on the actual two live terms. The residual
+is available once, across all the charged addresses together. -/
+def PlanBound (adv : Adversary sizes) (q : Nat) (D : Finset Query) (seed : Seed) : Prop :=
+  ∃ plans : ProbComp (Redraw D),
+    (∀ c ∈ support plans, Redraw.Valid seed c) ∧
+    ∀ h ∈ support (drawHash D),
+      (live h adv seed q outstanding + ENNReal.ofReal (1 / (2 : ℝ)^160)) +
+        expectedValue plans (fun c => fr (c.numerator h) (135*2^256)) ≤
+      (live h adv seed q allowance + ENNReal.ofReal ((q : ℝ) / (20000 * 2^127))) +
+        Pr[fun c => c.hit h | plans]
+
+theorem below_of_plans
+    (cert : ∀ (adv : Adversary sizes) (q : Nat), 381547 ≤ q → q ≤ 2^127 →
+      ∃ D, Covers adv D ∧ Full D ∧ ∀ seed, PlanBound adv q D seed) : BelowRoot := by
+  apply below_of_split
+  intro a q hlo hhi
+  obtain ⟨D,hc,hd,plans⟩ := cert a q hlo hhi
+  refine ⟨D,hc,hd,?_⟩
+  rw [total,total,onKeys_hash,onKeys_hash]
+  let δ := ENNReal.ofReal (1 / (2 : ℝ)^160)
+  let ε := ENNReal.ofReal ((q : ℝ) / (20000 * 2^127))
+  let keys := ($ᵗ SecretKey : ProbComp SecretKey)
+  change (expectedValue keys fun k => expectedValue (drawHash D) fun h =>
+    live h a (S2795.skSeedOf k) q outstanding) + δ ≤
+    (expectedValue keys fun k => expectedValue (drawHash D) fun h =>
+    live h a (S2795.skSeedOf k) q allowance) + ε
+  rw [← ev_const keys δ,← ev_const keys ε,← expectedValue_add,← expectedValue_add]
+  apply expectedValue_mono_of_support
+  intro k _
+  obtain ⟨m,hv,he⟩ := plans (S2795.skSeedOf k)
+  rw [← ev_const (drawHash D) δ,← ev_const (drawHash D) ε,
+    ← expectedValue_add,← expectedValue_add]
+  exact plan_price (S2795.skSeedOf k) m hd hv _ _ he
+
+#print axioms plan_price
+#print axioms below_of_plans
 end Adaptive
 
 end Ring
