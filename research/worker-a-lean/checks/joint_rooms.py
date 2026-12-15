@@ -13,7 +13,7 @@ from water_bin_dp import check_gate, witness_bounds, M
 import cohort_transfer
 import window_transfer
 from late_contacts import ratio as late_ratio
-from partner_support import split_caps
+from interval_support import split_caps
 
 AUDIT = Path(__file__).resolve().parents[1]/"audit"
 
@@ -184,10 +184,10 @@ def main():
             s = min(s,F(extra[q]['pair']))
         elif q>=4:
             m = min(m,weight(q)*min(F(extra[q]['mean']),witness[q]))
-            u = min(m,weight(q)*c*F(extra[q]['support']))
+            whole,branches = branch_caps(q)
+            u = min(m,weight(q)*c*min(F(extra[q]["support"]),F(whole,N)))
             p = min(p,m*(A-c)/P_ROOM)
             cost = c*u/(S_ROOM*N)
-            whole,branches = branch_caps(q)
             both_sides = [min(F(a0),F(a1),cost*cap) for a0,a1,cap in
                           zip(x['early_split_ratios'],y['early_split_ratios'],branches,strict=True)]
             # Also bound the disjoint union of partner classes at once.
