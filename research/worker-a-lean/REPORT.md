@@ -47,10 +47,28 @@ seamDirectExact 11 + ringCombBothDirectExact 11
 
 The theorem table_of_split requires the analogous inequality at each requested load. No numerical solution is implied by the reduction. In particular, the pre-existing direct search estimates do not certify either the direct term or the bothDirect excess. For the remaining 41 gains, evaluation must retain the same target and other nine block payoffs when conditioning on the payer labels. A direct sum over the target and 11 paths starts with 2⁶⁰⁰ choices. The label filters reduce the outer sum but leave these path averages as the main unresolved calculation.
 
+## Water filling at bin 764
+
+[WaterBudget.lean](WaterBudget.lean) proves exact residual budgets at the fixed cutoff. The path terms for q = 33 through 80 plus the reserved tail above 80 consume 10.895364634624% of the path allowance. The q = 1 pair contribution is positive and is subtracted exactly. The proofs of path_residual and pair_residual run both ways.
+
+[WaterScores.lean](WaterScores.lean) converts uniform donor expectations at q = 2 through 32 to sums of natural numbers. A q-row is scaled by routes^(32-q) to put every row over the same denominator. Both paths in the pair term use the same local tape, including the early and late terms.
+
+[WaterRoots.lean](WaterRoots.lean) kernel-checks 32 path brackets and 16 pair brackets. [WaterEdges.lean](WaterEdges.lean) proves that shifting a bin by the exponent divides its integer endpoint by two with Euclidean rounding. This recovers every endpoint. Only the first 764 path bins have positive excess. The pair diagonal still uses all 3,270 bins. The independent [integer check](audit/water.log) verifies all 3,597 brackets against the defining powers.
+
+The open inequalities in fast_path_iff and fast_pair_iff are sums over actual donor histories. Evaluating them directly would require routes^q tuples per row. No bound for those sums is claimed here.
+
+A separate [integration check](integration/Conditional.lean) uses the [Gate 4 pin](https://github.com/patrickdugan/shrincs.golf/tree/cdd599f474b8172a03273c382eb3035523e3bac2) with the research imports. Its [audit](integration/Conditional.log) covers a conditional certificate for Native.candidate at 549,600 cycles. It assumes BelowRoot, the 30 mean inequalities, and the two residual inequalities above. It used 4,726,196 KiB with the machine modules imported, above the 3.8 GiB Worker A target. This check does not establish IdealSecure or produce a submission.
+
+To repeat the integration check, put the Gate 4 candidate oleans and the ten pinned CodeWMean dependencies of CodeWMeanBridge (including the bridge) in one Lean import tree. Put the replay output directory on LEAN_PATH alongside that tree and the standard contest dependencies. Then run this command from the Worker A repository root.
+
+```bash
+LEAN_NUM_THREADS=1 lean -j1 -M6800 -DautoImplicit=false research/worker-a-lean/integration/Conditional.lean
+```
+
 ## Replay results
 
-* [Lean run](audit/replay.log) used Lean 4.33.1 with one thread, prebuilt pinned Bridge prerequisites and a fresh build of CodeWMeanExactCov and the sixteen research modules. Peak RSS was 3,952,888 KiB, or 3.770 GiB. The cgroup reported zero swap at the start and end of each command. This measurement excludes building the pre-existing heavy imports. No numerical shards were built.
-* [Axiom audit](audit/Audit.log) checked all 164 public declarations in those sixteen modules. Only propext, Classical.choice and Quot.sound occurred. The private price lemma is used by the audited obstruction proof.
+* [Lean run](audit/replay.log) used Lean 4.33.1 with one thread, prebuilt pinned Bridge prerequisites and a fresh build of CodeWMeanExactCov and the twenty research modules. Peak RSS was 3,954,760 KiB, or 3.772 GiB. The cgroup reported zero swap at the start and end of each command. This measurement excludes building the pre-existing heavy imports. The numeric endpoint table used 506,304 KiB. No per-load mean shards were built.
+* [Axiom audit](audit/Audit.log) checked 210 declarations including the four histogram modules. Only propext, Classical.choice and Quot.sound occurred. The private price lemma is used by the audited obstruction proof.
 * [Three-donor checks](audit/check_marginal.log) matched signed and direct positive calculations on 562 marked orbits. The [lookup rows](audit/gain_e3.json) contain the marked three-bit pattern, seven counts of other uncut patterns 1 through 7, then the numerator. An uncovered other coordinate without donors forces zero. [Four-donor checks](audit/check_projection.log) verified all 248,064 projections in the test. The [lookup helper](checks/marginal_lut.py) tried at most 16 triples per case and matched exhaustive minima in [441 additional examples](audit/marginal_lut.log). Numerical tables and the search heuristic were tested outside Lean.
 * [Submission layout](audit/submission.log) passed at the unmodified Worker A pin with 1,000 files and 23,039,279 bytes. The submission directory was compared with a clean archive. Its existing metadata says 2,756 bytes. No change to the 2,748-byte target was made. Yukon and comparator have not been run for this checkpoint.
 

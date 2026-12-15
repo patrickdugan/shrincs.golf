@@ -1,0 +1,12 @@
+'ShrincsGolfCandidate.Match.Tapered.conditional_certificate' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Native.image_bytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.eleven_of_split' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_short' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairFast_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+exit 0 duration 3.401 peakKiB 4726196

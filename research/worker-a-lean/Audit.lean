@@ -1,3 +1,4 @@
+import WaterEdges
 import MeanSeparated
 import MeanBudgetFloor
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanBridgeBudget.budget
@@ -164,3 +165,49 @@ import MeanBudgetFloor
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.extent
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.truncate_tree
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.extent_spec
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathRoots
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairRoots
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_bounds
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_bounds
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.mass
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.base
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.load_eq
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.frac_eq
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.same_den
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathD
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.high
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.tail
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathRoom
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.high_sum
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.high_price
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairD
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairRoom
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_residual
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_residual
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.Scores
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathScore
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairScore
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.total
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.denom
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.scale
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.price
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.frac_iff
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_iff
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pair_iff
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.test
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.from_bounds
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.shift_edge
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathFast
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairFast
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pathFast_eq
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.pairFast_eq
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_anti
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.heavy_zero
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.path_short
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.water_transition
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.fastPath
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.fastPair
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.fastPath_eq
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.fastPair_eq
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.fast_path_iff
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Water.fast_pair_iff

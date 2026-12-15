@@ -31,7 +31,7 @@ def run(name, args, cwd=out, check_rss=False):
     assert child.returncode == 0, name
     check_swap()
     if check_rss:
-        assert rss < 3.8*1024**2, name
+        assert rss < (3.0 if name == "WaterRoots" else 3.8)*1024**2, name
         assert not re.search(r"(error:|warning:|sorryAx)", (out/(name+".log")).read_text())
 
 v = subprocess.check_output(["lean","--version"], text=True)
@@ -39,7 +39,8 @@ print(v.strip())
 assert "4.33.1" in v
 for mod in ["CodeWMeanExactCov","MeanWeighted","MeanBridgeBudget","MeanBudgetFloor",
             "MeanMarginal","MeanGainIE","MeanSupport","MeanGainNum","MeanPivotal",
-            "MeanJoint","MeanFamilies","MeanCases","MeanZero","MeanWindow","MeanCapped","MeanExtent","MeanSeparated","Audit"]:
+            "MeanJoint","MeanFamilies","MeanCases","MeanZero","MeanWindow","MeanCapped","MeanExtent","MeanSeparated",
+            "WaterRoots","WaterBudget","WaterScores","WaterEdges","Audit"]:
     run(mod, ["lean","-j1","-M4550","-DautoImplicit=false","-R",str(src),
               "-o",str(out/(mod+".olean")),str(src/(mod+".lean"))], check_rss=True)
 
@@ -47,12 +48,12 @@ expected = set(re.findall(r"^#print axioms (.*)$", (src/"Audit.lean").read_text(
 audited = re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",(out/"Audit.log").read_text())
 independent = re.findall(r"'([^']+)' does not depend on any axioms", (out/"Audit.log").read_text())
 audited.extend((name,"") for name in independent)
-assert len(audited) == len(expected) == 164
+assert len(audited) == len(expected) == 210
 assert {name for name,_ in audited} == expected
 allowed = {"propext","Classical.choice","Quot.sound"}
 assert all(set(a.replace(","," ").split()) <= allowed for _,a in audited)
-print("Axiom allowlist passed for 164 declarations")
-for name in ["bridge_obstruction","check_marginal","check_projection","marginal_lut","family_counts"]:
+print("Axiom allowlist passed for 210 declarations")
+for name in ["bridge_obstruction","check_marginal","check_projection","marginal_lut","family_counts","water"]:
     run(name, [sys.executable,"-B",str(scripts/(name+".py"))])
 run("submission",[sys.executable,"-B","verifier/check_submission.py","submission"], root)
 metadata = json.loads((out/"submission.log").read_text())
