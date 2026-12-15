@@ -1,4 +1,5 @@
 """Joint upper tails of terminal-labelled conditional word coverage."""
+from bisect import bisect_left
 from fractions import Fraction as F
 from functools import cache
 from math import isqrt
@@ -6,13 +7,14 @@ from math import isqrt
 from mask_counts import GRID,units
 from mean_all30 import sites,up
 from reader_moments import WIDTH,POWERS,STARTS,moments
-from reader_words import envelope
+from reader_words import envelope as coarse
+from reader_slots import envelope, LIMIT
 import reader_blocks
 
 # Round a positive conditional rank up to its next envelope value.
 # Every (m,r) producing that rank still dominates the rounded value.
-LEVELS = sorted(set(envelope().values()))
-INDEX = {x:i for i,x in enumerate(LEVELS)}
+# Use the older 395 values only as an upward quantization grid.
+LEVELS = sorted(set(coarse().values()))
 ORD = [units(x) for x in LEVELS]
 ROOT = [isqrt(x*GRID-1)+1 for x in ORD]
 STEPS = [[x-y for x,y in zip(row,[0]+row)] for row in (ORD,ROOT)]
@@ -30,7 +32,7 @@ def projection(b):
     for m in range(50-b):
         k = 49-b-m
         primary = (max(0,k-4)+4)//5
-        out.append([(INDEX[z[b+m,r]],max(k,primary+r)) for r in range(k+1)])
+        out.append([(bisect_left(LEVELS,z[b+m,r]),max(k,primary+r)) for r in range(LIMIT*k+1)])
     return out
 
 
