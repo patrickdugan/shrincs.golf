@@ -191,7 +191,7 @@ def main():
     if "--direct-only" in sys.argv:
         from water_phase import main as direct
         return direct()
-    from water_renewal import main as joint
+    from water_word_rays import main as joint
     return joint()
 
 
