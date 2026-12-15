@@ -18,12 +18,13 @@ python3 -B checks/mask_counts.py --write
 python3 -B checks/mean_all30.py --write
 python3 -B checks/mask_audit.py --write
 python3 -B checks/water_bin_dp.py --direct-only --write
-python3 -B checks/water_bin_dp.py --write
+python3 -B checks/water_word_rays.py --write
 python3 -B checks/water_caps.py --write
 python3 -B checks/ray_grant_check.py
-python3 -B checks/coverage_gaps.py
-python3 -B checks/coverage_transfer.py --screen
-python3 -B checks/coverage_transfer.py --write
+python3 -B checks/leaf_witness.py
+python3 -B checks/leaf_bridge.py
+python3 -B checks/coverage_transfer.py --check --write
+python3 -B checks/completion_floor.py
 python3 -B checks/joint_rooms.py --write
 ```
 
@@ -146,34 +147,65 @@ The two rays do not force the other descendants to be supplied. A
 certificate retaining those extra tests or an exact virtual-count
 restriction may give a smaller charge.
 
-## Transfer with optional masks
+## Exact failed sets and completion depths
 
-[coverage_transfer.json](audit/coverage_transfer.json) gives four
-upper bounds per load, for zero, one, two and at least three virtual
-siblings. The unmarked class can use the pinned upper. Every class
-runs all ten blocks. At a signed failure corner with u eligible
-unconstrained coordinates the coefficient for m additional masks is
-binom(u,m). Only the first three coordinates of the last word are
-eligible. Each donor keeps its shared word. No new draw is introduced
-at a witness. The histogram check recombines all coefficients with
-weight 1/8 per mask.
+[coverage_transfer.json](audit/coverage_transfer.json) gives 48 slot
+prices per load. Sibling 49 is terminal and coordinate 50 is a read.
+For each eligible slot the file records the ten completion bounds, the
+nonempty frontier bound and a joint bound allowing earlier truncation.
+Use the smaller of the joint estimate and the sum of the separate
+bounds. An unfinished frontier must still fit the known-site bound
+at its actual stopping layer. At the terminal it must be empty.
 
-The transfer uses the simultaneous RingWindows debt from WATER_BIN.md.
-For score H, debt D and power p choose an integer B satisfying
-B^1024 ≤ 2^(pD). Each actual subset with V masks has weight at least
-one after multiplication by 2^(pH/1024) B^(−V). Nonnegative terms
-permit saturated convolution at three and separate minimization for
-each class. The zero-power comparison takes B=1. The gap calculation
-maximizes a sliding sum over the common target suffix. It bounds
-weighted contacts even with repeated labels. All rounding of positive
-terms is upward and the decisions compare fractions.
+For a single target, simultaneous certificates use the disjoint outer
+children checked by leaf_witness.outer_geometry. The near parent can
+already supply a direct action. In the example in leaf_return it also
+masks slot 29. Charging two unconditional independent hits for that
+sibling would require a new argument. The immediate outer obligation
+uses one site and contributes one mask at the requested coordinate.
+The donor keeps all its direct actions in the age recursion.
 
-There are two further relaxations. Above 14 active donors a block can
-pay rank one while keeping the outgoing-count distribution. Above
-load 17 the transfer allows every off donor the highest rate. The
-large-count estimates can be very loose. The reported coverage is
-the minimum with the earlier bounds. No such minimum is substituted
-for the separate Lean renewal expression.
+For a witness at layer j and relative depth k use potential p(j,k).
+The recurrence in timed_bridges starts at layer 48, where a donor
+cannot have a later direct action. If a later action is possible after
+g bits, require p(j,k) atom(g) ≤ 15/32768. If another witness is
+possible, require p(j,k) atom(g) ≤ p(j+g,h) w(j+g,h) for its depth h.
+The backward pass establishes feasibility using the old uniform prices.
+The forward pass takes the maximal incoming requirement divided by the
+new potential. Along a donor segment all intermediate potentials cancel.
+A segment ending without an action can discard its last potential since
+it is at most one. No independence between that segment and its suffix
+is assumed.
+
+For each starting count, activation count, pin and outgoing count,
+let C(S) count target words covered after granting exactly S. If H(F)
+counts the words whose directly failed coordinates are exactly F, then
+C(S) = ∑_{F ⊆ S} H(F). A word failing an ineligible coordinate never
+contributes. Integer subset inversion recovers H before outward rounding.
+The transfer evaluates ∑ H(F) ∏_{i ∈ F} w(i). Within a block and across
+all ten blocks each required mask pays its own factor. At common price
+1/B the product for m masks is B^(-m). The former four buckets also
+weighted masks before grouping. The active computation no longer reads
+coverage_prior.json or uses the exponential debt tilt.
+
+The marked estimate bounds the rank on histories with at least one
+virtual sibling. Split at the first such block. On directly successful
+words in that block union-bound one mark by min(1,∑ w(i)). On the
+other words charge every failed coordinate. Earlier blocks pay direct
+rank and later blocks pay the entire transfer. Above 14 active donors
+the existing rank-one relaxation keeps the outgoing count and the first
+mark charge. All other donor ages and pins use the direct recursion.
+The native loop rounds positive arithmetic upward to dyadic rationals.
+The independent Fraction check compares zero and 1/8 weights at load 4.
+
+The [floor calculation](audit/completion_floor.log) retains only zero
+off activations and immediate outer completions. Even this subset costs
+over 15 caps at load 4 and over 657 at load 11. Removing every deeper
+completion from this estimate cannot close these rows. At load 16, using
+only the pinned direct mean, the late partner envelope alone costs more
+than 5.83 pair rooms. These are obstructions to the upper estimates.
+They give no lower bound on the underlying game. The Lean renewal
+rowPrice is checked separately and still requires its own comparison.
 
 For each early split and fixed donor history, form the two sets of
 positive suffixes under the same prefix. Let L,R be their sizes and

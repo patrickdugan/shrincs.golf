@@ -8,7 +8,7 @@ import sys
 from mean_all30 import caps
 from water_cohorts import weight, cut, R, P_ROOM, S_ROOM, N
 from water_marked import partner_counts
-from water_bin_dp import witness_bounds
+from water_bin_dp import witness_bounds, M
 from mean_profile_screen import counts
 
 AUDIT = Path(__file__).resolve().parents[1]/"audit"
@@ -104,6 +104,7 @@ def main():
     B = F(21,20)
     c = F(cut,R**10)
     assert A**32 >= 2**10 and B**16 >= 2 and c<1
+    assert len({i%M for i in range(16)})==16
     rows = []
     path = pair = F()
     print(" q   mean load      path/room       pair/room")
@@ -128,11 +129,16 @@ def main():
         m,k = min((m,k) for k,m in coverage.items() if k>=q)
         m *= weight(q)
         partners = sum(partner_counts(q))
+        # The 16 tails of a fixed 46-bit prefix have distinct terminal
+        # residues. A positive last word needs an occupied terminal,
+        # so at most q-1 other tails can pair with a positive path.
+        late = min(q-1,15)
+
         # Heavy uses max(A*r-c,0) <= (A-c)*r. A clipped diagonal costs
         # <= A*c*r. For early partners use x*y <= x*c and count positive
         # partners at each split. For late partners use capped AM-GM.
         p = min(wp,F(x["path_ratio"]),F(y["path_ratio"]),m*(A-c)/P_ROOM)
-        s = min(F(x["pair_ratio"]),F(y["pair_ratio"]),m*c*(A+partners+15*B)/(S_ROOM*N))
+        s = min(F(x["pair_ratio"]),F(y["pair_ratio"]),m*c*(A+partners+late*B)/(S_ROOM*N))
         both_sides = []
         if q in (2,3):
             p = min(p,F(extra[q]['path']))
@@ -148,7 +154,7 @@ def main():
             # Also bound the disjoint union of partner classes at once.
             early = min(sum(both_sides),cost*whole)
             diagonal = min(cost*A,wd)
-            s = min(s,early+diagonal+cost*15*B)
+            s = min(s,early+diagonal+cost*late*B)
         assert 0 <= p and 0 <= s
         rows.append(dict(q=q,mean_load=k,early_bounds=list(map(str,both_sides)),path_ratio=str(p),pair_ratio=str(s),
                          witness_path_ratio=str(wp),witness_diagonal_ratio=str(wd),
