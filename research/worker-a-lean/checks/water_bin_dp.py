@@ -185,6 +185,22 @@ def archived_tail_check():
     return 0 if ok else 1
 
 
+def check_gate(row):
+    """Replay the per-slot certificates behind the joint transfer."""
+    from gate_bridge import gates, profiles
+    q = row['q']
+    cert = profiles(q)
+    g = gates(q)
+    assert len(g)==len(cert)==48
+    assert list(map(F,row['slot_weights']))==[x.on for x in g]
+    for saved,x in zip(row['gates'],g,strict=True):
+        assert {k:F(v) for k,v in saved.items()}==x._asdict()
+        assert 0<=x.on-x.off<=x.direct and x.off<=x.later+x.cut+x.inner
+    for saved,x in zip(row['witnesses'],cert,strict=True):
+        assert tuple(map(F,saved['complete']))==x.complete
+        assert F(saved['unfinished'])==x.unfinished and F(saved['joint'])==x.joint
+
+
 def witness_bounds(row, direct):
     """Load the pinned simultaneous certificate used by both water rooms.
 
@@ -192,18 +208,13 @@ def witness_bounds(row, direct):
     bounds apply. With one or more, keep the entire marked mean and
     use the path and clipped-diagonal envelopes on that same history.
     """
-    from leaf_bridge import profiles
     q = direct['q']
     if q==1:
         # Already deducted from the rooms.
         assert row is None and F(direct['path_ratio'])==F(direct['diagonal_ratio'])==0
         return F(),F()
     assert 2<=q<=32 and row['q']==q
-    cert = profiles(q)
-    assert list(map(F,row['slot_weights']))==[x.weight for x in cert]
-    for saved,x in zip(row['witnesses'],cert,strict=True):
-        assert tuple(map(F,saved['complete']))==x.complete
-        assert F(saved['unfinished'])==x.unfinished and F(saved['joint'])==x.joint
+    check_gate(row)
     m,v = F(row['coverage']),F(row['marked'])
     assert 0<=v<=m<=F(row['transfer'])
     # At most 2^(10/32) bin inflation. For 0<=r<=1 the excess
