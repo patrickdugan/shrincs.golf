@@ -57,7 +57,33 @@ The theorem table_of_split requires the analogous inequality at each requested l
 
 The open inequalities in fast_path_iff and fast_pair_iff are sums over actual donor histories. Evaluating them directly would require routes^q tuples per row. No bound for those sums is claimed here.
 
-A separate [integration check](integration/Conditional.lean) uses the [Gate 4 pin](https://github.com/patrickdugan/shrincs.golf/tree/cdd599f474b8172a03273c382eb3035523e3bac2) with the research imports. Its [audit](integration/Conditional.log) covers a conditional certificate for Native.candidate at 549,600 cycles. It assumes BelowRoot, the 30 mean inequalities, and the two residual inequalities above. It used 4,726,196 KiB with the machine modules imported, above the 3.8 GiB Worker A target. This check does not establish IdealSecure or produce a submission.
+### Integrating out the donor words
+
+[WaterJoint.lean](WaterJoint.lean) fixes the donor paths, one block and two target paths. Each donor has one word. To constrain that word simultaneously on both targets, take the minimum of the two upper bounds at each coordinate, with 7 for an unconstrained coordinate. A full disclosure forces the corresponding height to be 7. The theorem bothCDF_eq counts the allowed words with the five-step sum-12 recurrence, then multiplies only across distinct donors.
+
+[WaterDiff.lean](WaterDiff.lean) takes differences of these cumulative counts. Its proof uses a partition of a finite set, so the natural-number subtractions are exact. [WaterCount.lean](WaterCount.lean) applies this operation twice to recover the joint count of a pair of height vectors. The two vectors retain the same donor assignments. [WaterTen.lean](WaterTen.lean) proves this count applies to the actual local tape through eDonors. [WaterTotals.lean](WaterTotals.lean) sums over targets, keeping the diagonal, late and early terms separate.
+
+[WaterChain.lean](WaterChain.lean) and [WaterDP.lean](WaterDP.lean) group each block by its 327 possible positive-count bins. Starting with the terminal price function, tabulate the suffix contribution at each incoming bin and propagate it back over the ten blocks. The recurrence uses 764 entries for the path excess and 3,270 for the pair diagonal. A zero CDF contributes zero. A bin beyond the table also contributes zero. The theorem tabulate_eq proves both truncations preserve the sum.
+
+[WaterPair.lean](WaterPair.lean) handles distinct targets. It caps two running prefix products after each block and processes the final block separately. For paths sharing the first 46 bits, the last step uses the shared prefix squared and the exact pair endpoint. For other pairs it uses the product of the individually capped counts. The identity cap_square includes the case where the last factor is zero.
+
+[WaterCutoff.lean](WaterCutoff.lean) proves that any path with mass at most 304588695686998619639380 contributes zero excess, even allowing for rounding in all ten bins. [WaterRepeated.lean](WaterRepeated.lean) verifies a special case on real paths. For eleven donors following the target path, exactly 780^11 word assignments per block have all five heights at most six. This is a conditional count for one class of paths.
+
+[Independent tests](audit/shared.log) enumerate 1,416,100 two-word assignments for one pair of channels, then check 26 cumulative counts and 26 exact counts. They also test an eleven-donor example and compare four small ten-block recurrences to exhaustive sums. These are regression tests.
+
+### Remaining inequalities
+
+Theorems path_dp_iff and shared_iff convert PathRest and PairRest at waterCut exactly to
+
+```
+weighted pathDP   * pathD           ≤ pathRoom * denom routes
+weighted sharedDP * (pairD * 10^59) ≤ pairRoom * denom (routes^2)
+```
+
+These expressions remove the explicit sum over 1190^(10q) donor word assignments for fixed paths. They still sum over 2^(50q) ordered donor paths and over the targets. The joint recurrence also needs a sparse representation to make large cases practical. A certified aggregation or upper bound across these paths is still required. Neither inequality has been discharged. The mean and lower-layer obligations remain separate.
+
+
+A separate [integration check](integration/Conditional.lean) uses the [Gate 4 pin](https://github.com/patrickdugan/shrincs.golf/tree/cdd599f474b8172a03273c382eb3035523e3bac2) with the research imports. Its [audit](integration/Conditional.log) covers a conditional certificate for Native.candidate at 549,600 cycles. It assumes BelowRoot, the 30 mean inequalities, and the two residual inequalities above. It used 4,723,724 KiB with the machine modules imported, above the 3.8 GiB Worker A target. This check does not establish IdealSecure or produce a submission.
 
 To repeat the integration check, put the Gate 4 candidate oleans and the ten pinned CodeWMean dependencies of CodeWMeanBridge (including the bridge) in one Lean import tree. Put the replay output directory on LEAN_PATH alongside that tree and the standard contest dependencies. Then run this command from the Worker A repository root.
 
@@ -67,8 +93,8 @@ LEAN_NUM_THREADS=1 lean -j1 -M6800 -DautoImplicit=false research/worker-a-lean/i
 
 ## Replay results
 
-* [Lean run](audit/replay.log) used Lean 4.33.1 with one thread, prebuilt pinned Bridge prerequisites and a fresh build of CodeWMeanExactCov and the twenty research modules. Peak RSS was 3,954,760 KiB, or 3.772 GiB. The cgroup reported zero swap at the start and end of each command. This measurement excludes building the pre-existing heavy imports. The numeric endpoint table used 506,304 KiB. No per-load mean shards were built.
-* [Axiom audit](audit/Audit.log) checked 210 declarations including the four histogram modules. Only propext, Classical.choice and Quot.sound occurred. The private price lemma is used by the audited obstruction proof.
+* [Lean run](audit/replay.log) used Lean 4.33.1 with one thread, prebuilt pinned Bridge prerequisites and a fresh build of CodeWMeanExactCov and the thirty research modules. Peak RSS was 3,951,004 KiB, or 3.768 GiB. The cgroup reported zero swap at the start and end of each command. This measurement excludes building the pre-existing heavy imports. The numeric endpoint table used 505,924 KiB. No per-load mean shards were built.
+* [Axiom audit](audit/Audit.log) checked 329 declarations including the fourteen histogram modules. Only propext, Classical.choice and Quot.sound occurred. The private price lemma is used by the audited obstruction proof.
 * [Three-donor checks](audit/check_marginal.log) matched signed and direct positive calculations on 562 marked orbits. The [lookup rows](audit/gain_e3.json) contain the marked three-bit pattern, seven counts of other uncut patterns 1 through 7, then the numerator. An uncovered other coordinate without donors forces zero. [Four-donor checks](audit/check_projection.log) verified all 248,064 projections in the test. The [lookup helper](checks/marginal_lut.py) tried at most 16 triples per case and matched exhaustive minima in [441 additional examples](audit/marginal_lut.log). Numerical tables and the search heuristic were tested outside Lean.
 * [Submission layout](audit/submission.log) passed at the unmodified Worker A pin with 1,000 files and 23,039,279 bytes. The submission directory was compared with a clean archive. Its existing metadata says 2,756 bytes. No change to the 2,748-byte target was made. Yukon and comparator have not been run for this checkpoint.
 
