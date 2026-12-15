@@ -1,38 +1,39 @@
-// Saturated polynomial in the number of virtually covered slots.
-// Reuse the direct recursion, including all three age cohorts.
+// Evaluate the multilinear word polynomial before the pinned age transfer.
 #define MEAN_PINNED_LIBRARY
 #include "mean_pinned.cpp"
 #include <array>
 
-struct Classes {
-    array<V,4> v{};
-    Classes operator+(const Classes& b)const{
-        Classes z;
-        for(int i=0;i<4;i++)z.v[i]=v[i]+b.v[i];
-        return z;
+// Direct histories, all histories, and those with at least one virtual
+// sibling. The third coordinate splits at the FIRST block with one.
+// These are separate upper bounds and need not add to the second.
+struct Mass {
+    V direct, all, marked;
+    Mass operator+(Mass b)const{
+        return {direct+b.direct,all+b.all,marked+b.marked};
     }
-    Classes operator*(V b)const{
-        Classes z;
-        for(int i=0;i<4;i++)z.v[i]=v[i]*b;
-        return z;
+    Mass operator*(V b)const{
+        return {direct*b,all*b,marked*b};
     }
-    Classes operator*(const Classes& b)const{
-        Classes z;
-        for(int i=0;i<4;i++)if(v[i].x)for(int j=0;j<4;j++){
-            auto& x=z.v[min(i+j,3)];
-            x=x+v[i]*b.v[j];
-        }
-        return z;
+    Mass operator*(Mass b)const{
+        return {direct*b.direct,all*b.all,marked*b.all+direct*b.marked};
     }
-    void maximize(const Classes& b){
-        for(int i=0;i<4;i++)v[i].maximize(b.v[i]);
+    void maximize(Mass b){
+        direct.maximize(b.direct);
+        all.maximize(b.all);
+        marked.maximize(b.marked);
     }
 };
 
-using Coeff=array<V,6>;
+V read_endpoint(){
+    V v;
+    cin>>v.x>>v.e;
+    assert(cin && (!v.x || ((1u<<29)<=v.x && v.x<=(1u<<30))));
+    return v;
+}
+
 struct Kernels {
-    vector<Coeff> data[Q][Q][6];
-    void read(int t,int limit){
+    vector<V> data[Q][Q][6];
+    void read(int t,int limit,int exact){
         auto& block=blocks[t==4];
         for(auto& group:block.rate)for(auto& s:group)for(int u=0;u<t;u++)cin>>s[u];
         int n,j,u;
@@ -41,61 +42,58 @@ struct Kernels {
             assert(j>=0 && n+j<=limit && u>=-1 && u<t);
             auto& a=data[n][j][u+1];
             assert(a.empty());
-            a.resize(t==5?n+j+1:1);
-            for(auto& c:a)for(int m=0;m<=(t==4?3:5);m++){
-                auto& z=c[m];
-                cin>>z.x>>z.e;
-                assert(!z.x || ((1u<<29)<=z.x && z.x<=(1u<<30)));
-            }
+            int width=n+j<=exact?(t==4?8:32):1;
+            a.resize((t==5?n+j+1:1)*width);
+            for(auto& x:a)x=read_endpoint();
         }
         assert(cin);
     }
 } raw[2];
 
 struct Table {
-    vector<Classes> data[Q][Q][6];
-    void prepare(int q,int t,V w){
-        V powers[6]={V::integer(1)};
-        for(int m=1;m<6;m++)powers[m]=powers[m-1]*w;
+    vector<Mass> data[Q][Q][6];
+    void prepare(int q,int t,int exact){
+        int slots=t==4?3:5;
+        V w[32]={V::integer(1)},any;
+        for(int i=0;i<slots;i++){
+            V x=read_endpoint();
+            any=any+x;
+            // Every required subset gets the product over ALL its slots.
+            for(int s=0;s<(1<<i);s++)w[s+(1<<i)]=w[s]*x;
+        }
+        if(any.x && any.e>=-29)any=V::integer(1);
         for(int n=0;n<=q;n++)for(int j=0;j<=q-n;j++)for(int u=0;u<6;u++){
+            const auto& a=raw[t==4].data[n][j][u];
             auto& b=data[n][j][u];
-            auto& a=raw[t==4].data[n][j][u];
-            b.assign(a.size(),Classes{});
-            for(size_t k=0;k<a.size();k++)for(int m=0;m<=(t==4?3:5);m++){
-                auto& z=b[k].v[min(3,m)];
-                z=z+a[k][m]*powers[m];
+            int width=n+j<=exact?1<<slots:1;
+            b.resize(a.size()/width);
+            for(size_t k=0;k<b.size();k++){
+                auto p=a.data()+k*width;
+                V extra;
+                for(int s=1;s<width;s++)extra=extra+p[s]*w[s];
+                // A directly covered word can still occur in a marked
+                // history. Union-bound the first such mark in this block.
+                b[k]={p[0],p[0]+extra,p[0]*any+extra};
             }
         }
     }
 } tables[10];
 
 int main(){
-    Classes one;
-    one.v[0]=V::integer(1);
-    for(int i=0;i<4;i++)for(int j=0;j<4;j++){
-        Classes a,b;
-        a.v[i]=b.v[j]=one.v[0];
-        auto c=a*b;
-        for(int k=0;k<4;k++)assert(c.v[k].x==(k==min(i+j,3)?one.v[0].x:0));
-    }
-    int limit,q;
-    cin>>limit;
-    assert(limit>0 && limit<Q);
-    raw[0].read(5,limit);
-    raw[1].read(4,limit);
+    int limit,exact,q;
+    cin>>limit>>exact;
+    assert(limit>0 && limit<Q && exact>0);
+    raw[0].read(5,limit,exact);
+    raw[1].read(4,limit,exact);
+    const Mass one{V::integer(1),V::integer(1),{}};
     while(cin>>q){
         assert(q>0 && q<=limit);
-        for(int l=0;l<10;l++){
-            V w;
-            cin>>w.x>>w.e;
-            assert(cin && (!w.x || ((1u<<29)<=w.x && w.x<=(1u<<30))));
-            tables[l].prepare(q,l==9?4:5,w);
-        }
-        auto out=transfer(q,[](int l,int n,int j,int u)->const vector<Classes>&{
+        for(int l=0;l<10;l++)tables[l].prepare(q,l==9?4:5,exact);
+        auto out=transfer(q,[](int l,int n,int j,int u)->const vector<Mass>&{
             return tables[l].data[n][j][u];
         },one);
         cout<<q;
-        for(auto z:out.v)cout<<" "<<z.x<<" "<<z.e;
+        for(auto z:{out.direct,out.all,out.marked})cout<<" "<<z.x<<" "<<z.e;
         cout<<endl;
     }
 }
