@@ -278,16 +278,57 @@ domain D and a target assignment T for each seed such that
       ENNReal.ofReal ((q : ℝ) / (30000 * 2^127))
 
 Here excess adds the live missed upper indicator to the expected
-rate times the rounded unseen charge. No bound of this size is proved.
-The missing comparison has to account for upper references that change
-when erased and for redraws that change the strategy or earlier
-signatures. Counting the visits on a single successful trace does
-not control that union. There is no theorem belowRoot_proved yet.
+rate times Redraw.deficit. Each distinct credited visit without an
+observed success releases one unit. Subtract these unused visits from
+the rounded unseen charge on that table, with subtraction truncated
+at zero. Redraw.deficit_le gives the equivalent integer comparison.
+
+## Reference reads and the remaining certificate
+
+The proof now couples the strategy tape at all tables of the same
+law. On tables with common top, pool and public key, shared_script
+uses the same supported script, salts, fibres and values. prior stops
+on the tested query and respects both budgets. If that query appears
+only after an exchange, new_read traces a changed response to an
+actual earlier external visit or a reference signing read. The latter
+may involve a producer in an input exchange. For a tree exchange
+tree_prior_read identifies the address itself inside an attempt on
+a message preceding the new query.
+
+unseen_reference includes inactive references and changes of top,
+pool and public key. It finds a reference read at the tested address
+or a producer. The allowed sources are the replay list, makeTopM,
+a probe on the original top, and, for live tables, the public key
+and signing attempts. In particular an inactive reference needs no
+signing trace. The reference-only filter in room_of_reads is a
+sufficient count test. It can include many reads that never succeed.
+
+The pointwise route below_of_witnesses fixes the covering domain by
+full_domain and feeds selectTargets and visitPlans through
+below_of_pairs and below_of_plans. Two inputs are missing.
+
+1. For every supported residual Upper event, identify a visited tree
+   address and a family of successful answers that agree on a passing
+   shape across replacements (Witnesses). read_fits proves stability
+   when the reference calculation avoids the address. coherent_fits
+   permits changing the reference on answers outside the requested
+   fibre. The actual upper-tree families still need that proof.
+2. Prove PairRoom for the selected targets. For each reference and
+   supported tape, multiply the number of successful unseen pairs by
+   135·2^179. The allowed bound is the number of auxiliary tables
+   times (2^59+135) times the sum of unused visits and floor(q/28445).
+   The minimum large-query budget admits thirteen additional units.
+   The source classification alone gives no such cardinality bound.
+
+The averaged below_of_excess route remains available if either
+pointwise test is too strong. The reductions cover 381547 ≤ q ≤ 2^127
+and use the existing small-query result. There is no unconditional
+belowRoot_proved declaration.
 
 ## Verification scope
 
 [ReadFull.log](ReadFull.log) records 65 checks with the complete
-CodeWLowerSplit import. [RedrawLinked.log](RedrawLinked.log) records 45
+CodeWLowerSplit import. [RedrawLinked.log](RedrawLinked.log) records 81
 additional checks, including the conditional reductions. With the
 prerequisites on LEAN_PATH, run from this directory
 
