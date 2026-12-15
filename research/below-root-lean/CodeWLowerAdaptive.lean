@@ -610,6 +610,80 @@ theorem below_of_plans
 
 #print axioms plan_price
 #print axioms below_of_plans
+/-- A genuine external input outside the isolated merge case. Keep the
+downstream property for comparing earlier signatures after a redraw. -/
+theorem residual_contact {p : Script} (hp : p ∈ support (strategies adv (rootPK h t)))
+    (hit : withoutIsolated h t seed P n f p a v ≠ 0) :
+    ¬ Win h seed t n a f v P p ∧
+    (Upper h seed t n a f v P p ∨
+      ∃ (d : Digest) (i : Nat) (b : Block), i < 50 ∧
+        asQuery b ∈ externalQueries h t a f v seed P p n LIFETIME ∧
+        proper h seed (asQuery b) ∧
+        Consumes d.route i (fieldValue (genuine h seed d.route) i) (asQuery b) ∧
+        Downstream h a v P (shadow h t a f v seed P p [] 0).log d.route i
+          (fieldValue (genuine h seed d.route) i) ∧
+        savedFee b = fr (if i = 49 ∧ (d.route.depth i).val = 6 then 2^128 else chainCount)
+          (2^256)) := by
+  classical
+  let z := shadow h t a f v seed P p [] 0
+  let sd := digests a v P z.log
+  have hw : (Upper h seed t n a f v P p ∨ MissingCut h t a f v seed P n p) ∧
+      ¬ Win h seed t n a f v P p := by
+    by_contra hn
+    apply hit
+    rw [withoutIsolated,outstanding,unitCost,if_neg hn,zero_tsub]
+  refine ⟨hw.2,hw.1.imp_right ?_⟩
+  intro hm
+  have hn : ¬ ZeroMerge.isolated sd := by
+    intro hs
+    apply hit
+    have hi : Succeeds n z ∧ ZeroMerge.isolated sd := ⟨hm.1,hs⟩
+    unfold sd z at hi
+    simp only [withoutIsolated,outstanding,ZeroMerge.isolatedFee,unitCost,
+      if_pos hw,if_pos hi,tsub_self]
+  obtain ⟨hs,w,x,c,d,ho,hk,_,hv,hx,hm⟩ := hm
+  have choose : ∃ i < 50, ¬available (histAt sd d.1) d.route i (d.route.depth i) ∧
+      ¬(i = 0 ∧ (d.route.depth i).val = 0) := by
+    by_contra hf
+    obtain ⟨i,hi,hu⟩ := hm
+    have he : i = 0 ∧ (d.route.depth i).val = 0 := by
+      by_contra hne
+      exact hf ⟨i,hi,hu,hne⟩
+    obtain ⟨rfl,hd⟩ := he
+    rw [show d.route.depth 0 = 0 from Fin.ext hd] at hu
+    apply hn
+    refine ⟨d,hu,?_⟩
+    intro j hj hj'
+    by_contra hbad
+    exact hf ⟨j,hj',hbad,fun h => (Nat.ne_of_gt hj) h.1⟩
+  obtain ⟨i,hi,hu,hne⟩ := choose
+  obtain ⟨q,hq,hc⟩ := field_read h d.route x.2.1 i hi
+  have hex := fts_probe h seed t adv n a f v P hp hs ho hk hq
+  obtain ⟨b,rfl,hb⟩ := funded d.route hi hc
+  have hx' : x.2.1 = genuine h seed d.route := hx
+  rw [hx'] at hq hc
+  refine ⟨d,i,b,hi,hex,verifier h seed d.route _ hq,hc,?_,?_⟩
+  · have con : Consistent (tableSign h t a v seed P) z.log :=
+      trace_consistent (base h f v) _ p [] 0 (by simp [Consistent])
+    intro e he sig he'
+    obtain ⟨g,hg,y,hy,hg'⟩ := signed_fields h t a v seed P z.log con e he sig he'
+    refine ⟨g,hg,y,hy,?_⟩
+    intro j hj hsame
+    have hlt := missing_depth hu hg hsame
+    refine ⟨hlt,?_⟩
+    rw [hg' j hj,genuine,field_value seed (Contest.run h) d.route i hi]
+    exact (forward_chain seed (Contest.run h) hj hsame.symm hlt.le).symm
+  · rw [hb.resolve_right hne,fieldFee]
+    by_cases h0 : i = 49 ∧ d.route.depth i = 6
+    · rw [if_pos h0,if_pos (show i = 49 ∧ (d.route.depth i).val = 6 by
+        exact ⟨h0.1,by rw [h0.2]; rfl⟩)]
+      apply le_antisymm <;> exact fr_le_fr (by decide) (by decide) (by decide)
+    · rw [if_neg h0,if_neg (show ¬(i = 49 ∧ (d.route.depth i).val = 6) from
+        fun e => h0 ⟨e.1,Fin.ext e.2⟩)]
+      rfl
+
+#print axioms residual_contact
+
 end Adaptive
 
 end Ring
