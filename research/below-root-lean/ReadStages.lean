@@ -109,7 +109,7 @@ theorem row_args_agree (n j : Nat) (hn : n < 49) (hj : j < width (49-n))
       have hi' : i < width (49-k) := by rw [show 49-k = 48-k+1 by omega]; exact hi
       have hm := Nat.lt_of_lt_of_le hi (row_width _)
       have hw := walk_agree u v (incoming r (48-k+1) i)
-        (by simp [Site.Valid,incoming,hm]) rfl (Or.inl rfl) 6 (by decide)
+        (by simp [Site.Valid,incoming,hm] <;> omega) rfl (Or.inl rfl) 6 (by decide)
         (rowOutput u r seed k i) (earlier u v h (by simp [stage,incoming]; omega))
       have hr := row_output_of_args u v r seed k i (by omega) hi' (ih i (by omega) hi')
         (earlier u v h (by omega))
