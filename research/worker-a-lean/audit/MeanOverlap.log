@@ -1,0 +1,85 @@
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.points' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.doubleWeight' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.score' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.codes' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.double_numeric0' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.double_numeric1' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.double_numeric2' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.double_numeric' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.double_block' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.band' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.DoubleOK' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.double_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.forty_two' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.ordinary' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.count_compl' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.fifteen' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.seven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.farDates' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.datePairs' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.starts' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.single_count' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.pair_count' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.teams' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.both' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.oneBill' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.twoBill' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.bills' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.collision_budget' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.conv' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.coeff' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.conv_mono' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.coeff_mono' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.charge' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.charge_mono' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.weight' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.count' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.five' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.numeric' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.block' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.TableOK' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.code' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.price' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.price_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.rate_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Window.Overlap.fifteen_of_min' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
