@@ -351,3 +351,26 @@ For two or more active labels it still uses the uniform WARM rate.
 Subsequent blocks still use the earlier hot and cold groups. The new
 estimate improves 17 direct bounds. See [the display](audit/mean_all30.log)
 and [exact ratios](audit/mean_all30.json). All 30 full rows remain open.
+
+## Multi-block restrictions of local and deep profiles
+
+Run `python3 -B checks/mean_word_rows.py --write` after the main gate.
+For each load the [exact table](audit/mean_word_rows.json) bounds the
+two parts restricted to histories with at least k single-word blocks,
+for k from 0 to 10. These restrictions are nested. Do not add them.
+
+Use the left endpoint in MeanMarginal.gain for a local term, and
+firstLive for the deep term. Each difference is at most its left
+value, which vanishes off the known-index screen. On the screen it
+is at most 1190^(−k) by MeanOneWord.value_le_words. This factor
+therefore multiplies the corresponding screen mass without any
+assumption of independence. For local terms keep the screen of each
+sibling layer separately. The case k=0 also checks the unrestricted
+bounds in the main gate against both screen sums.
+
+The [summary](audit/mean_word_rows.log) gives k=4 and the least k
+at which this estimate for the restricted local plus deep contribution
+fits the cap before direct costs. At load 11 the k=4 deep term fits
+36/10^39, while the k=4 local upper bound is still 2.316e12 times
+the cap. The sum first fits at k=9. Dropping the fewer-word terms
+would invalidate the gate. The full rows in mean_all30.json retain them.
