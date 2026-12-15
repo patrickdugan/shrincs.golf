@@ -768,9 +768,9 @@ end Redraw
 
 /-- The mass charge never exceeds one unit per distinct unseen
 address, even for a choice of addresses depending on the auxiliary table. -/
-theorem Redraw.unseen_le (c : Redraw D) (hd : Full D) (hc : c.Valid seed)
-    (u : D → Answer) :
-    Redraw.units D (c.unseen seed u).card ≤ ((c.unseen seed u).image Prod.fst).card := by
+theorem Redraw.subset_le (c : Redraw D) (hd : Full D) (hc : c.Valid seed)
+    (u : D → Answer) (s : Finset (D × (D → Answer))) (hs : s ⊆ c.unseen seed u) :
+    Redraw.units D s.card ≤ (s.image Prod.fst).card := by
   rw [Redraw.units_iff]
   refine mixed_count (D := D) (call := ask) runTable seed u Finset.univ
     (c.upper (hashAt u)) (run_local hd) run_lookup (fun _ b _ _ _ => hd b)
@@ -781,7 +781,7 @@ theorem Redraw.unseen_le (c : Redraw D) (hd : Full D) (hc : c.Valid seed)
     exact upper_shape_price target _ pass
   · rintro ⟨a,v⟩ hz
     have he : c.event (hashAt (exchange runTable seed a.val (u,v)).1) a :=
-      (Finset.mem_filter.mp (Finset.mem_filter.mp (Finset.mem_filter.mp hz).1).1).2
+      (Finset.mem_filter.mp (Finset.mem_filter.mp (Finset.mem_filter.mp (hs hz)).1).1).2
     rcases hc.classify _ a he with ht|hi
     · refine Or.inl ⟨ht,?_⟩
       have hh := hc.stable _ a ht he (u a)
@@ -790,6 +790,13 @@ theorem Redraw.unseen_le (c : Redraw D) (hd : Full D) (hc : c.Valid seed)
       have ha : hashAt u a.val = u a := dif_pos a.property
       rwa [← ha,Function.update_eq_self] at hh
     · exact Or.inr hi
+
+#print axioms Redraw.subset_le
+
+theorem Redraw.unseen_le (c : Redraw D) (hd : Full D) (hc : c.Valid seed)
+    (u : D → Answer) :
+    Redraw.units D (c.unseen seed u).card ≤ ((c.unseen seed u).image Prod.fst).card :=
+  Redraw.subset_le seed c hd hc u _ (fun _ hz => hz)
 
 #print axioms Redraw.unseen_le
 
@@ -2512,6 +2519,47 @@ theorem unseen_split_count (c : Redraw D) (u : D → Answer) :
   exact Finset.sum_congr rfl fun x hx => tree_unseen_count seed c u x (Finset.mem_filter.mp hx).2
 
 #print axioms unseen_split_count
+
+theorem Trace.other_le (p : Trace D) (hd : Full D) (u : D → Answer) :
+    Redraw.units D (otherPairs seed (p.raw seed) u).card ≤
+      ((otherPairs seed (p.raw seed) u).image Prod.fst).card := by
+  apply Redraw.subset_le seed (p.plan seed) hd (p.valid seed) u
+  have he : (p.plan seed).unseen seed u = (p.raw seed).unseen seed u := by
+    unfold Redraw.unseen Redraw.unpaid
+    rw [show (p.plan seed).event = (p.raw seed).event from rfl,
+      show (p.plan seed).seen = (p.raw seed).seen from rfl,
+      show (p.plan seed).paid = (p.raw seed).paid from rfl]
+  rw [he]
+  exact Finset.filter_subset _ _
+
+private theorem combine_counts {x y z m a b h k d : Nat}
+    (ha : 0 < a) (eq : x*a = m*y + z*a)
+    (hz : z*b ≤ d*(m*h)) (hs : y*b + d*(a*h) ≤ k*(a*h)) :
+    x*b ≤ k*(m*h) := by
+  apply Nat.le_of_mul_le_mul_right _ ha
+  calc
+    x*b*a = x*a*b := by ac_rfl
+    _ = m*y*b + z*b*a := by rw [eq,Nat.add_mul]; ac_rfl
+    _ ≤ m*y*b + d*(m*h)*a := Nat.add_le_add_left (Nat.mul_le_mul_right a hz) _
+    _ = m*(y*b + d*(a*h)) := by rw [Nat.mul_add]; ac_rfl
+    _ ≤ m*(k*(a*h)) := Nat.mul_le_mul_left m hs
+    _ = k*(m*h)*a := by ac_rfl
+
+theorem room_of_tree_mass (T : Targets D) (u : D → Answer) (hd : Full D)
+    (bound : ∀ w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)),
+      let c := (requests seed T (replayTape seed adv n w)).raw seed
+      treeMass c u * (135*2^179) +
+        ((otherPairs seed c u).image Prod.fst).card * (2^256*(2^59+135)) ≤
+        (n / 28445 + ((c.seen (hashAt u)).card - (c.observed seed u).card)) *
+          (2^256*(2^59+135))) : PairRoom seed adv n T u := by
+  intro w hw
+  let p := requests seed T (replayTape seed adv n w)
+  exact combine_counts (by positivity : 0 < (2:Nat)^256)
+    (unseen_split_count seed (p.raw seed) u)
+    ((Redraw.units_iff ..).mp (p.other_le seed hd u)) (bound w hw)
+
+#print axioms Trace.other_le
+#print axioms room_of_tree_mass
 
 end Adaptive
 
