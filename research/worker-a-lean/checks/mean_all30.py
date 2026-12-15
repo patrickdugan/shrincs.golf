@@ -1,4 +1,4 @@
-"""Exact-arithmetic screen for MeanJoint.rowPrice_le_profileBound.
+"""Exact-arithmetic screen for MeanJoint.rowPrice_le_quotaBound.
 
 This prices an upper envelope, not the exact underlying row. OPEN means
 the envelope is inconclusive. See MEAN_ALL30.md for the relaxations.
@@ -247,9 +247,11 @@ def direct(q):
     prefix, ring = (transitions(q, r) for r in (0, 1))
     final = terminal(q)
     v = np.array([comb(q, n)*(S >> q) for n in range(q+1)], dtype=object)
+    prefix_bill = {0: F(1)}
     for i in range(10):
         v = block(v, int(i >= 2), i == 9, prefix if i < 2 else ring, final)
-    return F(sum(v), S)
+        prefix_bill[5*(i+1)] = F(sum(v), S)
+    return prefix_bill
 
 
 def sites(q):
@@ -295,7 +297,101 @@ def screens(k):
     return head[49], local
 
 
-def gains(q, profiles):
+@cache
+def restarted_corners(gap, last):
+    """One donor, given its index exactly gap steps before this block.
+    The first possible interaction is priced before conditioning on silence.
+    Every nonempty trace has a common integer denominator 2^16.
+    """
+    assert 1 <= gap <= 11
+    unit = 1 << 16
+    steps = 4 if last else 5
+    traces = Counter()
+
+    def follow(j, read, mass):
+        if j == steps:
+            traces[0, read | (16 if last else 0)] += mass
+            return
+        assert mass % 2 == 0
+        traces[1 << j, read] += mass//2
+        follow(j+1, read | (1 << j), mass//2)
+
+    follow(0, 0, unit >> gap)
+    for j in range(steps):
+        mass = unit >> (min(11, gap+j)+1)
+        traces[0, 1 << j] += mass
+        traces[1 << j, 0] += mass
+        if j+1 < 5:
+            follow(j+1, 0, mass)
+    silent = unit - sum(traces.values())
+    if silent < 0:
+        return None
+    traces[0, 0] += silent
+    x, coeff = failure_corners()
+    subsets = ((x != 7) * (1 << np.arange(5))).sum(axis=1)
+    counts = word_tables()[0] // R**4
+    a = np.zeros(len(x), dtype=np.int64)
+    for (cut, read), mass in traces.items():
+        key = tuple(x[:, i] if read >> i & 1 else 7 for i in range(5))
+        a += ((subsets & cut) == 0) * counts[key] * mass
+    assert 0 <= a.min() and a.max() == unit*R
+    hist = Counter()
+    for value, signed in zip(a.tolist(), coeff):
+        hist[value] += signed
+    return tuple((v, c) for v, c in hist.items() if c)
+
+
+@cache
+def restarted_direct(q, gap, last):
+    corners = restarted_corners(gap, last)
+    if corners is None:
+        return F(1)
+    value = F(sum(c*v**q for v, c in corners), R*((1 << 16)*R)**q)
+    assert 0 <= value <= 1
+    return value
+
+
+def restart(q, profiles):
+    """Upper bound the expected product of all full blocks strictly after
+    layer l, uniformly in the target and in donor histories through l.
+    A new certificate consumes at least one fresh layer before recursion.
+    """
+    shapes = profiles["shape_counts"]
+    # Each row contains certificates using the very last layer.
+    counts = {1: {2: 1}}
+    old = {}
+    for k in range(2, 10):
+        new = shapes[f"ordinary{k}"]
+        counts[k] = {n: v-old.get(n, 0) for n, v in new.items()}
+        assert all(v >= 0 for v in counts[k].values())
+        old = new
+    counts[10] = shapes["deep"]
+
+    @cache
+    def charge(gap, k):
+        return sum((F(v*perm(q, n), 1 << (gap*n))
+                    for n, v in counts[k].items() if n <= q), F())
+
+    h = {}
+    for l in reversed(range(10, 50)):
+        best = F(1)
+        for s in range(5*(l//5+1), 50, 5):
+            # With no extra sibling, use only direct cuts and readers.
+            best_direct = restarted_direct(q, min(11, s-l), s == 45)
+            cost = best_direct*h[min(49, s+5)]
+            # Otherwise use deep_or_short. A deep witness anywhere in
+            # the remaining ring is charged once for this block.
+            for t in range(s+1, min(s+6, 49)):
+                for k in range(1, min(9, 49-t)+1):
+                    cost += charge(min(11, t-l), k)*h[t+k-1]
+            for t in range(s+1, 40):
+                cost += M*charge(min(11, t-l), 10)*h[t+9]
+            best = min(best, cost)
+        h[l] = F(up(S*best.numerator, best.denominator), S)
+    return h, counts
+
+
+def gains(q, profiles, prefix_bill):
     k = sites(q)
     deep_screen, local_screens = screens(k)
     if q == 11:
@@ -309,8 +405,31 @@ def gains(q, profiles):
     deep = 30*M*prices["deep"]
     check = profiles["assignment_mass_ceiling"][q]
     assert sum(terms.values()) == F(check["local"]) and deep == F(check["deep"])
-    local = sum(mass*local_screens[i] for i, mass in terms.items())
-    return local, deep*deep_screen
+    h, counts = restart(q, profiles)
+    # Local gains retain direct and both-direct masks on every earlier
+    # slot. A complete block ending just before s exposes indices through s.
+    local = F()
+    for i, mass in terms.items():
+        if i < 9:
+            candidate = mass*h[18]
+        else:
+            # A terminal shape of height k last charges a donor at i+k.
+            # Each of the n assigned donors pays at or after i+1.
+            candidate, raw = F(), F()
+            for k in range(1 if i == 9 else 2, min(9, 48-i)+1):
+                for n, v in counts[k].items():
+                    if n > q or not v:
+                        continue
+                    base = F(v*perm(q, n), 2048**n)
+                    discount = min(c * (1 << (n*max(0, 10+s-i)))
+                                   for s, c in prefix_bill.items() if s <= i)
+                    candidate += base*discount*h[i+k]
+                    raw += base
+            assert raw == mass
+        local += min(mass*local_screens[i], candidate)
+    deep_cost = M*prices["deep"]*sum(min(h[l+9], deep_screen) for l in range(10, 40))
+    assert deep_cost <= deep*deep_screen
+    return local, deep_cost
 
 
 def main():
@@ -319,8 +438,9 @@ def main():
     rows = []
     print(" q    direct/cap    local/cap     deep/cap   total/cap   status")
     for q, cap in caps().items():
-        d = direct(q)
-        l, h = gains(q, profiles)
+        prefix_bill = direct(q)
+        d = prefix_bill[50]
+        l, h = gains(q, profiles, prefix_bill)
         total = d+l+h
         status = "PASS" if total <= cap else "OPEN"
         print(f"{q:2}", *(f"{float(x/cap):12.6g}" for x in [d, l, h, total]), status, flush=True)

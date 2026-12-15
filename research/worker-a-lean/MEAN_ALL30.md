@@ -4,11 +4,14 @@ Run `python3 -B research/worker-a-lean/checks/mean_all30.py --write` with NumPy.
 Exit status 1 and OPEN mean that these **upper bounds are insufficient**.
 The exact rational charges and caps are in `audit/mean_all30.json`. All 30 rows
 are open. At load 11 the direct, local and deep bounds are approximately
-4417.56, 4.64395e24 and 7.22648e6 times the full cap. These are ratios of
+4417.56, 3.48624e20 and 6.68161e6 times the full cap. These are ratios of
 relaxed bounds to the cap. They give no lower bound on the row.
 
-The script follows the three summands of `MeanJoint.profileBound` in
-`MeanQuotaBound.lean`. It evaluates explicit majorants with integer arithmetic.
+The script bounds `MeanJoint.quotaBound` in `MeanQuota.lean`. It takes
+the cheaper of two estimates of the same nonnegative quota terms. The
+first uses the larger `profileBound` via `MeanQuotaBound.lean`. The
+second prices simultaneous events before dividing by the event mass.
+All arithmetic used to decide the inequalities is integer or rational.
 It does not evaluate the full Lean sums or discharge a Lean theorem. None of
 the illustrative allocations in `MeanQuotaRooms` enter this screen.
 
@@ -68,7 +71,7 @@ valid. Marked histories and histories with more than five non-silent
 donors still use the previous relaxations. The cooldown schedule is
 still discarded.
 
-## Local and deep
+## Known-index bounds for local and deep gains
 
 `quota_profiles.build` supplies the certificate shape counts, checked
 against the bit generator through size eleven. Price each by the
@@ -99,3 +102,72 @@ price the word factors on the already covered prefix as well. The paid part of t
 load-eleven `Window` decomposition alone cannot replace the deep charge
 while its remainder is open.
 
+## Conditional bounds after an assignment
+
+Fix the target. Let H(l) bound the expected product of full block payoffs
+with full masks and starting slot **strictly greater** than l, for every
+choice of donor histories through layer l. Only later donor bits are
+averaged. The restriction l ≥ 10 keeps the calculation inside the ring.
+One can drop any initial blocks at cost one, so optimize over a first
+retained block starting at s > l. For a specified index at layer t > l
+the conditional probability is at most 2^(-min(11,t-l)), by fixing all
+bits except the last min(11,t-l) fresh bits.
+
+* If no sibling in this block is extra, all masks are direct. Drop
+  this condition when averaging the direct payoff. This payoff depends
+  only on donors through e = min(s+5,49). The conditional continuation
+  costs at most H(e). This discards the block starting exactly at e.
+* Otherwise apply `deep_or_short` to an extra sibling at t. A short
+  certificate of height k uses its last label at t+k-1. Count these
+  by differencing successive depth limits, including the two-label
+  height-one case. A deep certificate anywhere from s+1 through 39
+  consumes ten layers. Charge it once per possible root. For n labels
+  the distinct payers give a factor (q)ₙ times the nth power of the
+  fresh bound at the root. Discard the tested block and resume at H
+  of the last label. Products on skipped blocks cost at most one.
+
+Both branches condition only on the donor bits exposed up to the
+resumption layer. The extra event itself need never be decided at that
+layer. Its replacement by a particular certificate is measurable there.
+Minimize with one and round H upwards on the 2^-200 grid.
+
+### Direct block after a gap
+
+Normalize the donor offset z by the preceding stride. At one step with
+donor bit b and target bit a the offset becomes 2z+b-a modulo 2203.
+A donor already on at s has probability at most 2^(-min(11,s-l)).
+While on, a fair stay reads and an exit masks. An off donor can first
+join, read or mask at slot j. Each event requires a specific off index
+and one fresh bit, so its mass is at most 2^(-1-min(11,j-l)). Ignore
+any restriction on the previous off history in each such estimate.
+A join continues on with no immediate emission. After a mask the offset
+is ±1, and after an off read it is ±2. Neither can produce another
+interaction in the rest of the five-slot block. Indeed, each subsequent
+step doubles the offset and adds at most one in magnitude, keeping it
+nonzero and too small to wrap or touch a half-ring neighbor.
+
+Give each possible nonempty trace its upper mass and put the balance on
+silence. This dominates every actual one-donor distribution by turning
+some silent histories into active ones. Use cost one if the balance
+would be negative. These replacements are independent by donor.
+The same signed corners as above, now with the joint word counts raised
+to the qth power after averaging one trace, give the direct price.
+At slot 49 only an on donor reads. As a check, for one donor and
+g = min(11,s-l) ≥ 2 the last block costs 1/(1190·2^(g+4)).
+An earlier block costs (1/1190 + P)/2^(g+5), where P is the fraction
+of ordered word pairs with the first four target digits covered.
+
+### Applying the continuation
+
+A local assignment starting at t = i+1 ends at i+k for a certificate
+of height k. Retain any whole prefix of s ≤ i slots ending before i.
+Its masks are direct plus both-direct. The direct calculation above
+stopped at s gives a prefix bill and exposes donor indices only through
+layer s. Charge n distinct assignments at the fresh bound for t-s and
+apply H(i+k). Optimize s separately for every size. At i < 9, all labels
+are exposed by layer 18, so use the original mass estimate times H(18).
+A deep assignment starting at t permits H(t+9). Take the minimum with
+the original known-index estimate separately per local layer or deep
+start. The two estimates may involve the same bits and are never
+multiplied. In particular this does not bound the load-eleven residual
+within the remaining 141 / 10^39 budget.
