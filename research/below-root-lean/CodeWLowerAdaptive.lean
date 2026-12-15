@@ -1371,6 +1371,71 @@ theorem below_of_excess
 
 #print axioms below_of_excess
 
+/-- The concrete excess calculation can use a bound on the number of
+distinct unpaid addresses over successful exchanges. -/
+theorem Trace.excess_count (p : Trace D) (hd : Full D) (u : D → Answer) :
+    Redraw.units D ((p.raw seed).unseen seed u).card ≤
+      (((p.raw seed).unseen seed u).image Prod.fst).card := by
+  have hv := Redraw.unseen_le seed (p.plan seed) hd (p.valid seed) u
+  unfold Redraw.unseen Redraw.unpaid at hv ⊢
+  rw [show (p.plan seed).event = (p.raw seed).event from rfl,
+    show (p.plan seed).seen = (p.raw seed).seen from rfl,
+    show (p.plan seed).paid = (p.raw seed).paid from rfl] at hv
+  exact hv
+
+#print axioms Trace.excess_count
+
+theorem Represents.unique {t' : Contest.Top} {P' : Bgs4.Ext2899.R97.Prm Counter Digest}
+    (ht : Represents h seed adv n t P) (ht' : Represents h seed adv n t' P') :
+    t = t' ∧ P = P' := by
+  let g : RateFn := fun _ u _ params _ _ _ _ _ => unitCost (t = u ∧ P = params)
+  have he := (ht g).symm.trans (ht' g)
+  simp only [g,average,ev_const] at he
+  by_contra hn
+  simp only [unitCost,true_and,if_true,if_neg hn] at he
+  exact one_ne_zero he
+
+theorem tape_of_rep (hr : Represents h seed adv n t P) :
+    tape h seed adv n = tapeAt h seed t adv n P := by
+  have ex : ∃ u params, Represents h seed adv n u params := ⟨t,P,hr⟩
+  have eq := Represents.unique h seed t adv n P hr ex.choose_spec.choose_spec
+  unfold tape
+  exact (dif_pos ex).trans (congrArg₂ (fun u params => tapeAt h seed u adv n params)
+    eq.1.symm eq.2.symm)
+
+theorem tape_active (ht : evalWithAnswerFn h (makeTopM seed) = some t)
+    (hp : (pool h seed t).Nonempty) :
+    tape h seed adv n = tapeAt h seed t adv n (det hp (topTarget t) (pure false)) :=
+  tape_of_rep h seed t adv n (det hp (topTarget t) (pure false)) (live_eq h t adv seed n ht hp)
+
+theorem det_same {x y : Finset Pos} (hx : x.Nonempty) (hy : y.Nonempty) (he : x = y) :
+    det hx (topTarget t) (pure false) = det hy (topTarget t) (pure false) := by
+  subst y
+  rfl
+
+theorem tapeAt_same (g : Hash) (he : pool h seed t = pool g seed t)
+    (hk : rootPK h t = rootPK g t) :
+    tapeAt h seed t adv n P = tapeAt g seed t adv n P := by
+  unfold tapeAt
+  rw [he,hk]
+
+theorem same_tape (g : Hash)
+    (ht : evalWithAnswerFn h (makeTopM seed) = some t)
+    (hg : evalWithAnswerFn g (makeTopM seed) = some t)
+    (hp : (pool h seed t).Nonempty) (he : pool h seed t = pool g seed t)
+    (hk : rootPK h t = rootPK g t) :
+    tape h seed adv n = tape g seed adv n := by
+  have hp' : (pool g seed t).Nonempty := he ▸ hp
+  have hd := det_same t hp hp' he
+  exact (tape_active h seed t adv n ht hp).trans
+    ((congrArg (tapeAt h seed t adv n) hd).trans
+      ((tapeAt_same h seed t adv n _ g he hk).trans
+        (tape_active g seed t adv n hg hp').symm))
+
+#print axioms Represents.unique
+#print axioms tape_active
+#print axioms same_tape
+
 end Adaptive
 
 end Ring
