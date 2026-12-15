@@ -144,3 +144,17 @@ of asked. Its peak was 3,112,452 KiB with zero swaps. The printed axioms
 are contained in propext, Classical.choice and Quot.sound. The transfer
 to the entire adaptive signing transcript and the residual in
 REPLAY_MERGE.md are open.
+
+## Full imports and remaining credit
+
+The subsequent run with `python3 -B checks/upper_linked.py --full`
+checked the actual RedFts import too. See [the log](UpperLinkedFull.log).
+The highest observed RSS was 3,235,748 KiB, with zero swap.
+
+`TableVisits.lean` derives the rate times remaining-query bound on
+the finite table, including the expected reserved charge. It suffices
+to send each hit after changing one cell back to a visit on the
+reference run with a fresh test of cost at most the rate, and to fit
+the visit count and reserved charges into the pointwise budget.
+Only membership on successful resamplings is required. This does
+not supply that membership for the whole signer.

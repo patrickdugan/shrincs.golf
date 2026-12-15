@@ -1,0 +1,46 @@
+Using compiled SkelSign and compiled RedFts
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.observeCounter' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.counter_trace' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.changed_counter_trace' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.fresh_counter_trace' depends on axioms: [propext,
+ Quot.sound]
+UpperCounterM peak so far KiB 3230528 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.signedAttempt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.signedAttempt_fields' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.signed_levels' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.comparison_valid' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.comparison_fits' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.unissuedAttempt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.unissued_fields' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+UpperSigner peak so far KiB 3230528 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.TableCharge.one' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.TableCharge.joint' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+TableCharge peak so far KiB 3230528 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.counter_bill' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+UpperTable peak so far KiB 3233436 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.unissued_levels' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+UpperFailure peak so far KiB 3235748 swap count 0
+peak observed 3229608 exit 0
