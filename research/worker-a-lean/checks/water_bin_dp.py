@@ -159,7 +159,7 @@ def charges(q, bins, z):
             weight(q)*c*(prob+F(1+15*2*21,20*N)+F(19,20*N))/(S_ROOM*R**20))
 
 
-def main():
+def archived_tail_check():
     assert [atom(d,1) for d in range(16)]==[0]*10+[32]+[16]*4+[15]
     assert [atom(d,2) for d in range(16)]==[0]*9+[64,32]+[16]*4+[15]
     assert all(atom(d,2)<=15 for d in range(15,50))
@@ -183,6 +183,16 @@ def main():
     ok = p < 1 and s < 1
     print('Uniform bin gate','PASS' if ok else 'OPEN')
     return 0 if ok else 1
+
+
+def main():
+    # Import after defining the point-mass helpers used by water_cohorts.
+    # The old mask-tail check remains available for historical comparisons.
+    if "--direct-only" in sys.argv:
+        from water_cohorts import main as direct
+        return direct()
+    from water_marked import main as joint
+    return joint()
 
 
 if __name__=='__main__':

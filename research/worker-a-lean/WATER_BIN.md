@@ -51,9 +51,9 @@ transition, monotonicity and all-load checks. The [log](audit/water_virtual_tail
 reports probabilities of mask counts. Neither room is tested by these
 probabilities alone.
 
-## Ten-block calculation
+## Historical ten-block calculation
 
-Run `python3 -B checks/water_bin_dp.py` on a 64-bit Linux system with
+For the older calculation run `cd checks && python3 -B -c "import water_bin_dp as w; w.archived_tail_check()"` on a 64-bit Linux system with
 NumPy, g++ and GMP development headers. The [log](audit/water_bin_dp.log)
 reports ratios, so 1 is the entire available room. Decisions use exact
 integers and fractions, including the comparison after summing the load
@@ -224,3 +224,75 @@ All rounding is upward on a 200-bit grid. Any group dropped before the
 next block is charged its whole weight since the remaining factors are
 at most one on the actual histories. No conclusion about the full pair
 or virtual contribution follows from these moments.
+
+## Joint calculation with virtual marks and partner splits
+
+Run `python3 -B checks/water_bin_dp.py --precompute --write` from this
+directory. Precomputation uses three threads to prepare the integer word
+kernels. Omitting the flag builds the same tables as needed. Exit 1 means
+at least one sum is open. The [exact fractions](audit/water_marked.json)
+are per-load contributions to each room. The [log](audit/water_marked.log)
+also reports the diagonal part of the pair column. Load 1 is reserved.
+The separate direct-only calculation is available with `--direct-only`.
+
+### Charging marks on the same donor paths
+
+Let H be the sum of the witness scores in the simultaneous charge above.
+For every realization with V virtual siblings, 4 H ≥ 4 (1024−K) V.
+For each load the script checks 6^1024 ≤ 2^(4 (1024−K)). Consequently
+the product 2^(4 H/1024) 6^(−V) is at least one. Expand the optional
+mask terms of weight 1/6 at each eligible coordinate in the word CDF.
+Among these terms is the actual set of virtual siblings. Its weighted
+mass covers that history once the score factors are included. The
+expansion also counts many other masks. There is no independence claim
+for the witness events. No standalone tail probability enters the sum.
+
+To charge the score factors, start an off segment at displacement of
+magnitude 1 or 2. Reflection permits both signs. At fresh age d expand
+the product of earlier factors as products of one plus nonnegative
+increments. Classify a nonempty product by its last increment. The
+unweighted atom at each destination is bounded by the interval of
+possible suffix differences through ten fresh bits, and by the residue
+count thereafter. Add the propagated increments by the same rule.
+Multiply the resulting masses by the current increment to obtain
+the new terms. This is the calculation in `intervals`. It also applies
+before the ring by reducing the binary offsets modulo 2203 and granting
+extra nonnegative increments. On-target positions have zero score.
+
+For every age the sum with no required endpoint is at most
+(1034/1000)^(d+1), checked directly. Divide the weighted atoms at a
+required half-ring neighbor by that same power. The resulting upper
+rates in units of 1/32768 are 57 for old exits, 92 for recent radius-one
+exits and 190 when a recent off read is possible. These are weighted
+coefficients. The underlying unweighted cooled rate remains 15.
+Slot counts for successive segments are disjoint. Each next contact
+requires the neighbor before its new independent bit. Ignore all
+exclusions between contacts, and reset after the step. Charge at most
+49 slots per donor, rounding the final growth factor upward. The
+transfer retains the sleeping and recent counts from the direct run
+and takes the 13/8 moment of the ten word bins. Pruned groups pay the
+full remaining activation and optional-mask sums.
+
+### Shared history of unequal partners
+
+Fix all donor paths and words. If two positive targets first differ
+at bit h in 1 through 45, the child opposite the first target is known
+because the second target is positive. Thus slot h−1 of the first
+target has maximum depth. Five additional CDF marginals per block
+record these possibilities. They can also include depth-six reads.
+For a split at the initial bit no preceding slot is required.
+
+With the split bit fixed, the possible suffix count T(h) is bounded
+by 2^(49−h) and by K(j) ceil(2^(j−h)/2203) T(j) at each later ring
+checkpoint j. Here K(j) is the RingWindows bound for the same donor
+family and T(49)=1. Apply 2xy ≤ x²+y² on the positive ordered early
+pairs. Carry the partner multiplicity as a second column through the
+same transitions. A saturated slot adds T(h) times its restricted
+bin moment. For the fifteen other final suffixes use the late-pair
+factor 2·21/20 as above. No second donor sample is drawn.
+
+The joint estimate is very loose. At load 32 the global allowance for
+all silent stretches alone is (1034/1000)^1568. A small number of
+actual masks can receive many extra terms in the optional-mask sum.
+The calculation does not retain the full geometry of each realized
+witness subtree or the last contact slot within each recent cohort.
