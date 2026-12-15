@@ -1,8 +1,13 @@
  q    pinned/cap   Lean direct/cap    local/cap     deep/cap   total/cap   status
- 4     0.746125      7.03777  5.36548e+19            0  5.36548e+19 OPEN
+pathRoots verified all 3270 brackets with 32 roots
+pairRoots verified all 327 brackets with 16 roots
+path q >= 33 consumes 10.895364634624% of the budget
+pair q = 1 consumes 2.115641062239e-37% of the budget
+Both inequalities for q = 2..32 remain open.
+ 4     0.746125      7.03777  5.04558e+19            0  5.04558e+19 OPEN
  8     0.701135      17.0438  2.22834e+20            0  2.22834e+20 OPEN
-11     0.705122      25.4493  3.47683e+20  3.93788e+06  3.47683e+20 OPEN
-12     0.708472      28.5949  3.80248e+20  4.00651e+07  3.80248e+20 OPEN
+11     0.705122      25.4493  3.47683e+20  3.46061e+06  3.47683e+20 OPEN
+12     0.708472      28.5949  3.80248e+20   3.9309e+07  3.80248e+20 OPEN
 13     0.711992      31.9387  4.06395e+20  2.23956e+08  4.06395e+20 OPEN
 14     0.715121      35.4795  4.27333e+20  9.08561e+08  4.27333e+20 OPEN
 15     0.717035      39.1906  4.51451e+20  2.95923e+09  4.51451e+20 OPEN

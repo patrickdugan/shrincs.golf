@@ -809,7 +809,18 @@ def restart(q, profiles):
 
 def gains(q, profiles, prefix_bill):
     from mean_profile_screen import weighted, counts as profile_counts, envelopes
+    from mask_counts import integral
     deep_screen, local_screens = weighted(q)
+    deep_mass, local_mass = profile_counts(q)
+    # Each assignment is charged separately, including multiplicity.
+    # On a fixed injection, total terminal mass is bounded by the
+    # old checkpoint screen times the assignment price. At each mask
+    # threshold we can instead drop the assignment and use the joint
+    # terminal/contact tail. No conditional independence is required.
+    @cache
+    def masked(name,screen):
+        return sum((v*perm(q,n)*integral(q,screen/2048**n)
+                    for n,v in profiles['shape_counts'][name].items() if n<=q),F())
     # Once the sibling is specified, target suffix bits are still fair
     # conditional on all donor paths. Apply the word-weighted endpoint
     # estimate to the same direct prefix used in the assignment charge.
@@ -847,8 +858,15 @@ def gains(q, profiles, prefix_bill):
                     candidate += base*discount*min(h[i+k],post[i+1])
                     raw += base
             assert raw == mass
-        local += min(mass*local_screens[i], candidate)
+        b = local_mass[i]
+        if i<8:
+            words = masked('quad',b)+4*masked('late',b)
+        else:
+            name = 'pair' if i==8 else 'layer10' if i==9 else f'ordinary{min(48-i,9)}'
+            words = masked(name,b)
+        local += min(mass*local_screens[i], candidate, words)
     deep_cost = M*prices["deep"]*sum(min(h[l+9], deep_screen) for l in range(10, 40))
+    deep_cost = min(deep_cost,30*M*masked('deep',deep_mass))
     assert deep_cost <= deep*deep_screen
     return local, deep_cost
 
@@ -880,10 +898,12 @@ def main():
         # No one-word factor is applied to its complement.
         restricted = [dict(min_words=k,local_upper=str(min(x,l)),deep_upper=str(min(y,h)))
                       for k,(x,y) in enumerate(by_words)]
+        pinned_total = p+l+h
         total = d+l+h
         status = "PASS" if total < cap else "OPEN"
         print(f"{q:2}", *(f"{float(x/cap):12.6g}" for x in [p, d, l, h, total]), status, flush=True)
         rows.append(dict(q=q, cap=str(cap), direct_upper=str(d),
+                         pinned_total_ratio=str(pinned_total/cap),
                          pinned_upper=str(p), pinned_ratio=str(p/cap), local_upper=str(l),
                          deep_upper=str(h), total_upper=str(total), status=status,
                          direct_ratio=str(d/cap), local_ratio=str(l/cap),
