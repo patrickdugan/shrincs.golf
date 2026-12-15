@@ -2077,6 +2077,48 @@ theorem inactive_tree_read (u : D → Answer)
 #print axioms visit_live
 #print axioms inactive_tree_read
 
+/-- Construct the common erased-table target by collecting successes
+over the whole one-answer fibre, before sampling a strategy tape. -/
+noncomputable def selectTargets (need : Hash → D → Prop) : Targets D :=
+  fun g x => (fibre_shape need g x).choose
+
+theorem select_passes (need : Hash → D → Prop) (x : D)
+    (hf : Fits need h x) (hw : need h x) : treeTest (selectTargets need) h x :=
+  (fibre_shape need (Function.update h x.val 0) x).choose_spec _
+    ((fibre_stable need h x 0).mpr ⟨hf,hw⟩)
+
+/-- Requiring consistency only across *successful* replacements
+permits arbitrary changes to the reference on all other answers. -/
+def Coherent (need : Hash → D → Prop) (target : Targets D) (x : D) :=
+  ∀ y, let g := Function.update h x.val y
+    need g x → (target g x).passes y ∧
+      ∀ z, let j := Function.update h x.val z
+        need j x → target g x = target j x
+
+theorem coherent_fits (need : Hash → D → Prop) (target : Targets D) (x : D)
+    (hc : Coherent h need target x) : Fits need h x := by
+  by_cases he : ∃ y, need (Function.update h x.val y) x
+  · obtain ⟨y,hy⟩ := he
+    refine ⟨target (Function.update h x.val y) x,?_⟩
+    intro z hz
+    rw [(hc y hy).2 z hz]
+    exact (hc z hz).1
+  exact ⟨.leaf 0,fun y hy => (he ⟨y,hy⟩).elim⟩
+
+/-- One avoiding evaluation on the original table establishes
+stability for all replacements at that address. -/
+theorem read_fits (f : D → OracleComp HashSpec UpperShape) (x : D)
+    (hx : x.val ∉ asked h (f x)) :
+    Fits (fun g a => (readTargets f g a).passes (g a.val)) h x := by
+  refine ⟨readTargets f h x,?_⟩
+  intro y hy
+  simp only [readTargets,erase_stable h (f x) x.val hx,Function.update_self] at hy
+  exact hy
+
+#print axioms select_passes
+#print axioms coherent_fits
+#print axioms read_fits
+
 end Adaptive
 
 end Ring
