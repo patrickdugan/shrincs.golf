@@ -52,7 +52,7 @@ def envelopes(q):
     return tuple(v)
 
 
-def counts(q):
+def counts(q,*,suffix=False):
     # Upper sum of terminal multiplicity over target paths. Terminal
     # occupants are counted with repetitions and never clipped to one.
     k = sites(q)
@@ -62,6 +62,8 @@ def counts(q):
     for i in reversed(range(-1,49)):
         tail[i] = min([q*atom(49-i)]+
                       [min(1,k[j]*atom(j-i))*tail[j] for j in range(i+1,49)])
+    if suffix:
+        return tail
     h = {-1:F(1)}
     local = {}
     for j in range(48):

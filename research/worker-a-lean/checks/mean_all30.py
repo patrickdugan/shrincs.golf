@@ -808,8 +808,13 @@ def restart(q, profiles):
 
 
 def gains(q, profiles, prefix_bill):
-    k = sites(q)
-    deep_screen, local_screens = screens(k)
+    from mean_profile_screen import weighted, counts as profile_counts, envelopes
+    deep_screen, local_screens = weighted(q)
+    # Once the sibling is specified, target suffix bits are still fair
+    # conditional on all donor paths. Apply the word-weighted endpoint
+    # estimate to the same direct prefix used in the assignment charge.
+    last_factor = envelopes(q)[-1]
+    post = {i:min(F(1),x*last_factor) for i,x in profile_counts(q,suffix=True).items()}
     if q == 11:
         assert deep_screen <= F(11, 64)*F(11*79*83**2, 2048**4)
     prices = {name: price(c, q) for name, c in profiles["shape_counts"].items()}
@@ -827,7 +832,7 @@ def gains(q, profiles, prefix_bill):
     local = F()
     for i, mass in terms.items():
         if i < 9:
-            candidate = mass*h[18]
+            candidate = mass*min(h[18],post[i+1])
         else:
             # A terminal shape of height k last charges a donor at i+k.
             # Each of the n assigned donors pays at or after i+1.
@@ -839,7 +844,7 @@ def gains(q, profiles, prefix_bill):
                     base = F(v*perm(q, n), 2048**n)
                     discount = min(c * (1 << (n*max(0, 10+s-i)))
                                    for s, c in prefix_bill.items() if s <= i)
-                    candidate += base*discount*h[i+k]
+                    candidate += base*discount*min(h[i+k],post[i+1])
                     raw += base
             assert raw == mass
         local += min(mass*local_screens[i], candidate)
@@ -852,12 +857,19 @@ def main():
     with redirect_stdout(StringIO()):
         profiles = build()
     from mean_word_rows import windows
+    pinned = json.loads((BASE/'audit/mean_pinned.json').read_text())
+    assert [v['q'] for v in pinned]==list(caps())
+    pinned = {v['q']:F(v['direct_mean_upper']) for v in pinned}
     rows = []
-    print(" q    direct/cap    local/cap     deep/cap   total/cap   status")
+    print(" q    pinned/cap   Lean direct/cap    local/cap     deep/cap   total/cap   status")
     for q, cap in caps().items():
         old, new = (ring_price(q, cap, mode) for mode in (False, True))
         seam_only = ring_price(q,cap,True,False)
         prefix_bill = {k:min(old[k],new[k],seam_only[k]) for k in old}
+        # The pinned estimate bounds the underlying direct experiment.
+        # The Lean row charges two renewal expressions and their comparison
+        # to that estimate would require a separate proof.
+        p = pinned[q]
         d = prefix_bill[50]
         l, h = gains(q, profiles, prefix_bill)
         by_words = windows(q,profiles)
@@ -870,8 +882,9 @@ def main():
                       for k,(x,y) in enumerate(by_words)]
         total = d+l+h
         status = "PASS" if total < cap else "OPEN"
-        print(f"{q:2}", *(f"{float(x/cap):12.6g}" for x in [d, l, h, total]), status, flush=True)
-        rows.append(dict(q=q, cap=str(cap), direct_upper=str(d), local_upper=str(l),
+        print(f"{q:2}", *(f"{float(x/cap):12.6g}" for x in [p, d, l, h, total]), status, flush=True)
+        rows.append(dict(q=q, cap=str(cap), direct_upper=str(d),
+                         pinned_upper=str(p), pinned_ratio=str(p/cap), local_upper=str(l),
                          deep_upper=str(h), total_upper=str(total), status=status,
                          direct_ratio=str(d/cap), local_ratio=str(l/cap),
                          deep_ratio=str(h/cap), total_ratio=str(total/cap),
