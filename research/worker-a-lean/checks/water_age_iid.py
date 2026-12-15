@@ -9,6 +9,7 @@ from functools import cache
 from itertools import accumulate
 from math import comb
 
+from water_two import rooms as two_rooms
 from water_age import M, C, weight, P_ROOM, S_ROOM
 from water_contact import unit, words
 from water_fixed import ALL, one_direct, flat
@@ -72,7 +73,7 @@ def capacities(d, terminal):
 
 
 @cache
-def atoms(d, terminal, free, absent):
+def atoms(d, terminal, free, absent, aligned=False):
     # After r fresh bits each residue has at most one preimage.
     # Conditional on the individual checkpoint residues at the
     # previous step, each donor is independent. Majorize the score
@@ -90,12 +91,19 @@ def atoms(d, terminal, free, absent):
     for u in sorted(set(w), reverse=True):
         high = [int(x >= u) for x in w]
         z = [0, *accumulate(high+high[:r-1])]
-        count = max(z[k+r]-z[k] for k in range(M))
+        # If a previous forced run ended on target, the interval
+        # contains zero. Its remaining bits give offsets b-t, where
+        # 0 <= b,t < r. Remove the unique matching suffix. The
+        # resulting subdistribution is used only on nonmatches.
+        if aligned:
+            count = max(z[k+r]-z[k] for k in (0, *range(M-r+1, M))) - high[0]
+        else:
+            count = max(z[k+r]-z[k] for k in range(M))
         assert last <= count <= r
         if count > last:
             out[u] = count-last
         last = count
-    assert last == r
+    assert last == r - int(aligned)
     return out
 
 
@@ -119,25 +127,26 @@ def partial(d, terminal, free, absent, n):
     return tuple(accumulate(regular(d, terminal, free, absent, n)))
 
 
-def tail(d, terminal, free, absent, n, shorter, threshold):
+def tail(d, terminal, free, absent, n, shorter, threshold, aligned=False):
     # n ordinary donors and optionally one with a shorter fresh suffix.
+    total = 1-F(1, 2**shorter) if aligned else F(1)
     if threshold <= 0:
-        return F(1)
+        return total
     assert threshold <= 2**d
     a = partial(d, terminal, free, absent, n)
     def less(x):
         return a[min(len(a), x)-1] if x > 0 else 0
     if shorter is None:
         return 1-F(less(threshold), 2**(free*n))
-    b = atoms(d, terminal, shorter, absent)
-    return 1-F(sum(c*less(threshold-u) for u, c in b.items()), 2**(free*n+shorter))
+    b = atoms(d, terminal, shorter, absent, aligned)
+    return total-F(sum(c*less(threshold-u) for u, c in b.items()), 2**(free*n+shorter))
 
 
 @cache
 def payoff(k):
     # First k depth coordinates forced to be <= a single donor word.
     # Remaining coordinates in this segment receive full coverage.
-    assert 0 <= k <= 10
+    assert 0 <= k <= 11
     if k > 5:
         return payoff(5)*payoff(k-5)
     return F(sum(int(unit[tuple(w[:k]+1)+(7,)*(5-k)]) for w in words), R**2)
@@ -149,12 +158,14 @@ def transfer(q, charged, checkpoints=(10,20,30,40)):
     # At layer 49 presence is necessary regardless of word values.
     last = 49-checkpoints[-1]
     result = [min(F(1), F(q-1+2**k, 2**last)) for k in range(last+1)]
+    assert checkpoints[0] <= 10 and all(i % 5 == 0 for i in checkpoints)
     for idx in reversed(range(len(checkpoints))):
         i = checkpoints[idx]
         d = min(11, 49-i)
         terminal = i+d == 49
         bound = 0 if terminal else sites(q)[i+d]
         gap = (checkpoints+(49,))[idx+1]-i
+        assert 1 <= gap <= min(10, d)
         threshold = [2**(d-j) - bound for j in range(gap+1)]
         free = i+1 if idx==0 else i-checkpoints[idx-1]
         pay = [F(1, 2**k)*(payoff(k) if charged else 1)*result[k] for k in range(gap+1)]
@@ -164,16 +175,29 @@ def transfer(q, charged, checkpoints=(10,20,30,40)):
         out = []
         for prev in range(1 if idx==0 else free+1):
             short = free-prev
+            # A shortened donor was at the target when its forced
+            # prefix ended. Give it priority whenever it still matches.
+            # At the first checkpoint all donors started at the empty
+            # prefix so the same calculation applies to donor zero.
+            aligned = prev > 0 or idx == 0
             def mass(absent, n, shorter, j):
-                return tail(d, terminal, free, absent, n, shorter, threshold[j])
+                return tail(d, terminal, free, absent, n, shorter, threshold[j],
+                            aligned and shorter is not None)
             # No donor at the target. All 2^d continuations must be
             # paid by cuts or (at most bound) known endpoints.
             z = result[0] * mass(True, q-1, short, 0)
-            # Pick one on-target donor, overcounting ties. For any
-            # additional anchor the forced count is automatically zero.
+            # Ties among the remaining donors can still be overpaid.
+            # When W = 0 at a terminal window ending at layer 49,
+            # the terminal reader is also unique. Charge its word
+            # coordinate without charging any additional path bit.
             for mult, n, shorter, paid in ((1, q-1, None, short), (q-1, q-2, short, free)):
-                price = pay[gap] + sum((pay[j-1]-pay[j])*mass(False, n, shorter, j)
-                                        for j in range(1, gap+1))
+                total = 1-F(1, 2**short) if aligned and shorter is not None else F(1)
+                price = total*pay[gap] + sum(
+                    (pay[j-1]-pay[j])*mass(False, n, shorter, j) for j in range(1, gap+1))
+                if charged and gap == d and terminal:
+                    # Only the no-extra-reader case uses pay[gap].
+                    price -= (total-mass(False, n, shorter, gap))*(
+                        pay[gap] - payoff(gap+1)/2**gap)
                 z += F(mult, 2**paid)*price
             out.append(min(F(1), z))
         result = out
@@ -191,8 +215,9 @@ def main():
     plans = [tuple(i for i in range(5, 50, 5)
                    if i % 10 == 0 or (mask >> (i//10)) & 1)
              for mask in range(2**5)]
-    a = b = F()
-    for q in range(2, 33):
+    a, b = two_rooms()
+    print("q 2 two-donor moment room fractions", float(a), float(b))
+    for q in range(3, 33):
         def best(charged):
             return min(transfer(q, charged, h) for h in plans)
         u = min(best(True), screen(q))

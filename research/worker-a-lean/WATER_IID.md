@@ -3,8 +3,8 @@
 **Both aggregate inequalities remain open.** Run `python3 -B checks/water_age_iid.py`
 from this directory with NumPy and assertions enabled. The [log](audit/water_age_iid.log)
 records all loads. Load 1 has already been accounted for in the rooms.
-Integer and rational comparisons give upper bounds of about 4.007 × 10²²
-path rooms and 1.981 × 10²⁵ shared rooms. These bounds are too large to
+Integer and rational comparisons give upper bounds of about 3.578 × 10²²
+path rooms and 1.794 × 10²⁵ shared rooms. These bounds are too large to
 support a Lean proof. They do not imply that either exact price misses its cap.
 
 ## Conditional ages
@@ -24,6 +24,33 @@ class, the largest atom is 15/32722. Both exceed 15/32768. The unrestricted
 fresh-bit estimate cannot be applied after these additional filters.
 Also, the two pairs (0, 2²⁴) and (0, 2²⁴ + 832) split at the same bit and
 give different exact shared-word CDF corners at layer 49.
+
+## The two-donor row
+
+[water_two.py](checks/water_two.py) bounds the entire load-two row
+below 2 × 10⁻⁹ of the path room and 1.7 × 10⁻⁹ of the pair room.
+Translate the first donor to zero and let d be the second position.
+At the terminal the only known positions are the donors. At a ring
+step, the union of known children and cuts contains both child pairs.
+When the next donor positions differ by one there can also be a
+midpoint, halfway between them modulo 2203. The code checks all 2203
+offsets and four bit pairs. This extra point is outside both child
+pairs and creates no additional adjacent pair. The only possible
+non-donor parent is again a midpoint when d is ±1. Above the seam
+there are too few virtual children to supply both children of a
+virtual parent. Thus every positive target starts on a donor and stays
+on a donor at every step, including when it switches between donors.
+
+The transfer counts positive target candidates by summing over their
+allowed bits. Each fork assigns equal probabilities to its children.
+For fixed donor paths the product L of branch counts along a target
+has reciprocal equal to that target's probability. By Cauchy–Schwarz,
+the square of the sum of unrounded masses is at most the sum of L
+times each squared mass. This handles all ordered pairs with shared
+words. The squared mass uses the five differences of the two-donor
+CDF in every block. Diagonal and late rounding cost at most 25/16
+and the early product is only clipped. For the path price use
+max(0, z−C) ≤ z²/(4C) on the rounded edge.
 
 ## A necessary condition for a positive target
 
@@ -75,9 +102,16 @@ prefixes. At the first checkpoint all bits including the root are fresh.
 For every score threshold, `atoms` maximizes the tail over cyclic intervals.
 These nested upper tails define a dominating distribution. Convolve
 independent copies, allowing one shorter interval, and carry the cost
-backwards from the terminal presence test. For each possible matching
-donor charge at most 2^−r for its match. Sum over choices, charging ties
-repeatedly. The upper cost with k forced bits is replaced by its maximum
+backwards from the terminal presence test. A donor with a previously forced
+prefix starts its remaining bits on the target. Its interval contains
+zero. Give it priority if it matches. In the other cases, remove the
+one matching suffix and retain the original denominator. This includes
+the case of zero free bits, when the entire nonmatch contribution
+vanishes. At the first test use the empty prefix for donor zero.
+For each remaining possible matching donor charge at most 2^−r for
+its match, overcounting ties. When the last window reaches layer 49
+and W is zero, no other donor can read the terminal coordinate.
+Include that coordinate in the forced word count. The upper cost with k forced bits is replaced by its maximum
 over k and larger values to make it nondecreasing in W. Its expectation
 then uses only positive increments times upper tail probabilities.
 Minimize over 32 checkpoint schedules, once with word charges and once
