@@ -25,4 +25,10 @@
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.residual_contact' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
-peak 3523624 swap 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.fibre_shape' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.fibre_stable' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+peak 3461988 KiB swap 0

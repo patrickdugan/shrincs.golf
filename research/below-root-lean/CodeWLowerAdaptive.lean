@@ -684,6 +684,30 @@ theorem residual_contact {p : Script} (hp : p ∈ support (strategies adv (rootP
 
 #print axioms residual_contact
 
+/-- A test is retained if the entire answer fibre of requested hits
+can be covered by one upper shape. The witness may depend on all other
+answers. No regularity of the request as a function of the hash is needed. -/
+def Fits (want : Hash → D → Prop) (h : Hash) (a : D) : Prop :=
+  ∃ t : UpperShape, ∀ y, want (Function.update h a.val y) a → t.passes y
+
+noncomputable def fibre (want : Hash → D → Prop) (h : Hash) (a : D) : Finset Answer :=
+  Finset.univ.filter fun y => Fits want h a ∧ want (Function.update h a.val y) a
+
+theorem fibre_shape (want : Hash → D → Prop) (h : Hash) (a : D) :
+    ∃ t : UpperShape, ∀ y ∈ fibre want h a, t.passes y := by
+  by_cases hf : Fits want h a
+  · obtain ⟨t,ht⟩ := hf
+    exact ⟨t,fun y hy => ht y (Finset.mem_filter.mp hy).2.2⟩
+  exact ⟨.leaf 0,fun _ hy => (hf (Finset.mem_filter.mp hy).2.1).elim⟩
+
+theorem fibre_stable (want : Hash → D → Prop) (h : Hash) (a : D) (y : Answer) :
+    h a.val ∈ fibre want (Function.update h a.val y) a ↔ Fits want h a ∧ want h a := by
+  simp only [fibre,Finset.mem_filter,Finset.mem_univ,true_and,Fits,
+    Function.update_idem,Function.update_eq_self]
+
+#print axioms fibre_shape
+#print axioms fibre_stable
+
 end Adaptive
 
 end Ring
