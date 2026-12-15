@@ -1,4 +1,4 @@
-"""Combine the mean and marked water estimates on the same coverage ranks."""
+"""Combine the mean and two-ray water estimates on the same coverage ranks."""
 from fractions import Fraction as F
 from pathlib import Path
 import json
@@ -13,7 +13,9 @@ AUDIT = Path(__file__).resolve().parents[1]/"audit"
 
 def main():
     prices = json.loads((AUDIT/"mean_all30.json").read_text())
-    marked = json.loads((AUDIT/"water_marked.json").read_text())
+    marked = json.loads((AUDIT/"water_renewal.json").read_text())
+    direct = json.loads((AUDIT/"water_phase.json").read_text())
+    assert [x["q"] for x in direct]==list(range(1,33))
     limits = caps()
     assert [x["q"] for x in prices] == list(limits)
     assert [x["q"] for x in marked] == list(range(1,33))
@@ -32,7 +34,12 @@ def main():
     rows = []
     path = pair = F()
     print(" q   mean load      path/room       pair/room")
-    for x in marked:
+    dp = dd = F()
+    for x,z in zip(marked,direct,strict=True):
+        a,b = F(z["path_ratio"]),F(z["diagonal_ratio"])
+        assert 0<=a<=F(x["path_ratio"]) and 0<=b<=F(x["diagonal_ratio"])<=F(x["pair_ratio"])
+        dp += a
+        dd += b
         q = x["q"]
         # Couple independent histories by adding donors. Only the actual
         # single-target coverage is compared across different loads.
@@ -45,18 +52,22 @@ def main():
         p = min(F(x["path_ratio"]),m*(A-c)/P_ROOM)
         s = min(F(x["pair_ratio"]),m*c*(A+partners+15*B)/(S_ROOM*N))
         assert 0 <= p and 0 <= s
-        rows.append(dict(q=q,mean_load=k,path_ratio=str(p),pair_ratio=str(s)))
+        rows.append(dict(q=q,mean_load=k,path_ratio=str(p),pair_ratio=str(s),
+                         direct_path_ratio=str(a),direct_diagonal_ratio=str(b),
+                         ray_path_ratio=x["path_ratio"],ray_pair_ratio=x["pair_ratio"]))
         print(f"{q:2} {k:8} {float(p):16.9g} {float(s):16.9g}")
         path += p
         pair += s
     water_ok = path < 1 and pair < 1
     mean_ok = sum(mean[q]<limits[q] for q in mean)
+    print("Direct path and diagonal",float(dp),float(dd),"below 4/5",max(dp,dd)<F(4,5))
     print("Water sums / rooms",float(path),float(pair))
     print("Mean rows below cap",mean_ok,"of",len(mean))
     ok = water_ok and mean_ok==len(mean)
     print("Combined gate","PASS" if ok else "OPEN")
     if "--write" in sys.argv:
-        report = dict(loads=rows,path_ratio=str(path),pair_ratio=str(pair),
+        report = dict(loads=rows,direct_path_ratio=str(dp),direct_diagonal_ratio=str(dd),
+                      direct_below_four_fifths=max(dp,dd)<F(4,5),path_ratio=str(path),pair_ratio=str(pair),
                       mean_ratios={q:str(mean[q]/limits[q]) for q in mean},passed=ok)
         (AUDIT/"joint_rooms.json").write_text(json.dumps(report,indent=2)+"\n")
     return 0 if ok else 1
