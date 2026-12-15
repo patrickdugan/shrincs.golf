@@ -56,9 +56,43 @@ def bridges():
 
 
 @cache
-def outer(q,first,end,limit):
+def timed_bridges():
+    # At layer 48 no further direct action is possible. Work backwards,
+    # allowing a larger potential whenever every remaining continuation
+    # (another selected witness, a direct action, or silence) permits it.
+    # Never use a different potential for different sibling subtrees.
+    old = bridges()
+    p = {}
+    for j in reversed(range(10,49)):
+        for i in range(10):
+            bound = F(1)
+            for g in range(1,49-j):
+                reach = (2*radius(i)+3)*(1<<g)-2
+                if reach>=2*(M//2):
+                    bound = min(bound,BASE/atom(g))
+                for k in range(10):
+                    if reach>=2*(M//2-radius(k)):
+                        bound = min(bound,p[j+g,k]*old[k]/atom(g))
+            assert min(1,BASE/step(i,-1))<=bound<=1
+            p[j,i] = bound
+    out = {}
+    for j in range(10,49):
+        for k in range(10):
+            need = max(atom(g) for g in range(j+1)
+                       if 3*(1<<g)-1>=M//2-radius(k))
+            for g in range(1,j-9):
+                for i in range(10):
+                    reach = (2*radius(i)+3)*(1<<g)-2
+                    if reach>=2*(M//2-radius(k)):
+                        need = max(need,p[j-g,i]*atom(g))
+            out[j,k] = need/p[j,k]
+            assert out[j,k]<=old[k]
+    return out
+
+
+@cache
+def outer(q,first,end,limit,w):
     # No alternate parents before the seam or at the terminal.
-    w = tuple(a if first<=k<end else 0 for k,a in enumerate(bridges()))
     # The far child is supplied immediately or is itself virtual.
     if first>=end:
         return F(0) if limit<512 else F(1)
@@ -88,13 +122,12 @@ class Profile(NamedTuple):
 
 
 @cache
-def profile(q, first, end, limit):
+def profile(q, first, end, limit, w):
     """Completion of the disjoint outer obligation, including the seam.
 
     The inner parent can already be a direct contact. Charging a second
     independent label there would lose the history in leaf_return.
     """
-    w = tuple(a if first<=k<end else 0 for k,a in enumerate(bridges()))
     def depth(d):
         if d>end or d<=first or d>q:
             return F()
@@ -111,7 +144,7 @@ def profile(q, first, end, limit):
     tail = price(q,w,limit,start=1,unfinished=True) if limit else F()
     # Dropping the depth distinction at an intermediate state can
     # improve the union estimate. Both bounds use the same witnesses.
-    return Profile(completed, tail, outer(q,first,end,limit))
+    return Profile(completed, tail, outer(q,first,end,limit,w))
 
 
 def profiles(q):
@@ -121,7 +154,8 @@ def profiles(q):
         if i<10 and (1<<(10-i))>bounds[10]:
             return Profile((F(),)*10,F(),F())
         width = bounds[i+10] if i<39 else 0
-        return profile(q,max(0,10-i),min(10,49-i),width)
+        w = tuple(timed_bridges().get((i+k,k),F()) for k in range(10))
+        return profile(q,max(0,10-i),min(10,49-i),width,w)
     return tuple(slot(i) for i in range(1,49))
 
 
@@ -142,7 +176,8 @@ def check():
                        if i+d<=10 or d>q or i+d>49)
             if i>=39:
                 assert x.unfinished==0
-        assert rows[-1].weight==min(1,q*bridges()[0])
+        assert rows[-1].weight==q*F(1,512)
+        assert rows[9].complete[0]==q*bridges()[0]
         assert rows[9].complete[1]==min(1,perm(q,2)*bridges()[1]**2)
         c = charges(q)
         assert len(c)==10 and all(0<=x<=1 for x in c)
