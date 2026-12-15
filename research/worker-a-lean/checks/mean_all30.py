@@ -404,6 +404,43 @@ def mark_price(hot, cold, hazard, n):
                     for j in range(n+1)),(DEN//2)**n)
 
 
+@cache
+def two_suffixes(last):
+    """Sum the two promoted endpoint laws over allowed mark positions.
+
+    Following a near mark at u the added donor starts on at u+1.
+    In a nonterminal block a boundary mark has no remaining step.
+    An off donor subsequently joins with probability 1/1024.
+    """
+    steps = 4 if last else 5
+    slots = 3 if last else 5
+    laws = []
+    for u in range(slots):
+        on = F(1)
+        for _ in range(steps-u-1):
+            on = on/2 + (1-on)/1024
+        laws.append((1-on,on))
+    poly = [F(0)]*3
+    for u in range(slots):
+        for v in range(u+1,slots):
+            for i,x in enumerate(laws[u]):
+                for j,y in enumerate(laws[v]):
+                    poly[i+j] += x*y
+    assert sum(poly) == comb(slots,2)
+    assert all((c*S).denominator == 1 for c in poly)
+    return tuple(int(c*S) for c in poly)
+
+
+@cache
+def two_endpoints(last, a, b):
+    raw = endpoints(last,a,b)
+    row = [0]*(len(raw)+2)
+    for i,x in enumerate(raw):
+        for j,y in enumerate(two_suffixes(last)):
+            row[i+j] += x*y
+    return [up(v,S) for v in row]
+
+
 def ring_price(q, cap):
     first, den = prefix_row(q, True)
     bill = {0: F(1), 5: F(sum(first), den)}
@@ -439,20 +476,20 @@ def ring_price(q, cap):
                 omitted += weight
                 continue
             one = mark_price(h,f,hazard,2)
-            two = mark_price(h,f,hazard,4)*comb(slots,2)
+            two = mark_price(h,f,hazard,4)
             raw = endpoints(last,a,b)
             if (a,b) in table:
                 ordinary, single = table[a,b]
             else:
                 ordinary = raw
                 single = [0]+[slots*x for x in raw]
-            for d,row,fee in [(0,ordinary,S),(2,single,one),(4,raw,two)]:
+            for d,row,fee in [(0,ordinary,S),(2,single,one),(4,two_endpoints(last,a,b),two)]:
                 if not fee:
                     continue
                 g = min(q,h+d)
                 w = weight*fee
                 for o,p in enumerate(row):
-                    out[min(q,o+2 if d==4 else o),g,q-g] += w*p
+                    out[min(q,o),g,q-g] += w*p
         omitted = up(omitted*5,4)
         v = Counter({k:up(vv,S*S) for k,vv in out.items() if vv})
         bill[5*(block_no+1)] = F(omitted+sum(v.values()), S)

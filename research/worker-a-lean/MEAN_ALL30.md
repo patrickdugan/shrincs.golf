@@ -4,7 +4,7 @@ Run `python3 -B research/worker-a-lean/checks/mean_all30.py --write` with NumPy.
 Exit status 1 and OPEN mean that these **upper bounds are insufficient**.
 The exact rational charges and caps are in `audit/mean_all30.json`. All 30 rows
 are open. At load 11 the direct, local and deep bounds are approximately
-63.3967, 3.47692e20 and 6.68161e6 times the full cap. These are ratios of
+43.6569, 3.47692e20 and 6.68161e6 times the full cap. These are ratios of
 relaxed bounds to the cap. They give no lower bound on the row.
 The direct part alone fits at loads 40, 48, 64 and 80. The local and
 deep bounds keep even those four full rows open.
@@ -133,7 +133,14 @@ supplies the near donor's marked suffix. A far reset is silent for
 the rest of this block. Force the marked coordinate, include the
 extra on count, and allow both selected donors to use the maximum
 hazard thereafter. This dominates the actual masks and final counts.
-For two marks grant the word and promote up to two donors to on.
+For two marks the Lean definition of modeCov pays one for the word.
+For each u < v, add two near continuations beginning at u+1 and v+1.
+The probability of finishing on starts at one and updates at each
+remaining step by p ↦ p/2 + (1−p)/1024. A boundary mark has no remaining
+step. Convolve the two Bernoulli laws with the unrestricted count of
+ordinary survivors. Sum over the ten allowed pairs, or three in the
+last block. This replaces the earlier assumption of two certain
+survivors. At load 11 it lowers direct/cap from 63.3967 to 43.6569.
 Bound each assignment weight by the ending group's hazard, paying
 hMAX even for a donor first activated after the mark. Sum over ordered
 distinct donors by how many lie in each group.
