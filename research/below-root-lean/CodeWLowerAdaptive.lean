@@ -1778,6 +1778,61 @@ theorem excess_exposed (u : D → Answer) (hp : (pool (hashAt u) seed t).Nonempt
 #print axioms unseen_exposed
 #print axioms excess_exposed
 
+/-- For a changed result, some read on the original run differs.
+This also covers exchanges at multiple producer sites. -/
+theorem changed_read_on_reference (g : Hash) {α : Type} (p : OracleComp HashSpec α)
+    (hc : evalWithAnswerFn h p ≠ evalWithAnswerFn g p) :
+    ∃ y ∈ asked h p, h y ≠ g y := by
+  induction p using OracleComp.inductionOn with
+  | pure x => exact (hc rfl).elim
+  | query_bind y k ih =>
+    by_cases he : h y = g y
+    · change evalWithAnswerFn h (k (h y)) ≠ evalWithAnswerFn g (k (g y)) at hc
+      rw [← he] at hc
+      obtain ⟨z,hz,hne⟩ := ih (h y) hc
+      exact ⟨z,List.mem_cons_of_mem _ hz,hne⟩
+    · exact ⟨y,List.mem_cons_self,he⟩
+
+theorem signature_read (g : Hash) (x : Message)
+    (hc : tableSign h t a v seed P x ≠ tableSign g t a v seed P x) :
+    ∃ i d, firstPair a v P x = some (i,d) ∧
+      ∃ y ∈ asked h (attemptM seed t (counterNonce i) d), h y ≠ g y := by
+  unfold tableSign reconstitute at hc
+  cases he : firstPair a v P x with
+  | none => rw [he] at hc; exact (hc rfl).elim
+  | some z =>
+    obtain ⟨i,d⟩ := z
+    refine ⟨i,d,rfl,changed_read_on_reference h g _ ?_⟩
+    rw [he] at hc
+    change reply (treeHash h) seed t i d ≠ reply (treeHash g) seed t i d at hc
+    rw [reply_tree,reply_tree] at hc
+    intro eq
+    apply hc
+    unfold reply
+    rw [eq]
+
+/-- For an upper-tree query the exchange changes no producer.
+A new visit on a common live context forces the tested address
+itself into the signing reads of a prior reference message. -/
+theorem tree_prior_read (u z : D → Answer) (q : Query) (ht : treeAddress q)
+    (hs : sensitive seed t adv n P u z q) :
+    let b := hashAt u
+    ∃ (f : Fibers) (p : Script) (a : Message → Answer) (v : Values),
+      p ∈ support (strategies adv (rootPK b t)) ∧
+      ∃ x, Sum.inr x ∈ prior q (base b f v) (tableSign b t a v seed P) p n LIFETIME ∧
+        ∃ i d, firstPair a v P x = some (i,d) ∧
+          q ∈ asked b (attemptM seed t (counterNonce i) d) := by
+  obtain ⟨f,p,a,v,hp,x,hx,hchange⟩ := tree_signature seed t adv n P u z q ht hs
+  obtain ⟨i,d,hfirst,y,hy,hne⟩ := signature_read (hashAt u) seed t a v P _ x hchange
+  have he : y = q := by
+    by_contra hn
+    obtain ⟨_,_,_,_,hw,_⟩ := producer_change seed u z q y hn hne
+    exact tree_not_input ht hw
+  exact ⟨f,p,a,v,hp,x,hx,i,d,hfirst,he ▸ hy⟩
+
+#print axioms signature_read
+#print axioms tree_prior_read
+
 end Adaptive
 
 end Ring
