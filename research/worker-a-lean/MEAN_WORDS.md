@@ -48,3 +48,40 @@ python3 -B checks/word_history.py
 
 See the [audit of 24 declarations](audit/MeanWord.log) and
 [diagnostic log](audit/word_history.log).
+
+## Partial and multi-donor blocks
+
+`MeanRankRate` evaluates every ordered pair of candidate donors in
+each block. It keeps the unmasked coordinates paid by a nonempty
+subset of that pair. All remaining coordinates get free coverage.
+The one- and two-donor rank-count formulas give exact payoffs for
+these relaxations. The final bound takes the minimum of all pair
+rates, the extended five-coordinate negative-association bound and one.
+
+`MeanPartialBlock` proves that even four coordinates paid by the same
+unique donor suffice to bound a block by 44,319 / 1,416,100. The fifth
+coordinate may be masked or shared. Each such block earns one unit
+in `credit` and a fully single-word block earns two. Eight units
+force the ten-block product below 1 / 200,000,000,000, even if there
+are no fully single-word blocks. The test on the actual rank bounds
+also covers other mixed cases.
+
+`MeanPartialRank.deep_partial_numeric` bounds the **entire** contribution
+of histories with product at or below that threshold. With the four
+target-index checks, it consumes less than `deepRoom - 99 / 10^39`.
+This includes the earlier four-block class, so the two estimates must
+not be added. It remains to prove
+
+```lean
+avgPaths1 (fun y => deepResidual origin y 11) ≤ 99 / 10^39
+```
+
+Every history in this residual with nonzero gain has fewer than
+eight units and fewer than four fully single-word blocks. The
+diagnostic above has endpoint difference above 1e-7, so even its
+true product exceeds the threshold. Its probability under the joint
+donor conditioning matters.
+
+Replay `MeanRankRate`, `MeanPartialBlock`, `MeanPartialRank` and
+`MeanPartialAudit` after the previous modules. The
+[audit](audit/MeanPartial.log) covers all 29 new declarations.

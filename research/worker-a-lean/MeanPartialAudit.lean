@@ -1,0 +1,31 @@
+import MeanPartialRank
+
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.pairMask
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.pair_active
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.pairRate
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.pairRate_eq
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.pay_le_pairRate
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.allRates
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rankRate
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rankRate_le_one
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rankRate_le_pair
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.pay_le_rankRate
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rank_oneWord
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rankBill
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.bill_nn
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rankProduct
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.value_le_rank
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rank_le_words
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.nearWord
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.one_near
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.near_bill
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.credit
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.bill_credit
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.eight_credits
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.residual
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.residual_support
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.residual_avg
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.conditional_avg_le
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deepResidual
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_residual_le
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_partial_numeric
