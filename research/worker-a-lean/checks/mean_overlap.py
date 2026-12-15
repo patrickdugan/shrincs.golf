@@ -1,4 +1,4 @@
-"""Emit the Lean specialization of the two overlap tests.
+"""Emit the Lean specialization of the three overlap tests.
 
 By default check just the arithmetic, including the current rankRate sources.
 Use --linked to generate a module importing MeanRankRate in the full build.
@@ -22,7 +22,7 @@ def include(module, *names):
         print(source[start:end], end="\n\n")
 
 
-print("import MeanOverlapRate")
+print("import MeanDoubleRate")
 if args.linked:
     print("import MeanRankRate")
 else:
@@ -73,6 +73,16 @@ theorem fifteen_rank (m : Fin 10 → Fin 5 → Bool) (D : Fin 10 → Fin 5 → F
       pairRate (m b) (D b) ab.1 ab.2)
     (fun b => rate_nn (m b) (D b)) h
 
+theorem forty_two_rank (m : Fin 10 → Fin 5 → Bool) (D : Fin 10 → Fin 5 → Finset (Fin q))
+    (h : 1 / (10:ℚ)^10 < ∏ b, rankRate (m b) (D b)) :
+    42 ≤ 150 - ∑ b, score (fun i => band (m b i) (D b i).card) := by
+  have hd : DoubleOK Mean.pUpExt := ⟨rows, by decide +kernel⟩
+  refine forty_two hd m (fun b i => (D b i).card) _
+    (fun b => rate_nn (m b) (D b)) ?_ h
+  intro b
+  rw [← same_price]
+  exact Finset.min'_le _ _ (Finset.mem_insert_of_mem (Finset.mem_insert_self ..))
+
 theorem seven_rank (m : Fin 10 → Fin 5 → Bool) (D : Fin 10 → Fin 5 → Finset (Fin q))
     (h : 1 / (10:ℚ)^10 < ∏ b, rankRate (m b) (D b)) :
     7 ≤ (Finset.univ.filter fun b => ¬ ∃ d, ∀ u, m b u = false ∧ D b u = {d}).card := by
@@ -97,6 +107,7 @@ theorem seven_rank (m : Fin 10 → Fin 5 → Bool) (D : Fin 10 → Fin 5 → Fin
 #print axioms same_price
 #print axioms rate_nn
 #print axioms fifteen_rank
+#print axioms forty_two_rank
 #print axioms seven_rank
 end MeanJoint.Window.Overlap
 """)
