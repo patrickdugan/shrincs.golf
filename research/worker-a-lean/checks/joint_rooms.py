@@ -8,6 +8,7 @@ import sys
 from mean_all30 import caps
 from water_cohorts import weight, cut, R, P_ROOM, S_ROOM, N
 from water_marked import partner_counts
+from water_bin_dp import witness_bounds
 from mean_profile_screen import counts
 
 AUDIT = Path(__file__).resolve().parents[1]/"audit"
@@ -20,7 +21,7 @@ def write_ratios(report):
     with (AUDIT/'joint_ratios.csv').open('w',newline='') as stream:
         out = csv.writer(stream,lineterminator='\n')
         out.writerow(('estimate','load','numerator','denominator','decimal','below_one'))
-        for key in ('mean_ratios','coverage_ratios','pinned_mean_ratios'):
+        for key in ('mean_ratios','coverage_ratios','witness_ratios','pinned_mean_ratios'):
             out.writerows(row(key,q,v) for q,v in report[key].items())
         for key in ('path_ratio','pair_ratio'):
             out.writerows(row(key,x['q'],x[key]) for x in report['loads'])
@@ -45,6 +46,8 @@ def branch_caps(q):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Assertions required")
     prices = json.loads((AUDIT/"mean_all30.json").read_text())
     marked = json.loads((AUDIT/"water_word_rays.json").read_text())
     direct = json.loads((AUDIT/"water_phase.json").read_text())
@@ -56,10 +59,11 @@ def main():
     assert [x["q"] for x in marked] == list(range(1,33))
     table = json.loads((AUDIT/'coverage_transfer.json').read_text())
     assert [r['q'] for r in table]==sorted(set(limits)|set(range(2,33)))
-    classes = {r['q']:tuple(map(F,r['classes'])) for r in table}
-    for r in table:
-        v = classes[r['q']]
-        assert len(v)==4 and min(v)>=0 and sum(v)==F(r['coverage'])
+    by_load = {r['q']:r for r in table}
+    witness = {q:F(r['coverage']) for q,r in by_load.items()}
+    for q,r in by_load.items():
+        assert 0<=F(r['marked'])<=witness[q]<=F(r['transfer'])
+        assert witness[q]<=F(r['direct'])+F(r['marked'])
     mean = {}
     pinned = {}
     coverage = {}
@@ -84,13 +88,13 @@ def main():
         m = sum(F(x[k+"_upper"]) for k in ("direct","local","deep"))
         assert m == F(x["total_upper"]) == limits[q]*F(x["total_ratio"])
         mean[q] = F(y['row_price'])
-        coverage[q] = min(F(y['coverage']),sum(classes[q]))
+        coverage[q] = min(F(y['coverage']),witness[q])
         assert 0<=coverage[q]<=mean[q]<=m
         assert F(x['direct_upper'])+F(y['local'])+F(y['deep'])==mean[q]
         assert 0<=F(y['union_local'])<=F(y['local'])<=F(x['local_upper'])
         assert 0<=F(y['deep'])<=F(x['deep_upper']) and F(y['ring'])>=0
         pinned[q] = F(x["pinned_upper"])/limits[q]
-        assert classes[q][0]<=F(x['pinned_upper'])
+        assert F(by_load[q]['direct'])<=F(x['pinned_upper'])
         assert pinned[q]==F(x["pinned_ratio"])==pinned_source[q]/limits[q]
         parts = (x['pinned_upper'],x['direct_upper'],y['local'],y['deep'],mean[q],coverage[q])
         print(f"{q:2}",*(f"{float(F(v)/limits[q]):14.8g}" for v in parts))
@@ -118,6 +122,7 @@ def main():
         dp += a
         dd += b
         q = x["q"]
+        wp,wd = witness_bounds(by_load.get(q),z)
         # Couple independent histories by adding donors. Only the actual
         # single-target coverage is compared across different loads.
         m,k = min((m,k) for k,m in coverage.items() if k>=q)
@@ -126,18 +131,14 @@ def main():
         # Heavy uses max(A*r-c,0) <= (A-c)*r. A clipped diagonal costs
         # <= A*c*r. For early partners use x*y <= x*c and count positive
         # partners at each split. For late partners use capped AM-GM.
-        p = min(F(x["path_ratio"]),F(y["path_ratio"]),m*(A-c)/P_ROOM)
+        p = min(wp,F(x["path_ratio"]),F(y["path_ratio"]),m*(A-c)/P_ROOM)
         s = min(F(x["pair_ratio"]),F(y["pair_ratio"]),m*c*(A+partners+15*B)/(S_ROOM*N))
         both_sides = []
         if q in (2,3):
             p = min(p,F(extra[q]['path']))
             s = min(s,F(extra[q]['pair']))
         elif q>=4:
-            # On V=0 the direct bin estimate applies. Charge V>=1
-            # through the full transfer, without an independent ray factor.
-            virtual = weight(q)*sum(classes[q][1:])
-            p = min(p,a+(A-c)*virtual/P_ROOM)
-            m = min(m,weight(q)*min(F(extra[q]['mean']),sum(classes[q])))
+            m = min(m,weight(q)*min(F(extra[q]['mean']),witness[q]))
             u = min(m,weight(q)*c*F(extra[q]['support']))
             p = min(p,m*(A-c)/P_ROOM)
             cost = c*u/(S_ROOM*N)
@@ -146,10 +147,11 @@ def main():
                           zip(x['early_split_ratios'],y['early_split_ratios'],branches,strict=True)]
             # Also bound the disjoint union of partner classes at once.
             early = min(sum(both_sides),cost*whole)
-            diagonal = min(cost*A,b+A*c*virtual/(S_ROOM*N))
+            diagonal = min(cost*A,wd)
             s = min(s,early+diagonal+cost*15*B)
         assert 0 <= p and 0 <= s
         rows.append(dict(q=q,mean_load=k,early_bounds=list(map(str,both_sides)),path_ratio=str(p),pair_ratio=str(s),
+                         witness_path_ratio=str(wp),witness_diagonal_ratio=str(wd),
                          direct_path_ratio=str(a),direct_diagonal_ratio=str(b),
                          reader_path_ratio=y["path_ratio"],reader_pair_ratio=y["pair_ratio"],
                          ray_path_ratio=x["path_ratio"],ray_pair_ratio=x["pair_ratio"]))
@@ -160,16 +162,18 @@ def main():
     mean_ok = sum(mean[q]<limits[q] for q in mean)
     print("Direct path and diagonal",float(dp),float(dd),"below 4/5",max(dp,dd)<F(4,5))
     print("Underlying direct means below cap",sum(v<1 for v in pinned.values()),"of",len(pinned))
+    print("Witness transfer means below cap",sum(witness[q]<limits[q] for q in limits),"of",len(limits))
     print("Coverage means below cap",sum(coverage[q]<limits[q] for q in limits),"of",len(limits))
     print("Pinned upper covers renewal upper",sum(F(x['pinned_upper'])>=F(x['direct_upper'])
           for x in prices),"of",len(prices))
     print("Word-weighted ray estimates",float(rp),float(rs))
     print("Water sums / rooms",float(path),float(pair))
-    print("Mean rows below cap",mean_ok,"of",len(mean))
+    print("Lean rowPrice upper bounds below cap",mean_ok,"of",len(mean))
     ok = water_ok and mean_ok==len(mean)
     print("Combined gate","PASS" if ok else "OPEN")
     if "--write" in sys.argv:
         report = dict(loads=rows,pinned_mean_ratios={q:str(v) for q,v in pinned.items()},
+                      witness_ratios={q:str(witness[q]/limits[q]) for q in limits},
                       coverage_ratios={q:str(coverage[q]/limits[q]) for q in limits},
                       ray_path_ratio=str(rp),ray_pair_ratio=str(rs),
                       direct_path_ratio=str(dp),direct_diagonal_ratio=str(dd),
