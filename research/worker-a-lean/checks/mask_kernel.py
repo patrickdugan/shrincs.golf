@@ -32,11 +32,12 @@ def rewards(power):
 
 @cache
 def moments():
+    """Upper moments, unrestricted and with terminal equality."""
     laws = {r:rewards(r) for r in POWERS}
     keys = [(b,r) for b in STARTS for r in POWERS]
     out = native(([b,*laws[r]] for b,r in keys))
-    v = {k:F(int(z),S) for k,z in zip(keys,out,strict=True)}
-    assert min(v.values())>=1
+    v = {k:tuple(F(int(a),S) for a in z.split()) for k,z in zip(keys,out,strict=True)}
+    assert all(0<t<=a and a>=1 for a,t in v.values())
     return v
 
 
@@ -60,9 +61,11 @@ def check():
     print('Exact interval kernels and direct cooldown verified for gaps 1..10',flush=True)
     w = moments()
     for r in POWERS:
-        assert w[48,r]>=1+F((1<<r)-1,M)
+        assert w[48,r][0]>=1+F((1<<r)-1,M)
+        assert w[48,r][1]==F((S+M-1)//M,S)
+        print('anchored at 0, 4, 10, 38',*(float(w[b,r][1]) for b in (0,4,10,38)))
         print('power',r,'single-donor moments starting at 0, 4, 10, 38',
-              *(float(w[b,r]) for b in (0,4,10,38)),flush=True)
+              *(float(w[b,r][0]) for b in (0,4,10,38)),flush=True)
 
 
 if __name__=='__main__':

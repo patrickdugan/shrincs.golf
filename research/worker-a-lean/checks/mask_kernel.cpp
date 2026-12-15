@@ -73,7 +73,7 @@ int main(){
         assert(cin && b<49);
         vector<Row> last;
         vector<U> mass;
-        U total=S;
+        U total=S,terminal=0;
         for(int j=b+1;j<=49;j++){
             Row w{};
             U base=ceil2(W(S)*(((U(1)<<(j+1))+M-1)/M),j+1);
@@ -85,12 +85,13 @@ int main(){
                 Row c=step(last[last.size()-g],g);
                 for(int i=0;i<M;i++)add(w[i],c[i]);
             }
+            if(j==49)terminal=w[0]; // terminal match, before the sibling increment
             const Row& inc=j>=10 && j<49?reward:early;
             for(int i=0;i<M;i++)w[i]=ceil2(W(w[i])*inc[i],24);
             last.push_back(w);
             mass.push_back(sum(w));
             add(total,mass.back());
         }
-        cout<<total<<"\n";
+        cout<<total<<" "<<terminal<<"\n";
     }
 }
