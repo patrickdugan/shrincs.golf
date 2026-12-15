@@ -1688,6 +1688,76 @@ theorem new_sensitive (u z : D → Answer) (q : Query)
 #print axioms producer_change
 #print axioms new_sensitive
 
+theorem tree_signature (u z : D → Answer) (q : Query) (ht : treeAddress q)
+    (hs : sensitive seed t adv n P u z q) :
+    let b := hashAt u
+    let g := hashAt (exchange runTable seed q (u,z)).1
+    ∃ (f : Fibers) (p : Script) (a : Message → Answer) (v : Values),
+      p ∈ support (strategies adv (rootPK b t)) ∧
+      ∃ x, Sum.inr x ∈ prior q (base b f v) (tableSign b t a v seed P) p n LIFETIME ∧
+        tableSign b t a v seed P x ≠ tableSign g t a v seed P x := by
+  obtain ⟨f,p,a,v,hp,hc⟩ := hs
+  refine ⟨f,p,a,v,hp,?_⟩
+  rcases hc with ⟨_,_,_,_,_,_,_,_,_,hw,_⟩|hchange
+  · exact (tree_not_input ht hw).elim
+  · exact hchange
+
+/-- Exclude auxiliary tables that neither alter the active context
+nor change the visible reference prefix. A visit already in the
+reference list is charged only if both reference credits exclude it. -/
+def exposed (u : D → Answer) (hp : (pool (hashAt u) seed t).Nonempty)
+    (w : (D → Answer) → Tape) (T : Targets D) (x : D) :=
+  let b := hashAt u
+  let v := replayTape seed adv n w
+  let c := requests seed T v
+  x ∉ c.seen b ∧ x ∉ (c.raw seed).paid b ∧
+    ∃ z : D → Answer, let g := hashAt (exchange runTable seed x.val (u,z)).1
+      c.want g x ∧
+      (x.val ∈ (v b).1 ∨ evalWithAnswerFn g (makeTopM seed) ≠ some t ∨
+       pool b seed t ≠ pool g seed t ∨ rootPK b t ≠ rootPK g t ∨
+       sensitive seed t adv n (det hp (topTarget t) (pure false)) u z x.val)
+
+theorem unseen_exposed (u : D → Answer) (hp : (pool (hashAt u) seed t).Nonempty)
+    (hu : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D))) (T : Targets D) :
+    let c := (requests seed T (replayTape seed adv n w)).raw seed
+    (c.unseen seed u).image Prod.fst ⊆ D.attach.filter (exposed seed t adv n u hp w T) := by
+  intro c x hx
+  obtain ⟨⟨x,z⟩,hz,rfl⟩ := Finset.mem_image.mp hx
+  obtain ⟨hf,hr⟩ := Finset.mem_filter.mp hz
+  obtain ⟨hv,hn⟩ := Finset.mem_filter.mp hf
+  let b := hashAt u
+  let g := hashAt (exchange runTable seed x.val (u,z)).1
+  have he : c.event g x := (Finset.mem_filter.mp hv).2
+  refine Finset.mem_filter.mpr ⟨Finset.mem_attach _ _,hr,hn,z,he.1,?_⟩
+  by_cases hx : x.val ∈ (replayTape seed adv n w b).1
+  · exact Or.inl hx
+  right
+  by_cases hg : evalWithAnswerFn g (makeTopM seed) = some t
+  · right
+    by_cases hpool : pool b seed t = pool g seed t
+    · right
+      by_cases hk : rootPK b t = rootPK g t
+      · exact Or.inr (new_sensitive seed t adv n u z x.val hw hu hp hg hpool hk hx he.1.2.1)
+      · exact Or.inl hk
+    · exact Or.inl hpool
+  · exact Or.inl hg
+
+theorem excess_exposed (u : D → Answer) (hp : (pool (hashAt u) seed t).Nonempty)
+    (hu : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D))) (T : Targets D)
+    (hd : Full D) :
+    Redraw.units D ((((requests seed T (replayTape seed adv n w)).raw seed).unseen seed u).card) ≤
+      (D.attach.filter (exposed seed t adv n u hp w T)).card :=
+  (Trace.excess_count seed (requests seed T (replayTape seed adv n w)) hd u).trans
+    (Finset.card_le_card (unseen_exposed seed t adv n u hp hu hw T))
+
+#print axioms tree_signature
+#print axioms unseen_exposed
+#print axioms excess_exposed
+
 end Adaptive
 
 end Ring
