@@ -183,13 +183,6 @@ It allows tag 8 and non-root tag 7 even though Budget.Plain excludes both.
 The unseen term counts successful (address, auxiliary table) pairs. It
 can use the remaining free count and floor(rem / 28445) extra charges.
 
-The application to Replay.outstanding is open. It must choose concrete
-events outside the isolated payment, prove a stable upper target across
-successful updates, deal with reserved input guesses using their saved
-fees, bound unseen successes, and pass from the finite cardinality
-inequality to Replay.total. The mixed theorem proves no unconditional
-bound on the number of signer-dependent cells.
-
 ## Paying proper redraws from saved input fees
 
 In reserved_projection fix any route and slot consuming the external
@@ -215,9 +208,56 @@ unreserved input tests. In units of 1/(135 * 2^256) the bill is
     135 * sum(saved numerators)
       + (free + floor(rem / 28445)) * (2^59 + 135) * 2^77.
 
-This still requires identifying actual charged events, proving their
-upper targets stable, showing that the reserved successes admit the
-saved fee (in particular excluding unpaid layer-zero merges), and
-bounding the remaining unseen successes. The conclusion is a finite
-uniform table count. The other sampling laws in total remain to be
-accounted for.
+## Full split and the remaining obligation
+
+[CodeWLowerAdaptive](CodeWLowerAdaptive.lean) imports ReadUniform, ZeroPaid
+and ResidualSplit. In the Ring namespace, withoutIsolated subtracts the
+isolated unit charge before averaging. The checked below_of_residual uses
+isolated_paid on the same domain. This leaves q/(30000·2^127).
+
+In Ring.Adaptive, residual_contact gives either Upper or an external
+proper input with a genuine field, Downstream and the exact saved fee.
+If the unavailable field is the unpaid zero-depth merge at index zero,
+there must be a later unavailable field. Otherwise isolatedFee would
+have paid the transcript. This choice is made on the successful table.
+
+Redraw.funded_draw instantiates funded_average with the replay oracle.
+It derives locality and lookup from Full and the table extension. It
+applies Ring.source, field_read and verifier on the exchanged table.
+draw_bill converts the resulting integer inequality to a probability
+bound on drawHash. plan_price interchanges the hash and plan draws and
+cancels only the finite hit probability. below_of_plans then averages
+over the real secret keys and applies below_of_residual.
+
+The open premise is PlanBound for every seed on a common covering domain
+at every allowed load. One must construct a distribution of valid plans
+for which the live residual plus the expected bill is covered by the
+live allowance, the hit probability and the remaining margin. In
+particular, a choice of upper target must survive an answer update.
+The reference table must fund the reserved queries and bound successful
+unseen pairs when a source change alters a previous signature or strategy.
+The successful-table contact alone does not establish these properties.
+There is no proof of BelowRoot in this audit.
+
+## Verification scope
+
+[ReadFull.log](ReadFull.log) records 65 checks with the complete
+CodeWLowerSplit import. [RedrawLinked.log](RedrawLinked.log) records nine
+additional checks, including both conditional reductions. With the
+prerequisites on LEAN_PATH, run from this directory
+
+```sh
+export LEAN_NUM_THREADS=1
+python3 -B checks/read_linked.py --full
+lean -j1 -M3750 -DautoImplicit=false CodeWLowerAdaptive.lean
+```
+
+The second command also needs the Read modules and ZeroPaid and
+ResidualSplit built on LEAN_PATH. The first command uses a temporary
+directory for the Read modules. Lean 4.33.1 checked CodeWCovFrontier,
+CodeWReplay, CodeWLower and CodeWLowerSplit verbatim. To fit memory,
+the temporary dependency build narrowed imports, split large modules
+and numerical certificates and used alternative kernel-checked proofs.
+It omitted unrelated signer-cost results in UnsentBud60Gen and its
+prerequisites, and compBlocks_verifyIdeal_le in S2795.Counts.
+This audit does not establish a clean build of the complete submission.

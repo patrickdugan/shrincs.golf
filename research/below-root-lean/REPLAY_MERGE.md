@@ -68,24 +68,13 @@ The constant 30000 is exact since 1/30000 + 1/60000 = 1/20000.
 The proof never subtracts expected values. It uses the same finite
 table set for the two estimates.
 
-The following is the intended specialization after importing both
-ZeroPaid and ResidualSplit. It is pending a check against the full
-project imports. The residual hypothesis is still open.
+The specialization is now checked in [CodeWLowerAdaptive.lean](CodeWLowerAdaptive.lean)
+as Ring.below_of_residual. Ring.withoutIsolated performs the subtraction
+pointwise on all nine arguments. The proof supplies the pointwise
+operations to residual_split locally. It then uses total_mono, total_add
+and isolated_paid. See the [linked checks](RedrawLinked.log) and
+[verification scope](ADAPTIVE.md#verification-scope).
 
-```lean
-theorem below_of_residual
-    (hr : ∀ (a : Adversary sizes) (q : ℕ), 381547 ≤ q → q ≤ 2^127 →
-      ∃ D, Covers a D ∧ Full D ∧
-        total a q D (outstanding - ZeroMerge.isolatedFee) ≤
-          total a q D allowance + ENNReal.ofReal ((q : ℝ) / (30000 * 2^127))) :
-    BelowRoot := by
-  refine residual_split Covers Full total outstanding allowance ZeroMerge.isolatedFee
-    BelowRoot below_of_split ZeroMerge.isolated_paid ?_ total_add ?_ hr
-  · intro a q D g j h
-    exact total_mono a q D fun b t i P f p y v _ _ _ => h b t i P q f p y v
-  · intro b t i P q f p y v
-    exact le_tsub_add
-```
-
-The generic theorem checked at 1,838,704 KiB RSS with zero swap,
-using only propext, Classical.choice and Quot.sound.
+Ring.Adaptive.below_of_plans reduces the residual inequality to a
+distribution of valid redraws for each seed. Constructing such a
+distribution for every adversary and query budget remains open.

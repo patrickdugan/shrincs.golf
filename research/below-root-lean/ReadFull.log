@@ -141,7 +141,7 @@ ReadOrientation peak so far KiB 3718188 swap count 0
  Classical.choice,
  Quot.sound]
 ReadSeparate peak so far KiB 3718188 swap count 0
-ReadVector.lean:55:2: warning: Try this: 
+ReadVector.lean:55:2: warning: Try this:
   letI̵
 
 The goal is a proposition, so `let` is preferred over `letI`.
