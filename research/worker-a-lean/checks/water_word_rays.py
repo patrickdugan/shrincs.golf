@@ -44,7 +44,7 @@ def prefixes(q,kernel):
     return out
 
 
-def row(q,direct,kernel):
+def row(q,direct,kernel,*,single=integral,shared=both):
     if q==1:
         return F(),F(),[F()]*46
     k = sites(q)
@@ -62,7 +62,7 @@ def row(q,direct,kernel):
         # prefix the y suffix costs at most tails[j], and conversely.
         # Intersect both bounds with the original common mass cap.
         return min(t*half(i)*half(j),
-                   both(q,t*tails[i]*tails[j],i,j,tails[j],tails[i]))
+                   shared(q,t*tails[i]*tails[j],i,j,tails[j],tails[i]))
 
     @cache
     def reach(l,h):
@@ -83,7 +83,7 @@ def row(q,direct,kernel):
         common = min(x*w for d,x,w in trials)
         # Grant r masks for the r earlier coordinates (including
         # the first virtual one), retaining every later mask count.
-        virtual += min(common*one(r),integral(q,common*tails[r],r))
+        virtual += min(common*one(r),single(q,common*tails[r],r))
         for h in range(46):
             if h>r:
                 # Both targets see the same first virtual sibling.
