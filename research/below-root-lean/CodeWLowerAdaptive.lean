@@ -1050,6 +1050,54 @@ theorem visitPlans_cover (T : Targets D) (hd : Full D) (hx : h ∈ support (draw
 #print axioms visitPlans_valid
 #print axioms visitPlans_cover
 
+noncomputable def visitCharge (T : Targets D) :=
+  live h adv seed n (missed T) +
+    expectedValue (visitPlans seed adv n T) (fun c => fr (c.numerator h) (135*2^256))
+
+/-- Price the residual on a full domain for any target assignment.
+Only the two terms of visitCharge remain to be budgeted. -/
+theorem visit_price (T : Targets D) (hd : Full D) :
+    (expectedValue (drawHash D) fun g => live g adv seed n withoutIsolated) ≤
+      expectedValue (drawHash D) fun g => visitCharge g seed adv n T := by
+  apply plan_price seed (visitPlans seed adv n T) hd (visitPlans_valid seed adv n T)
+  intro g hg
+  unfold visitCharge
+  rw [add_right_comm (live g adv seed n (missed T))]
+  exact add_le_add (visitPlans_cover g seed adv n T hd hg) le_rfl
+
+theorem plans_of_charge (T : Targets D) (hd : Full D)
+    (budget : ∀ g ∈ support (drawHash D), visitCharge g seed adv n T ≤
+      live g adv seed n allowance + ENNReal.ofReal ((n : ℝ) / (30000 * 2^127))) :
+    PlanBound adv n D seed := by
+  refine ⟨visitPlans seed adv n T,visitPlans_valid seed adv n T,?_⟩
+  intro g hg
+  refine (add_le_add (visitPlans_cover g seed adv n T hd hg) le_rfl).trans ?_
+  rw [add_right_comm]
+  exact add_le_add (budget g hg) le_rfl
+
+/-- An averaged alternative to PlanBound. No pointwise budget on a
+particular hash or seed is needed. -/
+theorem visit_total (T : Seed → Targets D) (hd : Full D) :
+    total adv n D withoutIsolated ≤ onKeys D (fun g i => visitCharge g i adv n (T i)) := by
+  rw [total,onKeys_hash,onKeys_hash]
+  exact expectedValue_mono_of_support fun k _ =>
+    visit_price (S2795.skSeedOf k) adv n _ hd
+
+theorem below_of_visit_charge
+    (budget : ∀ (a : Adversary sizes) (q : Nat), 381547 ≤ q → q ≤ 2^127 →
+      ∃ (D : Finset Query) (T : Seed → Targets D), Covers a D ∧ Full D ∧
+      onKeys D (fun g i => visitCharge g i a q (T i)) ≤
+        total a q D allowance + ENNReal.ofReal ((q : ℝ) / (30000 * 2^127))) :
+    BelowRoot := by
+  apply below_of_residual
+  intro a q hlo hhi
+  obtain ⟨D,T,hc,hd,hb⟩ := budget a q hlo hhi
+  exact ⟨D,hc,hd,(visit_total a q T hd).trans hb⟩
+
+#print axioms plans_of_charge
+#print axioms visit_total
+#print axioms below_of_visit_charge
+
 end Adaptive
 
 end Ring
