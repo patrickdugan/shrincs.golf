@@ -4,6 +4,7 @@ Restrict to histories with no off activations and vary the mask charge.
 All omitted summands are nonnegative. Also check the independent late
 pair envelope with the pinned direct means and no virtual surcharge.
 """
+from collections import defaultdict
 from fractions import Fraction as F
 from math import comb, prod
 import json
@@ -37,6 +38,25 @@ def quiet(q, laws, weights):
                     out[k] += p*c*x/d
         v = out
     return v[0]/caps()[q]
+
+
+def window_quiet(laws):
+    """Independent rational check of the native zero-activation bucket."""
+    q = activation_sites.Q
+    v = {(n,q-n):F(comb(q,n),2**q) for n in range(q+1)}
+    for b in range(10):
+        out = defaultdict(F)
+        for (n,a),p in v.items():
+            w = [activation_sites.window_price(i,n,q,0,0,min(2,a))[0]
+                 for i in range(5*b+1,min(5*b+6,49))]
+            vals,d = coefficients(laws,4 if b==9 else 5,n,0,-1)
+            for s,row in enumerate(vals):
+                u = p*prod(x for k,x in enumerate(w) if s>>k&1)/d
+                for k,x in enumerate(row):
+                    if x:
+                        out[k,n-k] += u*x
+        v = out
+    return sum(v.values())/caps()[q]
 
 
 def direct_late(q):
@@ -73,6 +93,12 @@ def main():
                         ('including target cuts',cut_only),('all silent branches',full),
                         ('zero-activation prices',refined)):
             print(q,label,'/ cap',v,float(v),flush=True)
+        if q==activation_sites.Q:
+            data = json.loads((AUDIT/'window_transfer.json').read_text())
+            exact = window_quiet(laws)
+            native = F(data['parts'][0]['transfer'])/caps()[q]
+            assert base<=exact<=native<=exact*F(100001,100000)
+            print(q,'window quiet / cap',exact,float(exact),flush=True)
     v = direct_late(16)
     assert v>1
     print(16,'direct-only late envelope / pair room',v,float(v))
