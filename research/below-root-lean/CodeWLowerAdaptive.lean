@@ -1936,6 +1936,53 @@ theorem below_of_pairs
 #print axioms room_of_exposed
 #print axioms below_of_pairs
 
+/-- The exact lookup required by treeTest can use a reference
+computation whenever the original run avoids the tested address. -/
+theorem erase_stable {α : Type} (p : OracleComp HashSpec α)
+    (x : Query) (hx : x ∉ asked h p) (y : Answer) :
+    evalWithAnswerFn (Function.update h x y) p = evalWithAnswerFn h p := by
+  by_contra hn
+  obtain ⟨a,ha,he⟩ := changed_read_on_reference h _ p (Ne.symm hn)
+  exact he (Function.update_of_ne (fun e : a = x => hx (e ▸ ha)) y h).symm
+
+noncomputable def readTargets (f : D → OracleComp HashSpec UpperShape) : Targets D :=
+  fun g x => evalWithAnswerFn g (f x)
+
+theorem read_test (f : D → OracleComp HashSpec UpperShape) (x : D)
+    (hx : x.val ∉ asked h (f x)) :
+    treeTest (readTargets f) h x ↔ (evalWithAnswerFn h (f x)).passes (h x.val) := by
+  rw [treeTest,readTargets,erase_stable h (f x) x.val hx]
+
+/-- A tree exchange leaves every other address unchanged. -/
+theorem tree_read (u z : D → Answer) (x : Query) (ht : treeAddress x)
+    {α : Type} (p : OracleComp HashSpec α)
+    (hne : evalWithAnswerFn (hashAt u) p ≠
+      evalWithAnswerFn (hashAt (exchange runTable seed x (u,z)).1) p) :
+    x ∈ asked (hashAt u) p := by
+  obtain ⟨y,hy,he⟩ := changed_read_on_reference (hashAt u) _ p hne
+  by_cases eq : y = x
+  · exact eq ▸ hy
+  obtain ⟨_,_,_,_,hc,_⟩ := producer_change seed u z x y eq he
+  exact (tree_not_input ht hc).elim
+
+/-- A change in pool membership must change a probe on the
+original table, even when a whole position disappears. -/
+theorem pool_probe (g : Hash) (he : pool h seed t ≠ pool g seed t) :
+    ∃ p, ∃ l : Fin 4, failed h seed t p l.val ≠ failed g seed t p l.val := by
+  by_contra hn
+  apply he
+  ext p
+  rw [mem_pool,mem_pool]
+  apply forall_congr'
+  intro l
+  rw [show failed h seed t p l.val = failed g seed t p l.val from
+    by_contra fun hne => hn ⟨p,l,hne⟩]
+
+#print axioms erase_stable
+#print axioms read_test
+#print axioms tree_read
+#print axioms pool_probe
+
 end Adaptive
 
 end Ring
