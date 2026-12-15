@@ -27,3 +27,23 @@ the split requires counting eligible visits after excluding probes and
 root pairs, combining the ghost and upper charges with the isolated
 fee, and lifting through the remaining draws in total. These obligations
 are open. There is no declaration of belowRoot_proved here.
+
+## Pricing observable changes on the original table
+
+AdaptiveSensitivity reverses the observable prefix comparison, including
+a change of the script chosen from makeTopM. A visit newly created by
+a redraw requires the original trace to have read the cell in makeTopM
+or in a signing call before that external query. The latter list stops
+at the tested query and respects both budgets.
+
+AdaptiveBudget.changed_budget replaces the probability of the affected
+event with a sum of one-cell transition prices on the reference table.
+A previously visited cell never enters the extra sum. A non-visited
+cell enters only when a redraw can succeed and the prefix depends on
+its answer. Each entry then pays the joint fresh probability of a visit
+and a passing test. This can be smaller than the fresh test price.
+
+Bounding this residual sum still requires the concrete replay tests.
+A universally small cost for arbitrary erased-table tests does not
+follow from a per-cell rate. The application must also leave room for
+the other debits in the split.

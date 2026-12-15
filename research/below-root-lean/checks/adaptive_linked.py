@@ -16,7 +16,8 @@ def main():
     with redirect_stdout(StringIO()) as source:
         emit()
     modules = ("ReplaySlice","TableCharge","TableVisits","AdaptiveTrace",
-               "AdaptiveTable","AdaptiveIdeal","AdaptiveVisible","AdaptiveResidual")
+               "AdaptiveTable","AdaptiveIdeal","AdaptiveVisible","AdaptiveResidual",
+               "AdaptiveSensitivity","AdaptiveBudget")
     with tempfile.TemporaryDirectory() as tmp:
         for name in modules:
             code = source.getvalue() if name=="ReplaySlice" else (base/(name+".lean")).read_text()
