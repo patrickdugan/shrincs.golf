@@ -5,6 +5,8 @@ the envelope is inconclusive. See MEAN_ALL30.md for the relaxations.
 Run with Python 3.10+ and NumPy. No floating point enters a decision.
 """
 import ast
+from collections import Counter
+from functools import cache
 from contextlib import redirect_stdout
 from fractions import Fraction as F
 from io import StringIO
@@ -93,6 +95,126 @@ def promote(x):
     return y
 
 
+# Replace Fna by the exact correlated word count on a disjoint family
+# of unmarked histories. A donor is silent iff it starts off and draws
+# only blank off steps. Count joins even when they make no emission.
+ACTIVE = 5
+
+
+@cache
+def failure_corners():
+    # A 7 means the coordinate isn't required to fail. The coefficient
+    # includes both the subset sign and all matching target words.
+    corners = Counter()
+    for w in WORDS:
+        for s in range(32):
+            x = tuple(d if s >> i & 1 else 7 for i, d in enumerate(w))
+            corners[x] += (-1)**s.bit_count()
+    assert sum(corners.values()) == 0
+    return np.array(list(corners)), np.array(list(corners.values()), dtype=object)
+
+
+@cache
+def word_tables():
+    # Strict upper bounds, indexed from 0 to 7. Use R^5 as the common
+    # denominator for one shared word and five independent digits.
+    raw = np.zeros((8,)*5, dtype=np.int64)
+    raw[tuple(np.array(WORDS).T+1)] = 1
+    exact = raw
+    for i in range(5):
+        exact = exact.cumsum(axis=i)
+    marginal = np.array(LOW + [R], dtype=np.int64)
+    independent = np.ones_like(raw)
+    for x in np.ogrid[(slice(8),)*5]:
+        independent *= marginal[x]
+    assert exact.max() == R and independent.max() == R**5 < 2**63
+    return exact * R**4, independent
+
+
+def histories(start, r, last):
+    # (ending on, cut mask, reader mask) in units of 1024^-steps.
+    h = Counter({(start, 0, 0): 1})
+    for i in range(4 if last else 5):
+        out = Counter()
+        bit = 1 << i
+        for (on, cut, read), w in h.items():
+            if on:
+                out[1, cut, read | bit] += w*512
+                out[0, cut | bit, read] += w*512
+            else:
+                out[0, cut, read] += w*(1024-3*r)
+                if r:
+                    out[1, cut, read] += w*r
+                    out[0, cut | bit, read] += w*r
+                    out[0, cut, read | bit] += w*r
+        h = out
+    assert sum(h.values()) == 1024**(4 if last else 5)
+    if not start:
+        assert h.pop((0, 0, 0)) == (1024-3*r)**(4 if last else 5)
+    return [(end, cut, read | (end << 4 if last else 0), w)
+            for (end, cut, read), w in h.items()]
+
+
+def correlated(r, last, table):
+    # At each failure corner form one linear polynomial per initial
+    # state. The variable tracks final on count. Multiply the polynomials
+    # BEFORE taking differences so the donors see the same target word.
+    x, coeff = failure_corners()
+    subsets = ((x != 7) * (1 << np.arange(5))).sum(axis=1)
+    powers = []
+    for start in (1, 0):
+        a = zeros(2, len(x))
+        for end, cut, read, w in histories(start, r, last):
+            key = tuple(x[:, i] if read >> i & 1 else 7 for i in range(5))
+            # With no readers table[key] is scalar. Cast the mask too,
+            # so the multiplication by the history weight cannot wrap.
+            a[end] += ((subsets & cut) == 0).astype(object) * table[key].astype(object) * w
+        steps = 4 if last else 5
+        silent = 0 if start else (1024-3*r)**steps
+        assert sum(a[:, subsets == 0].ravel()) == (1024**steps-silent)*R**5
+        powers.append([[np.ones(len(x), dtype=object)]])
+        for n in range(1, ACTIVE+1):
+            powers[-1].append([comb(n, k)*a[0]**(n-k)*a[1]**k for k in range(n+1)])
+    result = {}
+    for n in range(ACTIVE+1):
+        for j in range(ACTIVE+1-n):
+            row = [0]*(n+j+1)
+            for k, u in enumerate(powers[0][n]):
+                for l, v in enumerate(powers[1][j]):
+                    row[k+l] += sum(coeff*u*v)
+            assert min(row) >= 0
+            result[n, j] = row
+    return result
+
+
+@cache
+def rebates(r, last):
+    steps = 4 if last else 5
+    exact, independent = (correlated(r, last, t) for t in word_tables())
+    diff = {}
+    for (n, j), row in independent.items():
+        den = R*(1024**steps * R**5)**(n+j)
+        diff[n, j] = [F(a-b, den) for a, b in zip(row, exact[n, j])]
+        assert min(diff[n, j]) >= 0
+    assert diff[1, 0][1] >= SOLO/2**steps
+    if r == 0:
+        assert diff[1, 0][1] == SOLO/2**steps
+    return diff
+
+
+def refund(v, r, last):
+    q = len(v)-1
+    silent = F(1024-3*r, 1024)**(4 if last else 5)
+    credit = [F() for _ in v]
+    for (n, j), row in rebates(r, last).items():
+        if n+j > q:
+            continue
+        w = v[n]*comb(q-n, j)*silent**(q-n-j)
+        for k, x in enumerate(row):
+            credit[k] += w*x
+    return np.array([int(x) for x in credit], dtype=object)
+
+
 def block(v, r, last, kernels, final):
     """One block, summing over 1190 target words and all allowed mark modes."""
     q = len(v)-1
@@ -115,11 +237,7 @@ def block(v, r, last, kernels, final):
         for d in range(7):
             new[:, d:] += y[d, :, :13-d]
         a = up(new, S)
-    # Remove the exact one-reader Fna overcharge on an isolated subevent.
-    # The unchanged reader is the only emitter for the entire block.
-    refund = SOLO * F((1024-3*r)**(q-1), 2*1024**(q-1))**(4 if last else 5)
-    out = up(a[0, 12], R)
-    out[1] -= int(v[1]*refund)
+    out = up(a[0, 12], R) - refund(v, r, last)
     assert (out >= 0).all()
     return (out + up(a[1, 12]*perm(q, 2), R*512**2)
             + up(b[2]*perm(q, 4), 512**4))

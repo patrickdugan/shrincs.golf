@@ -4,7 +4,7 @@ Run `python3 -B research/worker-a-lean/checks/mean_all30.py --write` with NumPy.
 Exit status 1 and OPEN mean that these **upper bounds are insufficient**.
 The exact rational charges and caps are in `audit/mean_all30.json`. All 30 rows
 are open. At load 11 the direct, local and deep bounds are approximately
-248601, 4.64395e24 and 7.22648e6 times the full cap. These are ratios of
+4417.56, 4.64395e24 and 7.22648e6 times the full cap. These are ratios of
 relaxed bounds to the cap. They give no lower bound on the row.
 
 The script follows the three summands of `MeanJoint.profileBound` in
@@ -42,13 +42,31 @@ For each output count, subtract the no-cut, all-readers-below-digit
 kernel from the unrestricted kernel. This implements the coordinate
 factors of `Mean.Fna` after averaging the masks. Multiply the resulting
 matrices while accumulating target digit sums up to 12. Retain coefficient
-12 and divide by 1190. For one on donor staying throughout, with every
-other donor blank and off, replace Fna by the exact 1/1190 since a
-dominating word of identical sum must equal the target word. The rebate
-is rounded down, all other amounts up on a 2^-200 grid. The rebate acts
-on the same incoming vector as the positive part of the block, and the
-corrected block is entrywise nonnegative. The direct bound loses the
-actual cooldown schedule and most within-word correlations.
+12 and divide by 1190. For the unmarked part we correct all histories with
+at most five non-silent donors. A silent donor starts off and takes
+only blank off steps. A join is counted even if it emits nothing.
+
+For each target word and each subset of its five coordinates, require
+failure on that subset. A cut there makes failure impossible. Each
+reader imposes a strict bound on its digit. Grouping identical bounds
+leaves 10,536 signed corners. For one donor use a linear polynomial
+whose degree counts whether it finishes on. Multiply the polynomials
+for the initial on donors and the selected non-silent off donors,
+then sum with the signed coefficients. This keeps the final count
+and the dependence on the common target word.
+
+The calculation runs twice, first with the joint count from the
+five-dimensional cumulative sum and then with the product of five
+marginal counts. Both use denominator 1190^5 per donor. The second
+evaluation computes exactly the Fna charge on the selected histories.
+Subtract their difference, weighted by the choices of non-silent donors
+and the probability of all remaining blanks, from the original upper
+bound. Round this refund down and the positive terms up on the same
+2^-200 grid. Both terms use the same incoming vector. The corrected
+block is entrywise nonnegative, so previous upper rounding remains
+valid. Marked histories and histories with more than five non-silent
+donors still use the previous relaxations. The cooldown schedule is
+still discarded.
 
 ## Local and deep
 
