@@ -185,3 +185,42 @@ print(float(weight(q)*x/(S*R**10*P_ROOM)))
 print(float(weight(q)*y/(S*R**20*N*S_ROOM)))
 PY
 ```
+
+## Separated direct cohorts
+
+Run `python3 -B checks/water_cohorts.py --write` from this directory.
+[Exact fractions](audit/water_cohorts.json) and [rounded displays](audit/water_cohorts.log)
+cover the direct path excess and the same-target diagonal alone. Load 1
+has already been accounted for in the room definitions. The two sums are
+6.01118 and 3.69789 times the rooms. These upper estimates leave the
+gate open even before considering virtual siblings and different targets.
+
+At a block boundary the state records on labels, departures one and two
+blocks ago, and an upper count for departures three blocks ago. The
+initial mismatch is a departure in slot −1. The first two blocks have no
+off contacts. The youngest exits are dormant. For a two-block exit the
+largest possible atom in units of 1/32768 is 32, or 64 if the exit could
+have been an off read. At three blocks use 32 and after that use 15.
+These maxima still forget the individual slots within the recent cohorts.
+Through load 12 at most min(interactions, exits) can be new off reads.
+For larger loads retain that possibility on all recent ring exits.
+
+For n on labels and j interacting off labels with k on at the end, there
+are exactly n+j−k exits. The previous dormant cohort is unchanged. Of the
+two-block exits at most min(previous size, q−n−j−dormant) can survive.
+Overcounting the three-block exits only promotes cooled labels to a higher
+rate, with the same subsequent evolution. Choose interacting labels by
+the coefficients of the product of (1 + 3 t h X / 65536), one factor per
+eligible donor at its own rate h for t slots. The selected kernel averages
+over the 3 t choices of slot and action independently per label. Exclusions
+before a positive contact are dropped.
+
+For t = power/8 and b a 1/32-bit bin, weight each block by 2^(−bt/32).
+This evaluates a moment of the ten-block bin distribution. For a normalized
+product r and cutoff c, use (r−c)₊ ≤ (t−1)^(t−1) r^t c^(1−t)/t^t
+and min(r,c)^2 ≤ r^t c^(2−t). The first follows by maximizing (r−c)/r^t.
+Use the minimum of the separately valid estimates for each payoff.
+All rounding is upward on a 200-bit grid. Any group dropped before the
+next block is charged its whole weight since the remaining factors are
+at most one on the actual histories. No conclusion about the full pair
+or virtual contribution follows from these moments.
