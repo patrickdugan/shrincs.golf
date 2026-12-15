@@ -1500,6 +1500,44 @@ theorem tape_script {τ : Tape} (hτ : τ ∈ support (tapeAt h seed t adv n P))
 #print axioms selected_support
 #print axioms tape_script
 
+theorem tape_at_table (u : D → Answer) (w : (D → Answer) → Tape) :
+    replayTape seed adv n w (hashAt u) =
+      w (slot (tapes seed adv n D) u) (hashAt u) := by
+  have eq : (fun a : D => hashAt u a.val) = u := by
+    funext a
+    exact dif_pos a.property
+  rw [replayTape,eq]
+
+/-- There is a common supported script and common response data.
+This does not assume that the signatures themselves agree. -/
+theorem shared_script (u z : D → Answer) {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (hu : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t)
+    (hz : evalWithAnswerFn (hashAt z) (makeTopM seed) = some t)
+    (hp : (pool (hashAt u) seed t).Nonempty)
+    (he : pool (hashAt u) seed t = pool (hashAt z) seed t)
+    (hk : rootPK (hashAt u) t = rootPK (hashAt z) t) :
+    let params := det hp (topTarget t) (pure false)
+    ∃ (f : Fibers) (p : Script) (a : Message → Answer) (v : Values),
+      p ∈ support (strategies adv (rootPK (hashAt u) t)) ∧
+      replayTape seed adv n w (hashAt u) = visits (hashAt u) seed t n a f v params p ∧
+      replayTape seed adv n w (hashAt z) = visits (hashAt z) seed t n a f v params p := by
+  have ht := same_tape (hashAt u) seed t adv n (hashAt z) hu hz hp he hk
+  have eq : slot (tapes seed adv n D) u = slot (tapes seed adv n D) z := by
+    apply slot_same
+    unfold tapes
+    rw [ht]
+  have hs := selected_support seed adv n hw u
+  rw [tape_active (hashAt u) seed t adv n hu hp] at hs
+  obtain ⟨f,p,a,v,hp',hτ⟩ := tape_script (hashAt u) seed t adv n _ hs
+  refine ⟨f,p,a,v,hp',?_,?_⟩
+  · rw [tape_at_table]
+    exact hτ _
+  · rw [tape_at_table,← eq]
+    exact hτ _
+
+#print axioms shared_script
+
 end Adaptive
 
 end Ring
