@@ -7,6 +7,7 @@ import tempfile
 from fractions import Fraction as F
 
 from activation_bridge import gates
+import activation_sites
 from coverage_transfer import AUDIT, caps, encode, kernels, write_laws
 
 LOADS = range(2,12)
@@ -23,6 +24,22 @@ def weights(q,count):
     return gates(q,2*q if count==threshold(q) else count)
 
 
+def emit(f,q,count):
+    conditioned = q==activation_sites.Q
+    print(q,threshold(q),count,int(conditioned),file=f)
+    if conditioned:
+        for b in range(10):
+            for n in range(q+1):
+                for j in range(q-n+1):
+                    for i in range(5*b+1,min(5*b+6,49)):
+                        off,on = activation_sites.at(i)(n,j,count)
+                        for v in (off,on-off):
+                            print(encode(v.numerator,v.denominator),file=f)
+    else:
+        print(*(encode(v.numerator,v.denominator) for g in weights(q,count)
+                for v in (g.off,g.on-g.off)),file=f)
+
+
 def solve(laws,loads):
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile(mode='w+') as f:
         exe = Path(tmp)/'transfer'
@@ -31,9 +48,7 @@ def solve(laws,loads):
         write_laws(f,laws,max(loads))
         for q in loads:
             for count in range(threshold(q)+1):
-                prices = weights(q,count)
-                print(q,threshold(q),count,*(encode(v.numerator,v.denominator)
-                      for g in prices for v in (g.off,g.on-g.off)),file=f)
+                emit(f,q,count)
         f.seek(0)
         with subprocess.Popen([exe],stdin=f,stdout=subprocess.PIPE,text=True) as proc:
             for q in loads:
