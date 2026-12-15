@@ -1,0 +1,9 @@
+pathRoots verified all 3270 brackets with 32 roots
+pairRoots verified all 327 brackets with 16 roots
+path q >= 33 consumes 10.895364634624% of the budget
+pair q = 1 consumes 2.115641062239e-37% of the budget
+Both inequalities for q = 2..32 remain open.
+4 relative upward error 3.8532150145545326e-08
+8 relative upward error 8.230038428096105e-08
+11 relative upward error 1.2023472465647883e-07
+All thirty direct coverage bounds below cap
