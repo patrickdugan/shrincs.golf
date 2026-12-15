@@ -1020,6 +1020,36 @@ theorem drawn {h : Hash} (hx : h ∈ support (drawHash D)) :
 #print axioms tab_event
 #print axioms drawn
 
+/-- One joint distribution over deterministic traces of every finite
+table. The marginal at each sampled hash agrees with its replay. -/
+noncomputable def visitPlans (T : Targets D) : ProbComp (Redraw D) :=
+  (fun w : (D → Answer) → Visits =>
+    (requests seed T (fun g => w (fun a => g a.val))).plan seed) <$>
+    S2795.Security.Proj.tab (fun u : D → Answer => sampleVisits (hashAt u) seed adv n)
+
+theorem visitPlans_valid (T : Targets D) :
+    ∀ c ∈ support (visitPlans seed adv n T), c.Valid seed := by
+  intro c hc
+  rw [visitPlans,support_map,Set.mem_image] at hc
+  obtain ⟨w,_,rfl⟩ := hc
+  exact Trace.valid seed _
+
+theorem visitPlans_cover (T : Targets D) (hd : Full D) (hx : h ∈ support (drawHash D)) :
+    live h adv seed n withoutIsolated ≤ live h adv seed n (missed T) +
+      Pr[fun c => c.hit h | visitPlans seed adv n T] := by
+  refine (sample_cover h seed adv n T hd).trans (add_le_add le_rfl ?_)
+  let m := fun u : D → Answer => sampleVisits (hashAt u) seed adv n
+  let i := fun a : D => h a.val
+  have hm : m i = sampleVisits h seed adv n := by
+    unfold m i
+    rw [drawn hx]
+  rw [← hm,← tab_event m i,visitPlans,probEvent_map]
+  exact probEvent_mono fun w _ hw =>
+    requests_hit h seed T (fun g => w (fun a => g a.val)) hw
+
+#print axioms visitPlans_valid
+#print axioms visitPlans_cover
+
 end Adaptive
 
 end Ring
