@@ -1,0 +1,8 @@
+quad 3730 {1: 1, 2: 31, 3: 574, 4: 1142, 5: 998, 6: 656, 7: 328}
+late 15752 {9: 15752}
+pair 29637 {1: 1, 2: 7, 3: 89, 4: 1548, 5: 5588, 6: 7324, 7: 7136, 8: 5496, 9: 2448}
+layer10 56386 {1: 1, 2: 3, 3: 13, 4: 115, 5: 1778, 6: 7916, 7: 14096, 8: 16712, 9: 15752}
+ring_1 56385 {2: 3, 3: 13, 4: 115, 5: 1778, 6: 7916, 7: 14096, 8: 16712, 9: 15752}
+deep_0 9136 {10: 9136}
+Ring shape counts eligible for separated estimate by whole family depth and by actual depth 676620 753058
+These coefficients exclude the conditional payoffs.

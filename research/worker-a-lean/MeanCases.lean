@@ -10,12 +10,12 @@ set_option maxHeartbeats 200000
 set_option maxRecDepth 10000
 variable {q m : ℕ} (p : Pos) (x : PathID)
 
-def quad (w : ℕ) : Family := ⟨10,w,8,[true,true,true,true],5⟩
-def late (w : ℕ) (j : Fin 4) : Family := ⟨10,w+j.val,9,[true],10⟩
-def pair (w : ℕ) : Family := ⟨10,w,9,[true,true],3⟩
+def quad (w : ℕ) : Family := ⟨10,w,8,[true,true,true,true],5,false⟩
+def late (w : ℕ) (j : Fin 4) : Family := ⟨10,w+j.val,9,[true],10,true⟩
+def pair (w : ℕ) : Family := ⟨10,w,9,[true,true],3,false⟩
 
 def ordinary (i v : ℕ) : Family :=
-  ⟨i+1,v,min (39-(i-9)) 9,[true],if i = 9 then 2 else 3⟩
+  ⟨i+1,v,min (39-(i-9)) 9,[true],if i = 9 then 2 else 3,false⟩
 
 def localCases (i v : ℕ) : Finset Family :=
   let w := 2^(10-(i+1))*v
@@ -25,25 +25,26 @@ def localCases (i v : ℕ) : Finset Family :=
 
 def deepCases (t : ℕ) : Finset Family :=
   ((Finset.univ : Finset (Fin 30 × Fin RING_M)).filter (fun r => t ≤ r.1.val)).image
-    (fun r => ⟨10+r.1.val,r.2.val,10,[true],11⟩)
+    (fun r => ⟨10+r.1.val,r.2.val,10,[true],11,true⟩)
 
 def casesAt (i v : ℕ) : Finset Family := localCases i v ∪ deepCases (i-9)
 
 theorem pair_hit {S : Set Route} {v : ℕ} (h : ready S 9 10 v 0 [true,true]) :
     Family.hit S (pair v) := by
   obtain ⟨c,hc,ho,hlen,_⟩ := actual_tree S 9 10 v 0 [true,true] h
-  exact ⟨by simp [Family.valid,pair], c,hc,hlen (by decide),ho⟩
+  exact ⟨by simp [Family.valid,pair], c,hc,⟨hlen (by decide),by simp [pair]⟩,ho⟩
 
 theorem quad_hit {S : Set Route} {v : ℕ} (h : ready S 8 10 v 0 [true,true,true,true]) :
     Family.hit S (quad v) := by
   obtain ⟨c,hc,ho,hlen,_⟩ := actual_tree S 8 10 v 0 [true,true,true,true] h
-  exact ⟨by simp [Family.valid,quad],c,hc,hlen (by decide),ho⟩
+  exact ⟨by simp [Family.valid,quad],c,hc,⟨hlen (by decide),by simp [quad]⟩,ho⟩
 
 theorem late_hit {S : Set Route} {w : ℕ} (j : Fin 4) (hv : w + j.val < RING_M)
     (h : recover S 9 10 (w+j.val)) (hn : ¬ recover S 8 10 (w+j.val)) :
     Family.hit S (late w j) := by
-  obtain ⟨c,hc,ho,_,hlen⟩ := actual_tree S 9 10 (w+j.val) 0 [true] ((single_ready hv 9).mpr h)
-  exact ⟨by simp [Family.valid,late],c,hc,hlen (by decide) (fun r => hn ((single_ready hv 8).mp r)),ho⟩
+  obtain ⟨c,hc,ho,hlen,hend⟩ := terminal_tree S 9 10 (w+j.val) 0 [true] (by decide)
+    ((single_ready hv 9).mpr h) (fun r => hn ((single_ready hv 8).mp r))
+  exact ⟨by simp [Family.valid,late],c,hc,⟨hlen,fun _ => hend⟩,ho⟩
 
 theorem ordinary_hit {S : Set Route} {i v : ℕ} (hi : 9 ≤ i) (hi' : i < 47)
     (hv : v < RING_M) (h : recover S (min (39-(i-9)) 9) (i+1) v)
@@ -56,7 +57,7 @@ theorem ordinary_hit {S : Set Route} {i v : ℕ} (hi : 9 ≤ i) (hi' : i < 47)
     change 10 ≤ i+1 ∧ k ≤ 10 ∧ 1 * 2 ^ (k-1) ≤ 512
     rw [one_mul]
     exact ⟨by omega,by omega, Nat.pow_le_pow_right (by decide) (by omega : k-1 ≤ 9)⟩
-  refine ⟨hval,c,hc,?_,ho⟩
+  refine ⟨hval,c,hc,⟨?_,by simp [ordinary]⟩,ho⟩
   change (if i = 9 then 2 else 3) ≤ c.length
   split
   · exact hlen (by decide)
@@ -133,8 +134,10 @@ theorem hit_of_needed {i : ℕ} (ps : Fin q → PathID) (hi : i < 47)
 noncomputable def fixedPrice (q i : ℕ) : ℚ :=
   ∑ a ∈ casesAt i ((pathOf p x).sibling i), total p x q i a
 
-theorem fixed_le (q i : ℕ) (hi : i < 47) :
-    avgPaths q (fun ps => gain p x ps i) ≤ fixedPrice p x q i := by
+open Classical in
+theorem fixed_le_with (q i : ℕ) (hi : i < 47) (C : Family → ℚ)
+    (hc : ∀ a, avgPaths q (fun ps => if Family.hit (pathSet p ps) a then gain p x ps i else 0) ≤ C a) :
+    avgPaths q (fun ps => gain p x ps i) ≤ ∑ a ∈ casesAt i ((pathOf p x).sibling i), C a := by
   classical
   let G := fun (a : Family) (ps : Fin q → PathID) =>
     if Family.hit (pathSet p ps) a then gain p x ps i else 0
@@ -143,8 +146,7 @@ theorem fixed_le (q i : ℕ) (hi : i < 47) :
     split
     · exact gain_nonneg p x ps i
     · exact le_rfl
-  unfold fixedPrice
-  refine le_trans ?_ (Finset.sum_le_sum fun a _ => family_le p x q i a)
+  refine le_trans ?_ (Finset.sum_le_sum fun a _ => hc a)
   rw [← avgPaths_sum]
   refine avgPaths_mono q fun ps => ?_
   by_cases hn : needed p x ps i
@@ -153,6 +155,10 @@ theorem fixed_le (q i : ℕ) (hi : i < 47) :
     rw [show G a ps = gain p x ps i from if_pos ht]
   · rw [gain_zero p x ps i (fun h => hn h.2)]
     simp
+
+theorem fixed_le (q i : ℕ) (hi : i < 47) :
+    avgPaths q (fun ps => gain p x ps i) ≤ fixedPrice p x q i :=
+  fixed_le_with p x q i hi _ (family_le p x q i)
 
 noncomputable def jointPrice (q i : ℕ) : ℚ := avgPaths1 fun y => fixedPrice p y q i
 

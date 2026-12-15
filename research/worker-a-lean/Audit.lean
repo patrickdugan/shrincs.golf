@@ -1,5 +1,4 @@
-import MeanWindow
-import MeanPivotal
+import MeanSeparated
 import MeanBudgetFloor
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanBridgeBudget.budget
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanBridgeBudget.deep_exceeds
@@ -83,11 +82,13 @@ import MeanBudgetFloor
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.price_nn
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.exists_payers
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.weighted_occurs
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.terminal_tree
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Family
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Family.valid
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Family.certs
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Family.hit
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.total
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.family_le_with
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.family_le
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_hit
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_eleven
@@ -106,6 +107,7 @@ import MeanBudgetFloor
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_in
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.hit_of_needed
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.fixedPrice
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.fixed_le_with
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.fixed_le
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.jointPrice
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.term_le
@@ -132,3 +134,33 @@ import MeanBudgetFloor
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.table_of_live
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.skipCount
 #print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.skip_count
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.capped
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.mem_capped
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.family_capped
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.leafMass
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.mass_le
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.conditioned_nn
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.bound_family
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.outside
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.overlap
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.pay_le_one
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.quiet_gain
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.collision
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.frameCost
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.separated
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cutCost
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cutCost_le
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cutCost_bound
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.splitTotal
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.split_le
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.splitPrice
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.splitPrice_le
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.term_le_split
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rowPrice
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.rowPrice_le
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.row_of_split
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.eleven_of_split
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.table_of_split
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.extent
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.truncate_tree
+#print axioms ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.extent_spec

@@ -1,6 +1,6 @@
 # Worker A · Milestone 2
 
-The numerical premises of [the pinned bridge](https://github.com/patrickdugan/shrincs.golf/blob/1ac9424bdae43288fdb2a98ee8e241dbab2dc462/research/worker-a-lean/CodeWMeanBridge.lean#L14059-L14066) are impossible for all 30 required loads. The underlying RowMean statement remains open. This checkpoint contains research changes only. It supplies no passing 30-load witness, q = 11 checkpoint, MeanTable proof or contest result.
+The numerical premises of [the pinned bridge](https://github.com/patrickdugan/shrincs.golf/blob/1ac9424bdae43288fdb2a98ee8e241dbab2dc462/research/worker-a-lean/CodeWMeanBridge.lean#L14059-L14066) are impossible for all 30 required loads. The underlying RowMean statement remains open. This checkpoint contains research changes only. The q = 11 inequality, the 30-load witness and the final MeanTable proof are still outstanding.
 
 ## Where the budget fails
 
@@ -26,19 +26,31 @@ At q = 11 the whole budget is 73,377,005 / 10⁴². [The first term](https://git
 
 [MeanZero.lean](MeanZero.lean) and [MeanWindow.lean](MeanWindow.lean) prove a cardinality bound on the number of adjacent extra vertices by tracking their two children and the donors available to supply each level. Inside a 512-slot window a donor cannot supply two different levels. This removes 119 of the 1,410 load-position pairs, including all six positions 0 through 5 at q = 11.
 
-The remaining q = 11 inequality in eleven_of_live is
+### Certificate computation
+
+[MeanCapped.lean](MeanCapped.lean) proves that discarding a row when its minimum donor requirement exceeds the remaining budget preserves the eligible certificates. The bound_family theorem uses a separate marginal at the actual depth of each paying label. The factor multiplying the conditional gain is the falling factorial times the product of those marginals. It is an upper bound on assignment mass, so it can exceed the probability of the union.
+
+A deep tree now has to contain a label in its tenth layer. A late prefix tree has to reach its ninth layer. The proof follows the actual recovery steps and the failure one layer earlier. The [Python check](checks/family_counts.py) counted 9,136 deep tree shapes per root at q = 11, down from 47,580 with the length filter alone. The analogous late prefix count fell from 51,376 to 15,752. These counts and the [rational coefficients](audit/families11.json) are numerical diagnostics. Lean verifies the pruning lemmas independently.
+
+[MeanExtent.lean](MeanExtent.lean) permits truncation at the final occupied depth of the certificate. [MeanSeparated.lean](MeanSeparated.lean) uses this depth to select the prefix and suffix for avgPaths_occurs_pre_suf_dom_le and single_layer_dom_after10_ring_mix. When their hypotheses hold, cutCost takes the smaller of the original conditional bound and a second bound. The latter pays for direct coverage of the separated blocks plus the exact joint gain on the event that another cut increases a payoff there. The collision term remains in the same path average. It cannot be discarded or factored into independent probabilities. The inequality rowPrice_le proves that this choice never increases the previous upper bound.
+
+The [enumeration log](audit/family_counts.log) gives the number of ring shapes eligible for the second bound. It counts each depth offset separately and excludes the conditional payoffs.
+
+### Numerical obligation
+
+The remaining q = 11 inequality in eleven_of_split is
 
 ```
 seamDirectExact 11 + ringCombBothDirectExact 11
-  + ∑ i ∈ Finset.Ico 6 47, jointPrice origin 11 i ≤ 73377005 / 10^42
+  + ∑ i ∈ Finset.Ico 6 47, splitPrice origin 11 i ≤ 73377005 / 10^42
 ```
 
-The proof of table_of_live requires an analogous inequality per load. These numerical inequalities remain open. The tree and path sums define the quantities exactly, but evaluating them by exhaustive enumeration would require impractical space and time. A numerical certificate must bound the common-target conditional averages or supply a sharper bound on the corresponding increments.
+The theorem table_of_split requires the analogous inequality at each requested load. No numerical solution is implied by the reduction. In particular, the pre-existing direct search estimates do not certify either the direct term or the bothDirect excess. For the remaining 41 gains, evaluation must retain the same target and other nine block payoffs when conditioning on the payer labels. A direct sum over the target and 11 paths starts with 2⁶⁰⁰ choices. The label filters reduce the outer sum but leave these path averages as the main unresolved calculation.
 
 ## Replay results
 
-* [Lean run](audit/replay.log) used Lean 4.33.1 with one thread, prebuilt pinned Bridge prerequisites and a fresh build of CodeWMeanExactCov and the thirteen research modules. Peak RSS was 3,952,868 KiB, or 3.770 GiB. The cgroup reported zero swap at the start and end of each command. This measurement excludes building the pre-existing heavy imports. No numerical shards were built.
-* [Axiom audit](audit/Audit.log) checked all 131 public declarations in those thirteen modules. Only propext, Classical.choice and Quot.sound occurred. The private price lemma is used by the audited obstruction proof.
+* [Lean run](audit/replay.log) used Lean 4.33.1 with one thread, prebuilt pinned Bridge prerequisites and a fresh build of CodeWMeanExactCov and the sixteen research modules. Peak RSS was 3,952,888 KiB, or 3.770 GiB. The cgroup reported zero swap at the start and end of each command. This measurement excludes building the pre-existing heavy imports. No numerical shards were built.
+* [Axiom audit](audit/Audit.log) checked all 164 public declarations in those sixteen modules. Only propext, Classical.choice and Quot.sound occurred. The private price lemma is used by the audited obstruction proof.
 * [Three-donor checks](audit/check_marginal.log) matched signed and direct positive calculations on 562 marked orbits. The [lookup rows](audit/gain_e3.json) contain the marked three-bit pattern, seven counts of other uncut patterns 1 through 7, then the numerator. An uncovered other coordinate without donors forces zero. [Four-donor checks](audit/check_projection.log) verified all 248,064 projections in the test. The [lookup helper](checks/marginal_lut.py) tried at most 16 triples per case and matched exhaustive minima in [441 additional examples](audit/marginal_lut.log). Numerical tables and the search heuristic were tested outside Lean.
 * [Submission layout](audit/submission.log) passed at the unmodified Worker A pin with 1,000 files and 23,039,279 bytes. The submission directory was compared with a clean archive. Its existing metadata says 2,756 bytes. No change to the 2,748-byte target was made. Yukon and comparator have not been run for this checkpoint.
 
