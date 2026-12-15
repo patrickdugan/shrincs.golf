@@ -2561,6 +2561,74 @@ theorem room_of_tree_mass (T : Targets D) (u : D → Answer) (hd : Full D)
 #print axioms Trace.other_le
 #print axioms room_of_tree_mass
 
+/-- Visits at non-root tree addresses never consume a probe or FTS reserve. -/
+theorem tree_available (xs : List Query) (x : D) (hx : x.val ∈ xs)
+    (ht : treeAddress x.val) (hr : ∀ r, rootWire r ≠ x.val) :
+    x ∈ availableVisits h seed D xs := by
+  refine Finset.mem_filter.mpr ⟨Finset.mem_attach _ _,hx,?_,?_,hr⟩
+  · intro hp
+    obtain ⟨-,k,m,he⟩ := Finset.mem_filter.mp hp
+    obtain ⟨tag,l,tr,idx,c,st,ctr,a,b,d,hlo,hhi,hq⟩ := ht
+    have htag : TreeTag x.val := by
+      rw [TreeTag,hq,Budget.tag _ _ _ _ _ _ _ _ _ _ (by omega)]
+      exact hlo
+    rw [TreeTag,← he,Budget.salt_tag] at htag
+    exact (by decide : ¬5 ≤ 2) htag
+  · intro hs
+    obtain ⟨z,hz,he⟩ := Finset.mem_image.mp hs
+    obtain ⟨s,u,v,_,_,rfl⟩ := (Finset.mem_filter.mp hz).2.1.1.2.1
+    obtain ⟨tag,l,tr,idx,c,st,ctr,a,b,d,hlo,hhi,hq⟩ := ht
+    have e := query_inj (he.trans hq)
+    have hf := wire_tag s u v
+    rw [e,HT.block,BitVec.toNat_ofNat] at hf
+    omega
+
+/-- Test freshness only at the realized top. The attempt condition also
+covers messages that appear for the first time on an exchanged run. -/
+def Clear (q : Query) : Prop :=
+  (∀ r, rootWire r ≠ q) ∧ q ∉ asked h (makeTopM seed) ∧
+  ∀ z, evalWithAnswerFn h (makeTopM seed) = some z →
+    (∀ p, ∀ l : Fin 4, q ∉ asked h (probeM seed z p l.val)) ∧
+    ∀ i d, q ∉ asked h (attemptM seed z (counterNonce i) d)
+
+theorem clear_update (q : Query) (y : Answer) (hc : Clear h seed q) :
+    Clear (Function.update h q y) seed q := by
+  refine ⟨hc.1,?_,?_⟩
+  · rw [unused_trace h _ q y hc.2.1]
+    exact hc.2.1
+  · intro z hz
+    rw [erase_stable h _ q hc.2.1] at hz
+    obtain ⟨hp,ha⟩ := hc.2.2 z hz
+    constructor
+    · intro p l
+      rw [unused_trace h _ q y (hp p l)]
+      exact hp p l
+    · intro i d
+      rw [unused_trace h _ q y (ha i d)]
+      exact ha i d
+
+/-- The out-of-range word residue has an empty passing set. -/
+noncomputable def screened (T : Targets D) : Targets D := fun g x =>
+  if Clear g seed x.val then T g x else .word 0 (CT 0 * NX 0)
+
+theorem screened_test (T : Targets D) (x : D) :
+    treeTest (screened seed T) h x ↔ Clear h seed x.val ∧ treeTest T h x := by
+  unfold treeTest screened
+  by_cases hc : Clear h seed x.val
+  · rw [if_pos (clear_update h seed _ 0 hc),and_iff_right hc]
+  · have hn : ¬ Clear (Function.update h x.val 0) seed x.val := by
+      intro he
+      apply hc
+      simpa only [Function.update_idem, Function.update_eq_self] using
+        clear_update _ seed _ (h x.val) he
+    rw [if_neg hn]
+    exact iff_of_false (fun h => Nat.ne_of_lt (Nat.mod_lt _ (by decide : 0 < CT 0 * NX 0)) h.2)
+      (fun h => hc h.1)
+
+#print axioms tree_available
+#print axioms clear_update
+#print axioms screened_test
+
 end Adaptive
 
 end Ring
