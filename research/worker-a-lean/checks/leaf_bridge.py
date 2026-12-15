@@ -7,6 +7,7 @@ on overlapping dates or when a donor recurs in a different subtree.
 from fractions import Fraction as F
 from functools import cache
 from math import perm
+from typing import NamedTuple
 
 from leaf_witness import M, price, sites, outer_geometry
 
@@ -76,17 +77,57 @@ def outer(q,first,end,limit):
     return min(F(1),q*w[0]+price(q,w,limit,start=1))
 
 
-def charges(q):
-    width = max(sites(q).values())
-    # Within a block use the longest available horizon and allow
-    # alternate parents as soon as any slot in the block can use them.
-    # At and after layer 39 the final width must be zero.
-    def block(b):
-        lo,hi = 5*b+1,5*b+5
-        if hi<10 and (1<<(10-hi))>width:
+class Profile(NamedTuple):
+    complete: tuple
+    unfinished: F
+    joint: F
+
+    @property
+    def weight(self):
+        return min(self.joint, sum(self.complete) + self.unfinished)
+
+
+@cache
+def profile(q, first, end, limit):
+    """Completion of the disjoint outer obligation, including the seam.
+
+    The inner parent can already be a direct contact. Charging a second
+    independent label there would lose the history in leaf_return.
+    """
+    w = tuple(a if first<=k<end else 0 for k,a in enumerate(bridges()))
+    def depth(d):
+        if d>end or d<=first or d>q:
             return F()
-        return outer(q,max(0,10-hi),min(10,49-lo),0 if lo>=39 else width)
-    return [block(b) for b in range(10)]
+        if d==1:
+            return min(F(1), q*w[0])
+        # A single unbroken run, no hits until the last step. When
+        # even this summand reaches one we can discard this test.
+        need = (1<<(d-2))+1
+        if need<=q and perm(q,need)*w[d-1]**need>=1:
+            return F(1)
+        return price(q,w,0,start=1,complete=d)
+
+    completed = tuple(depth(d) for d in range(1,11))
+    tail = price(q,w,limit,start=1,unfinished=True) if limit else F()
+    # Dropping the depth distinction at an intermediate state can
+    # improve the union estimate. Both bounds use the same witnesses.
+    return Profile(completed, tail, outer(q,first,end,limit))
+
+
+def profiles(q):
+    bounds = sites(q)
+    def slot(i):
+        assert 1<=i<=48
+        if i<10 and (1<<(10-i))>bounds[10]:
+            return Profile((F(),)*10,F(),F())
+        width = bounds[i+10] if i<39 else 0
+        return profile(q,max(0,10-i),min(10,49-i),width)
+    return tuple(slot(i) for i in range(1,49))
+
+
+def charges(q):
+    rows = profiles(q)
+    return [max(x.weight for x in rows[i:i+5]) for i in range(0,48,5)]
 
 
 def check():
@@ -94,6 +135,15 @@ def check():
     assert bridges()[0]==F(1,120)
     assert all(atom(g)<=F(15,32768) for g in range(15,50))
     for q in (4,11,17,32,80):
+        rows = profiles(q)
+        assert len(rows)==48
+        for i,x in enumerate(rows,1):
+            assert all(v==0 for d,v in enumerate(x.complete,1)
+                       if i+d<=10 or d>q or i+d>49)
+            if i>=39:
+                assert x.unfinished==0
+        assert rows[-1].weight==min(1,q*bridges()[0])
+        assert rows[9].complete[1]==min(1,perm(q,2)*bridges()[1]**2)
         c = charges(q)
         assert len(c)==10 and all(0<=x<=1 for x in c)
         print(q,*map(float,c),flush=True)
