@@ -296,3 +296,32 @@ all silent stretches alone is (1034/1000)^1568. A small number of
 actual masks can receive many extra terms in the optional-mask sum.
 The calculation does not retain the full geometry of each realized
 witness subtree or the last contact slot within each recent cohort.
+
+## Combined report
+
+Once both inputs have been regenerated, run
+`python3 -B checks/joint_rooms.py --write`. The [exact report](audit/joint_rooms.json)
+contains all 30 mean ratios, all 32 water contributions to each room,
+and both room totals. The [display](audit/joint_rooms.log) rounds only
+for printing. The combined test returns 1 while any gate is open.
+
+The marked calculation gives sums of 7.80521e34 and 3.05645e45.
+A separate comparison with the mean estimates improves these to
+1.33586e22 and 1.12860e31. Both are inconclusive.
+
+For fixed donor paths and words let r be the exact normalized rank
+product for one target, and c the normalized water cutoff. The ten
+rounded bins together have value at most 5r/4. Thus path excess costs
+at most (5/4−c)r and the clipped diagonal square costs at most 5cr/4.
+An early product is at most cr when the partner is positive. Sum the
+split counts T(h) above. For late partners with exact ranks r and s,
+the clipped pair bin is at most min(c²,21rs/20), hence at most
+(21/20)c(r+s)/2. Each target occurs fifteen times on each side.
+
+The mean of r is precisely the coverage probability averaged over
+donor histories and targets as in MeanWeighted and MeanSeparated.
+It can only increase on adding independent donors. Use the cheapest
+mean upper bound at a load at least q, retaining q for the weight
+and partner multiplicities. Take the lesser of this comparison and
+the joint transfer per load and room. No mean row is assumed to meet
+its requested cap.
