@@ -271,3 +271,35 @@ checks the ordinary and terminal activation bounds through five donors
 against the history enumeration. A separate one-mark check uses all
 1,190² ordered word pairs and enumerates the remaining single-donor
 steps after the mark.
+
+## Consecutive direct blocks after an exposure
+
+The restart calculation now examines every contiguous segment of
+complete blocks starting at s > l. The one-block option above remains
+available. If the segment has an extra sibling, take the first such t.
+Every full block of the segment ending at d < t has only direct masks.
+Use any such prefix and the fresh bound from d to t to pay a short
+certificate. A deep certificate may have a later root, so its whole
+union is charged without this discount. If there are no extras, pay the
+joint direct segment followed by H at its endpoint.
+
+For an initial on set of size a charge 2^(-a min(11,s-l)) per choice
+of labels. For each off donor retain the first useful contact (join,
+read or cut) of each block. Before its first contact the point mass is
+bounded by fixing all but the last min(11,j-l) bits. After departure
+or a shared read use the displacement ±1 or ±2. With d ≤ 8 intervening
+bits the absolute displacement is at least one and at most
+3·2^d−1 < 1101, excluding both half-ring neighbors. For d ≥ 9 retain
+the last nine fresh bits. Each contact also costs a fair bit. No second
+off contact is possible within a block, even after a join and departure.
+Silent off stretches have weight one. These are joint trace bounds
+obtained by dropping restrictions between contacts. They make no
+independence assumption conditional on silence.
+
+The matrix uses the signed corners with these cooled traces, grouped
+by the number of donors ending on. Larger activation counts use the
+unrestricted endpoint distribution. Products and ceilings occur after
+inclusion-exclusion, preserving nonnegativity. Each block uses fresh
+donor words. The minimum across segment lengths improved the local
+charge at load 4 by about 3.04%. The other 29 totals are unchanged,
+including load 11. The costly union over first extras remains.

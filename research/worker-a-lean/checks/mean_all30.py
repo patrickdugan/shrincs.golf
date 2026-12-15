@@ -313,7 +313,7 @@ def seam(q):
 
 
 @cache
-def cohort(last):
+def cohort(last, cooled=False):
     # A uniform first interaction chooses a step and one of four events.
     # Later transitions use the hot kernel. The first interaction's
     # probability and the preceding blanks are priced outside this table.
@@ -333,10 +333,12 @@ def cohort(last):
         bit = 1 << start
         if on:
             return 512*(after(start+1,1,cut,read|bit)+after(start+1,0,cut|bit,read))
+        if cooled:
+            return 1024*after(start+1,0,cut,read)
         return (1020*after(start+1,0,cut,read) + hit(start,cut,read))
 
     def hit(j,cut,read):
-        return (after(j+1,1,cut,read)+after(j+1,0,cut,read)+
+        return (after(j+1,1,cut,read)+(0 if cooled else after(j+1,0,cut,read))+
                 after(j+1,0,cut|(1<<j),read)+after(j+1,0,cut,read|(1<<j)))
 
     a = after(0,1,0,0)
@@ -345,7 +347,8 @@ def cohort(last):
                for j in range(3 if last else 5))
     base = 1024**k * R
     empty, = np.flatnonzero(masks==0)
-    assert sum(a[:,empty]) == base and sum(b[:,empty]) == base*4*k
+    actions = 3 if cooled else 4
+    assert sum(a[:,empty]) == base and sum(b[:,empty]) == base*actions*k
     assert sum(mark[:,empty]) == base*(3 if last else 5)
     after.cache_clear()
 
@@ -356,7 +359,7 @@ def cohort(last):
     table = {}
     for i, row in enumerate(pa):
         for j, col in enumerate(pb):
-            norm = R*base**(i+j)*(4*k)**j
+            norm = R*base**(i+j)*(actions*k)**j
             direct = [0]*(i+j+1)
             single = [0]*(i+j+2)
             for r, ar in enumerate(row):
@@ -373,10 +376,10 @@ def cohort(last):
 
 
 @cache
-def endpoints(last, i, j):
+def endpoints(last, i, j, cooled=False):
     # Unrestricted final on counts for the two-mark and overflow terms.
-    _, a, b, scale = cohort(last)
-    den = scale**(i+j)*(16 if last else 20)**j
+    _, a, b, scale = cohort(last,cooled)
+    den = scale**(i+j)*((3 if cooled else 4)*(4 if last else 5))**j
     x = [comb(i,k)*a[0]**(i-k)*a[1]**k for k in range(i+1)]
     y = [comb(j,k)*b[0]**(j-k)*b[1]**k for k in range(j+1)]
     res = np.convolve(np.array(x,dtype=object),np.array(y,dtype=object)).tolist()
@@ -553,6 +556,37 @@ def restarted_direct(q, gap, last):
     return value
 
 
+@cache
+def direct_transition(q, gap, last):
+    """Endpoint kernel for a contiguous segment after an arbitrary exposure.
+    A silent off donor has weight one. Each first positive action has
+    weight 2^(-gap-1), without any conditioning on silent earlier slots.
+    """
+    k = 4 if last else 5
+    table = cohort(last, True)[0]
+    mat = zeros(q+1, q+1)
+    for i in range(q+1):
+        for j in range(q-i+1):
+            mass = up(S*comb(q-i,j)*(3*k)**j, 1 << ((gap+1)*j))
+            row = table[i,j][0] if (i,j) in table else endpoints(last,i,j,True)
+            for o, v in enumerate(row):
+                mat[i,o] += mass*v
+    return up(mat, S)
+
+
+@cache
+def segment(q, gap, blocks, last):
+    """Return the entire vector by on count, rounded upward on the grid."""
+    assert 1 <= gap <= 11
+    if blocks == 0:
+        return np.array([up(S*comb(q,a),1 << (a*gap)) for a in range(q+1)], dtype=object)
+    prev = segment(q, gap, blocks-1, False)
+    # A reset in this segment can reach a new off interaction after
+    # at least nine fresh bits. Until then use the initial exposure.
+    d = min(11 if blocks <= 2 else 9, gap + 5*(blocks-1))
+    return up(prev @ direct_transition(q, d, last), S)
+
+
 def restart(q, profiles):
     """Upper bound the expected product of all full blocks strictly after
     layer l, uniformly in the target and in donor histories through l.
@@ -578,18 +612,32 @@ def restart(q, profiles):
     for l in reversed(range(10, 50)):
         best = F(1)
         for s in range(5*(l//5+1), 50, 5):
-            # With no extra sibling, use only direct cuts and readers.
-            best_direct = restarted_direct(q, min(11, s-l), s == 45)
-            cost = best_direct*h[min(49, s+5)]
-            # Otherwise use deep_or_short. A deep witness anywhere in
-            # the remaining ring is charged once for this block.
-            for t in range(s+1, min(s+6, 49)):
-                for k in range(1, min(9, 49-t)+1):
-                    cost += charge(min(11, t-l), k)*h[t+k-1]
-            for t in range(s+1, 40):
-                cost += M*charge(min(11, t-l), 10)*h[t+9]
-            best = min(best, cost)
+            gap = min(11, s-l)
+            # A deep descendant can start later than the first extra.
+            # Pay the entire deep union before using any prefix tests.
+            cost = sum((M*charge(min(11,t-l),10)*h[t+9]
+                        for t in range(s+1,40)), F())
+            prefixes = [(l,F(1))]
+            for u in range(s, 50, 5):
+                if cost >= best:
+                    break
+                e = min(49,u+5)
+                for t in range(u+1, min(u+6,49)):
+                    for k in range(1, min(9,49-t)+1):
+                        # The first extra before e is at t. A direct
+                        # prefix ends at d < t, leaving t-d fresh bits.
+                        cost += min(p*charge(min(11,t-d),k)
+                                    for d,p in prefixes)*h[t+k-1]
+                if cost >= best:
+                    break
+                direct = F(sum(segment(q,gap,(u-s)//5+1,u==45)), S)
+                if s == u:
+                    direct = min(direct, restarted_direct(q,gap,u==45))
+                best = min(best, cost + direct*h[e])
+                prefixes.append((e,direct))
         h[l] = F(up(S*best.numerator, best.denominator), S)
+    segment.cache_clear()
+    direct_transition.cache_clear()
     return h, counts
 
 
@@ -644,7 +692,7 @@ def main():
         d = prefix_bill[50]
         l, h = gains(q, profiles, prefix_bill)
         total = d+l+h
-        status = "PASS" if total <= cap else "OPEN"
+        status = "PASS" if total < cap else "OPEN"
         print(f"{q:2}", *(f"{float(x/cap):12.6g}" for x in [d, l, h, total]), status, flush=True)
         rows.append(dict(q=q, cap=str(cap), direct_upper=str(d), local_upper=str(l),
                          deep_upper=str(h), total_upper=str(total), status=status))
