@@ -1,6 +1,6 @@
 """Lower bounds on the proposed upper estimates, never on the game.
 
-Select only immediate disjoint outer witnesses and no off activations.
+Restrict to histories with no off activations and vary the mask charge.
 All omitted summands are nonnegative. Also check the independent late
 pair envelope with the pinned direct means and no virtual surcharge.
 """
@@ -9,19 +9,17 @@ from math import comb, prod
 import json
 
 from coverage_transfer import AUDIT, caps, coefficients
-from leaf_bridge import profiles
+from gate_bridge import gates
 from mean_rank import failure_laws
 from water_cohorts import N, R, S_ROOM, cut, weight
 
 
-def immediate(q, laws):
-    rows = profiles(q)
-    # Even the joint estimate includes the immediate outer hit.
-    assert all(x.complete[0]<=x.weight for x in rows)
+def quiet(q, laws, weights):
+    assert len(weights)==48
     v = [F(comb(q,n),2**q) for n in range(q+1)]
     for b in range(10):
         t = 4 if b==9 else 5
-        w = [x.complete[0] for x in rows[5*b:5*b+5]]
+        w = weights[5*b:5*b+5]
         prices = [prod(x for i,x in enumerate(w) if s>>i&1) for s in range(1<<len(w))]
         out = [F()]*(1 if t==4 else q+1)
         for n,p in enumerate(v):
@@ -52,9 +50,17 @@ def main():
         raise RuntimeError('Assertions required')
     laws = {t:failure_laws(t,11) for t in (4,5)}
     for q in (4,8,11):
-        v = immediate(q,laws)
-        assert v>1
-        print(q,'immediate outer subset / cap',v,float(v))
+        g = gates(q)
+        # No action in any slot, including across a block boundary.
+        # Only the two-site exception can grant an immediate completion.
+        old = quiet(q,laws,[x.direct for x in g])
+        base = quiet(q,laws,[F()]*48)
+        cut_only = quiet(q,laws,[min(x.cut,x.off) for x in g])
+        full = quiet(q,laws,[x.off for x in g])
+        assert old>1 and 0<=base<=cut_only<=full
+        for label,v in (('historical ungated',old),('single outer gated',base),
+                        ('including target cuts',cut_only),('all silent branches',full)):
+            print(q,label,'/ cap',v,float(v),flush=True)
     v = direct_late(16)
     assert v>1
     print(16,'direct-only late envelope / pair room',v,float(v))

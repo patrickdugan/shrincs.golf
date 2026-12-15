@@ -147,6 +147,7 @@ def profile(q, first, end, limit, w):
     return Profile(completed, tail, outer(q,first,end,limit,w))
 
 
+@cache
 def profiles(q):
     bounds = sites(q)
     def slot(i):
