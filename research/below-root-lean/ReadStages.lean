@@ -85,7 +85,7 @@ theorem row_output_of_args (n j : Nat) (hn : n < 49) (hj : j < width (49-n))
     args (earlier u v h (by omega))]
   have hj' := Nat.lt_of_lt_of_le hj (row_width _)
   rw [h (rowSite r n j)
-    (by unfold rowSite; split <;> simp [bottom,merge,Site.Valid,hj'] <;> omega)
+    (by unfold rowSite; split <;> simp [bottom,merge,Site.Valid,hj'])
     (by unfold rowSite; split <;> simp [stage,bottom,merge] <;> omega)]
 
 theorem row_args_agree (n j : Nat) (hn : n < 49) (hj : j < width (49-n))
