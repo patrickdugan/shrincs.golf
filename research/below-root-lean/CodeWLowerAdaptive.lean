@@ -1,3 +1,4 @@
+import WordMass
 import CodeWLowerSplit
 import ReadUniform
 import ZeroPaid
@@ -2388,6 +2389,43 @@ theorem upper_words {p : Script} (hp : p ∈ support (strategies adv (rootPK h t
   exact List.mem_append_right _ hq
 
 #print axioms upper_words
+
+/-- A decoded word including its carry determines the packed
+residue on every level, even when the two answers differ. -/
+theorem decoded_passes {l : Nat} (hl : l < 4) {u y : Answer} {ds : List Nat} {c : Nat}
+    (hu : HT.decodeWord l u = some (ds,c)) (hy : HT.decodeWord l y = some (ds,c)) :
+    (UpperShape.word l (u.toNat % 2^144 % (CT l * NX l))).passes y := by
+  refine ⟨word_range hy,?_⟩
+  have hn : 0 < NX l := by interval_cases l <;> decide
+  simp only [HT.decodeWord] at hu hy
+  split_ifs at hu with h₁ h₂
+  split_ifs at hy with h₃ h₄
+  obtain ⟨h₅,h₆⟩ := Prod.mk.inj (Option.some.inj hu)
+  obtain ⟨h₇,h₈⟩ := Prod.mk.inj (Option.some.inj hy)
+  have eq := word_injective hl (Nat.mod_lt _ hn) (Nat.mod_lt _ hn) (h₇.trans h₅.symm)
+  rw [Nat.mul_comm (CT l),Nat.mod_mul,Nat.mod_mul,h₆,h₈,eq]
+
+/-- Each address selects one fixed reference computation. It may
+compute the honest word at another counter or another pair of roots. -/
+noncomputable def wordTargets (spec : D → Nat × OracleComp HashSpec Answer) :
+    Targets D := fun b x =>
+  let l := (spec x).1
+  .word l ((evalWithAnswerFn b (spec x).2).toNat % 2^144 % (CT l * NX l))
+
+theorem word_opportunity (spec : D → Nat × OracleComp HashSpec Answer)
+    (xs : List Query) (x : D) (hx : x.val ∈ xs) (ht : treeAddress x.val)
+    (hl : (spec x).1 < 4) (hf : x.val ∉ asked h (spec x).2)
+    {ds : List Nat} {c : Nat}
+    (hr : HT.decodeWord (spec x).1 (evalWithAnswerFn h (spec x).2) = some (ds,c))
+    (hy : HT.decodeWord (spec x).1 (h x.val) = some (ds,c)) :
+    opportunity (wordTargets spec) h xs := by
+  refine ⟨x,hx,ht,?_⟩
+  simp only [treeTest,wordTargets,erase_stable h (spec x).2 x.val hf]
+  exact decoded_passes hl hr hy
+
+#print axioms word_injective
+#print axioms decoded_passes
+#print axioms word_opportunity
 
 end Adaptive
 
