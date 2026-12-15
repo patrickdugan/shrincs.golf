@@ -1,5 +1,9 @@
-import CodeWLowerSplit
+import LayerPrice
+import CodeWLowerAdaptive
+
 namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring
+
+-- CodeWLowerSplit
 #print axioms Consumes
 #print axioms first_step
 #print axioms uses_field
@@ -43,4 +47,77 @@ namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring
 #print axioms saved_wire
 #print axioms funded
 #print axioms missing_fresh
+
+-- SmallRank
+#print axioms unpackCoefficients
+#print axioms coefficient_at
+#print axioms packedRow
+#print axioms row
+#print axioms diff
+#print axioms rowsOK
+#print axioms rows₀
+#print axioms rows₁
+#print axioms rows₂
+#print axioms rows
+#print axioms unpack_len
+#print axioms packed_len
+#print axioms row_len
+#print axioms pref
+#print axioms pref_zero
+#print axioms row_at
+#print axioms row_lookup
+#print axioms packed_at
+#print axioms pref_step
+#print axioms pref_mono
+#print axioms fits
+#print axioms window
+#print axioms origin_rank
+#print axioms row_of_zero
+#print axioms need
+#print axioms Bracket
+#print axioms initial_bracket
+#print axioms select_in_bracket
+#print axioms digit_spec
+#print axioms done_spec
+
+-- WordMass
+#print axioms one_bracket
+#print axioms unrank_injective
+#print axioms word_injective
+#print axioms one_word
+
+-- LayerPrice
+#print axioms leaf_carry
+#print axioms layer_sources
+#print axioms one_layer_word
+
+-- CodeWLowerAdaptive
+#print axioms fresh
+#print axioms exact_low_half
+#print axioms second
+#print axioms twoDraws
+#print axioms joint_independent
+#print axioms next_price
+#print axioms conditional_gap
+#print axioms fr_product
+#print axioms exclusions
+#print axioms charge_on_reached
+#print axioms survive
+#print axioms terminal_adjusted
+#print axioms chain_adjusted
+#print axioms Inspection
+#print axioms Inspection.FreshUntil
+#print axioms Inspection.play
+#print axioms Inspection.weighed
+#print axioms Inspection.step
+#print axioms Inspection.adaptive
+#print axioms Inspection.terminal
+#print axioms Inspection.chain
+#print axioms frac_strict
+#print axioms lowInterval
+#print axioms mem_low
+#print axioms mass_low
+#print axioms mass_remaining
+#print axioms no_uniform_step
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring

@@ -1,0 +1,385 @@
+import CodeWLowerSplit
+
+namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
+open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
+open scoped ENNReal BigOperators
+open Contest
+open S2795.Red (asked asked_bind asked_hQuery asked_pure)
+set_option Elab.async false
+set_option maxHeartbeats 350000
+set_option maxRecDepth 14000
+set_option backward.isDefEq.respectTransparency false
+attribute [local irreducible] ftsRoundsM ftsVerifyRoundsM ftsSignM walk Route.index
+  Route.sibling wire address base decode known makeTopM
+
+variable (h : Hash) (seed : Seed) (t : Contest.Top) (adv : Adversary sizes) (n : ℕ)
+  (a : Message → Answer) (f : Fibers) (v : Values) (P : Bgs4.Ext2899.R97.Prm Counter Digest)
+namespace Ring
+variable (r : Route)
+open Bgs4.Security.WaveD.Kernel (fr fr_add fr_eq_coe fr_le_fr fr_ne_top)
+open S2795.Red (card_range_mul_filter card_true probEvent_uniform_toNat toNat_extract)
+open Bgs4.Ext2899.R97 (ev_const ev_const_mul)
+
+abbrev fresh := ($ᵗ Answer : ProbComp Answer)
+
+theorem exact_low_half (g : Node) (hg : g.toNat < 2^128) :
+    Pr[fun x => halfOut 0 x = g | fresh] = fr 1 (2^128) := by
+  have he : (fun x => halfOut 0 x = g) = fun x : Answer => x.toNat % 2^128 = g.toNat ∧ True := by
+    funext x
+    simp only [halfOut,Nat.zero_mod,Nat.mul_zero,and_true]
+    rw [← BitVec.toNat_inj]
+    have ht := (x.extractLsb' 0 128).isLt
+    rw [BitVec.toNat_setWidth,Nat.mod_eq_of_lt (lt_of_lt_of_le ht (by decide)),toNat_extract]
+    simp
+  rw [he,probEvent_uniform_toNat 256 (fun n => n % 2^128 = g.toNat ∧ True)]
+  have hc := card_range_mul_filter (2^128) (fun i => i = g.toNat) (fun _ => True) (2^128)
+  rw [← pow_add,card_true] at hc
+  have hf : ((Finset.range (2^128)).filter (fun i => i = g.toNat)) = {g.toNat} := by
+    ext i
+    simp only [Finset.mem_filter,Finset.mem_range,Finset.mem_singleton]
+    exact ⟨And.right,fun h => ⟨h.symm ▸ hg,h⟩⟩
+  rw [hc,hf,Finset.card_singleton,one_mul]
+  exact le_antisymm (fr_le_fr (by decide) (by decide) (by decide))
+    (fr_le_fr (by decide) (by decide) (by decide))
+
+/-- Visits to a second, distinct cut value after a first test with unequal downstream output.
+A consistent response equals the target when the first cut is genuine. Otherwise the answer
+at the distinct input is independent and uniform. -/
+def second (target : Node) (x y : Answer) :=
+  (if halfOut 0 x = 0 then target else reduce guardRadix y) ≠ target
+
+def twoDraws : ProbComp (Answer × Answer) := fresh >>= fun x => Prod.mk x <$> fresh
+
+theorem joint_independent (P Q : Answer → Prop) :
+    Pr[fun z => P z.1 ∧ Q z.2 | twoDraws] = Pr[P | fresh] * Pr[Q | fresh] := by
+  classical
+  rw [twoDraws,probEvent_bind_eq_expectedValue,← ev_indicator_mul]
+  apply expectedValue_congr_of_support
+  intro x _
+  rw [probEvent_map]
+  by_cases hx : P x
+  · simp only [Function.comp_def,hx,true_and,unitCost,if_true,one_mul]
+  · simp only [Function.comp_def,hx,false_and,unitCost,if_false,zero_mul]
+    exact probEvent_eq_zero_iff.mpr (fun _ _ hf => hf)
+
+theorem next_price (target : Node) :
+    Pr[fun z => second target z.1 z.2 | twoDraws] < Pr[fun y => reduce guardRadix y ≠ target | fresh] := by
+  have he : (fun z : Answer × Answer => second target z.1 z.2) =
+      fun z => halfOut 0 z.1 ≠ 0 ∧ reduce guardRadix z.2 ≠ target := by
+    funext z
+    by_cases h : halfOut 0 z.1 = 0 <;> simp [second,h]
+  have hp : Pr[fun y => reduce guardRadix y ≠ target | fresh] ≠ 0 := by
+    apply ne_of_gt
+    rw [probEvent_pos_iff]
+    by_cases ht : target = 0
+    · exact ⟨1,by simp [fresh], by rw [ht]; decide⟩
+    · exact ⟨0,by simp [fresh],Ne.symm ht⟩
+  have hx : Pr[fun x => halfOut 0 x ≠ 0 | fresh] < 1 := by
+    refine lt_of_le_of_ne probEvent_le_one ?_
+    intro h
+    exact (probEvent_eq_one_iff.mp h).2 0 (by simp [fresh]) rfl
+  rw [he,joint_independent (fun x => halfOut 0 x ≠ 0) (fun y => reduce guardRadix y ≠ target)]
+  simpa only [one_mul] using ENNReal.mul_lt_mul_left hp (ne_of_lt (lt_of_le_of_lt probEvent_le_one
+    ENNReal.one_lt_top)) hx
+
+/-- The input fee by itself cannot be multiplied by the probability of
+visiting a candidate block. The second visit conditions the initial half
+on a failed first test. This concerns only that proposed intermediate
+estimate, without any claim about the full game. -/
+theorem conditional_gap (target : Node) :
+    let b := chainStep (terminal r 0) 0 1
+    savedFee b * Pr[fun z => second target z.1 z.2 | twoDraws] <
+      Pr[fun z => second target z.1 z.2 ∧ halfOut 0 z.1 = 1 | twoDraws] := by
+  have hv : (terminal r 0).Valid :=
+    ⟨le_rfl,show 0 < RING_M by decide,by dsimp [terminal]; decide,by dsimp [terminal]; decide⟩
+  have hf : savedFee (chainStep (terminal r 0) 0 1) = fr 1 (2^128) := by
+    change savedFee (wire (terminal r 0) 1 0) = _
+    rw [saved_wire _ hv]
+    rfl
+  have he : (fun z : Answer × Answer => second target z.1 z.2 ∧ halfOut 0 z.1 = 1) =
+      fun z => halfOut 0 z.1 = 1 ∧ reduce guardRadix z.2 ≠ target := by
+    funext z
+    by_cases h : halfOut 0 z.1 = 1
+    · simp [second,h]
+    · simp only [h,and_false,false_and]
+  dsimp only
+  rw [he,joint_independent (fun x => halfOut 0 x = 1) (fun y => reduce guardRadix y ≠ target),exact_low_half _ (by decide),hf]
+  exact ENNReal.mul_lt_mul_right (by unfold fr; norm_num) (by unfold fr; finiteness)
+    (next_price target)
+
+theorem fr_product {a b c d : ℕ} (hb : b ≠ 0) :
+    fr a b * fr c d = fr (a*c) (b*d) := by
+  unfold fr
+  rw [Nat.cast_mul,Nat.cast_mul,ENNReal.mul_div_mul_comm
+    (Or.inl (by exact_mod_cast hb)) (Or.inl (by finiteness))]
+
+theorem exclusions {F : Answer → Node} {p : ENNReal}
+    (hp : ∀ g, Pr[fun x => F x = g | fresh] ≤ p)
+    (S : Finset Node) {m : ℕ} (hs : S.card ≤ m) :
+    1 ≤ m * p + Pr[fun x => F x ∉ S | fresh] := by
+  have hq := probEvent_compl fresh (fun x => F x ∈ S)
+  rw [show Pr[⊥ | fresh] = 0 from probFailure_uniformSample _,tsub_zero] at hq
+  refine hq.ge.trans (add_le_add ?_ le_rfl)
+  refine le_trans ?_ ((probEvent_exists_finset_le_sum S fresh (fun g x => F x = g)).trans ?_)
+  · exact probEvent_mono (fun x _ hx => ⟨_,hx,rfl⟩)
+  refine (Finset.sum_le_sum (s := S) (fun g _ => hp g)).trans ?_
+  rw [Finset.sum_const,nsmul_eq_mul]
+  exact mul_le_mul_left (Nat.cast_le.mpr hs) _
+
+theorem charge_on_reached {F : Answer → Node} {d : ℕ} {S : Finset Node}
+    {p w : ENNReal} (x y : Node)
+    (hp : Pr[fun a => F a = x | fresh] ≤ Pr[fun a => F a ∉ S | fresh] * p)
+    (hw : Pr[fun a => reduce d a = y | fresh] ≤ w) :
+    Pr[fun z => F z.1 ∉ S ∧ (F z.1 = x ∨ reduce d z.2 = y) | twoDraws] ≤
+      (p+w) * Pr[fun a => F a ∉ S | fresh] := by
+  rw [mul_comm, mul_add]
+  refine le_trans ?_ ((probEvent_or_le twoDraws
+      (fun z => F z.1 = x ∧ True)
+      (fun z => F z.1 ∉ S ∧ reduce d z.2 = y)).trans ?_)
+  · apply probEvent_mono
+    rintro z _ ⟨h,h'|h'⟩
+    · exact Or.inl ⟨h',trivial⟩
+    · exact Or.inr ⟨h,h'⟩
+  rw [joint_independent (fun a => F a = x) (fun _ => True),
+    joint_independent (fun a => F a ∉ S) (fun a => reduce d a = y)]
+  refine add_le_add ?_ (mul_le_mul_right hw _)
+  exact (mul_le_of_le_one_right' probEvent_le_one).trans hp
+
+theorem survive {F : Answer → Node} {a b m k d : ℕ} (hb : b ≠ 0) (hd : d ≠ 0)
+    (hp : ∀ g, Pr[fun x => F x = g | fresh] ≤ fr a b)
+    (S : Finset Node) (hs : S.card ≤ m) (hkd : m*a*d + b*k ≤ b*d) :
+    fr k d ≤ Pr[fun x => F x ∉ S | fresh] := by
+  have he := exclusions hp S hs
+  have hm : m * fr a b = fr (m*a) b := by
+    simpa [fr] using (fr_product (a := m) (b := 1) (c := a) (d := b) (by decide))
+  rw [hm] at he
+  apply ENNReal.le_of_add_le_add_left (fr_ne_top (m*a) hb)
+  refine le_trans ?_ he
+  rw [fr_add hb hd]
+  simpa [fr] using (fr_le_fr (a := m*a*d+b*k) (b := b*d) (c := 1) (d := 1)
+    (Nat.mul_ne_zero hb hd) (by decide) (by simpa only [Nat.mul_one,Nat.one_mul] using hkd))
+
+/-- Up to 2^118 excluded terminal halves, the slack in the guard
+alphabet absorbs the correction to the conditional input mass. -/
+theorem terminal_adjusted (i : ℕ) (S : Finset Node) (hs : S.card ≤ 2^118) (x y : Node) :
+    Pr[fun z => halfOut i z.1 ∉ S ∧
+       (halfOut i z.1 = x ∨ reduce guardRadix z.2 = y) | twoDraws] ≤
+      rate * Pr[fun a => halfOut i a ∉ S | fresh] := by
+  have hd := survive (k := 1023) (d := 1024) (by decide) (by decide) (half_price i) S hs (by decide)
+  refine le_trans (charge_on_reached (p := fr 1024 (1023*2^128)) x y ?_
+    (one_reduction guardRadix (by decide) (by decide) y)) ?_
+  · refine (half_price i x).trans (le_trans ?_ (mul_le_mul_left hd _))
+    rw [fr_product (by decide)]
+    exact fr_le_fr (by decide) (by decide) (by decide)
+  · apply mul_le_mul_left
+    rw [rate_frac,fr_add (by decide) (by decide)]
+    exact fr_le_fr (by decide) (by decide) (by decide)
+
+/-- Chain inputs can be chain or guard reductions. With up to 2^113
+excluded values the correction costs less than half the per-query
+residual allowance of BelowRoot. -/
+theorem chain_adjusted {d : ℕ} (hd : d = chainRadix ∨ d = guardRadix)
+    (S : Finset Node) (hs : S.card ≤ 2^113) (x y : Node) :
+    Pr[fun z => reduce d z.1 ∉ S ∧
+      (reduce d z.1 = x ∨ reduce chainRadix z.2 = y) | twoDraws] ≤
+      (rate + fr 1 (40000 * 2^127)) * Pr[fun a => reduce d a ∉ S | fresh] := by
+  have hp (z : Node) : Pr[fun a => reduce d a = z | fresh] ≤
+      fr (2^256 / chainRadix + 1) (2^256) := by
+    rcases hd with rfl|rfl
+    · exact one_reduction _ (by decide) (by decide) _
+    · exact (one_reduction _ (by decide) (by decide) _).trans
+        (fr_le_fr (by decide) (by decide) (by decide))
+  have hc := survive (k := 32767) (d := 32768) (by decide) (by decide) hp S hs (by decide)
+  refine le_trans (charge_on_reached (p := fr (32768*(2^256 / chainRadix + 1)) (32767*2^256))
+    x y ?_ (one_reduction chainRadix (by decide) (by decide) y)) ?_
+  · refine (hp x).trans (le_trans ?_ (mul_le_mul_left hc _))
+    rw [fr_product (by decide)]
+    exact fr_le_fr (by decide) (by decide) (by decide)
+  · apply mul_le_mul_left
+    rw [rate_frac,fr_add (by decide) (by decide),fr_add (by decide) (by decide)]
+    exact fr_le_fr (by decide) (by decide) (by decide)
+
+/-- A finite adaptive process. After any nonmatching answer the next
+candidate and the decision to stop may depend on the full answer. -/
+inductive Inspection where
+  | done
+  | test (x : Node) (k : Answer → Inspection)
+
+namespace Inspection
+
+inductive FreshUntil (m : ℕ) : Finset Node → Inspection → Prop where
+  | done (S) : FreshUntil m S .done
+  | test {S x k} (hx : x ∉ S) (hm : S.card ≤ m)
+      (hk : ∀ a, FreshUntil m (insert x S) (k a)) : FreshUntil m S (.test x k)
+
+variable (F : Answer → Node) (d : ℕ) (target : Node)
+
+/-- The same initial source answer u is used throughout this process.
+A step ends on a genuine input or a matching reduction at a distinct input.
+Count either the stopping event (true), or visited nodes (false). -/
+noncomputable def play (win : Bool) (u : Answer) : Inspection → ENNReal
+  | .done => 0
+  | .test x k =>
+    expectedValue fresh fun a =>
+      let hit := F u = x ∨ reduce d a = target
+      (if win then (if hit then 1 else 0) else 1) +
+        if hit then 0 else play win u (k a)
+
+/-- Unnormalised mass after excluding a prefix of inputs. -/
+noncomputable def weighed (win : Bool) (S : Finset Node) (s : Inspection) :=
+  expectedValue fresh fun u => if F u ∈ S then 0 else play F d target win u s
+
+theorem step (win : Bool) (S : Finset Node) (x : Node) (k : Answer → Inspection) :
+    weighed F d target win S (.test x k) =
+    (if win then Pr[fun z => F z.1 ∉ S ∧ (F z.1 = x ∨ reduce d z.2 = target) | twoDraws]
+      else Pr[fun u => F u ∉ S | fresh]) +
+      expectedValue fresh (fun a => if reduce d a = target then 0
+        else weighed F d target win (insert x S) (k a)) := by
+  let A := fun (u a : Answer) =>
+    if win then
+      (if F u ∉ S ∧ (F u = x ∨ reduce d a = target) then (1 : ENNReal) else 0)
+    else (if F u ∉ S then 1 else 0)
+  let B := fun (u a : Answer) =>
+    if reduce d a = target then 0
+    else if F u ∈ insert x S then 0 else play F d target win u (k a)
+  have he : weighed F d target win S (.test x k) =
+      expectedValue fresh (fun u => expectedValue fresh fun a => A u a + B u a) := by
+    unfold weighed
+    apply expectedValue_congr_of_support
+    intro u _
+    by_cases hs : F u ∈ S
+    · simp only [A,B,hs,Finset.mem_insert,or_true,not_true_eq_false,false_and,if_true,if_false,
+        ite_self,zero_add,ev_const]
+    rw [if_neg hs,play]
+    apply expectedValue_congr_of_support
+    intro a _
+    dsimp [A,B]
+    simp only [Finset.mem_insert,hs,or_false,not_false_eq_true,true_and]
+    split_ifs <;> simp_all only [or_true,not_true_eq_false,or_false,
+      not_false_eq_true,zero_add,add_zero]
+  rw [he]
+  simp only [expectedValue_add]
+  congr 1
+  · cases win
+    · simp only [A,Bool.false_eq_true,if_false,ev_const,expectedValue_ite_one]
+    · rw [if_pos rfl,← expectedValue_ite_one,twoDraws,expectedValue_bind]
+      simp only [expectedValue_map,A,if_true]
+  · rw [S2795.Red.Gen.ev_swap fresh fresh B]
+    apply expectedValue_congr_of_support
+    intro a _
+    by_cases h : reduce d a = target <;> simp only [B,h,if_true,if_false,ev_const,weighed]
+
+theorem adaptive {m : ℕ} {price : ENNReal}
+    (ht : ∀ S : Finset Node, S.card ≤ m → ∀ x,
+      Pr[fun z => F z.1 ∉ S ∧ (F z.1 = x ∨ reduce d z.2 = target) | twoDraws] ≤
+        price * Pr[fun a => F a ∉ S | fresh])
+    {S : Finset Node} {s : Inspection} (hs : FreshUntil m S s) :
+    weighed F d target true S s ≤ price * weighed F d target false S s := by
+  induction hs with
+  | done S => simp only [weighed,play,ite_self,ev_const,mul_zero,le_refl]
+  | @test S x k _ hm _ ih =>
+    rw [step,step,if_pos rfl,if_neg (by decide : ¬false = true),mul_add]
+    apply add_le_add (ht S hm x)
+    rw [← ev_const_mul]
+    apply expectedValue_mono_of_support
+    intro a _
+    by_cases ha : reduce d a = target
+    · rw [if_pos ha,if_pos ha,mul_zero]
+    · rw [if_neg ha,if_neg ha]
+      exact ih a
+
+theorem terminal (i : ℕ) {s : Inspection} (hs : FreshUntil (2^118) ∅ s) :
+    expectedValue fresh (fun u => play (halfOut i) guardRadix target true u s) ≤
+      rate * expectedValue fresh (fun u => play (halfOut i) guardRadix target false u s) := by
+  simpa only [weighed,Finset.notMem_empty,if_false] using
+    adaptive (halfOut i) guardRadix target (fun S hm x => terminal_adjusted i S hm x target) hs
+
+theorem chain (hd : d = chainRadix ∨ d = guardRadix)
+    {s : Inspection} (hs : FreshUntil (2^113) ∅ s) :
+    expectedValue fresh (fun u => play (reduce d) chainRadix target true u s) ≤
+      (rate + fr 1 (40000 * 2^127)) *
+        expectedValue fresh (fun u => play (reduce d) chainRadix target false u s) := by
+  simpa only [weighed,Finset.notMem_empty,if_false] using
+    adaptive (reduce d) chainRadix target (fun S hm x => chain_adjusted hd S hm x target) hs
+
+end Inspection
+
+theorem frac_strict {a b c d : ℕ} (hb : b ≠ 0) (hd : d ≠ 0)
+    (hne : a*d < c*b) : fr a b < fr c d := by
+  rw [fr_eq_coe a hb,fr_eq_coe c hd,ENNReal.coe_lt_coe,
+    div_lt_div_iff₀ (by exact_mod_cast Nat.pos_of_ne_zero hb)
+      (by exact_mod_cast Nat.pos_of_ne_zero hd)]
+  exact_mod_cast hne
+
+def lowInterval (m : ℕ) := (Finset.range m).image (BitVec.ofNat 129)
+
+theorem mem_low (m : ℕ) (g : Node) :
+    g ∈ lowInterval m ↔ g.toNat < m := by
+  rw [lowInterval,Finset.mem_image]
+  constructor
+  · rintro ⟨i,hi,rfl⟩
+    rw [BitVec.toNat_ofNat]
+    exact lt_of_le_of_lt (Nat.mod_le ..) (Finset.mem_range.mp hi)
+  · intro h
+    exact ⟨g.toNat, Finset.mem_range.mpr h,by simp⟩
+
+theorem mass_low {m : ℕ} (hm : m ≤ 2^128) :
+    Pr[fun a => halfOut 0 a ∈ lowInterval m | fresh] = fr m (2^128) := by
+  have he : (fun a => halfOut 0 a ∈ lowInterval m) =
+      fun a : Answer => a.toNat % 2^128 < m ∧ True := by
+    funext x
+    simp only [mem_low m,halfOut,Nat.zero_mod,Nat.mul_zero,and_true]
+    have ht := (x.extractLsb' 0 128).isLt
+    rw [BitVec.toNat_setWidth,Nat.mod_eq_of_lt (lt_of_lt_of_le ht (by decide)),toNat_extract]
+    simp
+  rw [he,probEvent_uniform_toNat 256 (fun n => n % 2^128 < m ∧ True)]
+  have hc := card_range_mul_filter (2^128) (fun i => i < m) (fun _ => True) (2^128)
+  rw [← pow_add,card_true] at hc
+  have hf : ((Finset.range (2^128)).filter (fun i => i < m)) = Finset.range m := by
+    ext i
+    simp only [Finset.mem_filter,Finset.mem_range]
+    exact ⟨And.right,fun h => ⟨h.trans_le hm,h⟩⟩
+  rw [hc,hf,Finset.card_range]
+  have hf' : (m*2^128)*2^128 = m * 2^(128+128) := by rw [mul_assoc,pow_add]
+  exact le_antisymm (fr_le_fr (by decide) (by decide) hf'.le)
+    (fr_le_fr (by decide) (by decide) hf'.ge)
+
+theorem mass_remaining {m : ℕ} (hm : m ≤ 2^128) :
+    Pr[fun a => halfOut 0 a ∉ lowInterval m | fresh] =
+      fr (2^128-m) (2^128) := by
+  have hk := probEvent_compl fresh (fun x => halfOut 0 x ∈ lowInterval m)
+  rw [show Pr[⊥ | fresh] = 0 from probFailure_uniformSample _,tsub_zero,mass_low hm] at hk
+  have hf := fr_ne_top m (by decide : 2^128 ≠ 0)
+  have he : fr m (2^128) + fr (2^128-m) (2^128) = 1 := by
+    rw [fr,fr,← ENNReal.add_div,← Nat.cast_add,Nat.add_sub_of_le hm]
+    exact ENNReal.div_self (by norm_num) (by finiteness)
+  exact le_antisymm (ENNReal.le_of_add_le_add_left hf (hk.trans he.symm).le)
+    (ENNReal.le_of_add_le_add_left hf (hk.trans he.symm).ge)
+
+/-- Even after assigning the entire per-query residual to the next
+visit, a uniform charge on that visit alone cannot reach the proposed
+2^127 limit. This example uses only the genuine-input part of the
+immediate stopping event. -/
+theorem no_uniform_step (target : Node) :
+    ∃ (S : Finset Node) (x : Node), S.card < 2^127 ∧ x ∉ S ∧
+      (rate + fr 1 (20000 * 2^127)) * Pr[fun a => halfOut 0 a ∉ S | fresh] <
+        Pr[fun z => halfOut 0 z.1 ∉ S ∧
+          (halfOut 0 z.1 = x ∨ reduce guardRadix z.2 = target) | twoDraws] := by
+  let m := 31 * 2^122
+  let x := BitVec.ofNat 129 m
+  have hm : m ≤ 2^128 := by unfold m; decide
+  have hx : x ∉ lowInterval m := by rw [mem_low m]; unfold x m; decide
+  refine ⟨lowInterval m,x,lt_of_le_of_lt Finset.card_image_le ?_,hx,?_⟩
+  · rw [Finset.card_range]; unfold m; decide
+  have h1 : Pr[fun _ => True | fresh] = 1 :=
+    probEvent_eq_one_iff.mpr ⟨probFailure_uniformSample _,fun _ _ => trivial⟩
+  refine lt_of_lt_of_le ?_ (probEvent_mono (p := fun z => halfOut 0 z.1 = x ∧ True)
+      (fun z _ h => ⟨h.1.symm ▸ hx,Or.inl h.1⟩))
+  rw [joint_independent (fun u => halfOut 0 u = x) (fun _ => True),
+    h1,mul_one,exact_low_half _ (by unfold x m; decide),mass_remaining hm,
+    rate_frac,fr_add (by decide) (by decide),fr_product (by decide)]
+  exact frac_strict (by decide) (by decide) (by unfold m; decide)
+
+
+end Ring
+end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
