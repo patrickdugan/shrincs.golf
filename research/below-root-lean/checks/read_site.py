@@ -17,8 +17,8 @@ NS = "ShrincsGolfCandidate.Match.Tapered"
 def emit():
     cuts = REPLAY.read_text().split("section Cuts\n")[1].split("end Cuts")[0]
     print(f"""import {NS}.SkelCodec
+import Mathlib.Data.Nat.Notation
 set_option autoImplicit false
-notation "ℕ" => Nat
 namespace ShrincsGolf
 {decl(ROOT / 'ShrincsGolf/Parameters.lean', 'abbrev Bytes ')}
 {decl(ORACLE, 'abbrev Query ')}
