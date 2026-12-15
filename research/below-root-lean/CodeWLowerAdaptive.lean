@@ -2629,6 +2629,61 @@ theorem screened_test (T : Targets D) (x : D) :
 #print axioms clear_update
 #print axioms screened_test
 
+/-- On a supported replay tape every successful screened tree visit was
+already available on the original table, even for an inactive reference. -/
+theorem screened_seen (u : D → Answer) {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (T : Targets D) (x : D) (ht : treeAddress x.val) :
+    let c := (requests seed (screened seed T) (replayTape seed adv n w)).raw seed
+    x ∉ (c.unseen seed u).image Prod.fst := by
+  intro c hx
+  obtain ⟨y,hy,hr⟩ := unseen_reference seed adv n u hw (screened seed T) x hx
+  have eq : y = x.val := by
+    rcases hy with he | ⟨r,i,v,_,hcon,_⟩
+    · exact he
+    exact (tree_not_input ht hcon).elim
+  subst y
+  obtain ⟨⟨x,z⟩,hz,rfl⟩ := Finset.mem_image.mp hx
+  have ha := (tree_unseen_iff seed c u z x ht).mp hz
+  have ev := (Finset.mem_filter.mp ha).2.1
+  have test : treeTest (screened seed T) (Function.update (hashAt u) x.val (z x)) x :=
+    ev.1.2.2 ht
+  have hc : Clear (hashAt u) seed x.val := by
+    have hb := ((screened_test _ seed T x).mp test).1
+    simpa only [Function.update_idem,Function.update_eq_self] using
+      clear_update _ seed _ (hashAt u x.val) hb
+  rcases hr with hv | hm | ⟨t,he,hp⟩
+  · exact (Finset.mem_filter.mp ha).2.2.2
+      (tree_available (hashAt u) seed _ x hv ht hc.1)
+  · exact hc.2.1 hm
+  rcases hp with ⟨p,l,hp⟩ | ⟨_,hk | ⟨i,d,hd⟩⟩
+  · exact (hc.2.2 t he).1 p l hp
+  · simp only [HT.rootM,asked_bind,ask,asked_hQuery,asked_pure,List.append_nil,
+      List.mem_singleton] at hk
+    exact hc.1 _ hk.symm
+  · exact (hc.2.2 t he).2 i d hd
+
+theorem screened_mass (u : D → Answer) {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (T : Targets D) :
+    let c := (requests seed (screened seed T) (replayTape seed adv n w)).raw seed
+    treeMass c u = 0 := by
+  intro c
+  apply Finset.sum_eq_zero
+  intro x hx
+  have ht : treeAddress x.val := (Finset.mem_filter.mp hx).2
+  apply Finset.card_eq_zero.mpr
+  apply Finset.eq_empty_iff_forall_notMem.mpr
+  intro y hy
+  let z := Function.update u x y
+  have hv : (x,z) ∈ c.unseen seed u := by
+    apply (tree_unseen_iff seed c u z x ht).mpr
+    simpa only [z,Function.update_self] using hy
+  exact screened_seen seed adv n u hw T x ht (Finset.mem_image_of_mem Prod.fst hv)
+
+#print axioms screened_seen
+#print axioms screened_mass
+
 end Adaptive
 
 end Ring
