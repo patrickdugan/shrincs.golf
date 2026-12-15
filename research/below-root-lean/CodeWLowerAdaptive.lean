@@ -763,6 +763,33 @@ theorem settle_room (u : D → Answer) :
 #print axioms settle_room
 end Redraw
 
+/-- The mass charge never exceeds one unit per distinct unseen
+address, even for a choice of addresses depending on the auxiliary table. -/
+theorem Redraw.unseen_le (c : Redraw D) (hd : Full D) (hc : c.Valid seed)
+    (u : D → Answer) :
+    Redraw.units D (c.unseen seed u).card ≤ ((c.unseen seed u).image Prod.fst).card := by
+  rw [Redraw.units_iff]
+  refine mixed_count (D := D) (call := ask) runTable seed u Finset.univ
+    (c.upper (hashAt u)) (run_local hd) run_lookup (fun _ b _ _ _ => hd b)
+    (fun _ _ _ _ => Finset.mem_univ _) ?_ _ _ (fun z hz => Finset.mem_image_of_mem _ hz)
+    (fun _ _ => Finset.mem_univ _) ?_
+  · intro a ht
+    obtain ⟨target,pass⟩ := hc.targets _ a ht
+    exact upper_shape_price target _ pass
+  · rintro ⟨a,v⟩ hz
+    have he : c.event (hashAt (exchange runTable seed a.val (u,v)).1) a :=
+      (Finset.mem_filter.mp (Finset.mem_filter.mp (Finset.mem_filter.mp hz).1).1).2
+    rcases hc.classify _ a he with ht|hi
+    · refine Or.inl ⟨ht,?_⟩
+      have hh := hc.stable _ a ht he (u a)
+      rw [tree_exchange runTable seed a ht,hash_update,Function.update_self,
+        Function.update_idem] at hh
+      have ha : hashAt u a.val = u a := dif_pos a.property
+      rwa [← ha,Function.update_eq_self] at hh
+    · exact Or.inr hi
+
+#print axioms Redraw.unseen_le
+
 end Adaptive
 
 end Ring
