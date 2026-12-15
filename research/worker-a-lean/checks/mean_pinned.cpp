@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <iostream>
 #include <vector>
+#include <type_traits>
 using namespace std;
 constexpr int Q=81;
 using W=uint64_t;
@@ -103,7 +104,12 @@ Cost transfer(int q, Law law, Cost unit){
                     bool pin=j>0 && j<=cap;
                     Cost slot[5];
                     for(int u=0;u<(pin?t:1);u++){
-                        const auto& row=law(layer,n,j,pin?u+1:0);
+                        // Some conditioned laws also use the sleeping cohort.
+                        const auto& row=[&]() -> decltype(auto) {
+                            if constexpr(is_invocable_v<Law,int,int,int,int,int>)
+                                return law(layer,n,j,pin?u+1:0,s);
+                            else return law(layer,n,j,pin?u+1:0);
+                        }();
                         assert(!row.empty());
                         Cost& z=pin?slot[u]:sums[j];
                         for(int k=0;k<int(row.size());k++)

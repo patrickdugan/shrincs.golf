@@ -96,7 +96,7 @@ struct Terms {
 };
 struct Table {
     vector<Mass> data[Q][Q][6];
-    void prepare(int q,int t,int start=-1,int active=-1){
+    void prepare(int q,int t,int start=-1,int active=-1,int total=-1){
         int slots=t==4?3:5,width=1<<slots;
         V off[5],delta[5];
         for(int i=0;i<slots;i++){
@@ -135,6 +135,7 @@ struct Table {
         for(int n=start<0?0:start;n<=(start<0?q:start);n++)
         for(int j=active<0?0:active;j<=(active<0?q-n:active);j++)
         for(int u=0;u<6;u++){
+            if(total>=0 && n+j!=total)continue;
             auto& a=kernel.data[n][j][u];
             if(a.empty())continue;
             auto& b=data[n][j][u];
