@@ -7,6 +7,7 @@ from mask_counts import GRID,units
 from mean_all30 import sites,up
 from reader_moments import WIDTH,POWERS,STARTS,moments
 from reader_words import envelope
+import reader_blocks
 
 # Round a positive conditional rank up to its next envelope value.
 # Every (m,r) producing that rank still dominates the rounded value.
@@ -74,6 +75,8 @@ def tails(q):
     result = {}
     for b in reversed(STARTS):
         t = at_start(q,b)
+        if b in reader_blocks.STARTS:
+            t = list(map(min,t,reader_blocks.bounds(q,b,LEVELS)))
         if result:
             t = list(map(min,t,result[next_b]))
         result[b] = t

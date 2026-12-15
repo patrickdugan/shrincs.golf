@@ -58,8 +58,9 @@ Row step(const Row& v,int g){
 }
 
 int main(int argc,char** argv){
+    bool blocks=argc==2 && string(argv[1])=="--blocks";
     bool joint=argc==2 && string(argv[1])=="--joint";
-    assert(argc==1 || joint);
+    assert(argc==1 || joint || blocks);
     int b;
     while(cin>>b){
         if(b<0){
@@ -77,11 +78,18 @@ int main(int argc,char** argv){
             cin>>early[0]>>end[0]>>end[2];
             assert(reward[1]>=early[1]);
         }
+        Row boundary=reward,first{};
+        if(blocks){
+            assert(10<=b && b<=45 && b%5==0);
+            cin>>boundary[0]>>first[M/2];
+            first[0]=boundary[0];
+            first[M/2+1]=first[M/2];
+        }
         assert(cin && b<49);
         vector<Row> last;
         vector<U> mass;
         U total=S,terminal=0;
-        for(int j=b+1;j<=49;j++){
+        for(int j=b+!blocks;j<=49;j++){
             Row w{};
             U base=ceil2(W(S)*(((U(1)<<(j+1))+M-1)/M),j+1);
             for(int g=11;g<=int(last.size());g++)
@@ -92,7 +100,8 @@ int main(int argc,char** argv){
                 Row c=step(last[last.size()-g],g);
                 for(int i=0;i<M;i++)add(w[i],c[i]);
             }
-            const Row& inc=j==49?end:j>=10?reward:early;
+            const Row& inc=j==49?end:blocks && j==b?first:
+                blocks && j%5==0?boundary:j>=10?reward:early;
             // A terminal label can also read the preceding sibling.
             if(j==49)terminal=ceil2(W(w[0])*((W(1)<<24)+inc[0]),24);
             for(int i=0;i<M;i++)w[i]=ceil2(W(w[i])*inc[i],24);
