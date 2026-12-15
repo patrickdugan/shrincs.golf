@@ -1,0 +1,12 @@
+pathRoots verified all 3270 brackets with 32 roots
+pairRoots verified all 327 brackets with 16 roots
+path q >= 33 consumes 10.895364634624% of the budget
+pair q = 1 consumes 2.115641062239e-37% of the budget
+Both inequalities for q = 2..32 remain open.
+Exact interval kernels and direct cooldown verified for gaps 1..10
+power 1 single-donor moments starting at 0, 4, 10, 38 1.9919399991961226 1.365503696314005 1.3157788106419668 1.0748720109549614
+power 2 single-donor moments starting at 0, 4, 10, 38 4.737716074275073 2.05049343632896 1.8534871653854266 1.1771758122810665
+power 3 single-donor moments starting at 0, 4, 10, 38 13.951854080946834 3.686339523129119 2.9914952709516474 1.33981021767819
+power 4 single-donor moments starting at 0, 4, 10, 38 55.77256297965995 9.131301785507148 6.257596797679826 1.6496324864475067
+power 5 single-donor moments starting at 0, 4, 10, 38 349.29809155585195 36.970363516928245 20.01985087666913 2.3440348525433086
+power 6 single-donor moments starting at 0, 4, 10, 38 3841.805181676203 274.15843325259453 111.22342429766096 4.085942106213243
