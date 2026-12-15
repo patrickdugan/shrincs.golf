@@ -3320,6 +3320,13 @@ def traceTree (seed : Seed) (p : Pos) (l : Nat) (s : Contest.Saved) (ds : List N
       ((leaves.getD i default).chains.map Chain.cut)
     pure (some (o,HT.unrank (w (l+1)) (L (l+1)) (V (l+1)) (ans.toNat % 2^144 % NX (l+1))))
 
+structure Serializer where
+  write : Nonce → ℕ → Pos → Signed → OpenLayer → OpenLayer → OpenLayer → OpenLayer → Sig
+  agrees : ∀ n ctr p f a b c o, f.Encodable → FitsLayers p (fourLayers a b c o) →
+    write n ctr p f a b c o =
+      encode ((n.1,n.2,low (2^24) ctr),packFts f,packHT p a b c o)
+
+variable (codec : Serializer)
 def traceAttempt (seed : Seed) (t : Top) (n : Nonce) (d : Digest) :
     OracleComp HashSpec (Nat ⊕ Sig) := do
   let p := d.1
@@ -3341,8 +3348,8 @@ def traceAttempt (seed : Seed) (t : Top) (n : Nonce) (d : Digest) :
         | none => pure (.inl 3)
         | some (c,z) =>
           let o ← openTopM t p z
-          let hd : Header := (n.1,n.2,low (2^24) ctr)
-          pure (.inr (encode (hd,packFts f,packHT p a b c o)))
+          pure (.inr (codec.write n ctr p f a b c o))
+
 
 
 def Same {α : Type} (h : Hash) (x y : OracleComp HashSpec α) : Prop :=
@@ -3381,31 +3388,52 @@ theorem same_tree (h : Hash) (seed : Seed) (p : Pos) (l : ℕ) (o : Contest.Save
     · cases hh
 
 
-theorem same_attempt (h : Hash) (seed : Seed) (t : Top) (n : Nonce) (d : Digest) :
-    Same h (traceAttempt seed t n d) (attemptM seed t n d) := by
+open Wots HT
+attribute [local irreducible] attemptM cachedTreeM saveM signTreeM ftsSignM openTopM counterM siblingM encode
+
+theorem same_attempt (h : Hash) (seed : Seed) (t : Top) (n : Nonce) (d : Digest)
+    (htop : TopOK h seed t) :
+    Same h (traceAttempt codec seed t n d) (attemptM seed t n d) := by
   unfold traceAttempt attemptM
   dsimp only
   refine Same.bind (.refl h _) ?_
   refine Same.bind (.refl h _) ?_
   refine Same.bind (.refl h _) ?_
-  cases evalWithAnswerFn h (counterM ..) with
-  | none => exact .refl _ _
-  | some y =>
-    obtain ⟨ctr,ds⟩ := y
-    refine Same.bind (.refl h _) ?_
-    refine Same.bind (same_tree h _ _ _ _ _ _) ?_
-    cases evalWithAnswerFn h (traceTree ..) with
-    | none => exact .refl _ _
-    | some z =>
-      obtain ⟨a,u⟩ := z
-      refine Same.bind (.refl h _) ?_
-      refine Same.bind (same_tree h _ _ _ _ _ _) ?_
-      cases evalWithAnswerFn h (traceTree ..) with
-      | none => exact .refl _ _
-      | some w =>
-        obtain ⟨b,v⟩ := w
-        refine Same.bind (.refl h _) ?_
-        refine Same.bind (same_tree h _ _ _ _ _ _) (.refl _ _)
+  rw [saved_node h seed d.1 0 t (by decide)]
+  generalize hx : evalWithAnswerFn h (counterM ..) = x
+  rcases x with _|⟨ctr,ds⟩
+  · exact .refl _ _
+  obtain ⟨_,hvalid,hword⟩ := counter_spec h _ _ _ hx
+  rw [sibling_ok h seed d.1 htop (by decide)] at hword
+  have hw : WordOK h seed d.1 0 ctr (evalWithAnswerFn h (ftsSignM ask d.route seed)).roots ds :=
+    ⟨hvalid,hword⟩
+  refine Same.bind (.refl h _) ?_
+  refine Same.bind (same_tree h _ _ _ _ _ _) ?_
+  rw [(same_tree h _ _ _ _ _ _).1,cached_eval,saved_node h seed d.1 1 t (by decide)]
+  generalize ha : evalWithAnswerFn h (signTreeM ..) = a
+  rcases a with _|⟨a,u⟩
+  · exact .refl _ _
+  obtain ⟨qa,wa,hb0⟩ := sign_step h seed d.1 htop (by decide) ctr hw ha
+  refine Same.bind (.refl h _) ?_
+  refine Same.bind (same_tree h _ _ _ _ _ _) ?_
+  rw [(same_tree h _ _ _ _ _ _).1,cached_eval,saved_node h seed d.1 2 t (by decide)]
+  generalize hb : evalWithAnswerFn h (signTreeM ..) = b
+  rcases b with _|⟨b,v⟩
+  · exact .refl _ _
+  obtain ⟨qb,wb,hc0⟩ := sign_step h seed d.1 htop (by decide) ctr hb0 hb
+  refine Same.bind (.refl h _) ?_
+  refine Same.bind (same_tree h _ _ _ _ _ _) ?_
+  rw [(same_tree h _ _ _ _ _ _).1,cached_eval]
+  generalize hc : evalWithAnswerFn h (signTreeM ..) = c
+  rcases c with _|⟨c,z⟩
+  · exact .refl _ _
+  obtain ⟨qc,wc,hd0⟩ := sign_step h seed d.1 htop (by decide) ctr hc0 hc
+  have wd := open_step h seed d.1 htop ctr hd0
+  have fit := (levels_verify h seed wa wb wc wd).1
+  refine Same.bind (.refl h _) ?_
+  rw [codec.agrees n ctr d.1 (evalWithAnswerFn h (ftsSignM ask d.route seed)) a b c _
+    ((run h).sign_encodable d.route seed) fit]
+  exact .refl _ _
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
 
 namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
@@ -3425,6 +3453,8 @@ open ShrincsGolfCandidate.S2795.Transfer (calls calls_bind)
 open ShrincsGolfCandidate.S2769 (fullU)
 open OracleComp.EvalDist
 
+variable (codec : Serializer)
+
 def traceLoop (seed : Seed) (m : Answer) (t : Top) (r : Salt) :
     ℕ → ℕ → Tops → Pairs → OracleComp HashSpec (Option Sig)
   | 0, _, _, _ => pure none
@@ -3433,7 +3463,7 @@ def traceLoop (seed : Seed) (m : Answer) (t : Top) (r : Salt) :
     match chooseDigest t a b (← ask (msgBlock n m)) with
     | none => traceLoop seed m t r f left a b
     | some d =>
-      match ← traceAttempt seed t n d with
+      match ← traceAttempt codec seed t n d with
       | .inr sig => pure (some sig)
       | .inl l =>
         if stopRetry left a.length b.length l then pure none
@@ -3444,18 +3474,18 @@ def traceFollow (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
   | .inr y => pure (some y)
   | .inl l =>
     if stopRetry left a.length b.length l then pure none else
-      traceLoop seed m t r f (left-1) (new3 l d a) (new2 l d b)
+      traceLoop codec seed m t r f (left-1) (new3 l d a) (new2 l d b)
 
 def traceDispatch (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
     (a : Tops) (b : Pairs) (x : Answer) : OracleComp HashSpec (Option Sig) :=
   match chooseDigest t a b x with
-  | none => traceLoop seed m t r f left a b
-  | some d => traceAttempt seed t (trialNonce r (current (f+1))) d >>= traceFollow seed t m r f left a b d
+  | none => traceLoop codec seed m t r f left a b
+  | some d => traceAttempt codec seed t (trialNonce r (current (f+1))) d >>= traceFollow codec seed t m r f left a b d
 
 theorem traceDispatch_eq (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
     (a : Tops) (b : Pairs) :
-    traceLoop seed m t r (f+1) left a b =
-      ask (msgBlock (trialNonce r (current (f+1))) m) >>= traceDispatch seed t m r f left a b := by
+    traceLoop codec seed m t r (f+1) left a b =
+      ask (msgBlock (trialNonce r (current (f+1))) m) >>= traceDispatch codec seed t m r f left a b := by
   rw [traceLoop]
   apply congrArg (Bind.bind (ask (msgBlock (trialNonce r (current (f+1))) m)))
   funext x
@@ -3463,14 +3493,14 @@ theorem traceDispatch_eq (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left
   cases chooseDigest t a b x with
   | none => rfl
   | some d =>
-    apply congrArg (Bind.bind (traceAttempt seed t (trialNonce r (current (f+1))) d))
+    apply congrArg (Bind.bind (traceAttempt codec seed t (trialNonce r (current (f+1))) d))
     funext y
     cases y <;> rfl
 
 
 theorem same_loop (h : Hash) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f left : ℕ)
-    (a : Tops) (b : Pairs) :
-    Same h (traceLoop seed m t r f left a b) (signLoopM seed m t r f left a b) := by
+    (a : Tops) (b : Pairs) (htop : TopOK h seed t) :
+    Same h (traceLoop codec seed m t r f left a b) (signLoopM seed m t r f left a b) := by
   induction f generalizing left a b with
   | zero => rw [traceLoop,signLoopM];exact .refl _ _
   | succ f ih =>
@@ -3480,8 +3510,8 @@ theorem same_loop (h : Hash) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f 
     cases chooseDigest .. with
     | none => exact ih _ _ _
     | some d =>
-      refine Same.bind (same_attempt h _ _ _ _) ?_
-      cases evalWithAnswerFn h (traceAttempt ..) with
+      refine Same.bind (same_attempt codec h _ _ _ _ htop) ?_
+      cases evalWithAnswerFn h (traceAttempt codec ..) with
       | inr sig => exact .refl _ _
       | inl l =>
         rw [traceFollow,follow]
@@ -3493,18 +3523,17 @@ def traceTop (sk : SecretKey) (m : Message) : Option Top → OracleComp HashSpec
   | none => pure none
   | some t => do
     let x ← ask (saltBlock (skPrfOf sk) m)
-    traceLoop (skSeedOf sk) m t (low (2^SALT_BITS) x.toNat) (2^CAP_POW) REJ_CAP [] []
+    traceLoop codec (skSeedOf sk) m t (low (2^SALT_BITS) x.toNat) (2^CAP_POW) REJ_CAP [] []
 
 theorem same_sign (h : Hash) (sk : SecretKey) (m : Message) :
-    Same h (makeTopM (skSeedOf sk) >>= traceTop sk m) (signIdeal sk m) := by
+    Same h (makeTopM (skSeedOf sk) >>= traceTop codec sk m) (signIdeal sk m) := by
   rw [sign_program]
   refine Same.bind (.refl _ _) ?_
-  cases evalWithAnswerFn h (makeTopM ..) with
+  cases ht : evalWithAnswerFn h (makeTopM ..) with
   | none => exact .refl _ _
   | some t =>
     rw [traceTop,afterTop]
-    exact Same.bind (.refl _ _) (same_loop h _ _ _ _ _ _ _ _)
-
+    exact Same.bind (.refl _ _) (same_loop codec h _ _ _ _ _ _ _ _ (top_ok h _ ht))
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
 
 namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
@@ -3611,27 +3640,29 @@ theorem remaining {f c l : ℕ} (h : retryCharge l ≤ c) :
   unfold plan rest retryCharge at *
   split_ifs at * <;> omega
 
+variable (codec : Serializer)
+
 def Costed (R : Region) (seed : Seed) (t : Top) (m : Answer) : Prop :=
   ∀ (r : Salt) (i : Trial) (left : ℕ) (a : Tops) (b : Pairs) (d : Digest) (s : MachineState),
     left ≤ 50 → AttemptEntry R t m r i left a b d s →
-    Priced s (traceAttempt seed t (trialNonce r i) d) 3720000000 0 price
+    Priced s (traceAttempt codec seed t (trialNonce r i) d) 3720000000 0 price
       (AttemptResult R t m r i left a b d)
 
 def ChargedFuel (R : Region) (seed : Seed) (t : Top) (m : Answer) (r : Salt) (f : ℕ) : Prop :=
   ∀ (left : ℕ) (a : Tops) (b : Pairs) (s : MachineState), left ≤ REJ_CAP →
     Ready R t m r (2^26-f) (credit left a b) a b s →
     s.pc = (if f = 0 then 0x1758 else 0x12dc) →
-    SimRun signImage s (traceLoop seed m t r f left a b) (plan f (credit left a b))
+    SimRun signImage s (traceLoop codec seed m t r f left a b) (plan f (credit left a b))
       (fun u out cost => Done u out ∧ cost.cycles ≤ plan f (credit left a b))
 
 section
 variable {R : Region} {seed : Seed} {t : Top} {m : Answer} {r : Salt}
   {f left : ℕ} {a : Tops} {b : Pairs} {s v : MachineState} {d : Digest}
 
-theorem trace_after (ih : ChargedFuel R seed t m r f) (hf : f+1 ≤ 2^26)
+theorem trace_after (ih : ChargedFuel codec R seed t m r f) (hf : f+1 ≤ 2^26)
     (hi : (current (f+1)).val = 2^26-(f+1)) (hl : left ≤ REJ_CAP)
     (y : ℕ ⊕ Sig) (h : AttemptResult R t m r (current (f+1)) (credit left a b) a b d s y) :
-    SimRun signImage s (traceFollow seed t m r f left a b d y) ((rest f (credit left a b)-price y))
+    SimRun signImage s (traceFollow codec seed t m r f left a b d y) ((rest f (credit left a b)-price y))
       (fun u out cost => Done u out ∧ cost.cycles ≤ (rest f (credit left a b)-price y)) := by
   have hp := paid f (credit left a b) y
   cases y with
@@ -3663,11 +3694,11 @@ theorem trace_after (ih : ChargedFuel R seed t m r f) (hf : f+1 ≤ 2^26)
       rintro _ _ _ ⟨fee,⟨hd,hc⟩,_,rfl⟩ _
       exact ⟨hd,by simp only [ExecCost.add];omega⟩
 
-theorem trace_tail (spec : Costed R seed t m) (ih : ChargedFuel R seed t m r f)
+theorem trace_tail (spec : Costed codec R seed t m) (ih : ChargedFuel codec R seed t m r f)
     (hf : f+1 ≤ 2^26) (hi : (current (f+1)).val = 2^26-(f+1)) (hl : left ≤ REJ_CAP)
     (h : Ready R t m r (2^26-(f+1)) (credit left a b) a b s)
     (x : Answer) (fee : ExecCost) (he : Decision s v t a b x fee) :
-    SimRun signImage v (traceDispatch seed t m r f left a b x) (3 + plan f (credit left a b))
+    SimRun signImage v (traceDispatch codec seed t m r f left a b x) (3 + plan f (credit left a b))
       (fun u out cost => Done u out ∧ cost.cycles ≤ 3 + plan f (credit left a b)) := by
   unfold traceDispatch
   cases hd : chooseDigest t a b x with
@@ -3675,7 +3706,7 @@ theorem trace_tail (spec : Costed R seed t m) (ih : ChargedFuel R seed t m r f)
     have hn : ¬ eligible t a b x := by rw [choose_spec,hd];simp
     have pv : v.pc = 0x12d0 := he.destination.elim (fun e => (hn e.2).elim) And.left
     have hv := h.keep he.regs he.mem (j := 2^26-(f+1)) (by rw [he.counter,h.loop.trial])
-    obtain ⟨u,su,pu,hu⟩ := advance hv pv (by omega)
+    obtain ⟨u,su,pu,hu⟩ := Signer.advance hv pv (by omega)
     rw [show 2^26-(f+1)+1 = 2^26-f by omega] at hu
     have pc : u.pc = (if f = 0 then 0x1758 else 0x12dc) := by
       rw [pu];split_ifs <;> first | rfl | omega
@@ -3687,10 +3718,10 @@ theorem trace_tail (spec : Costed R seed t m) (ih : ChargedFuel R seed t m r f)
     have hcap : credit left a b ≤ 50 := by unfold credit;unfold REJ_CAP at hl;omega
     have call := spec r (current (f+1)) _ a b d u hcap hu
     have full : Within signImage u
-        (traceAttempt seed t (trialNonce r (current (f+1))) d >>=
-          traceFollow seed t m r f left a b d) (rest f (credit left a b)) Done :=
+        (traceAttempt codec seed t (trialNonce r (current (f+1))) d >>=
+          traceFollow codec seed t m r f left a b d) (rest f (credit left a b)) Done :=
       Priced.bind call (by unfold rest;omega) fun _ y h =>
-        ⟨by have := paid f (credit left a b) y;omega,trace_after ih hf hi hl y h⟩
+        ⟨by have := paid f (credit left a b) y;omega,trace_after codec ih hf hi hl y h⟩
     refine (SimRun.steps_then su full).conseq (by unfold plan;omega) ?_
     rintro _ _ _ ⟨_,⟨ho,hz⟩,_,rfl⟩ _
     exact ⟨ho,by simp only [ExecCost.add];unfold plan;omega⟩
@@ -3698,8 +3729,8 @@ theorem trace_tail (spec : Costed R seed t m) (ih : ChargedFuel R seed t m r f)
 /-- All oracle answers, including arbitrary sequences of ineligible digests
 and failed layers. Each consumed trial pays at most 258 cycles. A routed
 attempt pays at most 2,981 cycles of setup and 38 of retry control flow. -/
-theorem trace_loop (spec : Costed R seed t m) (r : Salt) (f : ℕ)
-    (hf : f ≤ 2^26) : ChargedFuel R seed t m r f := by
+theorem trace_loop (spec : Costed codec R seed t m) (r : Salt) (f : ℕ)
+    (hf : f ≤ 2^26) : ChargedFuel codec R seed t m r f := by
   induction f with
   | zero =>
     intro left a b s _ h hp
@@ -3717,7 +3748,7 @@ theorem trace_loop (spec : Costed R seed t m) (r : Salt) (f : ℕ)
     rw [traceDispatch_eq]
     refine (scanOne.bind (m₂ := 3 + plan f (credit left a b))
       (P₂ := fun _ _ _ u out cost => Done u out ∧ cost.cycles ≤ 3 + plan f (credit left a b))
-      (fun _ x fee he _ => trace_tail spec (ih (by omega)) hf hi hl h x fee he)).conseq
+      (fun _ x fee he _ => trace_tail codec spec (ih (by omega)) hf hi hl h x fee he)).conseq
       (by unfold plan rest;omega) ?_
     rintro _ _ _ ⟨_,_,_,_,he,_,⟨ho,hc⟩,_,rfl⟩ _
     have := he.cycles
@@ -3729,9 +3760,9 @@ end
 
 theorem run_trace_top {Q : Top → MachineState → Prop} {R : Top → Region}
     {sk : SecretKey} {m : Message} {P : ℕ} (init : InitSpec Q R sk m P)
-    (att : ∀ t, Costed (R t) (skSeedOf sk) t m)
+    (att : ∀ t, Costed codec (R t) (skSeedOf sk) t m)
     (s : MachineState) (a : Option Top) (h : TopResult Q s a) :
-    SimRun signImage s (traceTop sk m a) (P + 190 + plan (2^26) 50)
+    SimRun signImage s (traceTop codec sk m a) (P + 190 + plan (2^26) 50)
       (fun u out c => Done u out ∧ c.cycles ≤ P + 190 + plan (2^26) 50) := by
   cases a with
   | none =>
@@ -3747,11 +3778,11 @@ theorem run_trace_top {Q : Top → MachineState → Prop} {R : Top → Region}
     obtain ⟨v,k,c,sv,hk,hc,hv⟩ := init t s h
     have hs := SaltSetup.run hv
     have full := hs.bind
-      (ideal₂ := fun x => traceLoop (skSeedOf sk) m t (low (2^SALT_BITS) x.toNat)
+      (ideal₂ := fun x => traceLoop codec (skSeedOf sk) m t (low (2^SALT_BITS) x.toNat)
         (2^CAP_POW) REJ_CAP [] [])
       (m₂ := plan (2^26) 50)
       (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ plan (2^26) 50)
-      (fun u x _ hh _ => trace_loop (att t) (low (2^SALT_BITS) x.toNat) (2^26)
+      (fun u x _ hh _ => trace_loop codec (att t) (low (2^SALT_BITS) x.toNat) (2^26)
         le_rfl REJ_CAP [] [] u le_rfl hh.2.1 hh.1)
     rw [traceTop]
     refine (SimRun.steps_then sv full).conseq (by omega) ?_
@@ -3764,16 +3795,16 @@ The final 42 cycles cover the outer setup, restore and entry/exit stubs. -/
 theorem trace_body {Q : Top → MachineState → Prop} {R : Top → Region}
     {sk : SecretKey} {m : Message} {T P : ℕ}
     (top : TopSpec Q sk m T) (init : InitSpec Q R sk m P)
-    (att : ∀ t, Costed (R t) (skSeedOf sk) t m)
+    (att : ∀ t, Costed codec (R t) (skSeedOf sk) t m)
     (bound : T + P + 190 + plan (2^26) 50 + 42 < CYCLE_LIMIT) :
     Body .sign (sk,m) := by
-  have full := SimRun.bind (ideal₂ := traceTop sk m) (m₂ := P + 190 + plan (2^26) 50)
+  have full := SimRun.bind (ideal₂ := traceTop codec sk m) (m₂ := P + 190 + plan (2^26) 50)
     (P₂ := fun _ _ _ u out fee => Done u out ∧ fee.cycles ≤ P + 190 + plan (2^26) 50)
-    top (fun s a _ h _ => run_trace_top init att s a h.1)
-  refine ⟨makeTopM (skSeedOf sk) >>= traceTop sk m,?_,?_⟩
+    top (fun s a _ h _ => run_trace_top codec init att s a h.1)
+  refine ⟨makeTopM (skSeedOf sk) >>= traceTop codec sk m,?_,?_⟩
   case refine_2 =>
     intro h
-    obtain ⟨ho,hb,hc⟩ := same_sign h sk m
+    obtain ⟨ho,hb,hc⟩ := same_sign codec h sk m
     exact ⟨ho,hb,hc.ge⟩
   apply inner_to_body .sign (sk,m) _ (T + (P + 190 + plan (2^26) 50))
   · change 18 + (_ + 16) ≤ CYCLE_LIMIT - 9
@@ -3783,6 +3814,7 @@ theorem trace_body {Q : Top → MachineState → Prop} {R : Top → Region}
   refine ⟨pu,fu,hu,?_⟩
   simp only [ExecCost.add,setupCost,restoreCost,exitSteps,reduceCtorEq,↓reduceIte]
   omega
+
 
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
 
@@ -3803,6 +3835,8 @@ variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pair
 variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
 open RingBuild (attemptRingState digitAt)
 
+variable (codec : Serializer)
+
 def lowerM (seed : Seed) (t : Top) (p : Pos) (n : Nonce) (s0 : Contest.Saved) (f : Signed)
     (ctr : ℕ) (ds : List ℕ) : OracleComp HashSpec (ℕ ⊕ Sig) := do
     let s1 ← saveM seed p 1
@@ -3818,25 +3852,24 @@ def lowerM (seed : Seed) (t : Top) (p : Pos) (n : Nonce) (s0 : Contest.Saved) (f
         | none => pure (.inl 3)
         | some (c,z) =>
           let o ← openTopM t p z
-          let hd : Header := (n.1,n.2,low (2^24) ctr)
-          pure (.inr (encode (hd,packFts f,packHT p a b c o)))
+          pure (.inr (codec.write n ctr p f a b c o))
 
 def ChargedLower (seed : Seed) (t : Top) (m : Answer) :=
   ∀ {s w : MachineState} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs} {d : Digest}
     {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ},
     left ≤ 50 → AttemptEntry (Init.region seed t) t m r i left a b d s →
     FirstHit s w d.1 o f j ds →
-    Priced w (lowerM seed t d.1 (trialNonce r i) o f j ds) 3432132701 287867299 price
+    Priced w (lowerM codec seed t d.1 (trialNonce r i) o f j ds) 3432132701 287867299 price
       (AttemptResult (Init.region seed t) t m r i left a b d)
 
-theorem charge_attempt (lower : ChargedLower seed t m) :
-    Costed (Init.region seed t) seed t m := by
+theorem charge_attempt (lower : ChargedLower codec seed t m) :
+    Costed codec (Init.region seed t) seed t m := by
   intro r i left a b d s cap entry
   let P := AttemptResult (Init.region seed t) t m r i left a b d
   let k (o : Contest.Saved) (f : Signed) : Option (ℕ × List ℕ) → OracleComp HashSpec (ℕ ⊕ Sig) :=
     fun y => match y with
     | none => pure (.inl 0)
-    | some (ctr,ds) => lowerM seed t d.1 (trialNonce r i) o f ctr ds
+    | some (ctr,ds) => lowerM codec seed t d.1 (trialNonce r i) o f ctr ds
   change Priced s (saveM seed d.1 0 >>= fun o =>
     ftsSignM ask d.route seed >>= fun f => counterM d.1 o.leaf.node f.roots >>= k o f)
     3720000000 0 price P
@@ -3863,11 +3896,10 @@ theorem charge_attempt (lower : ChargedLower seed t m) :
     exact lower cap entry (first_hit hr hw)
 
 theorem body_of_lower {sk : SecretKey} {msg : Message}
-    (lower : ∀ t, ChargedLower (ShrincsGolfCandidate.S2795.skSeedOf sk) t msg) :
+    (lower : ∀ t, ChargedLower codec (ShrincsGolfCandidate.S2795.skSeedOf sk) t msg) :
     Body .sign (sk,msg) := by
-  exact trace_body (AVL.TreeInit.Batch.native_batch_top sk msg)
-    (Init.initialization sk msg) (fun t => charge_attempt (lower t)) budget_fits
-
+  exact trace_body codec (AVL.TreeInit.Batch.native_batch_top sk msg)
+    (Init.initialization sk msg) (fun t => charge_attempt codec (lower t)) budget_fits
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
 
 namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt

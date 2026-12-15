@@ -7476,6 +7476,31 @@ theorem open_last (pc : s.pc = 0x2384) (rsp : s.getReg .x2 = sp)
   change s.getMem (Digits.leafAddr 3) = _
   rw [← path.leaves 3 (by decide),BitVec.ofNat_toNat,BitVec.setWidth_eq]
 
+theorem last_shape (data : Init.Data seed t s) (p : Pos) (ds : List ℕ) :
+    PathInv (fun y => y.path.length = HT.pathLen p 3 - 1 ∧ y.cuts.length = 22)
+      (openTopM t p ds) := by
+  obtain ⟨tr,h,_⟩ := data.paths _ (OpenTop.leaf_lt p)
+  rw [OpenTop.open_program,map_eq_bind_pure_comp]
+  refine (RowFacts.sizes _ _ _).bind ?_
+  intro cs hc
+  change (topPath p 3 t.pair).1.length = HT.pathLen p 3 - 1 ∧ cs.length = 22
+  refine ⟨?_,hc⟩
+  rw [h p rfl]
+  simp only [List.length_map,List.length_range,Init.height,HT.pathLen,HT.shallow]
+  change (if HT.leaf p 3 < 312 then 8 else 7) =
+    9 - (if 312 ≤ HT.leaf p 3 then 1 else 0) - 1
+  split_ifs <;> omega
+
+theorem open_shaped (pc : s.pc = 0x2384) (rsp : s.getReg .x2 = sp)
+    (data : Init.Data seed t s) (path : Digits.PathData s p)
+    (sib : SiblingAt s 3 (Init.child t (sibIndex p 3)).node) (digits : LowerLeaf.Digits s 3 ds) :
+    Within signImage s (openTopM t p ds) 37277
+      (fun u y => u.pc = 0x238c ∧ OpenTop.Returned (OpenTop.attemptOpenState s) u sp y ∧
+        y.path.length = HT.pathLen p 3 - 1 ∧ y.cuts.length = 22) := by
+  refine SimRun0.conseq (open_last pc rsp data path sib digits) le_rfl ?_
+  rintro u y c ⟨⟨⟨pc,h⟩,b⟩,a⟩ _
+  exact ⟨⟨⟨pc,h,a _ (last_shape data p ds)⟩,b⟩,a⟩
+
 theorem row_budget : rowCost 0 = 1007866288 ∧ rowCost 1 = 1228338960 ∧ rowCost 2 = 1140007848 := by
   unfold rowCost
   rw [AVL.TreeInit.Batch.lower_charges.1,AVL.TreeInit.Batch.lower_charges.2.1,AVL.TreeInit.Batch.lower_charges.2.2]
@@ -7534,13 +7559,14 @@ structure Opened (s u : MachineState) (p : Pos) (f : Signed) (j : ℕ) (a b c : 
   base : u.getReg .x8 = 16769472
 
 /-- The remaining native packing call and the successful attempt epilogue. -/
-def PackGoal (seed : Seed) (t : Top) (m : Answer) :=
+def PackGoal (codec : Serializer) (seed : Seed) (t : Top) (m : Answer) :=
   ∀ {s u v : MachineState} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs} {d : Digest}
     {f : Signed} {j : ℕ} {x y z top : OpenLayer},
     AttemptEntry (Init.region seed t) t m r i left a b d s →
     Opened s u d.1 f j x y z → v.pc = 0x238c →
     OpenTop.Returned (OpenTop.attemptOpenState u) v sp top →
-    Within signImage v (pure (Sum.inr (encode (packedResult r i j d.1 f x y z top)) : ℕ ⊕ Sig))
+    top.path.length = HT.pathLen d.1 3 - 1 → top.cuts.length = 22 →
+    Within signImage v (pure (Sum.inr (codec.write (trialNonce r i) j d.1 f x y z top) : ℕ ⊕ Sig))
       54833465 (AttemptResult (Init.region seed t) t m r i left a b d)
 
 theorem budgeted_row (hl : l < 3) (h : Ahead s u l n) (cache : Loaded s p l o)
@@ -7600,7 +7626,7 @@ variable {y : OpenLayer} {ys : List ℕ} {o' : Contest.Saved}
 open AVL.TreeInit.Batch (layerCharge layerReserve)
 
 set_option maxHeartbeats 3600000 in
-theorem lower_of_pack (pack : PackGoal seed t m) : ChargedLower seed t m := by
+theorem lower_of_pack (codec : Serializer) (pack : PackGoal codec seed t m) : ChargedLower codec seed t m := by
   intro s w r i left a b d o f j ds _ entry hit
   have initial := state entry
   have data : Init.Data seed t s := initial.core.mem
@@ -7650,14 +7676,98 @@ theorem lower_of_pack (pack : PackGoal seed t m) : ChargedLower seed t m := by
     ⟨ar3,hit.bound,carry2.layer (by decide) (by decide) saved0,
       carry2.layer (by decide) (by decide) z1.fields,z2.fields,len0,len1,len2,
       z2.top rfl,z2.r2,z2.r8⟩
-  refine Priced.prepend (open_last result.pc result.stack (ar3.stable.data data)
+  refine Priced.prepend (open_shaped result.pc result.stack (ar3.stable.data data)
     (ar3.stable.path initial.path) (z2.keep.sibling (by decide) h2.sib) z2.digits)
     (e:=54833465) ?_
-  rintro v4 top ⟨pc,opened⟩
-  exact Priced.finish (cap:=54833465) (used:=3665166535) (price:=price) (Sum.inr (encode (packedResult r i j d.1 f x y z top)))
-    (pack entry result pc opened) le_rfl le_rfl
+  rintro v4 top ⟨pc,opened,len,size⟩
+  exact Priced.finish (cap:=54833465) (used:=3665166535) (price:=price) (Sum.inr (codec.write (trialNonce r i) j d.1 f x y z top))
+    (pack entry result pc opened len size) le_rfl le_rfl
 
-theorem body_of_pack {sk : SecretKey} {msg : Message}
-    (packer : ∀ t, PackGoal (ShrincsGolfCandidate.S2795.skSeedOf sk) t msg) :
-    Body .sign (sk,msg) := body_of_lower fun t => lower_of_pack (packer t)
+theorem body_of_pack (codec : Serializer) {sk : SecretKey} {msg : Message}
+    (packer : ∀ t, PackGoal codec (ShrincsGolfCandidate.S2795.skSeedOf sk) t msg) :
+    Body .sign (sk,msg) := body_of_lower codec fun t => lower_of_pack codec (packer t)
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w z : MachineState} {seed : Seed} {t : Top} {d : Digest} {p : Pos}
+variable {x m : Answer} {r : Salt} {i : Trial} {left : ℕ} {a : Tops} {b : Pairs}
+variable {o : Contest.Saved} {f : Signed} {j : ℕ} {ds : List ℕ}
+open RingBuild (attemptRingState digitAt)
+
+open LowerSave (siblingSlot leafIndexSlot savedCoeffSlot frameLow SiblingAt)
+open LowerLeaf (Digits digitsAt cutAt layerOff)
+variable {l k : ℕ} {n : Node}
+
+open AVL.SignerFill.Model
+open S2769 (VT fullU)
+variable {xs : List Leaf} {g : Lower.Config} {out : Option (VT × VT)} {c : ℕ}
+
+open AVL.Memory (addr)
+open AVL.Unwind (valueAt)
+variable {pair : VT × VT} {id₁ id₂ : ℕ}
+
+variable {y : OpenLayer} {ys : List ℕ} {o' : Contest.Saved}
+open AVL.TreeInit.Batch (layerCharge layerReserve)
+
+def packCallCode : List (BitVec 32) := [0x00004097#32,0xf58080e7#32]
+def packReturnCode : List (BitVec 32) := [0x00400493#32]
+
+shrincs_block packCallRun := symRun {noAlias := true} packCallCode 0x238c#64 2
+shrincs_block packReturnRun := symRun {noAlias := true} packReturnCode 0x2394#64 1
+
+theorem packCall_at : CodeAt signImage 0x238c#64 packCallCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+theorem packReturn_at : CodeAt signImage 0x2394#64 packReturnCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def packStart (s : MachineState) := packCallRun.res.toState s
+def packed (s : MachineState) := packReturnRun.res.toState s
+
+theorem call_pack (pc : s.pc = 0x238c) :
+    Steps signImage s 2 2 (packStart s) ∧ (packStart s).pc = 0x62e4 ∧
+      (packStart s).getReg .x1 = 0x2394 ∧ (packStart s).mem = s.mem :=
+  ⟨symRun_sound packCallRun packCall_at s pc (by trivial),rfl,rfl,rfl⟩
+
+def outerLink := stack .sign - 24
+
+structure PackReturn (s u : MachineState) (sig : Sig) : Prop where
+  pc : u.pc = 0x2394
+  stack : u.getReg .x2 = sp
+  data : readBuffer u 80 SZ = sig
+  frame : slots s u
+  link : u.getMem outerLink = s.getMem outerLink
+
+theorem return_saved {sig : Sig} (entry : AttemptEntry (Init.region seed t) t m r i left a b d s)
+    (saved : Pushed s u) (link : u.getMem outerLink = 0x1018) (h : PackReturn u v sig) :
+    Steps signImage v 17 17 (done (packed v)) ∧
+    AttemptResult (Init.region seed t) t m r i left a b d (done (packed v)) (.inr sig) := by
+  have flag : Steps signImage v 1 1 (packed v) :=
+    symRun_sound packReturnRun packReturn_at v h.pc (by trivial)
+  have rsp : (packed v).getReg .x2 = 16769088 := h.stack
+  have pu : Pushed s (packed v) := saved.keep (v:=packed v) (fun q lo hi => h.frame q lo hi)
+  have ho : leaveAttemptRun.res.obligs (packed v) := by
+    simp only [Result.obligs,leaveAttemptRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,rsp]
+    decide
+  have ret : Steps signImage (packed v) 16 16 (done (packed v)) :=
+    symRun_sound leaveAttemptRun leaveAttempt_at _ rfl ho
+  have target : (done (packed v)).pc = 0x1720 := by
+    simp only [done,Result.toState,SymState.toState_pc,leaveAttemptRun.res,E.eval,BinOp.eval,rsp]
+    change (packed v).getMem 16769464 &&& ~~~1#64 = _
+    rw [pu.r1,entry.link];rfl
+  have sp' : (done (packed v)).getReg .x2 = frameSP .sign := by
+    change (packed v).getReg .x2 + 384#64 = _
+    rw [rsp];rfl
+  exact ⟨flag.trans ret,target,⟨sp',h.link.trans link⟩,rfl,h.data⟩
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
