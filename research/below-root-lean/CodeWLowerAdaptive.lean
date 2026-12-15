@@ -2011,6 +2011,72 @@ theorem exposed_tree_read (u : D → Answer) (hp : (pool (hashAt u) seed t).None
 
 #print axioms exposed_tree_read
 
+theorem rep_live (hr : Represents h seed adv n t P) :
+    ∃ u, evalWithAnswerFn h (makeTopM seed) = some u ∧ (pool h seed u).Nonempty := by
+  have hm := hr (fun _ _ _ _ _ _ _ _ _ => 1)
+  simp only [average,ev_const] at hm
+  cases ht : evalWithAnswerFn h (makeTopM seed) with
+  | none =>
+    rw [live,ht,Option.elim_none] at hm
+    exact (zero_ne_one hm).elim
+  | some v =>
+    refine ⟨v,rfl,?_⟩
+    by_contra hn
+    rw [live,ht,Option.elim_some,dif_neg hn] at hm
+    exact (zero_ne_one hm).elim
+
+#print axioms rep_live
+
+/-- A nonempty replay at a tabulated coordinate forces an actual
+top and nonempty pool on that very table. -/
+theorem visit_live (u : D → Answer) {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (hv : (replayTape seed adv n w (hashAt u)).2 = true) :
+    ∃ t, evalWithAnswerFn (hashAt u) (makeTopM seed) = some t ∧
+      (pool (hashAt u) seed t).Nonempty := by
+  have hs := selected_support seed adv n hw u
+  rw [tape_at_table] at hv
+  unfold tape at hs
+  split at hs
+  next he =>
+    obtain ⟨t,P,hr⟩ := he
+    exact rep_live (hashAt u) seed t adv n P hr
+  next =>
+    simp only [support_pure,Set.mem_singleton_iff] at hs
+    rw [hs] at hv
+    exact Bool.false_ne_true hv |>.elim
+
+/-- If the reference table is inactive, an unseen tree success
+requires a reference key or pool read. No adversarial visit or
+signing attempt on the inactive table is assumed. -/
+theorem inactive_tree_read (u : D → Answer)
+    (hi : ∀ t, evalWithAnswerFn (hashAt u) (makeTopM seed) = some t →
+      ¬ (pool (hashAt u) seed t).Nonempty)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (T : Targets D) (x : D) (ht : treeAddress x.val)
+    (hx : x ∈ (((requests seed T (replayTape seed adv n w)).raw seed).unseen seed u).image Prod.fst) :
+    let b := hashAt u
+    x.val ∈ asked b (makeTopM seed) ∨
+    ∃ t, evalWithAnswerFn b (makeTopM seed) = some t ∧
+      ∃ p, ∃ l : Fin 4, x.val ∈ asked b (probeM seed t p l.val) := by
+  obtain ⟨⟨x,z⟩,hz,rfl⟩ := Finset.mem_image.mp hx
+  obtain ⟨hf,_⟩ := Finset.mem_filter.mp hz
+  obtain ⟨hv,_⟩ := Finset.mem_filter.mp hf
+  let v := (exchange runTable seed x.val (u,z)).1
+  have hit : (replayTape seed adv n w (hashAt v)).2 = true :=
+    (Finset.mem_filter.mp hv).2.1.1
+  obtain ⟨t,he,hp⟩ := visit_live seed adv n v hw hit
+  by_cases hc : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t
+  · have hn : pool (hashAt u) seed t ≠ pool (hashAt v) seed t :=
+      fun e => hi t hc (e.symm ▸ hp)
+    obtain ⟨p,l,hn⟩ := pool_probe (hashAt u) seed t _ hn
+    exact Or.inr ⟨t,hc,p,l,tree_read seed u z x.val ht (probeM seed t p l.val) hn⟩
+  · exact Or.inl (tree_read seed u z x.val ht (makeTopM seed) fun e => hc (e.trans he))
+
+#print axioms visit_live
+#print axioms inactive_tree_read
+
 end Adaptive
 
 end Ring
