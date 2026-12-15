@@ -13,11 +13,19 @@ python3 -B checks/mean_rank.py
 python3 -B checks/mean_pinned.py --write
 python3 -B checks/mean_pinned_check.py --write
 python3 -B checks/mean_profile_screen.py --write
+python3 -B checks/mask_kernel.py
+python3 -B checks/mask_counts.py --write
 python3 -B checks/mean_all30.py --write
+python3 -B checks/mask_audit.py --write
 python3 -B checks/water_bin_dp.py --direct-only --write
 python3 -B checks/water_bin_dp.py --write
+python3 -B checks/water_caps.py --write
 python3 -B checks/joint_rooms.py --write
 ```
+
+The [fraction table](audit/joint_ratios.csv) gives the exact numerator
+and denominator of every reported upper ratio. The [mask audit](MASK_COUNTS.md)
+explains the joint contact bound and why the reader sets matter.
 
 The [exact joint report](audit/joint_rooms.json) contains all thirty
 mean ratios, all thirty direct coverage ratios, and all thirty-two
@@ -67,12 +75,10 @@ The [screen check](audit/mean_profile_screen.json) maximizes the product
 of all ten factors at each mask count by finite convolution. Thirty-three
 small cases also agree with direct CDF differences.
 
-When the mask count is unrestricted, the maximum uses forty-nine
-masks. In that case the terminal factor is approximately 0.578062
-per occupant and the other nine factors can be one. This is the main
-loss in the aggregate estimate. The tables do not prove that histories
-with many masks are sufficiently rare. The full computation retains
-the previous bounds on restricted one-word histories as well.
+The unrestricted endpoint at forty-nine masks is about 0.578062 per
+terminal occupant. The current calculation integrates the full sequence
+of fifty profile values against joint upper tails. It also retains the
+earlier unrestricted comparison because of upward rounding.
 
 After fixing donor paths, target bits after a prescribed prefix are
 independent fair bits. At each later checkpoint with d new bits the

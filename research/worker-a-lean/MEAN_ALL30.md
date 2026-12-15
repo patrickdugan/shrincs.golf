@@ -4,9 +4,10 @@ Run `python3 -B research/worker-a-lean/checks/mean_all30.py --write` with NumPy.
 Exit status 1 and OPEN mean that these **upper bounds are insufficient**.
 The exact rational charges and caps are in `audit/mean_all30.json`. All 30 rows
 are open. At load 11 the direct, local and deep bounds are approximately
-32.7609, 3.47683e20 and 6.68161e6 times the full cap. These are ratios of
+25.4493, 3.47683e20 and 3.46061e6 times the full cap. These are ratios of
 relaxed bounds to the cap. They give no lower bound on the row.
-The direct part alone fits at loads 40, 48, 64 and 80. The local and
+The [joint mask audit](MASK_COUNTS.md) includes the separate pinned comparison.
+The renewal direct part alone fits at loads 40, 48, 64 and 80. The local and
 deep bounds keep even those four full rows open.
 
 The script bounds `MeanJoint.quotaBound` in `MeanQuota.lean`. It takes
