@@ -1,0 +1,46 @@
+import CodeWLowerSplit
+namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring
+#print axioms Consumes
+#print axioms first_step
+#print axioms uses_field
+#print axioms field_read
+#print axioms witness_read
+#print axioms Free
+#print axioms free_forward
+#print axioms free_update
+#print axioms free_of_improper
+#print axioms offer
+#print axioms winning
+#print axioms winning_eq
+#print axioms Win
+#print axioms win_rejoin
+#print axioms reserved
+#print axioms plain_count
+#print axioms reserved_plain
+#print axioms reserved_count
+#print axioms missing_consumed
+#print axioms remaining
+#print axioms free_debit
+#print axioms upper_of_no_win
+#print axioms outstanding
+#print axioms binding_debit
+#print axioms reductionFee
+#print axioms inputFee
+#print axioms split_fee
+#print axioms savedFee
+#print axioms split_schedule
+#print axioms saving
+#print axioms saving_price
+#print axioms allowance
+#print axioms split_paid
+#print axioms after_split
+#print axioms below_of_split
+#print axioms halfOut
+#print axioms half_price
+#print axioms edge_answer
+#print axioms fieldFee
+#print axioms priced_source
+#print axioms saved_wire
+#print axioms funded
+#print axioms missing_fresh
+end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring
