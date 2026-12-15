@@ -54,7 +54,16 @@ int main(){
     int count;
     while(cin>>q>>limitCount>>count){
         assert(0<q && q<=limit && 0<=count && count<=limitCount && limitCount<=MaxCount);
-        for(int l=0;l<10;l++)tables[l].prepare(q,l==9?4:5);
+        int conditioned;
+        cin>>conditioned;
+        assert(conditioned==0 || conditioned==1);
+        for(int l=0;l<10;l++){
+            int t=l==9?4:5;
+            if(conditioned){
+                for(int n=0;n<=q;n++)for(int j=0;j<=q-n;j++)
+                    tables[l].prepare(q,t,n,j);
+            }else tables[l].prepare(q,t);
+        }
         auto all=transfer(q,[](int l,int n,int j,int u){
             return Row{tables[l].data[n][j][u],j};
         },unit);

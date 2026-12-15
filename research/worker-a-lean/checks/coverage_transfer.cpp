@@ -96,7 +96,7 @@ struct Terms {
 };
 struct Table {
     vector<Mass> data[Q][Q][6];
-    void prepare(int q,int t){
+    void prepare(int q,int t,int start=-1,int active=-1){
         int slots=t==4?3:5,width=1<<slots;
         V off[5],delta[5];
         for(int i=0;i<slots;i++){
@@ -131,7 +131,10 @@ struct Table {
             }
         }
         auto& kernel=raw[t==4];
-        for(int n=0;n<=q;n++)for(int j=0;j<=q-n;j++)for(int u=0;u<6;u++){
+        // A conditioned price table applies only to the indicated word.
+        for(int n=start<0?0:start;n<=(start<0?q:start);n++)
+        for(int j=active<0?0:active;j<=(active<0?q-n:active);j++)
+        for(int u=0;u<6;u++){
             auto& a=kernel.data[n][j][u];
             if(a.empty())continue;
             auto& b=data[n][j][u];
