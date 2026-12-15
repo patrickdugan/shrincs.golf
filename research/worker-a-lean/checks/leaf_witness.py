@@ -65,6 +65,8 @@ def price(q, weights, limit, *, start=0, complete=None):
         for runs in range(1,n+1):
             total = F()
             for j,left,mult in shapes(n,runs,min(2*n,m)):
+                if not costs[j]:
+                    continue
                 total += mult*costs[j]*go(left,k+1,m-j)
                 if total>=1:
                     return F(1)
