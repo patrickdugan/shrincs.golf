@@ -1,0 +1,9 @@
+pathRoots verified all 3270 brackets with 32 roots
+pairRoots verified all 327 brackets with 16 roots
+path q >= 33 consumes 10.895364634624% of the budget
+pair q = 1 consumes 2.115641062239e-37% of the budget
+Both inequalities for q = 2..32 remain open.
+48 roots and both ray directions verified
+Shared-label mass at node (10,0) 92994166769/281474976710656
+Distinct-label mass at node (10,0) 6263899095746575385062177/19807040628566084398385987584
+KiB 25884 swaps 0 exit 0
