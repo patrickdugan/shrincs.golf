@@ -1259,9 +1259,14 @@ theorem paid_cost (T : Targets D) (w : Hash → Visits) :
 #print axioms credit_allowance
 #print axioms paid_cost
 
+/-- A credited cell with no successful auxiliary pair releases one
+unit. Use it against the entire unseen mass before charging excess. -/
+noncomputable def Redraw.deficit (c : Redraw D) (u : D → Answer) :=
+  Redraw.units D (c.unseen seed u).card -
+    ((c.seen (hashAt u)).card - (c.observed seed u).card)
+
 noncomputable def extra (T : Targets D) (w : Hash → Visits) :=
-  rate * Redraw.units D ((((requests seed T w).raw seed).unseen seed
-    (fun a : D => h a.val)).card)
+  rate * (((requests seed T w).raw seed).deficit seed (fun a : D => h a.val))
 
 theorem Redraw.obs_le (c : Redraw D) (u : D → Answer) :
     (c.observed seed u).card ≤ (c.seen (hashAt u)).card := by
@@ -1272,22 +1277,37 @@ theorem Redraw.obs_le (c : Redraw D) (u : D → Answer) :
 
 theorem num_allowance (k j r x y z : Nat) (hf : j = x+y) (hr : r = 0) (ho : x ≤ z) :
     fr (k * 135 + (j + r / 28445) * ((2^59+135)*2^77)) (135*2^256) ≤
-      (rate * z + fr k (2^256)) + rate * y := by
-  rw [split_numerator,hr,hf,Nat.zero_div,Nat.add_zero,Nat.cast_add,mul_add,
-    add_comm (rate * _ : ENNReal) (fr _ _),add_assoc]
-  exact add_le_add le_rfl (add_le_add (mul_le_mul_right (Nat.cast_le.mpr ho) _) le_rfl)
+      (rate * z + fr k (2^256)) + rate * (y - (z-x) : Nat) := by
+  rw [split_numerator,hr,hf,Nat.zero_div,Nat.add_zero,
+    add_comm (rate * _ : ENNReal) (fr _ _),add_assoc,← mul_add,← Nat.cast_add]
+  have le : x+y ≤ z+(y-(z-x)) := by omega
+  exact add_le_add le_rfl (mul_le_mul_right (Nat.cast_le.mpr le) _)
+
+theorem Redraw.price_at (c : Redraw D) (u : D → Answer) :
+    fr ((c.settle seed).numerator (hashAt u)) (135*2^256) ≤
+      (rate * (c.seen (hashAt u)).card +
+        fr (∑ a ∈ c.paid (hashAt u), c.fee (hashAt u) a) (2^256)) +
+        rate * c.deficit seed u := by
+  unfold Redraw.numerator Redraw.deficit
+  exact num_allowance (∑ a ∈ c.paid (hashAt u), c.fee (hashAt u) a) _ (c.settle seed).rem
+    _ _ _ (c.settle_free seed u) rfl (c.obs_le seed u)
 
 theorem Redraw.settle_price (c : Redraw D) (hx : h ∈ support (drawHash D)) :
     fr ((c.settle seed).numerator h) (135*2^256) ≤
       (rate * (c.seen h).card + fr (∑ a ∈ c.paid h, c.fee h a) (2^256)) +
-        rate * Redraw.units D (c.unseen seed (fun a : D => h a.val)).card := by
-  let u := fun a : D => h a.val
-  have obs := c.obs_le seed u
-  have free := c.settle_free seed u
-  have he : hashAt u = h := drawn hx
-  rw [he] at obs free
-  unfold Redraw.numerator
-  exact num_allowance (∑ a ∈ c.paid h, c.fee h a) _ (c.settle seed).rem _ _ _ free rfl obs
+        rate * c.deficit seed (fun a : D => h a.val) := by
+  have he := c.price_at seed (fun a : D => h a.val)
+  rw [drawn hx] at he
+  exact he
+
+theorem Redraw.deficit_le (c : Redraw D) (u : D → Answer) (k : Nat) :
+    c.deficit seed u ≤ k ↔
+      (c.unseen seed u).card * (135*2^179) ≤
+        (k + ((c.seen (hashAt u)).card - (c.observed seed u).card)) *
+          ((Finset.univ : Finset (D → Answer)).card * (2^59+135)) := by
+  rw [Redraw.deficit,Nat.sub_le_iff_le_add,Redraw.units_iff]
+
+#print axioms Redraw.deficit_le
 
 theorem bill_split (T : Targets D) (w : Hash → Visits) (hx : h ∈ support (drawHash D)) :
     fr (((requests seed T w).plan seed).numerator h) (135*2^256) ≤
