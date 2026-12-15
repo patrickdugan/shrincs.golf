@@ -10,7 +10,7 @@ from water_marked import partner_counts
 def parents(q,children):
     # S consists of known child vertices plus at most q donor cuts.
     # If S misses any residue, at least one vertex has no successor.
-    return min(M,children+q-1)
+    return M if children+q>=M else children+q-1
 
 
 @cache
@@ -71,6 +71,7 @@ def check():
         assert len(sides)==46 and all(s<=2*old[i]*(1<<(49-i)) for i,s in enumerate(sides))
         print(q,widths(q)[10],int(old[-1]*(1<<50)),whole)
     assert split_caps(4)[0]==35152
+    assert parents(80,M-80)==M
 
 
 if __name__=='__main__':
