@@ -16,10 +16,16 @@ def eligible(t):
     return 5 if t==5 else 3
 
 
-def corners(t, marks=0):
+def corners(t, marks=0, *, subset=None):
     x,coeff = failure_corners()
     assert 0<=marks<=eligible(t)
-    if marks:
+    if subset is not None:
+        assert marks==0 and 0<=subset<1<<eligible(t)
+        # Keep just this subset of grants, before inclusion-exclusion.
+        ix = [i for i in range(eligible(t)) if subset>>i&1]
+        coeff = [int(c)*int(all(row[i]==7 for i in ix))
+                 for row,c in zip(x,coeff,strict=True)]
+    elif marks:
         # A required failure is incompatible with granting a mask at
         # that slot. Sum over subsets of the other eligible coordinates.
         coeff = [int(c)*comb(int((row[:eligible(t)]==7).sum()),marks)
@@ -42,8 +48,8 @@ def denomin(t,n,j,slot):
     return R*scale**n*(3*scale//2)**j*t**(j-int(slot>=0))
 
 
-def build(t,limit,workers=3,*,marks=0):
-    data = corners(t,marks)
+def build(t,limit,workers=3,*,marks=0,subset=None):
+    data = corners(t,marks,subset=subset)
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp)/'rank'
         subprocess.run(['g++','-std=c++17','-O3',str(Path(__file__).with_suffix('.cpp')),
@@ -66,6 +72,44 @@ def build(t,limit,workers=3,*,marks=0):
             assert list(map(sum,zip(*(result[n,j,i] for i in range(t)))))==result[n,j,-1]
     assert sum(u==-1 for n,j,u in result)==comb(limit+2,2)
     return result
+
+
+def failure_laws(t,limit):
+    """Disjoint word masses indexed by the exact set of failed tests.
+
+    A word failing an ineligible test contributes to no subset. For
+    grants S the rank counts exactly the failures F contained in S.
+    Invert on integers, before any dyadic encoding or age maxima.
+    """
+    size = 1<<eligible(t)
+    rows = [build(t,limit,subset=s) for s in range(size)]
+    for key in rows[0]:
+        full = rows[-1][key].copy()
+        for i in range(eligible(t)):
+            for s in range(size):
+                if s>>i&1:
+                    a,b = rows[s][key],rows[s^(1<<i)][key]
+                    rows[s][key] = [x-y for x,y in zip(a,b,strict=True)]
+        for x,values in zip(full,zip(*(row[key] for row in rows),strict=True),strict=True):
+            assert min(values)>=0 and sum(values)==x
+    return rows
+
+
+def check_failures(t):
+    rows = failure_laws(t,3)
+    for m in range(eligible(t)+1):
+        # Each exact failure set of size f is covered by C(t-f,m-f)
+        # of the old size-m mask subsets, independently of its slots.
+        law = build(t,3,marks=m)
+        for key,v in law.items():
+            out = [0]*len(v)
+            for s,row in enumerate(rows):
+                f = s.bit_count()
+                if f<=m:
+                    mult = comb(eligible(t)-f,m-f)
+                    out = [x+mult*y for x,y in zip(out,row[key],strict=True)]
+            assert out==v
+    print(t,'slots, exact failed sets recover every mask count and pin')
 
 
 def check(t,result):
@@ -109,3 +153,4 @@ if __name__=='__main__':
     for t in (4,5):
         check(t,build(t,6))
         check_marks(t)
+        check_failures(t)
