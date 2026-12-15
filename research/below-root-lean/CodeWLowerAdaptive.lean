@@ -2247,6 +2247,68 @@ theorem unseen_reference (u : D → Answer)
 
 #print axioms unseen_reference
 
+/-- This test can be evaluated on the reference alone. In particular
+it never enumerates the second uniform table. -/
+noncomputable def candidates (u : D → Answer) (w : (D → Answer) → Tape) (T : Targets D) :=
+  let c := (requests seed T (replayTape seed adv n w)).raw seed
+  D.attach.filter fun x =>
+    x ∉ c.paid (hashAt u) ∧ x ∉ c.seen (hashAt u) ∧
+    ∃ y, redrawAt runTable seed x.val u y ∧ referenceRead seed adv n u w y
+
+theorem room_of_reads (u : D → Answer) (T : Targets D) (hd : Full D)
+    (small : ∀ w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)),
+      (candidates seed adv n u w T).card ≤ n / 28445) :
+    PairRoom seed adv n T u := by
+  intro w hw
+  let tr := requests seed T (replayTape seed adv n w)
+  have hs : ((tr.raw seed).unseen seed u).image Prod.fst ⊆
+      candidates seed adv n u w T := by
+    intro x hx
+    have hr := unseen_reference seed adv n u hw T x hx
+    obtain ⟨⟨x,z⟩,hz,rfl⟩ := Finset.mem_image.mp hx
+    obtain ⟨hf,hn⟩ := Finset.mem_filter.mp hz
+    exact Finset.mem_filter.mpr ⟨Finset.mem_attach _ _,(Finset.mem_filter.mp hf).2,hn,hr⟩
+  exact (Redraw.units_iff ..).mp (((tr.excess_count seed hd u).trans
+    (Finset.card_le_card hs)).trans ((small w hw).trans (Nat.le_add_right _ _)))
+
+/-- The assignment at a successful replacement may be hash-dependent.
+Only those replacements asking for the same test must agree. -/
+def Witnesses (need : Hash → D → Prop) (target : Targets D) : Prop :=
+  ∀ t P, Represents h seed adv n t P →
+    ∀ f ∈ support (fiberDraw (pool h seed t) (topTarget t)),
+    ∀ p ∈ support (strategies adv (rootPK h t)),
+    ∀ a ∈ support salts, ∀ v ∈ support (valueDraw (pool h seed t) (topTarget t)),
+      withoutIsolated h t seed P n f p a v ≠ 0 → Upper h seed t n a f v P p →
+        ∃ x : D, x.val ∈ externalQueries h t a f v seed P p n LIFETIME ∧
+          treeAddress x.val ∧ need h x ∧ Coherent h need target x
+
+theorem witnesses_cover (need : Hash → D → Prop) (target : Targets D)
+    (hw : Witnesses h seed adv n need target) :
+    UpperCover h seed adv n (selectTargets need) := by
+  intro t P hr f hf p hp a ha v hv hn hu
+  obtain ⟨x,hx,ht,hneed,hco⟩ := hw t P hr f hf p hp a ha v hv hn hu
+  exact ⟨x,hx,ht,select_passes h need x (coherent_fits h need target x hco) hneed⟩
+
+/-- Fix the covering domain and construct the plan distribution
+from the requested fibres. Witness coverage and the pair estimate remain. -/
+theorem below_of_witnesses
+    (check : ∀ (adv : Adversary sizes) (q : Nat), 381547 ≤ q → q ≤ 2^127 →
+      let D := (full_domain adv).choose
+      ∀ seed, ∃ (need : Hash → D → Prop) (target : Targets D),
+        (∀ g ∈ support (drawHash D), Witnesses g seed adv q need target) ∧
+        ∀ u, PairRoom seed adv q (selectTargets need) u) : BelowRoot := by
+  apply below_of_pairs
+  intro a q hlo hhi
+  refine ⟨(full_domain a).choose,(full_domain a).choose_spec.1,
+    (full_domain a).choose_spec.2,?_⟩
+  intro seed
+  obtain ⟨need,target,hw,hc⟩ := check a q hlo hhi seed
+  exact ⟨selectTargets need,fun g hg => witnesses_cover g seed a q need target (hw g hg),hc⟩
+
+#print axioms room_of_reads
+#print axioms witnesses_cover
+#print axioms below_of_witnesses
+
 end Adaptive
 
 end Ring
