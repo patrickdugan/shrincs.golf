@@ -108,7 +108,9 @@ From the repository root with the pinned toolchain and packages run
 
 ```sh
 export LEAN_NUM_THREADS=1
-lake build Mathlib.Data.Finset.Card
+lake build Mathlib.Data.Finset.Card Mathlib.Data.Nat.Notation \
+  Mathlib.Data.Finset.Prod Mathlib.Algebra.BigOperators.Ring.Finset \
+  Mathlib.Algebra.Order.BigOperators.Group.Finset
 lake env python3 -B research/below-root-lean/checks/read_linked.py
 ```
 
@@ -147,3 +149,43 @@ be deduced just from a read after a source change. The replay still
 needs a transport argument, a joint price for the remaining upper and
 input events, and a bound on sensitive unseen cells. The isolated
 merge payment alone does not discharge the hypothesis of below_of_split.
+
+## Joint redraw on two finite tables
+
+The audit runs through ReadUniform, including the exchange, the upper
+prices and the mixed cardinality bound. The ordinary audit replaces
+the ReadSite import with the extracted slice. Use the same script with
+`--full` for a separately built CodeWLowerSplit on LEAN_PATH.
+
+For each original table u and auxiliary table v, select a successful
+address a. Exchange the answers at a and at every possible producer
+for a. The two resulting tables have the same exchange set. The
+involution maps the corresponding reference row back to (u,v).
+Summing the row sizes over all first tables therefore covers every
+successful u once for each auxiliary v. The lemma exchange_union
+cancels the number of auxiliary draws.
+
+Tags 5 through 8 exclude an input wire, whose low byte is 64.
+Consequently the exchange at a tree address changes only that cell.
+The lemma upper_shape_price counts answers mapping to a fixed chain
+value, folded leaf, parent or packed word residue. In the parent case
+the injection retains the discarded 8 and 64 bits and the quotient of
+the reduced 64-bit slice. For a word it retains the high 112 bits and
+the quotient by CT times NX. The word test requires one fixed residue
+including carry. A different choice for each answer would invalidate
+this cardinality bound.
+
+For mixed_average the reference table can choose its own upper targets,
+visible set and free count. Each distinct observed query spends at most
+one full rate. The lemma mixed_observed counts these queries after
+deducting probes, root pairs and reserved wires, using their query images.
+It allows tag 8 and non-root tag 7 even though Budget.Plain excludes both.
+The unseen term counts successful (address, auxiliary table) pairs. It
+can use the remaining free count and floor(rem / 28445) extra charges.
+
+The application to Replay.outstanding is open. It must choose concrete
+events outside the isolated payment, prove a stable upper target across
+successful updates, deal with reserved input guesses using their saved
+fees, bound unseen successes, and pass from the finite cardinality
+inequality to Replay.total. The mixed theorem proves no unconditional
+bound on the number of signer-dependent cells.
