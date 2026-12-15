@@ -192,9 +192,9 @@ The marked estimate bounds the rank on histories with at least one
 virtual sibling. Split at the first such block. On directly successful
 words in that block union-bound one mark by min(1,∑ w(i)). On the
 other words charge every failed coordinate. Earlier blocks pay direct
-rank and later blocks pay the entire transfer. Above 14 active donors
-the existing rank-one relaxation keeps the outgoing count and the first
-mark charge. All other donor ages and pins use the direct recursion.
+rank and later blocks pay the entire transfer. The word kernels retain
+every active count through 80. All thirty unmarked endpoints must
+equal the independent pinned report.
 The native loop rounds positive arithmetic upward to dyadic rationals.
 The independent Fraction check compares zero and 1/8 weights at load 4.
 

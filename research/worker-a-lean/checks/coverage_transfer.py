@@ -20,16 +20,15 @@ from mean_all30 import BASE, caps
 from mean_rank import failure_laws, denomin
 
 AUDIT = BASE/'audit'
-LIMIT = 14
 
 
-def kernels():
-    return {t:failure_laws(t,LIMIT) for t in (4,5)}
+def kernels(limit):
+    return {t:failure_laws(t,limit) for t in (4,5)}
 
 
 @cache
 def unrestricted(t,n,j):
-    # Above LIMIT give rank one, retaining every outgoing on count.
+    # Cross-check the all-granted outgoing law at every active count.
     # An off activation joins and stays with probability averaged over
     # the t possible slots and three equiprobable actions per slot.
     if t==4:
@@ -44,24 +43,11 @@ def unrestricted(t,n,j):
 
 
 def coefficients(laws,t,n,j,u):
-    # Above the rank limit grant the word but retain the entire
-    # outgoing distribution. A pinned label joins at u and has
-    # to stay for each remaining bit.
-    if n+j<=LIMIT:
-        return [law[n,j,u] for law in laws[t]],denomin(t,n,j,u)
-    if u<0 or t==4:
-        row,d = unrestricted(t,n,j)
-    else:
-        row,d = unrestricted(t,n,j-1)
-        b = 3 << (t-1-u)
-        row = [x+(b-1)*y for x,y in zip([0]+row,row+[0])]
-        d *= b
-    assert sum(row)==d
-    return [row],d
+    return [law[n,j,u] for law in laws[t]],denomin(t,n,j,u)
 
 
 def write_laws(f,laws,limit):
-    print(limit,LIMIT,file=f)
+    print(limit,file=f)
     for t in (5,4):
         for age,radius in ((2,1),(2,2),(3,2)):
             for row in schedules(age,radius,t):
@@ -71,7 +57,7 @@ def write_laws(f,laws,limit):
                 pin = j==1 or 2<=j<=4 and n+j<=8
                 for u in range(-1,t if pin else 0):
                     rows,d = coefficients(laws,t,n,j,u)
-                    if t==5 and u<0 and n+j<=LIMIT:
+                    if t==5 and u<0:
                         v,den = unrestricted(t,n,j)
                         assert [x*d for x in v]==[den*sum(col) for col in zip(*rows,strict=True)]
                     entries = (encode(x,d) for v in zip(*rows,strict=True) for x in v)
@@ -129,18 +115,16 @@ def main():
     limits = caps()
     pins = {x['q']:F(x['direct_mean_upper']) for x in
             json.loads((AUDIT/'mean_pinned.json').read_text())}
-    laws = kernels()
+    loads = [4,11] if '--screen' in sys.argv else sorted(set(limits)|set(range(2,33)))
+    laws = kernels(max(loads))
     if '--check' in sys.argv:
         check(laws)
-    loads = [4,11] if '--screen' in sys.argv else sorted(set(limits)|set(range(2,33)))
     rows = []
     for q,(direct,total,marked) in solve(laws,loads):
-        if q in pins and q<=LIMIT:
+        if q in pins:
             assert direct==pins[q]
         assert 0<=direct<=total and marked>=0
-        # The full direct calculation has no high-count relaxation.
-        # Split histories at the first virtual mask for this second bound.
-        direct = min(direct,pins.get(q,F(1)))
+        # Split histories at the first virtual mask for a second bound.
         coverage = min(F(1),total,direct+marked)
         marked = min(marked,coverage)
         cap = limits.get(q,F(1))
