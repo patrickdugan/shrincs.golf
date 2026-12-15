@@ -18,12 +18,27 @@ At q = 11 the whole budget is 73,377,005 / 10⁴². [The first term](https://git
 
 [MeanPivotal.lean](MeanPivotal.lean) proves that the difference counts words failing exactly the marked coordinate. Its theorem gain_le_three permits any triple of donors. For the distinguished coordinate the retained donors must miss. For any other coordinate touched by an omitted donor we may count automatic success. This inequality holds pointwise and preserves the other nine factors. Each triple provides an upper bound, so minimizing over a subset of triples is safe.
 
-The remaining numerical obligation in MeanMarginal.Witness is to bound seamDirectExact, ringCombBothDirectExact and each of the 47 target-averaged increments, with the total below the cap. Even exact local numerators do not determine the joint distribution over paths. A sound evaluation still needs the probability of the extra cut together with those other nine payoffs. The pinned state compression and the earlier floating-point combiner diagnostics have no such proof. The conditional theorems rowMean_of_marginals and meanTable_of_marginals make this gap explicit.
+## Joint probability bounds
+
+[MeanJoint.lean](MeanJoint.lean) proves that relabeling donors preserves the gain. For a fixed tree certificate, each label has a set of paths that pay it. The probability of one assignment is the product of those set sizes divided by the corresponding powers of 2⁵⁰. The expected gain on that assignment equals this probability times the conditional average over the paying paths and all remaining free paths. This equality also handles empty sets. Distinct labels require distinct donors, so weighted_occurs bounds the event by one canonical assignment times the falling factorial. The conditional average still includes all the other nine block payoffs.
+
+[MeanFamilies.lean](MeanFamilies.lean) sums these charges over distinct certificates of admissible lengths. A deep event with 11 donors requires a bijection, leaving zero free donors. [MeanCases.lean](MeanCases.lean) proves that every nonzero correction is covered by the stated prefix, ring or deep alternatives. This gives a replacement for the pinned budget test. It uses neither an independent-target assumption nor a unit payoff for the other blocks.
+
+[MeanZero.lean](MeanZero.lean) and [MeanWindow.lean](MeanWindow.lean) prove a cardinality bound on the number of adjacent extra vertices by tracking their two children and the donors available to supply each level. Inside a 512-slot window a donor cannot supply two different levels. This removes 119 of the 1,410 load-position pairs, including all six positions 0 through 5 at q = 11.
+
+The remaining q = 11 inequality in eleven_of_live is
+
+```
+seamDirectExact 11 + ringCombBothDirectExact 11
+  + ∑ i ∈ Finset.Ico 6 47, jointPrice origin 11 i ≤ 73377005 / 10^42
+```
+
+The proof of table_of_live requires an analogous inequality per load. These numerical inequalities remain open. The tree and path sums define the quantities exactly, but evaluating them by exhaustive enumeration would require impractical space and time. A numerical certificate must bound the common-target conditional averages or supply a sharper bound on the corresponding increments.
 
 ## Replay results
 
-* [Lean run](audit/replay.log) used Lean 4.33.1 with one thread, prebuilt pinned Bridge prerequisites and a fresh build of CodeWMeanExactCov and the eight research modules. Peak RSS was 3,951,444 KiB, or 3.768 GiB. The cgroup reported zero swap at the start and end of each command. This measurement excludes building the pre-existing heavy imports. No numerical shards were built.
-* [Axiom audit](audit/Audit.log) checked all 65 public declarations in those eight modules. Only propext, Classical.choice and Quot.sound occurred. The private price lemma is used by the audited obstruction proof.
+* [Lean run](audit/replay.log) used Lean 4.33.1 with one thread, prebuilt pinned Bridge prerequisites and a fresh build of CodeWMeanExactCov and the thirteen research modules. Peak RSS was 3,952,868 KiB, or 3.770 GiB. The cgroup reported zero swap at the start and end of each command. This measurement excludes building the pre-existing heavy imports. No numerical shards were built.
+* [Axiom audit](audit/Audit.log) checked all 131 public declarations in those thirteen modules. Only propext, Classical.choice and Quot.sound occurred. The private price lemma is used by the audited obstruction proof.
 * [Three-donor checks](audit/check_marginal.log) matched signed and direct positive calculations on 562 marked orbits. The [lookup rows](audit/gain_e3.json) contain the marked three-bit pattern, seven counts of other uncut patterns 1 through 7, then the numerator. An uncovered other coordinate without donors forces zero. [Four-donor checks](audit/check_projection.log) verified all 248,064 projections in the test. The [lookup helper](checks/marginal_lut.py) tried at most 16 triples per case and matched exhaustive minima in [441 additional examples](audit/marginal_lut.log). Numerical tables and the search heuristic were tested outside Lean.
 * [Submission layout](audit/submission.log) passed at the unmodified Worker A pin with 1,000 files and 23,039,279 bytes. The submission directory was compared with a clean archive. Its existing metadata says 2,756 bytes. No change to the 2,748-byte target was made. Yukon and comparator have not been run for this checkpoint.
 

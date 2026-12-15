@@ -1,18 +1,23 @@
 Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)
-CodeWMeanExactCov  exit=0  seconds=30.38  peak_KiB=3329116
-MeanWeighted  exit=0  seconds=3.45  peak_KiB=3882452
-MeanBridgeBudget  exit=0  seconds=3.08  peak_KiB=3928916
-MeanBudgetFloor  exit=0  seconds=2.99  peak_KiB=3951444
-MeanMarginal  exit=0  seconds=3.37  peak_KiB=3936268
-MeanGainIE  exit=0  seconds=5.24  peak_KiB=3937792
-MeanSupport  exit=0  seconds=3.38  peak_KiB=3926208
-MeanGainNum  exit=0  seconds=2.90  peak_KiB=3922228
-MeanPivotal  exit=0  seconds=3.01  peak_KiB=3932756
-Audit  exit=0  seconds=2.51  peak_KiB=3893604
-Axiom allowlist passed for 65 declarations
-bridge_obstruction  exit=0  seconds=0.03  peak_KiB=10368
-check_marginal  exit=0  seconds=0.91  peak_KiB=28644
-check_projection  exit=0  seconds=1.71  peak_KiB=25468
-marginal_lut  exit=0  seconds=0.50  peak_KiB=9600
-submission  exit=0  seconds=4.26  peak_KiB=63820
+CodeWMeanExactCov  exit=0  seconds=30.74  peak_KiB=3320628
+MeanWeighted  exit=0  seconds=3.68  peak_KiB=3881788
+MeanBridgeBudget  exit=0  seconds=3.18  peak_KiB=3927740
+MeanBudgetFloor  exit=0  seconds=2.86  peak_KiB=3952868
+MeanMarginal  exit=0  seconds=3.26  peak_KiB=3936644
+MeanGainIE  exit=0  seconds=5.43  peak_KiB=3937984
+MeanSupport  exit=0  seconds=3.16  peak_KiB=3925268
+MeanGainNum  exit=0  seconds=3.08  peak_KiB=3921924
+MeanPivotal  exit=0  seconds=3.39  peak_KiB=3932632
+MeanJoint  exit=0  seconds=3.77  peak_KiB=3937992
+MeanFamilies  exit=0  seconds=3.16  peak_KiB=3930604
+MeanCases  exit=0  seconds=3.60  peak_KiB=3940648
+MeanZero  exit=0  seconds=4.03  peak_KiB=3934996
+MeanWindow  exit=0  seconds=3.46  peak_KiB=3948128
+Audit  exit=0  seconds=2.58  peak_KiB=3895784
+Axiom allowlist passed for 131 declarations
+bridge_obstruction  exit=0  seconds=0.04  peak_KiB=10368
+check_marginal  exit=0  seconds=0.92  peak_KiB=28644
+check_projection  exit=0  seconds=1.70  peak_KiB=25636
+marginal_lut  exit=0  seconds=0.52  peak_KiB=9728
+submission  exit=0  seconds=4.40  peak_KiB=63812
 Pinned submission layout check passed. The commit changes research files only.
