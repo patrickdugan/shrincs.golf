@@ -4,6 +4,7 @@ from functools import cache
 from itertools import permutations, product
 from math import perm, prod
 
+from virtual_height import height
 from gate_bridge import Gate, other
 from leaf_bridge import BASE, M, atom, price, radius, sites, step, timed_bridges
 
@@ -88,13 +89,17 @@ def slot(q,w,limit,can_expand):
 @cache
 def gates(q,count):
     bounds = sites(q)
+    depth = height(q)
     result = []
     for i in range(1,49):
         if i<10 and (1<<(10-i))>bounds[10]:
             result.append(Gate(*(F(),)*6))
             continue
-        w = tuple(average(q,count,i+k,k) for k in range(10))
-        result.append(slot(q,w,bounds[i+10] if i<39 else 0,i<48))
+        # A longest branch of height d uses witness levels 0..d-1.
+        w = tuple(average(q,count,i+k,k) if depth is None or k<depth else F()
+                  for k in range(10))
+        limit = bounds[i+10] if i<39 and depth is None else 0
+        result.append(slot(q,w,limit,i<48))
     return tuple(result)
 
 
