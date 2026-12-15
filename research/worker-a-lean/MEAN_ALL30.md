@@ -392,3 +392,30 @@ cap at load eleven. Every [exact row](audit/mean_all30.json) includes
 the eleven nested word restrictions from the RingWindows calculation,
 intersected with the unconditional bound by taking the lesser estimate.
 The unconditional local and deep charges still include fewer-word cases.
+
+## Reference calculation and conditional exit law
+
+The [reference run](audit/mean_true_ages_reference.log) used the
+unchanged worker-a-python/test_exact_seam_true_ages.py and its Python
+dependencies from research/shrincs-frameup-04 at 2ce0360c, with one
+OpenBLAS thread. It reproduces 0.92453 at load eleven for the W1_b
+variant and 0.92649 for the other variant. Those figures use floating
+point, cutoffs on small masses and a projection of the donor states.
+The transition products there also do not evaluate the separate
+ringCombBothDirectExact term in MeanQuota.quotaBound.
+
+Run `python3 -B checks/mean_seam_audit.py --write` to reproduce the
+[exact comparison](audit/mean_seam_audit.json). Fix a labelled donor
+and restrict its departure to slots 0 through 3. Under the uniform
+path law its four probabilities are 8/15, 4/15, 2/15 and 1/15. The
+reference uses these coefficients in T_c_avg. After weighting by both
+covered prefix words, the corresponding probabilities at load eleven
+are approximately 0.488674, 0.265941, 0.153865 and 0.091520.
+
+For every first-block survivor count n, use the derivative of the
+joint prefix word polynomial to mark one exit. Multiply by the second
+word probability for n donors and sum before normalizing. The factor
+q for the choice of the distinguished donor cancels. The two laws
+differ for each of the thirty loads. This discrepancy alone does not
+determine the sign of the error in a final row price. Using that
+mixture as an upper estimate needs an additional comparison argument.
