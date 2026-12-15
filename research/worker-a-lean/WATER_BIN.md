@@ -1,5 +1,7 @@
 # Counting virtual masks along a single target
 
+The current default and exact results are described in [WORD_PROFILES.md](WORD_PROFILES.md).
+
 Fix the entire target before sampling q independent donors. Let V count
 siblings that are known but unvisited. There are at most 48 because the
 last sibling is terminal. For q = 1 there are none, by downward induction
@@ -326,10 +328,10 @@ and partner multiplicities. Take the lesser of this comparison and
 the joint transfer per load and room. No mean row is assumed to meet
 its requested cap.
 
-## Two-ray restart calculation
+## Historical two-ray restart calculation
 
 Run `python3 -B checks/water_bin_dp.py --direct-only --write` followed by
-`python3 -B checks/water_bin_dp.py --write`. See [exact contributions](audit/water_renewal.json)
+`python3 -B checks/water_renewal.py --write`. See [exact contributions](audit/water_renewal.json)
 and [output](audit/water_renewal.log). The latter command returns 1.
 Neither room closes. The direct calculation in WATER_PHASE.md passes
 both of its separate tests.
