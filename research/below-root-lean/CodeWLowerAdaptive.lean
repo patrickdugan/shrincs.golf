@@ -886,7 +886,7 @@ end Trace
 
 /-- A strategy outcome retains its whole external list even in a losing
 run. This is the reference list used after an exchange. -/
-abbrev Visits := List Query × Bool
+abbrev Visits := List Query × Bool × Option Query
 abbrev Targets (D : Finset Query) := Hash → D → UpperShape
 
 def treeTest (T : Targets D) (h : Hash) (a : D) : Prop :=
@@ -950,7 +950,9 @@ theorem available_count (xs : List Query) :
 #print axioms available_count
 
 noncomputable def requests (T : Targets D) (v : Hash → Visits) : Trace D where
-  want h a := (v h).2 = true ∧ a.val ∈ (v h).1 ∧ (treeAddress a.val → treeTest T h a)
+  want h a := (v h).2.1 = true ∧ a.val ∈ (v h).1 ∧
+    (treeAddress a.val → treeTest T h a ∧ (v h).2.2 = none) ∧
+    (¬treeAddress a.val → (v h).2.2 = some a.val)
   seen h := availableVisits h seed D (v h).1
   reserve h := D.attach.filter fun a => ∃ b ∈ reserved h seed (v h).1,
     asQuery b = a.val ∧ savedFee b = fr (Trace.wireCost a.val) (2^256)
@@ -959,23 +961,42 @@ theorem requests_fit (T : Targets D) (v : Hash → Visits) (a : D)
     (ht : treeAddress a.val) : Fits (requests seed T v).want h a := by
   refine ⟨T (Function.update h a.val 0) a,?_⟩
   intro y hy
-  simpa only [treeTest,Function.update_idem,Function.update_self] using hy.2.2 ht
+  simpa only [treeTest,Function.update_idem,Function.update_self] using (hy.2.2.1 ht).1
 
 def contact (T : Targets D) (h : Hash) (w : Visits) :=
-  w.2 = true ∧ (opportunity T h w.1 ∨
-    ∃ a : D, a.val ∈ w.1 ∧ proper h seed a.val ∧ ∃ r i, i < 50 ∧
+  w.2.1 = true ∧ ((w.2.2 = none ∧ opportunity T h w.1) ∨
+    ∃ a : D, w.2.2 = some a.val ∧ a.val ∈ w.1 ∧ proper h seed a.val ∧ ∃ r i, i < 50 ∧
       Consumes r i (fieldValue (genuine h seed r) i) a.val ∧
       (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) ≤ Trace.wireCost a.val)
 
 theorem requests_hit (T : Targets D) (v : Hash → Visits)
     (hc : contact seed T h (v h)) : ((requests seed T v).plan seed).hit h := by
-  rcases hc with ⟨ha,⟨a,hx,ht,hy⟩|⟨a,hx,hp,r,i,hi,hc,hw⟩⟩
-  · exact ⟨a,⟨ha,hx,fun _ => hy⟩,Or.inl ⟨ht,requests_fit h seed T v a ht⟩⟩
-  · exact ⟨a,⟨ha,hx,fun ht => (tree_not_input ht hc).elim⟩,Or.inr ⟨hp,r,i,hi,hc,hw⟩⟩
+  rcases hc with ⟨ha,⟨hn,a,hx,ht,hy⟩|⟨a,hs,hx,hp,r,i,hi,hc,hw⟩⟩
+  · exact ⟨a,⟨ha,hx,fun _ => ⟨hy,hn⟩,fun hf => (hf ht).elim⟩,
+      Or.inl ⟨ht,requests_fit h seed T v a ht⟩⟩
+  · exact ⟨a,⟨ha,hx,fun ht => (tree_not_input ht hc).elim,fun _ => hs⟩,
+      Or.inr ⟨hp,r,i,hi,hc,hw⟩⟩
+
+/-- Select only one genuine downstream input on a residual run.
+An upper event never requests an input, even when some genuine
+fields were also visited during its execution. -/
+def Eligible (p : Script) (q : Query) :=
+  ∃ (d : Digest) (i : Nat) (b : Block), q = asQuery b ∧ i < 50 ∧
+    asQuery b ∈ externalQueries h t a f v seed P p n LIFETIME ∧
+    proper h seed (asQuery b) ∧
+    Consumes d.route i (fieldValue (genuine h seed d.route) i) (asQuery b) ∧
+    Downstream h a v P (shadow h t a f v seed P p [] 0).log d.route i
+      (fieldValue (genuine h seed d.route) i) ∧
+    savedFee b = fr (if i = 49 ∧ (d.route.depth i).val = 6 then 2^128 else chainCount)
+      (2^256)
+
+noncomputable def selectInput (p : Script) : Option Query :=
+  if Upper h seed t n a f v P p then none
+  else if he : ∃ q, Eligible h seed t n a f v P p q then some he.choose else none
 
 noncomputable def visits (p : Script) : Visits :=
   (externalQueries h t a f v seed P p n LIFETIME,
-    decide (withoutIsolated h t seed P n f p a v ≠ 0))
+    decide (withoutIsolated h t seed P n f p a v ≠ 0), selectInput h seed t n a f v P p)
 
 noncomputable def missed (T : Targets D) : RateFn := fun h t i P n f p a v =>
   unitCost (withoutIsolated h t i P n f p a v ≠ 0 ∧ Upper h i t n a f v P p ∧
@@ -991,7 +1012,7 @@ theorem visits_cover (T : Targets D) (hd : Full D) {p : Script}
     split <;> simp
   by_cases ha : withoutIsolated h t seed P n f p a v = 0
   · rw [ha]; exact zero_le
-  have active : (visits h seed t n a f v P p).2 = true := decide_eq_true ha
+  have active : (visits h seed t n a f v P p).2.1 = true := decide_eq_true ha
   by_cases hm : Upper h seed t n a f v P p ∧
       ¬ opportunity T h (externalQueries h t a f v seed P p n LIFETIME)
   · apply hone.trans
@@ -1000,9 +1021,16 @@ theorem visits_cover (T : Targets D) (hd : Full D) {p : Script}
     exact le_self_add
   have hit : contact seed T h (visits h seed t n a f v P p) := by
     refine ⟨active,?_⟩
-    rcases (residual_contact h seed t adv n a f v P hp ha).2 with hu|⟨d,i,b,hi,hx,hp,hc,_,hw⟩
-    · exact Or.inl (by_contra fun hn => hm ⟨hu,hn⟩)
-    · exact Or.inr ⟨⟨asQuery b,hd b⟩,hx,hp,d.route,i,hi,hc,Trace.wire_le b _ hw⟩
+    by_cases hu : Upper h seed t n a f v P p
+    · refine Or.inl ⟨?_,by_contra fun hn => hm ⟨hu,hn⟩⟩
+      simp only [visits,selectInput,if_pos hu]
+    obtain ⟨d,i,b,hi,hx,hpr,hc,hs,hw⟩ :=
+      (residual_contact h seed t adv n a f v P hp ha).2.resolve_left hu
+    have hex : ∃ q, Eligible h seed t n a f v P p q :=
+      ⟨_,d,i,b,rfl,hi,hx,hpr,hc,hs,hw⟩
+    obtain ⟨r,j,c,he,hj,hy,hp',hc',_,hw'⟩ := hex.choose_spec
+    refine Or.inr ⟨⟨asQuery c,hd c⟩,?_,hy,hp',r.route,j,hj,hc',Trace.wire_le c _ hw'⟩
+    simp only [visits,selectInput,if_neg hu,dif_pos hex,he]
   apply hone.trans
   rw [unitCost,if_pos hit]
   exact le_add_self
@@ -1046,7 +1074,7 @@ def Represents (u : Contest.Top) (params : Bgs4.Ext2899.R97.Prm Counter Digest) 
 noncomputable def sampleVisits : ProbComp Visits :=
   if hp : ∃ u params, Represents h seed adv n u params then
     sampleAt h seed hp.choose adv n hp.choose_spec.choose
-  else pure ([],false)
+  else pure ([],false,none)
 
 theorem sample_cover (T : Targets D) (hd : Full D) :
     live h adv seed n withoutIsolated ≤ live h adv seed n (missed T) +
@@ -1096,7 +1124,7 @@ noncomputable def tapeAt : ProbComp Tape :=
 noncomputable def tape : ProbComp Tape :=
   if hp : ∃ u params, Represents h seed adv n u params then
     tapeAt h seed hp.choose adv n hp.choose_spec.choose
-  else pure (fun _ => ([],false))
+  else pure (fun _ => ([],false,none))
 
 theorem tape_eval :
     (fun w : Tape => w h) <$> tape h seed adv n = sampleVisits h seed adv n := by
@@ -2039,7 +2067,7 @@ theorem rep_live (hr : Represents h seed adv n t P) :
 top and nonempty pool on that very table. -/
 theorem visit_live (u : D → Answer) {w : (D → Answer) → Tape}
     (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
-    (hv : (replayTape seed adv n w (hashAt u)).2 = true) :
+    (hv : (replayTape seed adv n w (hashAt u)).2.1 = true) :
     ∃ t, evalWithAnswerFn (hashAt u) (makeTopM seed) = some t ∧
       (pool (hashAt u) seed t).Nonempty := by
   have hs := selected_support seed adv n hw u
@@ -2072,7 +2100,7 @@ theorem inactive_tree_read (u : D → Answer)
   obtain ⟨hf,_⟩ := Finset.mem_filter.mp hz
   obtain ⟨hv,_⟩ := Finset.mem_filter.mp hf
   let v := (exchange runTable seed x.val (u,z)).1
-  have hit : (replayTape seed adv n w (hashAt v)).2 = true :=
+  have hit : (replayTape seed adv n w (hashAt v)).2.1 = true :=
     (Finset.mem_filter.mp hv).2.1.1
   obtain ⟨t,he,hp⟩ := visit_live seed adv n v hw hit
   by_cases hc : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t
@@ -2227,7 +2255,7 @@ theorem unseen_reference (u : D → Answer)
   let v := (exchange runTable seed x.val (u,z)).1
   let b := hashAt u
   let g := hashAt v
-  have hit : (replayTape seed adv n w g).2 = true :=
+  have hit : (replayTape seed adv n w g).2.1 = true :=
     (Finset.mem_filter.mp hv).2.1.1
   have visit : x.val ∈ (replayTape seed adv n w g).1 :=
     (Finset.mem_filter.mp hv).2.1.2.1
@@ -2647,7 +2675,7 @@ theorem screened_seen (u : D → Answer) {w : (D → Answer) → Tape}
   have ha := (tree_unseen_iff seed c u z x ht).mp hz
   have ev := (Finset.mem_filter.mp ha).2.1
   have test : treeTest (screened seed T) (Function.update (hashAt u) x.val (z x)) x :=
-    ev.1.2.2 ht
+    (ev.1.2.2.1 ht).1
   have hc : Clear (hashAt u) seed x.val := by
     have hb := ((screened_test _ seed T x).mp test).1
     simpa only [Function.update_idem,Function.update_eq_self] using
