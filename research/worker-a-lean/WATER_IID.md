@@ -1,0 +1,108 @@
+# A layer-zero transfer using bounds on the coverage of donor cuts
+
+**Both aggregate inequalities remain open.** Run `python3 -B checks/water_age_iid.py`
+from this directory with NumPy and assertions enabled. The [log](audit/water_age_iid.log)
+records all loads. Load 1 has already been accounted for in the rooms.
+Integer and rational comparisons give upper bounds of about 4.007 × 10²²
+path rooms and 1.981 × 10²⁵ shared rooms. These bounds are too large to
+support a Lean proof. They do not imply that either exact price misses its cap.
+
+## Conditional ages
+
+Fix target zero and start with independent uniform binary prefixes including
+the root. The 11-bit donor prefix at layer 10 is uniform on 0 through 2047.
+The number matching the target is binomial with parameter 1/2048. A donor
+outside that prefix can rejoin at layer 11 with unconditional mass 1/4096.
+At layer 22, the mass of initially off donors that last left the target
+eleven steps ago is 1/8192.
+
+Keep the residue while tracking the time since departure, counting departure
+as step one and pooling ages at least 16. At layer 15, conditioned on
+never being on target since layer 10, the largest atom is 30/65427.
+At layer 27, conditioned on being initially off and currently in the pooled
+class, the largest atom is 15/32722. Both exceed 15/32768. The unrestricted
+fresh-bit estimate cannot be applied after these additional filters.
+Also, the two pairs (0, 2²⁴) and (0, 2²⁴ + 832) split at the same bit and
+give different exact shared-word CDF corners at layer 49.
+
+## A necessary condition for a positive target
+
+Use the normalized coordinates of [WATER_TARGETS.md](WATER_TARGETS.md).
+The child of position v has position 2v+b modulo 2203. From a known
+node at layer i each continuation must eventually meet a donor sibling cut
+or end at a known node, by repeated application of Spread.known_edge.
+Take d = min(11, 49−i). At every depth j up to d, the 2ʲ descendants
+are distinct because 2ʲ < 2203. Relative to the all-zero continuation,
+they have offsets 0 through 2ʲ−1.
+
+For a single donor with current relative offset v and next bit b, its
+sibling has offset 2v+1−b modulo 2203. If this lies among the descendants
+at depth j, assign that cut capacity 2^(d−j), the number of endpoints it
+can account for. Add one for a donor endpoint inside the cone when
+i+d = 49. Maximize the sum for this donor over its suffix by backward
+induction in `capacities`. Overlaps are paid repeatedly. For i+d < 49
+use the deterministic bound B = sites(q)[i+d] for all known endpoints
+from [WATER_WINDOWS.md](WATER_WINDOWS.md). At the terminal take B = 0
+because every known endpoint is already charged to a donor.
+
+* If no donor matches the checkpoint, the sum of capacities plus B must
+  be at least 2^d. Setting the capacity of a matching offset to zero in
+  this test is safe since the no-match case never uses it.
+* Pick a matching donor and let W sum the capacities of the others.
+  If W+B < 2^(d−k), each of the first k siblings of that donor is unknown.
+  Otherwise all endpoints below such a sibling would have to be covered
+  by later cuts or known endpoints. The matching donor's own later cuts
+  and endpoint are outside that subtree by distinctness. Its incoming
+  sibling cut alone does not make the sibling known. A second donor
+  reading that same sibling would already contribute at least 2^(d−k)
+  to W. Thus a positive target must follow the matching donor for k steps
+  and each of the k coordinates is read only from its word.
+
+The second condition costs 2^−k for the donor bits, then the exact
+average compatible-word fraction on the forced coordinates, with all
+other coordinates granted full coverage. The checkpoints align with
+five-slot word boundaries. No constrained word is used twice.
+
+## Summation from root to terminal
+
+For each fixed target, condition only on the donor prefixes at the previous
+checkpoint and any k bits forced on one donor by the test above. The
+surrogate tests discard all other restrictions on the suffix. For r
+remaining fresh bits (at most 11), that donor has uniform offset on a
+cyclic interval of length 2^r. The donors are independent given these
+prefixes. At the first checkpoint all bits including the root are fresh.
+
+For every score threshold, `atoms` maximizes the tail over cyclic intervals.
+These nested upper tails define a dominating distribution. Convolve
+independent copies, allowing one shorter interval, and carry the cost
+backwards from the terminal presence test. For each possible matching
+donor charge at most 2^−r for its match. Sum over choices, charging ties
+repeatedly. The upper cost with k forced bits is replaced by its maximum
+over k and larger values to make it nondecreasing in W. Its expectation
+then uses only positive increments times upper tail probabilities.
+Minimize over 32 checkpoint schedules, once with word charges and once
+without. This bounds the expected normalized mass u and the probability
+of a positive target v, respectively. Both may also be capped by screen(q).
+
+## Shared history
+
+Let C be the normalized cutoff and N = 2^50. The path edge is bounded
+by 5/4 of the mass because the ten rounding errors sum to less than
+10/32 bits. For different 46-bit prefixes, condition on the entire
+shared donor family and the first target. The independent second target
+has positive probability at most screen(q) and contributes at most C.
+The diagonal costs at most 5/4 times C times the first mass, with weight
+1/N. The 15 other partners sharing the prefix have the same first nine
+word counts. When the first mass is positive, the partner's mass is at
+most 1190 times as large. The last pair bin costs at most 21/20 times
+its unrounded value. Applying the square cutoff and using
+(21/20) × 1190 ≤ 36² gives a bound of 36 times C times the first mass.
+All terms separately are at most C² and require a positive first target.
+Thus the combined estimate is
+
+    C × min(u, C v) × (screen(q) + (5/4 + 15 × 36)/N).
+
+The main losses are paying for a maximal suffix independently per donor,
+forgetting the earlier positions between tests, and granting free word
+coordinates outside the forced runs. No scalar conditional rate or
+independence of the two targets' donor histories is used.
