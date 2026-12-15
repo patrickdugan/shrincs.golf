@@ -9,11 +9,13 @@ import subprocess
 import tempfile
 from fractions import Fraction as F
 from functools import cache
-from math import comb
+from math import comb, perm
 import json
 import sys
 
 from leaf_bridge import profiles
+from gate_bridge import gates
+from gate_rank import gated, check as check_gated
 from mean_pinned import encode
 from water_slot_ages import schedules
 from mean_all30 import BASE, caps
@@ -49,24 +51,36 @@ def coefficients(laws,t,n,j,u):
 def write_laws(f,laws,limit):
     print(limit,file=f)
     for t in (5,4):
+        joint=gated(t,min(8,limit))
+        check_gated(t,min(8,limit),joint,laws[t])
         for age,radius in ((2,1),(2,2),(3,2)):
             for row in schedules(age,radius,t):
                 print(*row,file=f)
+        # An unpinned j-label word chooses j slots independently. Any
+        # r prescribed distinct slots require an injection into labels.
+        for j in range(limit+1):
+            for r in range(t+1):
+                print(encode(min(perm(j,r),t**r),t**r),file=f)
         for n in range(limit+1):
             for j in range(limit+1-n):
                 pin = j==1 or 2<=j<=4 and n+j<=8
-                for u in range(-1,t if pin else 0):
+                for u in (range(t) if pin else (-1,)):
                     rows,d = coefficients(laws,t,n,j,u)
                     if t==5 and u<0:
                         v,den = unrestricted(t,n,j)
                         assert [x*d for x in v]==[den*sum(col) for col in zip(*rows,strict=True)]
                     entries = (encode(x,d) for v in zip(*rows,strict=True) for x in v)
-                    print(n,j,u,*entries,file=f)
+                    extra=joint.get((n,j,u),{})
+                    mask=0 if not j else 1<<u if j==1 else -1
+                    assert extra or mask>=0 or (u==-1 and n+j>8)
+                    print(n,j,u,len(extra),mask,*entries,file=f)
+                    for g,values in extra.items():
+                        print(g,*(encode(x,d) for x in values),file=f)
         print(-1,file=f)
 
 
 def slot_weights(q):
-    return [p.weight for p in profiles(q)]
+    return [(x.off,x.on) for x in gates(q)]
 
 
 def solve(laws,loads,weights=slot_weights):
@@ -77,8 +91,8 @@ def solve(laws,loads,weights=slot_weights):
         write_laws(f,laws,max(loads))
         for q in loads:
             w = weights(q)
-            assert len(w)==48 and all(0<=x<=1 for x in w)
-            print(q,*(encode(x.numerator,x.denominator) for x in w),file=f)
+            assert len(w)==48 and all(0<=x<=y<=1 for x,y in w)
+            print(q,*(encode(v.numerator,v.denominator) for x,y in w for v in (x,y-x)),file=f)
         f.seek(0)
         with subprocess.Popen([exe],stdin=f,stdout=subprocess.PIPE,text=True) as proc:
             for q,line in zip(loads,proc.stdout,strict=True):
@@ -102,11 +116,85 @@ def check(laws):
                     for col in zip(*(r[key] for r in laws[t]),strict=True)]
         kernels = {t:{k:row(t,k) for k in laws[t][0] if k[0]+k[1]<=q} for t in (4,5)}
         exact = reference(q,kernels)
-        [(_, (direct,total,marked))] = solve(laws,[q],lambda _: [w]*48)
+        [(_, (direct,total,marked))] = solve(laws,[q],lambda _: [(w,w)]*48)
         assert exact<=total<=exact*F(100001,100000)
         if not w:
             assert marked==0 and direct==total
         print('uniform mask weight',w,'exact',exact,'native upper',total)
+
+
+
+def check_carry(laws):
+    # Independent Fraction recursion. The end of a block asks for
+    # the action flag on the next block, even on a word boundary.
+    from itertools import product
+    q=4
+    joint={t:gated(t,q) for t in (4,5)}
+    def exact(weights):
+        @cache
+        def go(b,n,a,d,c,required):
+            if b==10:
+                return F(not required)
+            t=4 if b==9 else 5
+            cold=q-n-a-d-c
+            rate=64 if b>=4 else 32
+            @cache
+            def part(j,u):
+                rows,den=coefficients(laws,t,n,j,u)
+                if j<2:
+                    by={0 if not j else 1<<u:[v for col in zip(*rows,strict=True) for v in col]}
+                else:
+                    by=joint[t][n,j,u]
+                size=len(rows)
+                total=F()
+                for g,nums in by.items():
+                    if required and not g&1:
+                        continue
+                    for s in range(size):
+                        cost=F(1)
+                        for i in range(t-1):
+                            if s>>i&1:
+                                cost*=weights[5*b+i][g>>(i+1)&1]
+                        if not cost:
+                            continue
+                        for k,x in enumerate(nums[s::size]):
+                            if not x:
+                                continue
+                            args=b+1,k,n+j-k,a,min(d,q-n-a-j)
+                            z=go(*args,False)
+                            if s&16:
+                                off,on=weights[5*b+4]
+                                z=off*z+(on-off)*go(*args,True)
+                            total+=cost*x*z
+                return total/den
+            v=F()
+            for i,l,m in product(range(d+1),range(c+1),range(cold+1)):
+                j=i+l+m
+                if b<2 and j:
+                    continue
+                z=comb(d,i)*comb(c,l)*comb(cold,m)*F((3*t)**j*rate**i*32**l*15**m,65536**j)
+                if j:
+                    if i:
+                        h=schedules(2,2 if b>=4 else 1,t)
+                        scale=rate
+                    elif l:
+                        h=(*schedules(3,2,t),(15,)*t)
+                        scale=32
+                    else:
+                        h=[(15,)*t]
+                        scale=15
+                    z*=max(sum(x*part(j,u) for u,x in enumerate(r)) for r in h)/(t*scale)
+                else:
+                    z*=part(0,-1)
+                v+=z
+            return v
+        return sum(F(comb(q,n),2**q)*go(0,n,q-n,0,0,False) for n in range(q+1))
+    weights=slot_weights(q)
+    ref=exact(weights)
+    # Repeat an identical load to catch stale entries in reusable tables.
+    for _,(_,total,_) in solve(laws,[q,q]):
+        assert ref<=total<=ref*F(100001,100000)
+    print('q=4 gated ratio',float(ref/caps()[4]),'native upper',float(total/caps()[4]))
 
 
 def main():
@@ -119,6 +207,7 @@ def main():
     laws = kernels(max(loads))
     if '--check' in sys.argv:
         check(laws)
+        check_carry(laws)
     rows = []
     for q,(direct,total,marked) in solve(laws,loads):
         if q in pins:
@@ -130,7 +219,8 @@ def main():
         cap = limits.get(q,F(1))
         print(q,'coverage/cap',float(coverage/cap),'marked/cap',float(marked/cap),flush=True)
         rows.append(dict(q=q,direct=str(direct),coverage=str(coverage),marked=str(marked),
-                         transfer=str(total),slot_weights=list(map(str,slot_weights(q))),
+                         transfer=str(total),slot_weights=[str(x.on) for x in gates(q)],
+                         gates=[{k:str(v) for k,v in x._asdict().items()} for x in gates(q)],
                          witnesses=[dict(complete=list(map(str,x.complete)),
                                          unfinished=str(x.unfinished),joint=str(x.joint))
                                     for x in profiles(q)]))
