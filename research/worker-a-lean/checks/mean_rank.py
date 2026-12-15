@@ -10,8 +10,20 @@ from mean_all30 import failure_corners, R
 from water_bin_kernel import primitives
 
 
-def corners(t):
+def eligible(t):
+    # A virtual sibling can occur at slots 0..47 only.
+    assert t in (4,5)
+    return 5 if t==5 else 3
+
+
+def corners(t, marks=0):
     x,coeff = failure_corners()
+    assert 0<=marks<=eligible(t)
+    if marks:
+        # A required failure is incompatible with granting a mask at
+        # that slot. Sum over subsets of the other eligible coordinates.
+        coeff = [int(c)*comb(int((row[:eligible(t)]==7).sum()),marks)
+                 for row,c in zip(x,coeff,strict=True)]
     def law(rates):
         a,d,s,_ = primitives(rates,0)
         b = a[tuple(x.T)].copy()
@@ -30,8 +42,8 @@ def denomin(t,n,j,slot):
     return R*scale**n*(3*scale//2)**j*t**(j-int(slot>=0))
 
 
-def build(t,limit,workers=3):
-    data = corners(t)
+def build(t,limit,workers=3,*,marks=0):
+    data = corners(t,marks)
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp)/'rank'
         subprocess.run(['g++','-std=c++17','-O3',str(Path(__file__).with_suffix('.cpp')),
@@ -47,7 +59,7 @@ def build(t,limit,workers=3):
                 assert all(x[:3]==[n,j,slot] for x in terms)
                 v = list(map(sum,zip(*(x[3:] for x in terms),strict=True)))
                 den = denomin(t,n,j,slot)
-                assert min(v)>=0 and sum(v)<=den
+                assert min(v)>=0 and sum(v)<=den*comb(eligible(t),marks)
                 result[n,j,slot] = v
     for (n,j,u),row in result.items():
         if u==0:
@@ -74,6 +86,26 @@ def check(t,result):
     print(t,'slots verified through',max(n+j for n,j,_ in result),'active donors',flush=True)
 
 
+def check_marks(t):
+    from water_bin_kernel import distribution,S
+    # Recombine the exact mask coefficients and compare against the
+    # independent histogram kernel with optional weight 1/8.
+    laws = [build(t,3,marks=m) for m in range(eligible(t)+1)]
+    assert laws[-1][0,0,-1] == [R if t==5 else 0]
+    ends = [next(r for r in range(R,-1,-1) if (r**32<<h)<=R**32)
+            for h in range(328)]
+    for n,j in [(0,0),(1,0),(0,2),(2,1),(1,2)]:
+        hist = distribution(n,j,(1,)*t,8,range(n+j+1) if t==5 else (0,),selected=True)
+        for k,row in hist.items():
+            value = sum(law[n,j,-1][k]*8**(eligible(t)-m) for m,law in enumerate(laws))
+            den = denomin(t,n,j,-1)*8**eligible(t)
+            lo = sum(max(0,x-2)*(ends[h+1]+1) for h,x in enumerate(row))
+            hi = sum(x*ends[h] for h,x in enumerate(row))
+            assert lo*den<=value*R*S<=hi*den
+    print(t,'slots, all virtual mask coefficients checked')
+
+
 if __name__=='__main__':
     for t in (4,5):
         check(t,build(t,6))
+        check_marks(t)
