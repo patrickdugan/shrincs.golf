@@ -1,3 +1,5 @@
+import ShrincsGolfCandidate.Match.Tapered.MachineLazy
+import ShrincsGolfCandidate.Match.Tapered.MachineUnpack
 import ShrincsGolfCandidate.Match.Tapered.MachineSignerAttempt
 
 namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Attempt
@@ -8380,7 +8382,7 @@ theorem span_step {m : Span} {s : MachineState} {i : ℕ} (hi : i < m.count) (h 
       simp only [Result.obligs,stitchStreamRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,show 0#64=(0:Word) from rfl,
         add_zero]
       simp only [Span.src,Span.dst,Span.offset] at rsrc rdst hp hn addr ⊢
-      simp only [addr,rsrc,rdst,hs,hp,hn,and_self, and_true]
+      simp only [addr,rsrc,rdst,hs,hp,hn,and_self]
     have nextPC : u.pc = if i+1=Span.stream.count then Span.stream.exit else Span.stream.entry := by
       simp only [u,Result.toState,SymState.toState_pc,stitchStreamRun.res,E.eval,BinOp.eval,CmpOp.eval,bne_iff_ne,ne_eq]
       simp only [Span.src] at rsrc
@@ -8399,14 +8401,14 @@ theorem span_step {m : Span} {s : MachineState} {i : ℕ} (hi : i < m.count) (h 
       rfl
     have ca : u.getReg Span.stream.carry =
         s.getMem (tempAt (Span.stream.offset+i+1)) ||| (s.getMem (Span.stream.atWord i) >>> (64-Span.stream.bits)) := by
-      simp only [u,Result.toState,SymState.toState_getReg,stitchStreamRun.res,RegFile.get,E.eval,BinOp.eval,Span.carry,Span.src,Span.dst,Span.offset,Span.bits]
+      simp only [u,Result.toState,SymState.toState_getReg,stitchStreamRun.res,RegFile.get,E.eval,BinOp.eval,Span.carry,Span.offset,Span.bits]
       simp only [Span.src,Span.dst,Span.offset] at rsrc rdst
       rw [rsrc,rdst]
       rfl
     refine ⟨u,symRun_sound stitchStreamRun stitchStream_at s epc ob,⟨⟨⟨nextPC,ptr,dst,h.endPtr⟩⟩,ca,?_,?_⟩⟩
     · intro q
       rw [ca]
-      simp only [u,Result.toState,SymState.toState_getMem,stitchStreamRun.res,memEval,Addr.eval,E.eval,BinOp.eval,Span.carry,Span.src,Span.dst,Span.offset,Span.bits]
+      simp only [u,Result.toState,SymState.toState_getMem,stitchStreamRun.res,memEval,Addr.eval,E.eval,BinOp.eval,Span.carry,Span.offset,Span.bits]
       simp only [Span.src,Span.dst,Span.offset] at rsrc rdst
       rw [show 0#64=(0:Word) from rfl,add_zero,canon,rdst,rsrc]
       rfl
@@ -8424,7 +8426,7 @@ theorem span_step {m : Span} {s : MachineState} {i : ℕ} (hi : i < m.count) (h 
       simp only [Result.obligs,stitchBodyRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,show 0#64=(0:Word) from rfl,
         add_zero]
       simp only [Span.src,Span.dst,Span.offset] at rsrc rdst hp hn addr ⊢
-      simp only [addr,rsrc,rdst,hs,hp,hn,and_self, and_true]
+      simp only [addr,rsrc,rdst,hs,hp,hn,and_self]
     have nextPC : u.pc = if i+1=Span.body.count then Span.body.exit else Span.body.entry := by
       simp only [u,Result.toState,SymState.toState_pc,stitchBodyRun.res,E.eval,BinOp.eval,CmpOp.eval,bne_iff_ne,ne_eq]
       simp only [Span.src] at rsrc
@@ -8443,14 +8445,14 @@ theorem span_step {m : Span} {s : MachineState} {i : ℕ} (hi : i < m.count) (h 
       rfl
     have ca : u.getReg Span.body.carry =
         s.getMem (tempAt (Span.body.offset+i+1)) ||| (s.getMem (Span.body.atWord i) >>> (64-Span.body.bits)) := by
-      simp only [u,Result.toState,SymState.toState_getReg,stitchBodyRun.res,RegFile.get,E.eval,BinOp.eval,Span.carry,Span.src,Span.dst,Span.offset,Span.bits]
+      simp only [u,Result.toState,SymState.toState_getReg,stitchBodyRun.res,RegFile.get,E.eval,BinOp.eval,Span.carry,Span.offset,Span.bits]
       simp only [Span.src,Span.dst,Span.offset] at rsrc rdst
       rw [rsrc,rdst]
       rfl
     refine ⟨u,symRun_sound stitchBodyRun stitchBody_at s epc ob,⟨⟨⟨nextPC,ptr,dst,h.endPtr⟩⟩,ca,?_,?_⟩⟩
     · intro q
       rw [ca]
-      simp only [u,Result.toState,SymState.toState_getMem,stitchBodyRun.res,memEval,Addr.eval,E.eval,BinOp.eval,Span.carry,Span.src,Span.dst,Span.offset,Span.bits]
+      simp only [u,Result.toState,SymState.toState_getMem,stitchBodyRun.res,memEval,Addr.eval,E.eval,BinOp.eval,Span.carry,Span.offset,Span.bits]
       simp only [Span.src,Span.dst,Span.offset] at rsrc rdst
       rw [show 0#64=(0:Word) from rfl,add_zero,canon,rdst,rsrc]
       rfl
@@ -8862,6 +8864,7 @@ theorem layout_nat (x : ParsedSig) :
     (layout.pack x).val = (header.pack x.1).val + header.size*((partitionFields x).2.1.val +
       2^streamBits*(bodyRadix.pack (partitionFields x).2.2).val) := rfl
 
+set_option exponentiation.threshold 30000 in
 theorem assembly_encode (x : ParsedSig) : assembly (headerPart x) (streamPart x) (bodyPart x) = encode x := by
   apply BitVec.eq_of_toNat_eq
   have hH : (header.pack x.1).val < 2^121 := lt_of_lt_of_eq (header.pack x.1).isLt header_size_pack
@@ -8958,8 +8961,8 @@ theorem headerLow_shape (rest : SaltBits) (scan : ScanBits) (ctr : CtrBits) :
     simp only [hi,decide_true,Bool.true_and,Nat.testBit_two_pow_sub_one]
   simp only [BitVec.getLsbD_or,BitVec.getLsbD_and,BitVec.getLsbD_ushiftRight,BitVec.getLsbD_shiftLeft,mask _ hk,
     wireWord,BitVec.getLsbD_extractLsb',hk,decide_true,Bool.true_and,shapedHeader,shapedNonce,
-    BitVec.getLsbD_append,Nat.mul_zero,Nat.zero_add,show k < 97 by omega,show k < 95 by omega,
-    if_pos (show k < 97 by omega),if_pos (show k < 95 by omega)]
+    BitVec.getLsbD_append,Nat.mul_zero,Nat.zero_add,show k < 97 by omega,show k < 95 by omega]
+
   by_cases low : k < 24
   · simp only [low,decide_true,Bool.not_true,Bool.and_false,Bool.or_false,show 40+k<64 by omega,show ¬40+k<40 by omega,
       decide_false,Bool.not_false,Bool.true_and,show 40+k-40=k by omega,if_pos (show k<26 by omega),
@@ -8981,7 +8984,7 @@ theorem headerHigh_shape (rest : SaltBits) (scan : ScanBits) (ctr : CtrBits) :
     by_cases b : i<31
     · simp [hi,b,show ¬31 ≤ i by omega]
     · simp only [hi,decide_true,Bool.true_and,b,decide_false,Bool.not_false,show 31 ≤ i by omega]
-      change Nat.testBit (2^2-1) (i-31) = decide (i < 33)
+
       rw [Nat.testBit_two_pow_sub_one]
       exact decide_eq_decide.mpr (by omega)
   simp only [headerHigh,BitVec.getLsbD_or,BitVec.getLsbD_and,BitVec.getLsbD_ushiftRight,BitVec.getLsbD_shiftLeft,
@@ -9000,13 +9003,13 @@ theorem headerHigh_shape (rest : SaltBits) (scan : ScanBits) (ctr : CtrBits) :
     · simp only [if_pos (show 64*1+k<97 by omega),if_neg (show ¬64*1+k<95 by omega),
         decide_false,show 31 ≤ k by omega,mid,decide_true,Bool.not_true,Bool.false_and,
         Bool.and_true,Bool.false_or,show k-7<64 by omega,show ¬k<7 by omega,Bool.not_false,
-        show k-7<26 by omega,if_pos (show k-7<26 by omega),if_neg (show ¬k-7<24 by omega),
-        none,Bool.and_false,Bool.or_false]
+        show k-7<26 by omega,if_neg (show ¬k-7<24 by omega)]
+
       rw [show k-7-24=64*1+k-95 by omega]
       simp only [if_pos True.intro,if_neg highGone,veryHigh,decide_false,Bool.false_and,Bool.true_and,Bool.or_false,
         Bool.and_false]
     · simp only [if_neg (show ¬64*1+k<97 by omega),mid,decide_false,show 31 ≤ k by omega,
-        decide_true,Bool.not_false,Bool.true_and,Bool.and_false,Bool.or_false,none]
+        decide_true,Bool.not_false,Bool.true_and,Bool.and_false,Bool.or_false]
       rw [show k-33=64*1+k-97 by omega]
       simp only [show 64*1+k-97<64 by omega,decide_true,Bool.true_and,if_neg highGone,veryHigh,decide_false,
         Bool.false_and,Bool.and_false,Bool.or_false]
@@ -9592,7 +9595,7 @@ theorem shift_step {s : MachineState} {b i : ℕ} {xs : ℕ → Word}
     rw [eff.mem,if_neg hq]
     exact congrFun mem q
   refine ⟨u,k+z,hv.trans hu,by omega,⟨eff.pc,eff.args,?_,?_⟩,
-    fun r hr => (eff.regs r hr).trans (rv r (fun e => hr (by simp only [shiftRegs,List.mem_cons,List.mem_singleton] at *;tauto))),frame⟩
+    fun r hr => (eff.regs r hr).trans (rv r (fun e => hr (by simp only [shiftRegs,List.mem_cons] at *;tauto))),frame⟩
   · intro j hj
     have ne : tempAt j ≠ accumAt i := by rw [ne_eq,BitVec.toNat_eq,tempNat (by omega),accumNat (by omega)];omega
     exact (frame _ ne).trans (h.data j hj)
@@ -9704,6 +9707,7 @@ theorem wordVector_toNat (xs : ℕ→Word) (n : ℕ) :
   rw [BitVec.toNat_ofNat,pow_mul]
   exact Nat.mod_eq_of_lt (limbValue_lt xs n)
 
+set_option exponentiation.threshold 30000 in
 theorem shiftLimb_nat (xs : ℕ→Word) (b : ℕ) :
     limbValue (shiftLimb b xs) 345 = (limbValue xs 345 * 2^b) % limbBase^345 := by
   let x := BitVec.ofNat (64*345) (limbValue xs 345)
@@ -9853,7 +9857,7 @@ def lowerSum (xs : ℕ→Word) (a b c : Word) (i : ℕ) : Word :=
 theorem addThree_math (xs : ℕ→Word) (a b c : Word) :
     limbValue (lowerSum xs a b c) 3 + limbBase^3*(carry2 xs a b c).toNat =
       limbValue xs 3 + limbValue (firstThree a b c) 3 := by
-  simp only [limbValue,lowerSum,firstThree,decide_eq_false_iff_not,if_pos rfl,show (1:ℕ)≠0 by decide,show (2:ℕ)≠0 by decide,
+  simp only [limbValue,lowerSum,firstThree,show (1:ℕ)≠0 by decide,show (2:ℕ)≠0 by decide,
     show (2:ℕ)≠1 by decide,↓reduceIte,pow_zero,pow_one,Nat.one_mul,Nat.zero_add]
   have h0 := overflowAdd_eq (xs 0) a
   have h1 := plusWord_exact (xs 1) b (carry0 xs a)
@@ -9879,7 +9883,7 @@ theorem add_three {s : MachineState} {xs : ℕ→Word} {a b c : Word}
     ∃ u, Steps signImage s 20 20 u ∧ ThreeEffect s u xs a b c := by
   let u := addThreeRun.res.toState s
   have ob : addThreeRun.res.obligs s := by
-    simp only [Result.obligs,addThreeRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,base]
+    simp only [Result.obligs,addThreeRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,base]
     decide
   have a0 : 12853424#64=accumAt 0 := rfl
   have a1 : 12853432#64=accumAt 1 := rfl
@@ -11498,7 +11502,7 @@ theorem load_head_digit {s : MachineState} {base : Word} {i : ℕ} (lo : 143 ≤
   have ob : headLoadRun.res.obligs s := by
     simp only [Result.obligs,headLoadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
       show (5#64).toNat%64=5 from rfl,show (3#64).toNat%64=3 from rfl,
-      show 0#64=(0:Word) from rfl,add_zero,addr,v1,v2,and_self]
+      show 0#64=(0:Word) from rfl,addr,v1,v2,and_self]
   have hw : Steps signImage s 14 14 w := symRun_sound headLoadRun headLoad_at s pc ob
   let u := factor135Run.res.toState w
   have hu : Steps signImage w 1 1 u := symRun_sound factor135Run factor135_at w rfl trivial
@@ -12141,12 +12145,13 @@ theorem PackingInputs.move {s u : MachineState} {x : ParsedSig} (h : PackingInpu
     have hd : (alignToDword (descriptorAddr j)).toNat ≥ 12859480 := by
       have hh := descNat hk (show 0 ≤ 2 by decide)
       change (descriptorAddr j + 0).toNat = _ at hh
-      simp only [add_zero,Nat.add_zero] at hh
+      simp only [add_zero] at hh
       rw [alignToDword_toNat,hh]
       omega
     rw [readHalf,mem _ (.inr hd)]
     exact h.width j hj hk
 
+set_option exponentiation.threshold 30000 in
 /-- Assemble the raw signature from the stream staging entry. The final store truncates
 the body to exactly 18196 bits, even when a native field exceeds its logical radix. -/
 theorem pack_raw_from_stream_start {orig s : MachineState} {fp : Word}
@@ -13895,3 +13900,2092 @@ theorem path_start (pc : orig.pc = 0x62e4) (old : orig.getReg .x2 = sp)
     have a := accumNat (show j ≤ 350 by omega)
     exact (hold _ (by omega) (by omega)).trans (blank.blank _ hj)
 end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def pathInitCode : List (BitVec 32) := [
+  0x00000a13#32, 0x405b0ab3#32, 0x002a8a93#32, 0x41628b33#32, 0x01680b33#32,
+  0x00088b93#32, 0x0880006f#32]
+
+shrincs_block pathInitRun := symRun {noAlias := true} pathInitCode 0x6654#64 7
+
+theorem pathInit_at : CodeAt signImage 0x6654#64 pathInitCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pathNextCode : List (BitVec 32) := [
+  0x001a0a13#32, 0x001a8a93#32, 0x010b8b93#32, 0xfffb0b13#32, 0xe89a82e3#32]
+
+shrincs_block pathNextRun := symRun {noAlias := true} pathNextCode 0x66e0#64 5
+
+theorem pathNext_at : CodeAt signImage 0x66e0#64 pathNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pathLoadCode : List (BitVec 32) := [
+  0x008bbd03#32, 0x000bbc83#32, 0x01e69463#32]
+
+shrincs_block pathLoadRun := symRun {noAlias := true} pathLoadCode 0x66f4#64 3
+
+theorem pathLoad_at : CodeAt signImage 0x66f4#64 pathLoadCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pathTopCode : List (BitVec 32) := [
+  0xf60a88e3#32]
+
+shrincs_block pathTopRun := symRun {noAlias := true} pathTopCode 0x6700#64 1
+
+theorem pathTop_at : CodeAt signImage 0x6700#64 pathTopCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def layerNextCode : List (BitVec 32) := [
+  0x00168693#32, 0x09088893#32, 0x00880813#32, 0x00400293#32, 0x28568863#32]
+
+shrincs_block layerNextRun := symRun {noAlias := true} layerNextCode 0x6574#64 5
+
+theorem layerNext_at : CodeAt signImage 0x6574#64 layerNextCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem path_init {s : MachineState} {l slot bits shallow : ℕ}
+    (cfg : PathPackRegs s l slot bits) (pc : s.pc=0x6654) (hl : l < 4)
+    (sh : shallow ≤ 1) (height : s.getReg .x5 = BitVec.ofNat 64 (ht l))
+    (depth : s.getReg .x22 = BitVec.ofNat 64 shallow) :
+    ∃ u, Steps signImage s 7 7 u ∧ u.pc=0x66f4 ∧ PathCursor u l (ht l-shallow-1) 0 slot bits ∧
+      RegsPreserved pathWorkRegs s u ∧ u.mem=s.mem := by
+  let u := pathInitRun.res.toState s
+  have rr : RegsPreserved pathWorkRegs s u := SymState.regsPreserved rfl _ _
+  have bound : 2 ≤ ht l ∧ ht l ≤ 10 := by interval_cases l <;> decide
+  have hd : shallow < ht l := by omega
+  have cnt : ht l-shallow-1+1 = ht l-shallow := by omega
+  have xx : BitVec.ofNat 64 (ht l) - BitVec.ofNat 64 shallow =
+      BitVec.ofNat 64 (ht l-shallow) :=
+    BitVec.ofNat_sub_ofNat_of_le _ _ (by omega) hd.le
+  have rem : u.getReg .x21 = pathCounter (ht l-shallow-1) 0 := by
+    change (s.getReg .x22 - s.getReg .x5) + 2#64 = _
+    rw [height,depth,pathCounter,← neg_sub,xx,← cnt,BitVec.ofNat_add]
+    change -(BitVec.ofNat 64 (ht l-shallow-1)+1#64) + 2#64 =
+      1#64 - BitVec.ofNat 64 (ht l-shallow-1)
+    have h : 2#64 = 1#64+1#64 := rfl
+    rw [h]
+    abel
+  have addr : u.getReg .x22 = maskWord l (ht l-shallow-1+1-0) := by
+    change s.getReg .x16 + (s.getReg .x5 - s.getReg .x22) = _
+    rw [cfg.skipTable,height,depth,xx,maskRow,maskWord,← BitVec.ofNat_add]
+    congr 1; omega
+  exact ⟨u,symRun_sound pathInitRun pathInit_at s pc trivial,rfl,⟨cfg.keep rr,rfl,rem,addr,cfg.nodes⟩,rr,rfl⟩
+
+theorem path_next {s : MachineState} {l count j slot bits : ℕ}
+    (pc : s.pc=0x66e0) (h : PathCursor s l count j slot bits)
+    (hc : count ≤ 9) (hj : j < count) :
+    ∃ u, Steps signImage s 5 5 u ∧ u.pc=(if j+1=count then 0x6574 else 0x66f4) ∧
+      PathCursor u l count (j+1) slot bits ∧ RegsPreserved pathWorkRegs s u ∧ u.mem=s.mem := by
+  let u := pathNextRun.res.toState s
+  have rr : RegsPreserved pathWorkRegs s u := SymState.regsPreserved rfl _ _
+  have q : s.getReg .x21 + 1#64 = pathCounter count (j+1) := by
+    simp only [h.remain,pathCounter]
+    rw [show BitVec.ofNat 64 (j+1+1) = BitVec.ofNat 64 (j+1)+1#64 by rw [BitVec.ofNat_add]]
+    abel
+  have eq : s.getReg .x21 + 1#64 = s.getReg .x9 ↔ j+1=count := by
+    rw [q,h.common.one,pathCounter,BitVec.ofNat_add,show BitVec.ofNat 64 1=1#64 from rfl,
+      sub_eq_iff_eq_add,add_comm (1 : Word) (BitVec.ofNat 64 count)]
+    change BitVec.ofNat 64 (j+1) + (1 : Word) = BitVec.ofNat 64 count + (1 : Word) ↔ _
+    rw [add_left_inj,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (show j+1<2^64 by omega),Nat.mod_eq_of_lt (show count<2^64 by omega)]
+  have upc : u.pc=(if j+1=count then 0x6574 else 0x66f4) := by
+    simp only [u,Result.toState,SymState.toState_pc,pathNextRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,eq]
+    split <;> rfl
+  have idx : u.getReg .x20=BitVec.ofNat 64 (j+1) := by
+    change s.getReg .x20+1#64=_
+    rw [h.index,BitVec.ofNat_add]
+  have mask : u.getReg .x22=maskWord l (count+1-(j+1)) := by
+    change s.getReg .x22 + 18446744073709551615#64 = _
+    rw [h.mask,maskWord,show 18446744073709551615#64 = -BitVec.ofNat 64 1 from rfl,← sub_eq_add_neg,
+      BitVec.ofNat_sub_ofNat_of_le _ _ (by decide) (by omega),maskWord]
+    congr 1; omega
+  have ptr : u.getReg .x23=pathWord l (j+1) := by
+    change s.getReg .x23+16#64=_
+    rw [h.read,pathWord,pathWord,show 16#64=BitVec.ofNat 64 16 from rfl,← BitVec.ofNat_add]
+    congr 1
+  exact ⟨u,symRun_sound pathNextRun pathNext_at s pc trivial,upc,⟨h.common.keep rr,idx,q,mask,ptr⟩,rr,rfl⟩
+
+theorem layer_next {s : MachineState} {l slot bits : ℕ} (pc : s.pc=0x6574)
+    (cfg : PathPackRegs s l slot bits) (hl : l < 4) :
+    ∃ u, Steps signImage s 5 5 u ∧ u.pc=(if l=3 then 0x6814 else 0x6588) ∧
+      PathPackRegs u (l+1) slot bits ∧ RegsPreserved [.x5,.x13,.x16,.x17] s u ∧ u.mem=s.mem := by
+  let u := layerNextRun.res.toState s
+  have eq : s.getReg .x13 + 1#64 = 4#64 ↔ l=3 := by
+    rw [cfg.level,show 1#64=BitVec.ofNat 64 1 from rfl,← BitVec.ofNat_add,BitVec.toNat_eq,BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (show l+1<2^64 by omega)]
+    change l+1=4 ↔ _
+    omega
+  have upc : u.pc=(if l=3 then 0x6814 else 0x6588) := by
+    simp only [u,Result.toState,SymState.toState_pc,layerNextRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,eq]
+    split <;> rfl
+  have a : u.getReg .x13 = BitVec.ofNat 64 (l+1) := by
+    change s.getReg .x13+1#64=_
+    rw [cfg.level,BitVec.ofNat_add]
+  have b : u.getReg .x16 = maskRow (l+1) := by
+    change s.getReg .x16+8#64=_
+    rw [cfg.skipTable,maskRow,maskRow,show 8#64=BitVec.ofNat 64 8 from rfl,← BitVec.ofNat_add]
+    congr 1
+  have c : u.getReg .x17 = pathRow (l+1) := by
+    change s.getReg .x17+144#64=_
+    rw [cfg.nodes,pathRow,pathRow,show 144#64=BitVec.ofNat 64 144 from rfl,← BitVec.ofNat_add]
+    congr 1
+  exact ⟨u,symRun_sound layerNextRun layerNext_at s pc trivial,upc,
+    ⟨cfg.fields,cfg.bitOff,cfg.slotOff,a,cfg.mask32,cfg.accum,b,c,cfg.wordWidth,cfg.pairWidth,
+      cfg.top,cfg.divisor,cfg.one⟩,SymState.regsPreserved rfl _ _,rfl⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def maskTestCode : List (BitVec 32) := [
+  0x000a0663#32]
+
+shrincs_block maskTestRun := symRun {noAlias := true} maskTestCode 0x6704#64 1
+
+theorem maskTest_at : CodeAt signImage 0x6704#64 maskTestCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def maskJumpCode : List (BitVec 32) := [
+  0x0080006f#32]
+
+shrincs_block maskJumpRun := symRun {noAlias := true} maskJumpCode 0x670c#64 1
+
+theorem maskJump_at : CodeAt signImage 0x670c#64 maskJumpCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def maskZeroCode : List (BitVec 32) := [
+  0x00000c13#32]
+
+shrincs_block maskZeroRun := symRun {noAlias := true} maskZeroCode 0x6710#64 1
+
+theorem maskZero_at : CodeAt signImage 0x6710#64 maskZeroCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem maskLoad_at : CodeAt signImage 0x6708#64 [0x000b4c03#32] :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pathLow (s : MachineState) (l j : ℕ) : Word := s.getMem (pathWord l j)
+def pathHigh (s : MachineState) (l j : ℕ) : Word := s.getMem (pathWord l j+8#64)
+
+def pathSkip (s : MachineState) (l count j : ℕ) : ℕ :=
+  if j=0 then 0 else (s.getByte (maskWord l (count+1-j))).toNat
+
+theorem path_word_valid {l j k : ℕ} (hl : l<4) (hj : j<9) (hk : k≤1) :
+    accessValid (pathWord l j+BitVec.ofNat 64 (8*k)) 8 = true := by
+  have h : (pathWord l j+BitVec.ofNat 64 (8*k)).toNat = 12711808+144*l+16*j+8*k := by
+    simp only [pathWord,BitVec.toNat_add,BitVec.toNat_ofNat]
+    rw [Nat.mod_eq_of_lt (show 12711808+144*l+16*j<2^64 by omega),
+      Nat.mod_eq_of_lt (show 8*k<2^64 by omega),Nat.mod_eq_of_lt (show 12711808+144*l+16*j+8*k<2^64 by omega)]
+  apply accessValid_of_nat <;> rw [h]
+  · unfold MEMORY_BYTES; omega
+  · omega
+
+theorem masks_valid {l count j : ℕ} (hl : l<4) (hc : count≤9) :
+    accessValid (maskWord l (count+1-j)) 1=true := by
+  apply accessValid_of_nat
+  · rw [maskWord,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+    unfold MEMORY_BYTES
+    omega
+  · omega
+
+theorem counter_zero {cnt j : ℕ} (hc : cnt≤9) (hj : j<cnt) :
+    pathCounter cnt j = 0#64 ↔ j+1=cnt := by
+  rw [pathCounter]
+  change BitVec.ofNat 64 (j+1)-BitVec.ofNat 64 cnt = (0:Word) ↔ _
+  rw [sub_eq_zero,BitVec.toNat_eq,BitVec.toNat_ofNat,BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (show j+1<2^64 by omega),Nat.mod_eq_of_lt (show cnt<2^64 by omega)]
+
+theorem path_read {s : MachineState} {l count j slot bits : ℕ}
+    (pc : s.pc=0x66f4) (h : PathCursor s l count j slot bits)
+    (hl : l<4) (hc : count≤9) (hj : j<count) :
+    ∃ u n, Steps signImage s n n u ∧ n≤4 ∧ u.pc=(if l=3 ∧ j+1=count then 0x6670 else 0x6704) ∧
+      PathCursor u l count j slot bits ∧ u.getReg .x25=pathLow s l j ∧
+      u.getReg .x26=pathHigh s l j ∧ RegsPreserved [.x25,.x26] s u ∧ u.mem=s.mem := by
+  let v := pathLoadRun.res.toState s
+  have a := path_word_valid hl (show j<9 by omega) (show 0≤1 by decide)
+  have b := path_word_valid hl (show j<9 by omega) (show 1≤1 by decide)
+  have ob : pathLoadRun.res.obligs s := by
+    simp only [Result.obligs,pathLoadRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,h.read,show 0#64=(0:Word) from rfl,add_zero]
+    exact ⟨by simpa only [Nat.mul_zero,show BitVec.ofNat 64 0=(0:Word) from rfl,add_zero] using a,b⟩
+  have r : Steps signImage s 3 3 v := symRun_sound pathLoadRun pathLoad_at s pc ob
+  have eq : s.getReg .x13 = s.getReg .x30 ↔ l=3 := by
+    rw [h.common.level,h.common.top,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (show l<2^64 by omega)]
+    rfl
+  have vp : v.pc=(if l=3 then 0x6700 else 0x6704) := by
+    simp only [v,Result.toState,SymState.toState_pc,pathLoadRun.res,E.eval,CmpOp.eval,bne_iff_ne,ne_eq,eq,ite_not]
+    split <;> rfl
+  have vr : RegsPreserved [.x25,.x26] s v := SymState.regsPreserved rfl _ _
+  have vh : PathCursor v l count j slot bits := h.keep (vr.mono (by decide))
+  have vlo : v.getReg .x25=pathLow s l j := by change s.getMem (s.getReg .x23) = _; rw [h.read]; rfl
+  have vhi : v.getReg .x26=pathHigh s l j := by change s.getMem (s.getReg .x23+8#64) = _; rw [h.read]; rfl
+  by_cases top : l=3
+  · let u := pathTopRun.res.toState v
+    have hu : Steps signImage v 1 1 u := symRun_sound pathTopRun pathTop_at v (vp.trans (if_pos top)) trivial
+    have ur : RegsPreserved [.x25,.x26] v u := SymState.regsPreserved rfl _ _
+    have g : v.getReg .x21 = 0#64 ↔ j+1=count := by rw [vh.remain,counter_zero hc hj]
+    have upc : u.pc=(if l=3 ∧ j+1=count then 0x6670 else 0x6704) := by
+      simp only [u,Result.toState,SymState.toState_pc,pathTopRun.res,E.eval,CmpOp.eval,beq_iff_eq,g,top,true_and]
+      split <;> rfl
+    exact ⟨u,4,r.trans hu,le_rfl,upc,vh.keep (ur.mono (by decide)),vlo,vhi,
+      vr.trans ur (fun _ z => z) (fun _ z => z),rfl⟩
+  · exact ⟨v,3,r,by decide,by rw [vp,if_neg top,if_neg (fun e => top e.1)],vh,vlo,vhi,vr,rfl⟩
+
+theorem path_mask {s : MachineState} {l count j slot bits : ℕ}
+    (pc : s.pc=0x6704) (h : PathCursor s l count j slot bits)
+    (hl : l<4) (hc : count≤9) (hj : j<count) :
+    ∃ u n, Steps signImage s n n u ∧ n≤3 ∧ u.pc=0x6714 ∧ PathCursor u l count j slot bits ∧
+      u.getReg .x24=BitVec.ofNat 64 (pathSkip s l count j) ∧ RegsPreserved [.x24] s u ∧ u.mem=s.mem := by
+  let v := maskTestRun.res.toState s
+  have eq : s.getReg .x20=0#64 ↔ j=0 := by
+    rw [h.index,BitVec.toNat_eq,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (show j<2^64 by omega)]; rfl
+  have vp : v.pc=(if j=0 then 0x6710 else 0x6708) := by
+    simp only [v,Result.toState,SymState.toState_pc,maskTestRun.res,E.eval,CmpOp.eval,beq_iff_eq,eq]
+    split <;> rfl
+  have rv : Steps signImage s 1 1 v := symRun_sound maskTestRun maskTest_at s pc trivial
+  by_cases zero : j=0
+  · let u := maskZeroRun.res.toState v
+    have ru : Steps signImage v 1 1 u := symRun_sound maskZeroRun maskZero_at v (vp.trans (if_pos zero)) trivial
+    have rvKeep : RegsPreserved [] s v := SymState.regsPreserved rfl _ _
+    have ruKeep : RegsPreserved [.x24] v u := SymState.regsPreserved rfl _ _
+    have regs : RegsPreserved [.x24] s u := rvKeep.trans ruKeep (by decide) (fun _ h => h)
+    exact ⟨u,2,rv.trans ru,by decide,rfl,h.keep (regs.mono (by decide)),by rw [pathSkip,if_pos zero]; rfl,regs,rfl⟩
+  · let w := (v.setReg .x24 ((v.getByte (v.getReg .x22 + signExtend12 0#12)).zeroExtend 64)).setPC (v.pc+4#64)
+    have fetch : fetch signImage v = some (.base (.LBU .x24 .x22 0#12)) :=
+      (CodeAt.fetch maskLoad_at v (vp.trans (if_neg zero))).trans rfl
+    have hw : Steps signImage v 1 1 w := Steps.of_lbu fetch (by
+      change accessValid (s.getReg .x22 + 0) 1 = true
+      rw [add_zero,h.mask]
+      exact masks_valid hl hc)
+    have wp : w.pc=0x670c := by change v.pc+4#64=_; rw [vp,if_neg zero]; rfl
+    let u := maskJumpRun.res.toState w
+    have hu : Steps signImage w 1 1 u := symRun_sound maskJumpRun maskJump_at w wp trivial
+    have regs : RegsPreserved [.x24] s u := by
+      intro r hr
+      have hn : Reg.x24≠r := fun e => hr (List.mem_singleton.mpr e.symm)
+      have ju : RegsPreserved [] w u := SymState.regsPreserved rfl _ _
+      have jv : RegsPreserved [] s v := SymState.regsPreserved rfl _ _
+      exact (ju r (by simp)).trans ((MachineState.getReg_setReg_ne _ _ _ _ hn).trans (jv r (by simp)))
+    have skip : u.getReg .x24=BitVec.ofNat 64 (pathSkip s l count j) := by
+      change (s.getByte (s.getReg .x22+0)).zeroExtend 64 = _
+      rw [add_zero,h.mask,pathSkip,if_neg zero]
+      exact (BitVec.ofNat_toNat 64 _).symm
+    exact ⟨u,3,(rv.trans hw).trans hu,le_rfl,rfl,h.keep (regs.mono (by decide)),skip,regs,rfl⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 350000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def stripTopHiCode : List (BitVec 32) := [
+  0x013cd293#32, 0x02dd1313#32, 0x0062e2b3#32, 0x013d5313#32, 0x033d5393#32,
+  0x03f3fe33#32, 0x020e1e13#32, 0x00e37333#32, 0x006e6333#32, 0x03f3d3b3#32,
+  0x02039393#32, 0x03f35e33#32, 0x01c3e3b3#32, 0x03f37333#32]
+
+shrincs_block stripTopHiRun := symRun {noAlias := true} stripTopHiCode 0x6670#64 14
+
+theorem stripTopHi_at : CodeAt signImage 0x6670#64 stripTopHiCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def stripTopLoCode : List (BitVec 32) := [
+  0x02031313#32, 0x0202de13#32, 0x01c36333#32, 0x03f37e33#32, 0x020e1e13#32,
+  0x00e2f2b3#32, 0x005e62b3#32, 0x03f35333#32, 0x02031313#32, 0x03f2d2b3#32,
+  0x005362b3#32]
+
+shrincs_block stripTopLoRun := symRun {noAlias := true} stripTopLoCode 0x66a8#64 11
+
+theorem stripTopLo_at : CodeAt signImage 0x66a8#64 stripTopLoCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def stripTopStoreCode : List (BitVec 32) := [
+  0x54553023#32, 0x54753423#32, 0x54053823#32]
+
+shrincs_block stripTopStoreRun := symRun {noAlias := true} stripTopStoreCode 0x66d4#64 3
+
+theorem stripTopStore_at : CodeAt signImage 0x66d4#64 stripTopStoreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+
+def topShiftLow (lo hi : Word) : Word := lo >>> (19:ℕ) ||| hi <<< (45:ℕ)
+
+def topShiftHigh (hi : Word) : Word := hi >>> (19:ℕ)
+
+def topQuotHigh (hi : Word) : Word :=
+  (Digits.part 0#64 (topShiftHigh hi) (BitVec.ofNat 64 Tapered.HMSG_T)).1
+
+def topQuotLow (lo hi : Word) : Word :=
+  let d := BitVec.ofNat 64 Tapered.HMSG_T
+  (Digits.part (Digits.part 0#64 (topShiftHigh hi) d).2 (topShiftLow lo hi) d).1
+
+theorem top_shift_comm (hi : Word) :
+    topShiftHigh hi >>> (32:ℕ) = hi >>> (51:ℕ) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i _
+  simp only [topShiftHigh,BitVec.getLsbD_ushiftRight]
+  rw [← Nat.add_assoc]
+
+theorem top_shift_num (lo hi : Word) :
+    (topShiftLow lo hi).toNat + (topShiftHigh hi).toNat * 2^64 =
+      (lo.toNat + hi.toNat * 2^64) / 2^19 := by
+  let w := ((hi ++ lo) >>> (19:ℕ))
+  have a : w.extractLsb' 0 64 = topShiftLow lo hi := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi'
+    simp only [w,BitVec.getLsbD_extractLsb',Nat.zero_add,hi',decide_true,Bool.true_and,
+      BitVec.getLsbD_ushiftRight,BitVec.getLsbD_append,topShiftLow,BitVec.getLsbD_or,BitVec.getLsbD_shiftLeft]
+    by_cases h : i < 45
+    · rw [if_pos (by omega : 19+i < 64)]
+      simp [show ¬ 45 ≤ i by omega]
+    · rw [if_neg (by omega : ¬ 19+i < 64),BitVec.getLsbD_of_ge lo (19+i) (by omega)]
+      simp [show 45 ≤ i by omega,show 19+i-64=i-45 by omega]
+  have b : w.extractLsb' 64 64 = topShiftHigh hi := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi'
+    simp only [w,BitVec.getLsbD_extractLsb',hi',decide_true,Bool.true_and,
+      BitVec.getLsbD_ushiftRight,BitVec.getLsbD_append,topShiftHigh]
+    rw [if_neg (by omega : ¬ 19+(64+i) < 64),show 19+(64+i)-64=19+i by omega]
+  have join : (w.extractLsb' 64 64 ++ w.extractLsb' 0 64) = w :=
+    BitVec.extractLsb'_append_extractLsb'
+  have joinNat := congrArg (fun x : BitVec 128 => x.toNat) join
+  rw [a,b,appendNat,topShiftHigh] at joinNat
+  rw [topShiftHigh,Nat.mul_comm]
+  rw [joinNat]
+  simp only [w,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,appendNat,Nat.mul_comm (2^64)]
+
+theorem topQuot_num (lo hi : Word) :
+    (topQuotLow lo hi).toNat + (topQuotHigh hi).toNat * 2^64 =
+      (lo.toNat + hi.toNat * 2^64) / 2^19 / Tapered.HMSG_T := by
+  unfold topQuotLow topQuotHigh
+  rw [divide_pair _ _ _ (by decide) (by decide),top_shift_num]
+  rfl
+
+theorem strip_top_hi {s : MachineState} {lo hi : Word}
+    (pc : s.pc=0x6670) (rlo : s.getReg .x25=lo) (rhi : s.getReg .x26=hi)
+    (mask : s.getReg .x14=0xffffffff) (div : s.getReg .x31=Tapered.HMSG_T) :
+    ∃ u, Steps signImage s 14 26 u ∧ u.pc=0x66a8 ∧
+      u.getReg .x5=topShiftLow lo hi ∧ u.getReg .x7=topQuotHigh hi ∧
+      u.getReg .x6=(Digits.part 0#64 (topShiftHigh hi) (BitVec.ofNat 64 Tapered.HMSG_T)).2 ∧
+      RegsPreserved [.x5,.x6,.x7,.x28] s u ∧ u.mem=s.mem := by
+  let u := stripTopHiRun.res.toState s
+  have hs : hi >>> (51:ℕ) = (topShiftHigh hi) >>> (32:ℕ) := (top_shift_comm hi).symm
+  have q : u.getReg .x7=topQuotHigh hi := by
+    simp only [u,Result.toState,SymState.toState_getReg,stripTopHiRun.res,RegFile.get,E.eval,BinOp.eval,
+      show (19#64).toNat%64=19 from rfl,show (51#64).toNat%64=51 from rfl,
+      show (32#64).toNat%64=32 from rfl,rhi,div,mask,hs,topQuotHigh,Digits.part,Digits.join]
+    rw [top_shift_comm]
+    simp only [BitVec.zero_shiftLeft,BitVec.zero_or,topShiftHigh,show (↑Tapered.HMSG_T : Word) =
+      BitVec.ofNat 64 Tapered.HMSG_T from rfl]
+  have r : u.getReg .x6=(Digits.part 0#64 (topShiftHigh hi) (BitVec.ofNat 64 Tapered.HMSG_T)).2 := by
+    simp only [u,Result.toState,SymState.toState_getReg,stripTopHiRun.res,RegFile.get,E.eval,BinOp.eval,
+      show (19#64).toNat%64=19 from rfl,show (51#64).toNat%64=51 from rfl,
+      show (32#64).toNat%64=32 from rfl,rhi,div,mask,hs,Digits.part,Digits.join]
+    rw [top_shift_comm]
+    simp only [BitVec.zero_shiftLeft,BitVec.zero_or,topShiftHigh,show (↑Tapered.HMSG_T : Word) =
+      BitVec.ofNat 64 Tapered.HMSG_T from rfl]
+  exact ⟨u,symRun_sound stripTopHiRun stripTopHi_at s pc trivial,rfl,congrArg₂ topShiftLow rlo rhi,q,r,
+    SymState.regsPreserved rfl _ _,rfl⟩
+
+theorem strip_top_lo {s : MachineState} {lo hi : Word}
+    (pc : s.pc=0x66a8) (rlo : s.getReg .x5=topShiftLow lo hi)
+    (rem : s.getReg .x6=(Digits.part 0#64 (topShiftHigh hi) (BitVec.ofNat 64 Tapered.HMSG_T)).2)
+    (mask : s.getReg .x14=0xffffffff) (div : s.getReg .x31=Tapered.HMSG_T) :
+    ∃ u, Steps signImage s 11 20 u ∧ u.pc=0x66d4 ∧ u.getReg .x5=topQuotLow lo hi ∧
+      RegsPreserved [.x5,.x6,.x28] s u ∧ u.mem=s.mem := by
+  let u := stripTopLoRun.res.toState s
+  have q : u.getReg .x5=topQuotLow lo hi := by
+    simp only [u,Result.toState,SymState.toState_getReg,stripTopLoRun.res,RegFile.get,E.eval,BinOp.eval,
+      show (32#64).toNat%64=32 from rfl,rlo,div,mask,rem,topQuotLow,Digits.part,Digits.join]
+    rfl
+  exact ⟨u,symRun_sound stripTopLoRun stripTopLo_at s pc trivial,rfl,q,SymState.regsPreserved rfl _ _,rfl⟩
+
+theorem strip_top {s : MachineState} {l count j slot bits : ℕ} {lo hi : Word}
+    (pc : s.pc=0x6670) (cfg : PathCursor s l count j slot bits)
+    (rlo : s.getReg .x25=lo) (rhi : s.getReg .x26=hi) :
+    ∃ u, Steps signImage s 28 49 u ∧ u.pc=0x66e0 ∧ PathCursor u l count j slot bits ∧
+      (∀ q, u.getMem q =
+        if q=fieldAddr packingFields 56+16#64 then 0
+        else if q=fieldAddr packingFields 56+8#64 then topQuotHigh hi
+        else if q=fieldAddr packingFields 56 then topQuotLow lo hi else s.getMem q) ∧
+      RegsPreserved pathWorkRegs s u := by
+  obtain ⟨t,ht,tpc,tlo,tq,tr,treg,tmem⟩ := strip_top_hi pc rlo rhi cfg.common.mask32 cfg.common.divisor
+  obtain ⟨v,hv,vpc,q,vreg,vmem⟩ := strip_top_lo tpc tlo tr
+    ((treg .x14 (by decide)).trans cfg.common.mask32) ((treg .x31 (by decide)).trans cfg.common.divisor)
+  have reg : RegsPreserved [.x5,.x6,.x7,.x28] s v := treg.trans vreg (fun _ h=>h) (by decide)
+  have vv : v.getReg .x7=topQuotHigh hi := (vreg .x7 (by decide)).trans tq
+  have ptr : v.getReg .x10=packingFields := (reg .x10 (by decide)).trans cfg.common.fields
+  let u := stripTopStoreRun.res.toState v
+  have ur : RegsPreserved [] v u := SymState.regsPreserved rfl _ _
+  have ob : stripTopStoreRun.res.obligs v := by
+    simp only [Result.obligs,stripTopStoreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,ptr]
+    decide
+  have mem (a : Word) : u.getMem a =
+        if a=fieldAddr packingFields 56+16#64 then 0
+        else if a=fieldAddr packingFields 56+8#64 then topQuotHigh hi
+        else if a=fieldAddr packingFields 56 then topQuotLow lo hi else s.getMem a := by
+    have h0 : fieldAddr packingFields 56 = packingFields + 1344#64 := rfl
+    have h1 : fieldAddr packingFields 56 + 8#64 = packingFields + 1352#64 := by
+      rw [h0,add_assoc]; rfl
+    have h2 : fieldAddr packingFields 56 + 16#64 = packingFields + 1360#64 := by
+      rw [h0,add_assoc]; rfl
+    simp only [u,Result.toState,SymState.toState_getMem,stripTopStoreRun.res,memEval,Addr.eval,E.eval,ptr,q,vv,
+      h0]
+    simp only [MachineState.getMem,vmem,tmem]
+    rfl
+  have ru : RegsPreserved [.x5,.x6,.x7,.x28] s u := reg.trans ur (fun _ h=>h) (by decide)
+  have rr : RegsPreserved pathWorkRegs s u := ru.mono (by decide)
+  have cur : PathCursor u l count j slot bits :=
+    ⟨cfg.common.keep rr,(ru .x20 (by decide)).trans cfg.index,
+      (ru .x21 (by decide)).trans cfg.remain,(ru .x22 (by decide)).trans cfg.mask,
+      (ru .x23 (by decide)).trans cfg.read⟩
+  exact ⟨u,(ht.trans hv).trans (symRun_sound stripTopStoreRun stripTopStore_at v vpc ob),rfl,cur,mem,rr⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def savePathHighCode : List (BitVec 32) := [
+  0x08e60293#32, 0x00329313#32, 0x00529293#32, 0x406282b3#32, 0x005502b3#32,
+  0x038d5313#32, 0x0062b023#32, 0x0002b423#32, 0x0002b823#32, 0x008d1d13#32,
+  0x008d5393#32, 0xfc0c0313#32, 0x0183d2b3#32, 0x00034663#32]
+
+shrincs_block savePathHighRun := symRun {noAlias := true} savePathHighCode 0x6714#64 14
+
+theorem savePathHigh_at : CodeAt signImage 0x6714#64 savePathHighCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pathLowBitsCode : List (BitVec 32) := [
+  0x018cde33#32, 0xfffc4c93#32, 0x00139393#32, 0x019393b3#32, 0x007e60b3#32]
+
+shrincs_block pathLowBitsRun := symRun {noAlias := true} pathLowBitsCode 0x6754#64 5
+
+theorem pathLowBits_at : CodeAt signImage 0x6754#64 pathLowBitsCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pathFirstStoreCode : List (BitVec 32) := [
+  0x43f35313#32, 0x0035d393#32, 0xff83fc93#32, 0x01978cb3#32, 0x000cb383#32,
+  0x00537d33#32, 0x03f5fd93#32, 0x00b092b3#32, 0x0053e2b3#32, 0x005cb023#32,
+  0x020d8263#32]
+
+shrincs_block pathFirstStoreRun := symRun {noAlias := true} pathFirstStoreCode 0x6768#64 11
+
+theorem pathFirstStore_at : CodeAt signImage 0x6768#64 pathFirstStoreCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def mid56 (hi : Word) : Word := (hi <<< (8:ℕ)) >>> (8:ℕ)
+
+def payloadLo (lo hi : Word) (skip : ℕ) : Word :=
+  (lo >>> skip) ||| ((mid56 hi <<< (1:ℕ)) <<< (63-skip))
+
+def payloadHi (hi : Word) (skip : ℕ) : Word := mid56 hi >>> skip
+
+theorem word_nat_small {n : ℕ} (h : n < 2^64) :
+    (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt h]
+
+theorem word_minus64_nat {n : ℕ} (hn : n < 64) :
+    (BitVec.ofNat 64 n + 18446744073709551552#64).toNat = 2^64-64+n := by
+  rw [BitVec.toNat_add,word_nat_small (by omega)]
+  change (n+18446744073709551552)%2^64=_
+  rw [Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem word_minus64_neg {n : ℕ} (hn : n < 64) :
+    (BitVec.ofNat 64 n + 18446744073709551552#64).slt 0#64 = true := by
+
+  rw [BitVec.slt_iff_toInt_lt,BitVec.toInt_eq_toNat_cond,word_minus64_nat hn,
+    if_neg (by omega : ¬ 2 * (2^64 - 64 + n) < 2^64)]
+  rw [show (0#64).toInt = 0 from rfl]
+  omega
+
+theorem mask_complement_shift {n : ℕ} (hn : n < 64) :
+    ((BitVec.ofNat 64 n) ^^^ 0xffffffffffffffff#64).toNat%64 = 63-n := by
+  rw [show (0xffffffffffffffff#64 : Word) = ~~~(0#64) from rfl,← BitVec.not_xor_right,BitVec.xor_zero,
+    BitVec.toNat_not,word_nat_small (by omega)]
+  omega
+
+structure PathHighSaved (s u : MachineState) (l count j slot bits skip : ℕ) (lo hi : Word) : Prop where
+  pc : u.pc=0x6754
+  ctrl : PathCursor u l count j slot bits
+  rlo : u.getReg .x25=lo
+  rshift : u.getReg .x24=BitVec.ofNat 64 skip
+  rtemp : u.getReg .x7=mid56 hi
+  rhi : u.getReg .x5=payloadHi hi skip
+  rsign : u.getReg .x6=BitVec.ofNat 64 skip + 18446744073709551552#64
+  mem : ∀ q, u.getMem q =
+    if q=fieldAddr packingFields (142+slot)+16#64 then 0
+    else if q=fieldAddr packingFields (142+slot)+8#64 then 0
+    else if q=fieldAddr packingFields (142+slot) then hi >>> (56:ℕ)
+    else s.getMem q
+
+theorem save_path_high {s : MachineState} {l count j slot bits skip : ℕ} {lo hi : Word}
+    (pc : s.pc=0x6714) (h : PathCursor s l count j slot bits) (hs : slot < 32) (ht : skip < 64)
+    (off : s.getReg .x24=BitVec.ofNat 64 skip) (lw : s.getReg .x25=lo) (uw : s.getReg .x26=hi) :
+    ∃ u, Steps signImage s 14 14 u ∧ PathHighSaved s u l count j slot bits skip lo hi ∧
+      RegsPreserved [.x5,.x6,.x7,.x26] s u := by
+  let u := savePathHighRun.res.toState s
+  have rr : RegsPreserved [.x5,.x6,.x7,.x26] s u := SymState.regsPreserved rfl _ _
+  have ix : s.getReg .x12+142#64=BitVec.ofNat 64 (142+slot) := by
+    rw [h.common.slotOff,show 142#64=BitVec.ofNat 64 142 from rfl,← BitVec.ofNat_add,Nat.add_comm]
+  have addr : s.getReg .x10 + (((s.getReg .x12+142#64) <<< (5:ℕ)) -
+      ((s.getReg .x12+142#64) <<< (3:ℕ))) = fieldAddr packingFields (142+slot) := by
+    rw [h.common.fields,ix]; exact fieldAddr_alu _ _
+  have a := field_valid₀ (show 142+slot ≤ 173 by omega)
+  have b := field_valid (show 142+slot ≤ 173 by omega) (show 1 ≤ 2 by decide)
+  have c := field_valid (show 142+slot ≤ 173 by omega) (show 2 ≤ 2 by decide)
+  have ob : savePathHighRun.res.obligs s := by
+    simp only [Result.obligs,savePathHighRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      show (5#64).toNat%64=5 from rfl,show (3#64).toNat%64=3 from rfl,
+      show 0#64=(0:Word) from rfl,add_zero,addr,a,b,c,and_self]
+  have g : (s.getReg .x24+18446744073709551552#64).slt 0#64 = true := by
+    rw [off]; exact word_minus64_neg ht
+  have up : u.pc=0x6754 := by
+    simp only [u,Result.toState,SymState.toState_pc,savePathHighRun.res,E.eval,BinOp.eval,CmpOp.eval,g]
+    rfl
+  have m (q : Word) : u.getMem q =
+      if q=fieldAddr packingFields (142+slot)+16#64 then 0
+      else if q=fieldAddr packingFields (142+slot)+8#64 then 0
+      else if q=fieldAddr packingFields (142+slot) then hi >>> (56:ℕ)
+      else s.getMem q := by
+    simp only [u,Result.toState,SymState.toState_getMem,savePathHighRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      show (5#64).toNat%64=5 from rfl,show (3#64).toNat%64=3 from rfl,
+      show (56#64).toNat%64=56 from rfl,show 0#64=(0:Word) from rfl,add_zero,addr,uw]
+  have i : u.getReg .x5=payloadHi hi skip := by
+    change ((s.getReg .x26 <<< (8:ℕ)) >>> (8:ℕ)) >>> ((s.getReg .x24).toNat%64) = _
+    rw [uw,off,word_nat_small (by omega),Nat.mod_eq_of_lt ht]
+    rfl
+  exact ⟨u,symRun_sound savePathHighRun savePathHigh_at s pc ob,
+    ⟨up,⟨h.common.keep (rr.mono (by decide)),h.index,h.remain,h.mask,h.read⟩,lw,off,congrArg mid56 uw,i,
+      congrArg (fun w => w+18446744073709551552#64) off,m⟩,rr⟩
+
+theorem path_low_bits {s : MachineState} {lo hi : Word} {skip : ℕ}
+    (pc : s.pc=0x6754) (hs : skip < 64)
+    (rw₀ : s.getReg .x25=lo) (rw₁ : s.getReg .x7=mid56 hi)
+    (off : s.getReg .x24=BitVec.ofNat 64 skip) :
+    ∃ u, Steps signImage s 5 5 u ∧ u.pc=0x6768 ∧ u.getReg .x1=payloadLo lo hi skip ∧
+      RegsPreserved [.x1,.x7,.x25,.x28] s u ∧ u.mem=s.mem := by
+  let u := pathLowBitsRun.res.toState s
+  have word : u.getReg .x1=payloadLo lo hi skip := by
+    change (s.getReg .x25 >>> ((s.getReg .x24).toNat%64)) |||
+      ((s.getReg .x7 <<< (1:ℕ)) <<< (((s.getReg .x24) ^^^ 0xffffffffffffffff#64).toNat%64)) = _
+    rw [rw₀,rw₁,off,mask_complement_shift hs,word_nat_small (by omega),Nat.mod_eq_of_lt hs]
+    rfl
+  exact ⟨u,symRun_sound pathLowBitsRun pathLowBits_at s pc trivial,rfl,word,
+    SymState.regsPreserved rfl _ _,rfl⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def writeAlignedCode : List (BitVec 32) := [
+  0x008cb283#32, 0x01a2e2b3#32, 0x005cb423#32, 0x0440006f#32]
+
+shrincs_block writeAlignedRun := symRun {noAlias := true} writeAlignedCode 0x67b4#64 4
+
+theorem writeAligned_at : CodeAt signImage 0x67b4#64 writeAlignedCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def writeSplitEnterCode : List (BitVec 32) := [
+  0x41b90333#32, 0x41b002bb#32, 0x0050d0b3#32, 0x41b00e33#32, 0x001d1393#32,
+  0x000e4e63#32]
+
+shrincs_block writeSplitEnterRun := symRun {noAlias := true} writeSplitEnterCode 0x6794#64 6
+
+theorem writeSplitEnter_at : CodeAt signImage 0x6794#64 writeSplitEnterCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def writeSplitMiddleCode : List (BitVec 32) := [
+  0xfff34e13#32, 0x01c39e33#32, 0x01c0ee33#32, 0x008cbe83#32, 0x01ceee33#32,
+  0x01ccb423#32, 0x00034663#32]
+
+shrincs_block writeSplitMiddleRun := symRun {noAlias := true} writeSplitMiddleCode 0x67c4#64 7
+
+theorem writeSplitMiddle_at : CodeAt signImage 0x67c4#64 writeSplitMiddleCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def writeSplitTailShiftCode : List (BitVec 32) := [
+  0x005d52b3#32, 0x0140006f#32]
+
+shrincs_block writeSplitTailShiftRun := symRun {noAlias := true} writeSplitTailShiftCode 0x67e0#64 2
+
+theorem writeSplitTailShift_at : CodeAt signImage 0x67e0#64 writeSplitTailShiftCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def writeSplitLastCode : List (BitVec 32) := [
+  0x010cb303#32, 0x005362b3#32, 0x005cb823#32]
+
+shrincs_block writeSplitLastRun := symRun {noAlias := true} writeSplitLastCode 0x67f8#64 3
+
+theorem writeSplitLast_at : CodeAt signImage 0x67f8#64 writeSplitLastCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+def pathAdvanceSlotCode : List (BitVec 32) := [
+  0x00160613#32, 0x418585b3#32, 0x07858593#32, 0xed1ff06f#32]
+
+shrincs_block pathAdvanceSlotRun := symRun {noAlias := true} pathAdvanceSlotCode 0x6804#64 4
+
+theorem pathAdvanceSlot_at : CodeAt signImage 0x6804#64 pathAdvanceSlotCode :=
+  CodeAt.of_take (by decide) (by decide) (by decide) (by decide +kernel)
+
+theorem aligned_stream_ptr (bits : ℕ) (hb : bits < 2^64) :
+    alignToDword (BitVec.ofNat 64 bits >>> (3:ℕ)) = BitVec.ofNat 64 (8*(bits/64)) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [alignToDword_toNat,BitVec.toNat_ushiftRight,word_nat_small hb,Nat.shiftRight_eq_div_pow,
+    word_nat_small (by omega)]
+  omega
+
+theorem stream_sign_mask {skip : ℕ} (hs : skip < 64) :
+    (BitVec.ofNat 64 skip + 18446744073709551552#64).sshiftRight 63 = 0xffffffffffffffff#64 := by
+  have m : (BitVec.ofNat 64 skip + 18446744073709551552#64).msb = true := by
+    rw [BitVec.msb_eq_decide,decide_eq_true_eq,word_minus64_nat hs]
+    omega
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sshiftRight_of_msb_true m,word_minus64_nat hs,Nat.shiftRight_eq_div_pow]
+  change 2^64 - 1 - (2^64 - 1 - (2^64 - 64 + skip))/2^63 = 2^64-1
+  omega
+
+theorem wordMask63 (b : ℕ) : BitVec.ofNat 64 b &&& 63#64 = BitVec.ofNat 64 (b%64) := by
+  rw [← BitVec.ofNat_and (y:=63),show (63:ℕ)=2^6-1 by decide,Nat.and_two_pow_sub_one_eq_mod]
+
+structure WriteFirstResult (s u : MachineState) (bits : ℕ) (lo hi : Word) : Prop where
+  pc : u.pc=(if bits%64=0 then 0x67b4 else 0x6794)
+  ptr : u.getReg .x25=accumAt (bits/64)
+  rem : u.getReg .x27=BitVec.ofNat 64 (bits%64)
+  payloadLo : u.getReg .x1=lo
+  payloadHi : u.getReg .x26=hi
+  mem : ∀ q, u.getMem q =
+    if q=accumAt (bits/64) then s.getMem q ||| (lo <<< (bits%64))
+    else s.getMem q
+  regs : RegsPreserved [.x5,.x6,.x7,.x25,.x26,.x27] s u
+
+theorem write_stream_first {s : MachineState} {l slot bits skip : ℕ} {lo hi : Word}
+    (pc : s.pc=0x6768) (cfg : PathPackRegs s l slot bits) (hs : skip < 64) (hb : bits < 3668)
+    (rlo : s.getReg .x1=lo) (rhi : s.getReg .x5=hi)
+    (sig : s.getReg .x6=BitVec.ofNat 64 skip + 18446744073709551552#64) :
+    ∃ u, Steps signImage s 11 11 u ∧ WriteFirstResult s u bits lo hi := by
+  let u := pathFirstStoreRun.res.toState s
+  have ea : s.getReg .x15 + ((s.getReg .x11 >>> (3:ℕ)) &&& 0xfffffffffffffff8#64) =
+      accumAt (bits/64) := by
+    rw [cfg.accum,cfg.bitOff]
+    change accumBase + alignToDword (BitVec.ofNat 64 bits >>> (3:ℕ)) = _
+    rw [aligned_stream_ptr bits (by omega)]; rfl
+  have er : s.getReg .x11 &&& 63#64 = BitVec.ofNat 64 (bits%64) := by rw [cfg.bitOff,wordMask63]
+  have shift : (s.getReg .x11).toNat%64 = bits%64 := by rw [cfg.bitOff,word_nat_small (by omega)]
+  have valid : accessValid (accumAt (bits/64)) 8 = true := Routing.cell_valid accumRoom (by omega)
+  have ob : pathFirstStoreRun.res.obligs s := by
+    simp only [Result.obligs,pathFirstStoreRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,BinOp.eval,
+      show (3#64).toNat%64=3 from rfl,show 0#64=(0:Word) from rfl,add_zero,ea,valid]
+  have guard : s.getReg .x11 &&& 63#64 = 0#64 ↔ bits%64=0 := by
+    rw [er,BitVec.toNat_eq,word_nat_small (by omega)]
+    rfl
+  have upc : u.pc=(if bits%64=0 then 0x67b4 else 0x6794) := by
+    simp only [u,Result.toState,SymState.toState_pc,pathFirstStoreRun.res,E.eval,BinOp.eval,CmpOp.eval,beq_iff_eq,guard]
+    split <;> rfl
+  have hi' : u.getReg .x26=hi := by
+    change (s.getReg .x6).sshiftRight 63 &&& s.getReg .x5=_
+    rw [sig,stream_sign_mask hs,rhi,show 0xffffffffffffffff#64 = ~~~0#64 from rfl]
+    exact BitVec.allOnes_and
+  have m (q : Word) : u.getMem q =
+      if q=accumAt (bits/64) then s.getMem q ||| (lo <<< (bits%64)) else s.getMem q := by
+    simp only [u,Result.toState,SymState.toState_getMem,pathFirstStoreRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+      show (3#64).toNat%64=3 from rfl,show 0#64=(0:Word) from rfl,add_zero,ea,shift,rlo]
+    split <;> rename_i h <;> simp [h]
+  exact ⟨u,symRun_sound pathFirstStoreRun pathFirstStore_at s pc ob,
+    ⟨upc,ea,er,rlo,hi',m,SymState.regsPreserved rfl _ _⟩⟩
+
+def negSmall32 (b : ℕ) : Word := (-(BitVec.ofNat 32 b)).signExtend 64
+
+theorem negSmall32_shift {b : ℕ} (lo : 0 < b) (hi : b < 64) :
+    (negSmall32 b).toNat % 64 = 64-b := by
+  let x := -(BitVec.ofNat 32 b)
+  have xnat : x.toNat = 2^32-b := by
+    unfold x
+    rw [BitVec.toNat_neg_of_pos (by
+      change 0 < (BitVec.ofNat 32 b).toNat
+      rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]; exact lo),
+      BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+  have msb : x.msb = true := by rw [BitVec.msb_eq_decide,decide_eq_true_eq,xnat]; omega
+  change (x.signExtend 64).toNat%64=_
+  rw [BitVec.toNat_signExtend,BitVec.toNat_setWidth,msb,if_pos rfl,xnat,Nat.mod_eq_of_lt (show 2^32-b < 2^64 by omega)]
+  omega
+
+theorem word_neg_slt {b : ℕ} (lo : 0 < b) (hi : b < 64) :
+    (-BitVec.ofNat 64 b).slt 0#64 = true := by
+  have e : -BitVec.ofNat 64 b = BitVec.ofNat 64 (64-b) + 18446744073709551552#64 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [word_minus64_nat (by omega),BitVec.toNat_neg_of_pos (by
+      change 0 < (BitVec.ofNat 64 b).toNat
+      rw [word_nat_small (by omega)]; exact lo),word_nat_small (by omega)]
+    omega
+  rw [e]; exact word_minus64_neg (by omega)
+
+theorem word_unsigned_nonneg {b : ℕ} (hi : b < 2^63) :
+    (BitVec.ofNat 64 b).slt 0#64 = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  change (BitVec.ofNat 64 b).slt 0#64 at h
+  rw [BitVec.slt_iff_toInt_lt,BitVec.toInt_eq_toNat_cond,word_nat_small (by omega),
+    if_pos (by omega : 2*b<2^64),show (0#64).toInt=0 from rfl] at h
+  omega
+
+structure SplitWrite (s : MachineState) (i b : ℕ) (lo hi : Word) : Prop where
+  ptr : s.getReg .x25 = accumAt i
+  x1 : s.getReg .x1 = lo >>> (64-b)
+  x5 : s.getReg .x5 = negSmall32 b
+  x6 : s.getReg .x6 = BitVec.ofNat 64 (64-b)
+  x7 : s.getReg .x7 = hi <<< (1:ℕ)
+  hi : s.getReg .x26 = hi
+
+theorem split_write_enter {s : MachineState} {i b : ℕ} {lo hi : Word}
+    (pc : s.pc=0x6794) (pos : 0 < b) (bound : b < 64)
+    (ptr : s.getReg .x25=accumAt i) (rem : s.getReg .x27=BitVec.ofNat 64 b)
+    (w : s.getReg .x18=64) (lw : s.getReg .x1=lo) (hw : s.getReg .x26=hi) :
+    ∃ u, Steps signImage s 6 6 u ∧ u.pc=0x67c4 ∧ SplitWrite u i b lo hi ∧
+      RegsPreserved [.x1,.x5,.x6,.x7,.x28] s u ∧ u.mem=s.mem := by
+  let u := writeSplitEnterRun.res.toState s
+  have x5 : u.getReg .x5=negSmall32 b := by
+    change (wordResult .sub 0#32 ((s.getReg .x27).truncate 32)).signExtend 64=_
+    rw [rem,BitVec.truncate_eq_setWidth,BitVec.setWidth_ofNat_of_le (by decide : 32 ≤ 64)]
+    rfl
+  have x6 : u.getReg .x6=BitVec.ofNat 64 (64-b) := by
+    change s.getReg .x18-s.getReg .x27=_
+    rw [w,rem]
+    exact BitVec.ofNat_sub_ofNat_of_le 64 b (by omega) (by omega)
+  have x1 : u.getReg .x1=lo >>> (64-b) := by
+    change s.getReg .x1 >>> ((u.getReg .x5).toNat%64)=_
+    rw [lw,x5,negSmall32_shift pos bound]
+  have g : (0#64-s.getReg .x27).slt 0#64 = true := by rw [rem,BitVec.zero_sub,word_neg_slt pos bound]
+  have upc : u.pc=0x67c4 := by
+    simp only [u,Result.toState,SymState.toState_pc,writeSplitEnterRun.res,E.eval,BinOp.eval,CmpOp.eval,g]
+    rfl
+  exact ⟨u,symRun_sound writeSplitEnterRun writeSplitEnter_at s pc trivial,upc,
+    ⟨ptr,x1,x5,x6,congrArg (fun w : Word => w<<<(1:ℕ)) hw,hw⟩,SymState.regsPreserved rfl _ _,rfl⟩
+
+theorem write_aligned {s : MachineState} {i : ℕ} {hi : Word}
+    (pc : s.pc=0x67b4) (ptr : s.getReg .x25=accumAt i) (hw : s.getReg .x26=hi)
+    (bound : i+1<345) :
+    ∃ u, Steps signImage s 4 4 u ∧ u.pc=0x6804 ∧ RegsPreserved [.x5] s u ∧
+      (∀ q, u.getMem q = if q=accumAt (i+1) then s.getMem q ||| hi else s.getMem q) := by
+  let u := writeAlignedRun.res.toState s
+  have addr : s.getReg .x25+8#64=accumAt (i+1) := by
+    rw [ptr,accumAt,Routing.cell_next]; rfl
+  have valid : accessValid (accumAt (i+1)) 8=true := Routing.cell_valid accumRoom (by omega)
+  have ob : writeAlignedRun.res.obligs s := by
+    simp only [Result.obligs,writeAlignedRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,addr,valid]
+  refine ⟨u,symRun_sound writeAlignedRun writeAligned_at s pc ob,rfl,SymState.regsPreserved rfl _ _,?_⟩
+  intro q
+  simp only [u,Result.toState,SymState.toState_getMem,writeAlignedRun.res,memEval,Addr.eval,E.eval,BinOp.eval,addr,hw]
+  split <;> rename_i h <;> simp [h]
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+theorem path_mid_write {s : MachineState} {i b : ℕ} {lo hi : Word}
+    (pc : s.pc=0x67c4) (h : SplitWrite s i b lo hi) (pos : 0 < b) (small : b < 64)
+    (bound : i+2 < 345) :
+    ∃ u, Steps signImage s 7 7 u ∧ u.pc=0x67e0 ∧ SplitWrite u i b lo hi ∧
+      RegsPreserved [.x28,.x29] s u ∧
+      (∀ q, u.getMem q =
+        if q=accumAt (i+1) then s.getMem q ||| ((hi <<< b) ||| (lo >>> (64-b))) else s.getMem q) := by
+  let u := writeSplitMiddleRun.res.toState s
+  have a : s.getReg .x25+8#64=accumAt (i+1) := by rw [h.ptr,accumAt,Routing.cell_next]; rfl
+  have v : accessValid (accumAt (i+1)) 8=true := Routing.cell_valid accumRoom (by omega)
+  have ob : writeSplitMiddleRun.res.obligs s := by
+    simp only [Result.obligs,writeSplitMiddleRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,a,v]
+  have test : (s.getReg .x6).slt 0#64=false := by rw [h.x6]; exact word_unsigned_nonneg (by omega)
+  have up : u.pc=0x67e0 := by
+    simp only [u,Result.toState,SymState.toState_pc,writeSplitMiddleRun.res,E.eval,CmpOp.eval,test]
+    rfl
+  have x : (((s.getReg .x6) ^^^ 0xffffffffffffffff#64).toNat%64) = b-1 := by
+    rw [h.x6,mask_complement_shift (by omega)]
+    omega
+  have sh : (s.getReg .x7 <<< (((s.getReg .x6) ^^^ 0xffffffffffffffff#64).toNat%64)) = hi <<< b := by
+    rw [x,h.x7,← BitVec.shiftLeft_add,show 1+(b-1)=b by omega]
+  refine ⟨u,symRun_sound writeSplitMiddleRun writeSplitMiddle_at s pc ob,up,⟨h.ptr,h.x1,h.x5,h.x6,h.x7,h.hi⟩,
+    SymState.regsPreserved rfl _ _,?_⟩
+  intro q
+  simp only [u,Result.toState,SymState.toState_getMem,writeSplitMiddleRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+    a,sh,h.x1]
+  split <;> rename_i same
+  · subst q; rw [BitVec.or_comm (lo >>> (64-b)) (hi <<< b)]
+  · rfl
+
+theorem path_last_write {s : MachineState} {i b : ℕ} {lo hi : Word}
+    (pc : s.pc=0x67e0) (h : SplitWrite s i b lo hi) (pos : 0 < b) (small : b < 64)
+    (bound : i+2 < 345) :
+    ∃ u, Steps signImage s 5 5 u ∧ u.pc=0x6804 ∧ RegsPreserved [.x5,.x6] s u ∧
+      (∀ q, u.getMem q =
+        if q=accumAt (i+2) then s.getMem q ||| (hi >>> (64-b)) else s.getMem q) := by
+  let t := writeSplitTailShiftRun.res.toState s
+  have ht : Steps signImage s 2 2 t := symRun_sound writeSplitTailShiftRun writeSplitTailShift_at s pc trivial
+  have a : t.getReg .x25+16#64=accumAt (i+2) := by
+    change s.getReg .x25+16#64=_
+    rw [h.ptr,accumAt,accumAt,Routing.cell,Routing.cell,add_assoc,
+      show 16#64=BitVec.ofNat 64 16 from rfl,← BitVec.ofNat_add]
+    rfl
+  have val : t.getReg .x5=hi >>> (64-b) := by
+    change s.getReg .x26 >>> ((s.getReg .x5).toNat%64)=_
+    rw [h.hi,h.x5,negSmall32_shift pos small]
+  let u := writeSplitLastRun.res.toState t
+  have v : accessValid (accumAt (i+2)) 8=true := Routing.cell_valid accumRoom (by omega)
+  have ob : writeSplitLastRun.res.obligs t := by
+    simp only [Result.obligs,writeSplitLastRun.res,Oblig.all,Oblig.holds,Addr.eval,E.eval,a,v]
+  have tr : RegsPreserved [.x5,.x6] s t := SymState.regsPreserved rfl _ _
+  have ur : RegsPreserved [.x5,.x6] t u := SymState.regsPreserved rfl _ _
+  refine ⟨u,ht.trans (symRun_sound writeSplitLastRun writeSplitLast_at t rfl ob),rfl,
+    tr.trans ur (fun _ h => h) (fun _ h => h),?_⟩
+  intro q
+  simp only [u,Result.toState,SymState.toState_getMem,writeSplitLastRun.res,memEval,Addr.eval,E.eval,BinOp.eval,
+    a,val]
+  split <;> rename_i hq <;> simp [hq,t,MachineState.getMem] <;> rfl
+
+theorem advance_path_slot {s : MachineState} {l count j slot bits skip : ℕ}
+    (pc : s.pc=0x6804) (h : PathCursor s l count j slot bits)
+    (off : s.getReg .x24=BitVec.ofNat 64 skip) (sml : skip<64) :
+    ∃ u, Steps signImage s 4 4 u ∧ u.pc=0x66e0 ∧ PathCursor u l count j (slot+1) (bits+120-skip) ∧
+      RegsPreserved [.x11,.x12] s u ∧ u.mem=s.mem := by
+  let u := pathAdvanceSlotRun.res.toState s
+  have b : u.getReg .x11=BitVec.ofNat 64 (bits+120-skip) := by
+    change s.getReg .x11-s.getReg .x24+120#64=_
+    rw [h.common.bitOff,off]
+    have e : BitVec.ofNat 64 bits-BitVec.ofNat 64 skip+120#64 =
+        (BitVec.ofNat 64 bits+120#64)-BitVec.ofNat 64 skip := by abel
+    rw [e,show 120#64=BitVec.ofNat 64 120 from rfl,← BitVec.ofNat_add]
+    exact BitVec.ofNat_sub_ofNat_of_le _ _ (by omega) (by omega)
+  have z : u.getReg .x12=BitVec.ofNat 64 (slot+1) := by
+    change s.getReg .x12+1#64=_
+    rw [h.common.slotOff,BitVec.ofNat_add]
+  exact ⟨u,symRun_sound pathAdvanceSlotRun pathAdvanceSlot_at s pc trivial,rfl,
+    ⟨⟨h.common.fields,b,z,h.common.level,h.common.mask32,h.common.accum,h.common.skipTable,
+      h.common.nodes,h.common.wordWidth,h.common.pairWidth,h.common.top,h.common.divisor,h.common.one⟩,
+      h.index,h.remain,h.mask,h.read⟩,
+    SymState.regsPreserved rfl _ _,rfl⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def streamWriteRegs : List Reg := [.x1,.x5,.x6,.x7,.x25,.x26,.x27,.x28,.x29]
+
+def streamWriteMem (s : MachineState) (bits : ℕ) (lo hi : Word) (q : Word) : Word :=
+  let i := bits/64
+  let b := bits%64
+  if q=accumAt i then s.getMem q ||| (lo <<< b)
+  else if q=accumAt (i+1) then
+    s.getMem q ||| ((hi <<< b) ||| (if b=0 then 0#64 else lo >>> (64-b)))
+  else if q=accumAt (i+2) then
+    s.getMem q ||| (if b=0 then 0#64 else hi >>> (64-b))
+  else s.getMem q
+
+theorem write_stream_words {s : MachineState} {l slot bits skip : ℕ} {lo hi : Word}
+    (pc : s.pc=0x6768) (cfg : PathPackRegs s l slot bits) (hs : skip < 64) (hb : bits < 3668)
+    (rlo : s.getReg .x1=lo) (rhi : s.getReg .x5=hi)
+    (sig : s.getReg .x6=BitVec.ofNat 64 skip + 18446744073709551552#64) :
+    ∃ u n, Steps signImage s n n u ∧ n ≤ 29 ∧ u.pc=0x6804 ∧
+      (∀ q, u.getMem q = streamWriteMem s bits lo hi q) ∧ RegsPreserved streamWriteRegs s u := by
+  obtain ⟨v,hv,f⟩ := write_stream_first pc cfg hs hb rlo rhi sig
+  have k : bits/64+2 < 345 := by omega
+  have vr : RegsPreserved streamWriteRegs s v := f.regs.mono (by decide)
+  by_cases b : bits%64=0
+  · obtain ⟨u,hu,up,rr,mem⟩ := write_aligned (f.pc.trans (if_pos b)) f.ptr f.payloadHi (by omega)
+    have ur : RegsPreserved streamWriteRegs v u := rr.mono (by decide)
+    refine ⟨u,15,hv.trans hu,by decide,up,?_,vr.trans ur (fun _ h => h) (fun _ h => h)⟩
+    intro q
+    have h01 : accumAt (bits/64) ≠ accumAt (bits/64+1) :=
+      Routing.cell_ne accumRoom (by omega) (by omega) (by omega)
+    rw [mem,f.mem,streamWriteMem]
+    by_cases e : q=accumAt (bits/64)
+    · subst q; simp [h01,b]
+    · by_cases d : q=accumAt (bits/64+1) <;> simp [d,e,b,h01.symm]
+  · obtain ⟨w,hw,wpc,split,wr,wm⟩ := split_write_enter (f.pc.trans (if_neg b)) (by omega : 0 < bits%64)
+      (Nat.mod_lt _ (by decide)) f.ptr f.rem ((f.regs .x18 (by decide)).trans cfg.wordWidth) f.payloadLo f.payloadHi
+    obtain ⟨t,ht,tpc,split',tr,tm⟩ := path_mid_write wpc split (by omega) (Nat.mod_lt _ (by decide)) k
+    obtain ⟨u,hu,up,ur,um⟩ := path_last_write tpc split' (by omega) (Nat.mod_lt _ (by decide)) k
+    have allRegs : RegsPreserved streamWriteRegs s u := by
+      have rw : RegsPreserved streamWriteRegs s w := vr.trans wr (fun _ h=>h) (by decide)
+      have rt : RegsPreserved streamWriteRegs s t := rw.trans tr (fun _ h=>h) (by decide)
+      exact rt.trans ur (fun _ h=>h) (by decide)
+    refine ⟨u,29,((hv.trans hw).trans ht).trans hu,le_rfl,up,?_,allRegs⟩
+    intro q
+    have h01 : accumAt (bits/64) ≠ accumAt (bits/64+1) :=
+      Routing.cell_ne accumRoom (by omega) (by omega) (by omega)
+    have h02 : accumAt (bits/64) ≠ accumAt (bits/64+2) :=
+      Routing.cell_ne accumRoom (by omega) (by omega) (by omega)
+    have h12 : accumAt (bits/64+1) ≠ accumAt (bits/64+2) :=
+      Routing.cell_ne accumRoom (by omega) (by omega) (by omega)
+    rw [um,tm,streamWriteMem]
+    have fk (a : Word) : w.getMem a = if a=accumAt (bits/64)
+        then s.getMem a ||| (lo <<< (bits%64)) else s.getMem a :=
+      (congrFun wm a).trans (f.mem a)
+    rw [fk]
+    by_cases e : q=accumAt (bits/64)
+    · subst q; simp [h01,h02]
+    · by_cases d : q=accumAt (bits/64+1)
+      · subst q; simp [e,h12,b]
+      · simp [e,d,b]
+
+theorem PathCursor.keep_stream {s u : MachineState} {l count j slot bits : ℕ}
+    (h : PathCursor s l count j slot bits) (r : RegsPreserved streamWriteRegs s u) :
+    PathCursor u l count j slot bits :=
+  ⟨h.common.keep (r.mono (by decide)),(r .x20 (by decide)).trans h.index,
+    (r .x21 (by decide)).trans h.remain,(r .x22 (by decide)).trans h.mask,
+    (r .x23 (by decide)).trans h.read⟩
+
+def highPathMem (s : MachineState) (slot : ℕ) (hi : Word) (q : Word) : Word :=
+    if q=fieldAddr packingFields (142+slot)+16#64 then 0
+    else if q=fieldAddr packingFields (142+slot)+8#64 then 0
+    else if q=fieldAddr packingFields (142+slot) then hi >>> (56:ℕ) else s.getMem q
+
+def pathPatchMem (s : MachineState) (slot bits skip : ℕ) (lo hi : Word) (q : Word) : Word :=
+  let i := bits/64
+  let b := bits%64
+  if q=accumAt i then s.getMem q ||| (payloadLo lo hi skip <<< b)
+  else if q=accumAt (i+1) then
+    s.getMem q ||| ((payloadHi hi skip <<< b) ||| (if b=0 then 0#64 else payloadLo lo hi skip >>> (64-b)))
+  else if q=accumAt (i+2) then
+    s.getMem q ||| (if b=0 then 0#64 else payloadHi hi skip >>> (64-b))
+  else highPathMem s slot hi q
+
+theorem pack_path_item {s : MachineState} {l count j slot bits skip : ℕ} {lo hi : Word}
+    (pc : s.pc=0x6714) (h : PathCursor s l count j slot bits)
+    (sl : slot < 32) (hb : bits < 3668) (hs : skip < 64)
+    (off : s.getReg .x24=BitVec.ofNat 64 skip) (rw₀ : s.getReg .x25=lo) (rw₁ : s.getReg .x26=hi) :
+    ∃ u n, Steps signImage s n n u ∧ n ≤ 52 ∧ u.pc=0x66e0 ∧
+      PathCursor u l count j (slot+1) (bits+120-skip) ∧
+      (∀ q, u.getMem q = pathPatchMem s slot bits skip lo hi q) ∧
+      RegsPreserved (.x11::.x12::pathWorkRegs) s u := by
+  obtain ⟨t,ht,hsave,tr⟩ := save_path_high pc h sl hs off rw₀ rw₁
+  obtain ⟨v,hv,vpc,vlo,vr,vm⟩ := path_low_bits hsave.pc hs hsave.rlo hsave.rtemp hsave.rshift
+  have vcur := hsave.ctrl.keep_stream (vr.mono (by decide))
+  obtain ⟨w,k,hw,hk,wpc,wm,wr⟩ :=
+    write_stream_words vpc vcur.common hs hb vlo ((vr .x5 (by decide)).trans hsave.rhi)
+      ((vr .x6 (by decide)).trans hsave.rsign)
+  have wcur := vcur.keep_stream wr
+  obtain ⟨u,hu,up,cur,ur,um⟩ := advance_path_slot wpc wcur
+    (((wr .x24 (by decide)).trans (vr .x24 (by decide))).trans hsave.rshift) hs
+  have regs : RegsPreserved (.x11::.x12::pathWorkRegs) s u := by
+    have rt : RegsPreserved (.x11::.x12::pathWorkRegs) s t := tr.mono (by decide)
+    have rv : RegsPreserved (.x11::.x12::pathWorkRegs) s v := rt.trans vr (fun _ h=>h) (by decide)
+    have rw : RegsPreserved (.x11::.x12::pathWorkRegs) s w := rv.trans wr (fun _ h=>h) (by decide)
+    exact rw.trans ur (fun _ h=>h) (by decide)
+  have m (q : Word) : v.getMem q=highPathMem s slot hi q := (congrFun vm q).trans (hsave.mem q)
+  have keep (q : Word) (hq : 12853424 ≤ q.toNat) : v.getMem q = s.getMem q := by
+    have ex (n : ℕ) (hn : n≤16) : q ≠ fieldAddr packingFields (142+slot)+BitVec.ofNat 64 n := by
+      rw [ne_eq,BitVec.toNat_eq,fieldAddr_nat (by omega) hn]; omega
+    have e : q ≠ fieldAddr packingFields (142+slot) := by simpa only [show BitVec.ofNat 64 0=(0:Word) from rfl,add_zero] using ex 0 (by decide)
+    simp only [m,highPathMem,if_neg (ex 16 (by decide)),if_neg (ex 8 (by decide)),if_neg e]
+  refine ⟨u,14+5+k+4,((ht.trans hv).trans hw).trans hu,by omega,up,cur,?_ ,regs⟩
+  intro q
+  rw [show u.getMem q=w.getMem q from congrFun um q,wm,streamWriteMem,pathPatchMem]
+  by_cases he : q=accumAt (bits/64)
+  · rw [if_pos he,if_pos he,keep q (by rw [he,accumNat (by omega)];omega)]
+  rw [if_neg he,if_neg he]
+  by_cases hf : q=accumAt (bits/64+1)
+  · rw [if_pos hf,if_pos hf,keep q (by rw [hf,accumNat (by omega)];omega)]
+  rw [if_neg hf,if_neg hf]
+  by_cases hg : q=accumAt (bits/64+2)
+  · rw [if_pos hg,if_pos hg,keep q (by rw [hg,accumNat (by omega)];omega)]
+  rw [if_neg hg,if_neg hg,m]
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+def isTopStrip (l count j : ℕ) : Prop := l=3 ∧ j+1=count
+instance (l count j : ℕ) : Decidable (isTopStrip l count j) := by unfold isTopStrip; infer_instance
+
+def topStripMem (s : MachineState) (lo hi : Word) (q : Word) : Word :=
+    if q=fieldAddr packingFields 56+16#64 then 0
+    else if q=fieldAddr packingFields 56+8#64 then topQuotHigh hi
+    else if q=fieldAddr packingFields 56 then topQuotLow lo hi else s.getMem q
+
+def nextPathSlot (l count j slot : ℕ) : ℕ := if isTopStrip l count j then slot else slot+1
+
+def nextPathBits (l count j bits skip : ℕ) : ℕ := if isTopStrip l count j then bits else bits+120-skip
+
+def nextPathMem (s : MachineState) (l count j slot bits : ℕ) (q : Word) : Word :=
+  if isTopStrip l count j then topStripMem s (pathLow s l j) (pathHigh s l j) q
+  else pathPatchMem s slot bits (pathSkip s l count j) (pathLow s l j) (pathHigh s l j) q
+
+theorem native_path_step {s : MachineState} {l count j slot bits : ℕ}
+    (pc : s.pc = 0x66f4) (cur : PathCursor s l count j slot bits)
+    (hl : l < 4) (hc : count ≤ 9) (hj : j < count)
+    (room : ¬isTopStrip l count j → slot < 32 ∧ bits < 3668 ∧ pathSkip s l count j < 64) :
+    ∃ u n k, Steps signImage s n k u ∧ n ≤ 64 ∧ k ≤ 64 ∧
+      u.pc=(if j+1=count then 0x6574 else 0x66f4) ∧
+      PathCursor u l count (j+1) (nextPathSlot l count j slot) (nextPathBits l count j bits (pathSkip s l count j)) ∧
+      (∀ q, u.getMem q=nextPathMem s l count j slot bits q) ∧
+      RegsPreserved (.x11::.x12::pathWorkRegs) s u := by
+  obtain ⟨v,n,rv,hn,vpc,vCur,vlo,vhi,vReg,vMem⟩ := path_read pc cur hl hc hj
+  by_cases top : isTopStrip l count j
+  · obtain ⟨w,rw',wpc,wCur,wMem,wReg⟩ := strip_top (vpc.trans (if_pos top)) vCur vlo vhi
+    obtain ⟨u,ru,up,uCur,uReg,uMem⟩ := path_next wpc wCur hc hj
+    have mem (q : Word) : u.getMem q=nextPathMem s l count j slot bits q := by
+      rw [show u.getMem q=w.getMem q from congrFun uMem q,wMem,nextPathMem,if_pos top,topStripMem]
+      rw [show v.getMem q=s.getMem q from congrFun vMem q]
+    have reg : RegsPreserved (.x11::.x12::pathWorkRegs) s u := by
+      have v' : RegsPreserved (.x11::.x12::pathWorkRegs) s v := vReg.mono (by decide)
+      have w' := v'.trans wReg (fun _ h=>h) (by decide)
+      exact w'.trans uReg (fun _ h=>h) (by decide)
+    exact ⟨u,n+28+5,n+49+5,(rv.trans rw').trans ru,by omega,by omega,up,
+      by simpa only [nextPathSlot,nextPathBits,if_pos top] using uCur,mem,reg⟩
+  · obtain ⟨sl,bs,ss⟩ := room top
+    obtain ⟨w,k,rw',hk,wpc,wCur,wSkip,wReg,wMem⟩ := path_mask (vpc.trans (if_neg top)) vCur hl hc hj
+    have eq : pathSkip v l count j = pathSkip s l count j := by
+      unfold pathSkip
+      split <;> try rfl
+
+      unfold MachineState.getByte MachineState.getMem
+      rw [vMem]
+    rw [eq] at wSkip
+    obtain ⟨t,z,rt,hz,tpc,tCur,tMem,tReg⟩ := pack_path_item wpc wCur sl bs ss wSkip
+      ((wReg .x25 (by decide)).trans vlo) ((wReg .x26 (by decide)).trans vhi)
+    obtain ⟨u,ru,up,uCur,uReg,uMem⟩ := path_next tpc tCur hc hj
+    have mem (q : Word) : u.getMem q=nextPathMem s l count j slot bits q := by
+      rw [show u.getMem q=t.getMem q from congrFun uMem q,tMem,nextPathMem,if_neg top]
+      simp only [pathPatchMem,highPathMem,show w.getMem q=s.getMem q from (congrFun wMem q).trans (congrFun vMem q)]
+    have reg : RegsPreserved (.x11::.x12::pathWorkRegs) s u := by
+      have v' : RegsPreserved (.x11::.x12::pathWorkRegs) s v := vReg.mono (by decide)
+      have w' : RegsPreserved (.x11::.x12::pathWorkRegs) s w := v'.trans wReg (fun _ h=>h) (by decide)
+      have t' := w'.trans tReg (fun _ h=>h) (fun _ h=>h)
+      exact t'.trans uReg (fun _ h=>h) (by decide)
+    exact ⟨u,n+k+z+5,n+k+z+5,((rv.trans rw').trans rt).trans ru,by omega,by omega,up,
+      by simpa only [nextPathSlot,nextPathBits,if_neg top] using uCur,mem,reg⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 30000
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+def streamPatch (xs : ℕ → Word) (b : ℕ) (lo hi : Word) (j : ℕ) :=
+  let i := b/64
+  let r := b%64
+  if j = i then xs j ||| (lo <<< r)
+  else if j = i+1 then xs j ||| ((hi <<< r) ||| (if r=0 then 0 else lo >>> (64-r)))
+  else if j = i+2 then xs j ||| (if r=0 then 0 else hi >>> (64-r))
+  else xs j
+
+theorem streamPatch_shift (xs : ℕ → Word) (b : ℕ) (lo hi : Word) (j : ℕ) :
+    streamPatch xs b lo hi j = xs j ||| shiftLimb b (firstThree lo hi 0) j := by
+  by_cases lt : j < b/64
+  · simp only [streamPatch,shiftLimb,if_pos lt,BitVec.or_zero]
+    split_ifs <;> first | rfl | omega
+  rw [shiftLimb,if_neg lt]
+  by_cases eq : j = b/64
+  · subst j
+    simp [streamPatch,shiftUpper,firstThree]
+  by_cases one : j = b/64+1
+  · subst j
+    simp only [streamPatch,shiftUpper,show ¬ b/64+1 ≤ b/64 by omega,false_or,
+      show b/64+1-b/64=1 by omega,firstThree]
+    simp [BitVec.or_comm]
+  by_cases two : j = b/64+2
+  · subst j
+    simp only [streamPatch,shiftUpper,show ¬ b/64+2 ≤ b/64 by omega,false_or,
+      show b/64+2-b/64=2 by omega,firstThree]
+    simp
+  have h : ∀ k > 1, firstThree lo hi 0 k = 0 := by
+    intro k hk
+    simp [firstThree,show k ≠ 0 by omega,show k ≠ 1 by omega]
+  simp only [streamPatch,if_neg eq,if_neg one,if_neg two,shiftUpper,h _ (by omega : j-b/64>1),
+    h _ (by omega : j-b/64-1>1)]
+  simp
+
+theorem pair_limbValue (lo hi : Word) (n : ℕ) :
+    limbValue (firstThree lo hi 0) (n+2) = lo.toNat + 2^64*hi.toNat := by
+  induction n with
+  | zero => simp [limbValue,limbBase,firstThree]
+  | succ n ih =>
+    have z : firstThree lo hi 0 (n+2)=0 := by simp [firstThree]
+    rw [limbValue,ih,z]
+    simp
+
+theorem limbValue_or (xs ys : ℕ → Word) (n : ℕ) :
+    limbValue (fun j => xs j ||| ys j) n =
+      (limbValue xs n ||| limbValue ys n) % limbBase^n := by
+  let x := BitVec.ofNat (64*n) (limbValue xs n)
+  let y := BitVec.ofNat (64*n) (limbValue ys n)
+  have h (j : ℕ) (hj : j < n) : xs j ||| ys j = wireWord (x ||| y) j := by
+    rw [wireWord,BitVec.extractLsb'_or]
+    exact congrArg₂ (· ||| ·) (limbValue_word hj).symm (limbValue_word hj).symm
+  rw [limbValue_agree n h,limbValue_wireWord,BitVec.toNat_or]
+  exact congrArg (fun z : ℕ => z%limbBase^n)
+    (congrArg₂ (· ||| ·) (wordVector_toNat xs n) (wordVector_toNat ys n))
+
+theorem streamPatch_value (xs : ℕ → Word) (b : ℕ) (lo hi : Word)
+    (small : limbValue xs 345 < 2^b) (room : b/64+2 < 345) :
+    limbValue (streamPatch xs b lo hi) 345 =
+      (limbValue xs 345 + (lo.toNat + 2^64*hi.toNat)*2^b)%limbBase^345 := by
+  have fit : (lo.toNat + 2^64*hi.toNat)*2^b < limbBase^345 := by
+    have a : lo.toNat + 2^64*hi.toNat < 2^128 := by omega
+    refine lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right a (Nat.two_pow_pos b)) ?_
+    rw [limbBase,← pow_add,← pow_mul]
+    exact Nat.pow_le_pow_right (by decide) (by omega)
+  have changeWords : streamPatch xs b lo hi = fun j => xs j ||| shiftLimb b (firstThree lo hi 0) j :=
+    funext (streamPatch_shift xs b lo hi)
+  rw [changeWords,limbValue_or,shiftLimb_nat,pair_limbValue lo hi 343,Nat.mod_eq_of_lt fit,
+    ← Nat.shiftLeft_eq,nat_lor_eq_add_of_shift small,Nat.shiftLeft_eq]
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 30000
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+theorem mid56_value (hi : Word) : (mid56 hi).toNat = hi.toNat % 2^56 := by
+  rw [mid56,BitVec.toNat_ushiftRight,BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,Nat.shiftRight_eq_div_pow]
+  omega
+
+theorem payload_low_part (lo x : Word) {skip : ℕ} (hs : skip < 64) :
+    ((lo >>> skip) ||| ((x <<< (1:ℕ)) <<< (63-skip))).toNat =
+      lo.toNat / 2^skip + x.toNat % 2^skip * 2^(64-skip) := by
+  have bits : 2^64 = 2^(64-skip) * (2^skip : ℕ) := by rw [← pow_add,Nat.sub_add_cancel (by omega)]
+  have low : (lo >>> skip).toNat < 2^(64-skip) := by
+    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _),← bits]
+    exact lo.isLt
+  have high : (x <<< (64-skip)).toNat = (x.toNat % 2^skip) <<< (64-skip) := by
+    rw [BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,Nat.shiftLeft_eq,bits,Nat.mul_comm (2^(64-skip)),
+      Nat.mul_mod_mul_right]
+  rw [← BitVec.shiftLeft_add,show 1+(63-skip)=64-skip by omega,BitVec.toNat_or,high,
+    nat_lor_eq_add_of_shift low,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+
+theorem payload_value (lo hi : Word) {skip : ℕ} (hs : skip < 64) :
+    (payloadLo lo hi skip).toNat + 2^64*(payloadHi hi skip).toNat =
+      (lo.toNat + (hi.toNat % 2^56)*2^64)/2^skip ∧
+    (lo.toNat + (hi.toNat % 2^56)*2^64)/2^skip < 2^(120-skip) := by
+  constructor
+  · rw [payloadLo,payloadHi,payload_low_part lo _ hs,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,
+      mid56_value]
+    have bits : 2^64 = 2^(64-skip) * (2^skip : ℕ) := by rw [← pow_add,Nat.sub_add_cancel (by omega)]
+    rw [bits,← Nat.mul_assoc (hi.toNat % _),Nat.add_mul_div_right _ _ (Nat.two_pow_pos _)]
+    rw [Nat.add_assoc,Nat.mul_comm (2^(64-skip)) (2^skip),Nat.mul_right_comm
+      (2^skip) (2^(64-skip)),← Nat.add_mul,Nat.mod_add_div]
+  · rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _),← pow_add,Nat.sub_add_cancel (show skip≤120 by omega)]
+    omega
+
+theorem payload_node (lo hi : Word) {skip : ℕ} (hs : skip < 64) :
+    (payloadLo lo hi skip).toNat + 2^64*(payloadHi hi skip).toNat =
+      (lo.toNat + hi.toNat*2^64)%2^120/2^skip ∧
+    (lo.toNat + hi.toNat*2^64)%2^120/2^skip < 2^(120-skip) := by
+  rw [show (lo.toNat + hi.toNat*2^64)%2^120 = lo.toNat+(hi.toNat%2^56)*2^64 by omega]
+  exact payload_value lo hi hs
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 30000
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open HT
+variable {p : Pos} {xs : List Node} {n cut : ℕ} {ws : ℕ → Word} {lo hi : Word}
+
+def prefixBits (p : Pos) (xs : List Node) (n : ℕ) :=
+  ((List.range n).map fun i =>
+    (xs.getD i 0).toNat % 2^120 / 2^((slotBits p).getD i 0) * 2^(streamOff p i)).sum
+
+theorem prefixBits_succ (p : Pos) (xs : List Node) (n : ℕ) :
+    prefixBits p xs (n+1) = prefixBits p xs n +
+      (xs.getD n 0).toNat % 2^120 / 2^((slotBits p).getD n 0) * 2^(streamOff p n) :=
+  List.sum_range_succ _ _
+
+theorem streamOff_next (h : n < (slotBits p).length) :
+    streamOff p (n+1) = streamOff p n + (120 - (slotBits p).getD n 0) := by
+  rw [streamOff,List.take_succ_eq_append_getElem h,List.map_append,List.sum_append,
+    List.getD_eq_getElem _ _ h]
+  rfl
+
+theorem streamOff_bound (p : Pos) (n : ℕ) : streamOff p n ≤ 3667 := by
+  obtain ⟨hlen,h⟩ := slot_bounds p
+  rw [streamOff,List.take_of_length_le hlen,← List.take_append_drop n (slotBits p),
+    List.map_append,List.sum_append] at h
+  exact (Nat.le_add_right _ _).trans h
+
+theorem prefixBits_lt (xs : List Node) (h : n ≤ (slotBits p).length) :
+    prefixBits p xs n < 2^(streamOff p n) := by
+  induction n with
+  | zero => exact Nat.two_pow_pos _
+  | succ n ih =>
+    have h₁ := ih (by omega)
+    have h₂ : (xs.getD n 0).toNat % 2^120 / 2^((slotBits p).getD n 0) <
+        2^(120-(slotBits p).getD n 0) := by
+      apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
+      rw [← Nat.pow_add]
+      exact Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos _))
+        (Nat.pow_le_pow_right (by decide) (by omega))
+    rw [prefixBits_succ,streamOff_next h,Nat.pow_add,Nat.mul_comm (2^(streamOff p n))]
+    have h₃ := Nat.mul_le_mul_right (2^(streamOff p n)) h₂
+    rw [Nat.succ_mul] at h₃
+    omega
+
+theorem prefixBits_patch (value : limbValue ws 345 = prefixBits p xs n)
+    (hn : n < (slotBits p).length) (hs : cut < 64) (mask : cut = (slotBits p).getD n 0)
+    (node : lo.toNat + hi.toNat*2^64 = (xs.getD n 0).toNat) :
+    limbValue (streamPatch ws (streamOff p n) (payloadLo lo hi cut) (payloadHi hi cut)) 345 =
+      prefixBits p xs (n+1) := by
+  have small : limbValue ws 345 < 2^(streamOff p n) := value ▸ prefixBits_lt xs hn.le
+  have room : streamOff p n/64+2 < 345 := by have := streamOff_bound p n; omega
+  rw [streamPatch_value _ _ _ _ small room,(payload_node lo hi hs).1,value,node,mask,
+    ← prefixBits_succ,Nat.mod_eq_of_lt]
+  refine (prefixBits_lt xs hn).trans_le ?_
+  rw [limbBase,← pow_mul]
+  exact Nat.pow_le_pow_right (by decide) ((streamOff_bound p _).trans (by decide))
+
+theorem prefixBits_full (h : xs.length = (slotBits p).length) :
+    prefixBits p xs (slotBits p).length = streamOf p xs := by
+  change _ = prefixBits p xs authSlots
+  suffices ∀ j, (slotBits p).length ≤ j → prefixBits p xs (slotBits p).length = prefixBits p xs j from
+    this authSlots (slot_bounds p).1
+  intro j hj
+  induction hj with
+  | refl => rfl
+  | @step n hn ih =>
+    rw [prefixBits_succ,List.getD_eq_default _ _ (h.le.trans hn),
+      show (0 : Node).toNat = 0 by rfl,Nat.zero_mod,Nat.zero_div,Nat.zero_mul,Nat.add_zero,ih]
+
+theorem prefixBits_words {s : MachineState} (words : AccumWords s ws)
+    (value : limbValue ws 345 = prefixBits p xs (slotBits p).length)
+    (h : xs.length = (slotBits p).length) :
+    (∀ j < 58, s.getMem (accumAt j) = wireWord (BitVec.ofNat 3667 (streamOf p xs)) j) ∧
+    (∀ j, 58 ≤ j → j < 345 → s.getMem (accumAt j) = 0) := by
+  rw [prefixBits_full h] at value
+  have size : streamOf p xs < 2^3667 := (stream_bounds p xs h.le).trans_le
+    (Nat.pow_le_pow_right (by decide) (streamOff_bound p authSlots))
+  constructor
+  · intro j hj
+    have hj₁ : j < 345 := by omega
+    rw [words j hj₁,← limbValue_word (xs := ws) hj₁]
+    apply BitVec.eq_of_toNat_eq
+    rw [wireWord,wireWord,BitVec.extractLsb'_toNat,BitVec.extractLsb'_toNat,
+      wordVector_toNat,value,BitVec.toNat_ofNat,Nat.mod_eq_of_lt size]
+  · intro j hj hj₁
+    rw [words j hj₁,← limbValue_word (xs := ws) hj₁]
+    apply BitVec.eq_of_toNat_eq
+    have upper : streamOf p xs < 2^(64*j) :=
+      size.trans_le (Nat.pow_le_pow_right (by decide) (by omega))
+    rw [wireWord,BitVec.extractLsb'_toNat,wordVector_toNat,value,Nat.shiftRight_eq_div_pow,
+      Nat.div_eq_of_lt upper]
+    rfl
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 30000
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+open HT
+variable {p : Pos} {o : ℕ → OpenLayer} {l j : ℕ} {ws : ℕ → Word} {lo hi : Word}
+
+theorem slotCount_bound (p : Pos) {l : ℕ} (hl : l < 4) : slotCount p l ≤ 9 := by
+  have h : ht l ≤ 10 := by interval_cases l <;> decide
+  unfold slotCount pathLen
+  omega
+
+theorem slot_index_lt (hl : l < 4) (hj : j < slotCount p l) : startSlot p l + j < 32 :=
+  (slot_at p hl hj).1.trans_le (slot_bounds p).1
+
+theorem skip_lt_64 (p : Pos) (hl : l < 4) (j : ℕ) : HT.skip p l j < 64 := by
+  unfold HT.skip
+  split
+  · decide
+  have small : (mb.getD l []).all (fun k => decide (k < 64)) = true := by
+    interval_cases l <;> decide
+  by_cases h : pathLen p l - j - 2 < (mb.getD l []).length
+  · rw [List.getD_eq_getElem _ _ h]
+    exact of_decide_eq_true (List.all_eq_true.mp small _ (List.getElem_mem h))
+  · rw [List.getD_eq_default _ _ (by omega)]
+    decide
+
+theorem streamOff_slot (hl : l < 4) (hj : j < slotCount p l) :
+    streamOff p (startSlot p l + j + 1) = streamOff p (startSlot p l + j) + 120 - HT.skip p l j := by
+  rw [streamOff_next (slot_at p hl hj).1,(slot_at p hl hj).2]
+  have := skip_lt_64 p hl j
+  omega
+
+theorem streamOff_slot_bound (hl : l < 4) (hj : j < slotCount p l) :
+    streamOff p (startSlot p l + j) + (120 - HT.skip p l j) ≤ 3667 := by
+  rw [← (slot_at p hl hj).2,← streamOff_next (slot_at p hl hj).1]
+  exact streamOff_bound _ _
+
+theorem raw_sent_length (lens : ∀ l < 4, (o l).path.length = pathLen p l - 1)
+    (hl : l < 4) : (sentPath o l).length = slotCount p l := by
+  unfold sentPath slotCount
+  split <;> simp only [List.length_dropLast,lens l hl,Nat.sub_zero]
+
+theorem raw_prefix_length (lens : ∀ l < 4, (o l).path.length = pathLen p l - 1)
+    {n : ℕ} (hn : n ≤ 4) :
+    ((List.range n).flatMap (sentPath o)).length = startSlot p n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.range_succ,List.flatMap_append,List.length_append,ih (by omega),startSlot]
+    simp [raw_sent_length lens hn]
+
+theorem raw_paths_length (lens : ∀ l < 4, (o l).path.length = pathLen p l - 1) :
+    (allPaths o).length = (slotBits p).length :=
+  (raw_prefix_length lens (Nat.le_refl 4)).trans (slots_len p).symm
+
+theorem raw_path_at (lens : ∀ l < 4, (o l).path.length = pathLen p l - 1)
+    (hl : l < 4) (hj : j < slotCount p l) :
+    (allPaths o).getD (startSlot p l + j) 0 = (o l).path.getD j 0 := by
+  have get (n : ℕ) (hn : n ≤ 4) (hnl : l < n) :
+      ((List.range n).flatMap (sentPath o)).getD (startSlot p l + j) 0 =
+        (sentPath o l).getD j 0 ∧ startSlot p l + j < startSlot p n := by
+    induction n with
+    | zero => omega
+    | succ n ih =>
+      have hlen := raw_prefix_length lens (show n ≤ 4 by omega)
+      rw [List.range_succ,List.flatMap_append,startSlot]
+      by_cases he : l = n
+      · subst n
+        rw [List.getD_append_right _ _ _ _ (by omega),hlen,Nat.add_sub_cancel_left]
+        simp [hj]
+      · obtain ⟨ha,hb⟩ := ih (by omega) (by omega)
+        rw [List.getD_append _ _ _ _ (by omega)]
+        exact ⟨ha,by omega⟩
+  refine (get 4 le_rfl hl).1.trans ?_
+  rw [← raw_sent_length lens hl] at hj
+  unfold sentPath at hj ⊢
+  by_cases he : l = 3
+  · rw [if_pos he] at hj ⊢
+    have hx := hj
+    rw [List.length_dropLast] at hx
+    rw [List.getD_eq_getElem _ _ hj,List.getElem_dropLast,List.getD_eq_getElem _ _ (by omega)]
+  · rw [if_neg he]
+
+theorem prefixBits_slot (lens : ∀ l < 4, (o l).path.length = pathLen p l - 1)
+    (hl : l < 4) (hj : j < slotCount p l)
+    (value : limbValue ws 345 = prefixBits p (allPaths o) (startSlot p l + j))
+    (node : lo.toNat + hi.toNat*2^64 = ((o l).path.getD j 0).toNat) :
+    limbValue (streamPatch ws (streamOff p (startSlot p l + j))
+      (payloadLo lo hi (HT.skip p l j)) (payloadHi hi (HT.skip p l j))) 345 =
+        prefixBits p (allPaths o) (startSlot p l + j + 1) :=
+  prefixBits_patch value (slot_at p hl hj).1 (skip_lt_64 p hl j) (slot_at p hl hj).2.symm
+    (by rw [raw_path_at lens hl hj,node])
+
+theorem prefixBits_finish {s : MachineState}
+    (lens : ∀ l < 4, (o l).path.length = pathLen p l - 1) (words : AccumWords s ws)
+    (value : limbValue ws 345 = prefixBits p (allPaths o) (startSlot p 4)) :
+    (∀ j < 58, s.getMem (accumAt j) = wireWord (BitVec.ofNat 3667 (streamOf p (allPaths o))) j) ∧
+    (∀ j, 58 ≤ j → j < 345 → s.getMem (accumAt j) = 0) := by
+  rw [← slots_len] at value
+  exact prefixBits_words words value (raw_paths_length lens)
+
+theorem prefixBits_init (p : Pos) (o : ℕ → OpenLayer) :
+    limbValue (fun _ => 0) 345 = prefixBits p (allPaths o) (startSlot p 0) := by
+  have allzero (n : ℕ) : limbValue (fun _ => 0) n = 0 := by
+    induction n with
+    | zero => rfl
+    | succ n ih => rw [limbValue,ih]; simp
+  exact allzero 345
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels
+open LowerLeaf (slot_nat slot_add slot_access)
+set_option maxRecDepth 24000
+set_option exponentiation.threshold 1024
+set_option maxHeartbeats 1500000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+theorem path_patch_words {s u : MachineState} {xs : ℕ → Word} {slot bits skip : ℕ} {lo hi : Word}
+    (slotBound : slot < 32) (bitsBound : bits < 3668) (data : AccumWords s xs)
+    (mem : ∀ q, u.getMem q = pathPatchMem s slot bits skip lo hi q) :
+    AccumWords u (streamPatch xs bits (payloadLo lo hi skip) (payloadHi hi skip)) := by
+  intro j hj
+  have ai : bits/64+2 < 345 := by omega
+  have off (n : ℕ) (hn : n ≤ 16) : accumAt j ≠ fieldAddr packingFields (142+slot)+BitVec.ofNat 64 n := by
+    rw [ne_eq,BitVec.toNat_eq,accumNat (by omega),fieldAddr_nat (by omega) hn]
+    omega
+  have e0 : accumAt j ≠ fieldAddr packingFields (142+slot) := by
+    simpa only [show BitVec.ofNat 64 0=(0:Word) from rfl,add_zero] using off 0 (by decide)
+  have neq (k : ℕ) (hk : k<345) (h : j≠k) : accumAt j ≠ accumAt k :=
+    Routing.cell_ne accumRoom (by omega) (by omega) h
+  rw [mem,pathPatchMem,streamPatch]
+  by_cases e : j=bits/64
+  · subst j; rw [if_pos rfl,if_pos rfl,data _ (by omega)]
+  · rw [if_neg (neq _ (by omega) e),if_neg e]
+    by_cases f : j=bits/64+1
+    · subst j; rw [if_pos rfl,if_pos rfl,data _ (by omega)]; rfl
+    · rw [if_neg (neq _ (by omega) f),if_neg f]
+      by_cases g : j=bits/64+2
+      · subst j; rw [if_pos rfl,if_pos rfl,data _ (by omega)]; rfl
+      · rw [if_neg (neq _ (by omega) g),if_neg g,highPathMem,if_neg (off 16 (by decide)),
+          if_neg (off 8 (by decide)),if_neg e0,data _ hj]
+
+theorem path_patch_frame {s u : MachineState} {slot bits skip : ℕ} {lo hi : Word}
+    (slotBound : slot < 32) (bitsBound : bits < 3668)
+    (mem : ∀ q, u.getMem q = pathPatchMem s slot bits skip lo hi q) (q : Word)
+    (outsideFields : q.toNat < 1890896+24*slot ∨ 1890920+24*slot ≤ q.toNat)
+    (outsideAccum : q.toNat < 12853424 ∨ 12856224 ≤ q.toNat) :
+    u.getMem q = s.getMem q := by
+  have a (j : ℕ) (hj : j < 345) : q ≠ accumAt j := by
+    rw [ne_eq,BitVec.toNat_eq,accumNat (by omega)]
+    omega
+  have f (n : ℕ) (hn : n ≤ 16) : q ≠ fieldAddr packingFields (142+slot)+BitVec.ofNat 64 n := by
+    rw [ne_eq,BitVec.toNat_eq,fieldAddr_nat (by omega) hn]
+    omega
+  have e0 : q ≠ fieldAddr packingFields (142+slot) := by
+    simpa only [show BitVec.ofNat 64 0=(0:Word) from rfl,add_zero] using f 0 (by decide)
+  rw [mem,pathPatchMem,if_neg (a _ (by omega)),if_neg (a _ (by omega)),if_neg (a _ (by omega)),
+    highPathMem,if_neg (f 16 (by decide)),if_neg (f 8 (by decide)),if_neg e0]
+
+theorem path_patch_field {s u : MachineState} {slot bits skip : ℕ} {lo hi : Word}
+    (slotBound : slot < 32) (bitsBound : bits < 3668)
+    (mem : ∀ q, u.getMem q = pathPatchMem s slot bits skip lo hi q) :
+    FieldAt u (142+slot) ((lo.toNat+hi.toNat*2^64)/2^120) := by
+  let p := fieldAddr packingFields (142+slot)
+  have h0 : p.toNat = 1890896+24*slot := by
+    have e := fieldAddr_nat (j:=142+slot) (by omega) (show 0≤16 by decide)
+    change (p+0).toNat=_ at e
+    rw [add_zero,Nat.add_zero] at e
+    omega
+  have h1 : (p+8#64).toNat = 1890904+24*slot := by
+    have e := fieldAddr_nat (j:=142+slot) (by omega) (show 8≤16 by decide)
+    change (p+8#64).toNat=_ at e
+    omega
+  have h2 : (p+16#64).toNat = 1890912+24*slot := by
+    have e := fieldAddr_nat (j:=142+slot) (by omega) (show 16≤16 by decide)
+    change (p+16#64).toNat=_ at e
+    omega
+  have keep (q : Word) (hq : q.toNat < 12853424) :
+      u.getMem q = highPathMem s slot hi q := by
+    have a (j : ℕ) (hj : j<345) : q ≠ accumAt j := by
+      rw [ne_eq,BitVec.toNat_eq,accumNat (by omega)]; omega
+    rw [mem,pathPatchMem,if_neg (a _ (by omega)),if_neg (a _ (by omega)),if_neg (a _ (by omega))]
+  have a0 : u.getMem p = hi >>> (56:ℕ) := by
+    rw [keep _ (by omega),highPathMem]
+    change (if p=p+16#64 then 0 else if p=p+8#64 then 0 else if p=p then hi >>> (56:ℕ) else s.getMem p)=_
+    rw [if_neg (by rw [BitVec.toNat_eq,h0,h2]; omega),
+      if_neg (by rw [BitVec.toNat_eq,h0,h1]; omega),if_pos rfl]
+  have a1 : u.getMem (p+8#64) = 0 := by
+    rw [keep _ (by omega),highPathMem]
+    change (if p+8#64=p+16#64 then 0 else if p+8#64=p+8#64 then 0 else _) = _
+    rw [if_neg (by rw [BitVec.toNat_eq,h1,h2]; omega),if_pos rfl]
+  have a2 : u.getMem (p+16#64) = 0 := by
+    rw [keep _ (by omega),highPathMem]
+    change (if p+16#64=p+16#64 then 0 else _) = _
+    rw [if_pos rfl]
+  unfold FieldAt fieldValue
+  change (u.getMem p).toNat + 2^64*(u.getMem (p+8#64)).toNat + 2^128*(u.getMem (p+16#64)).toNat = _
+  simp only [a0,a1,a2,show (0:Word).toNat=0 from rfl,Nat.mul_zero,Nat.add_zero]
+  rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,show (120:ℕ)=64+56 by decide,pow_add,← Nat.div_div_eq_div_mul,
+    Nat.mul_comm hi.toNat (2^64),Nat.add_mul_div_left _ _ (by decide : 0 < 2^64),Nat.div_eq_of_lt lo.isLt,Nat.zero_add]
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w : MachineState} {p : Pos} {l j slot bits : ℕ} {n : Node}
+variable {a b c d : OpenLayer}
+
+open Attempt (sp)
+variable {orig : MachineState} {nonce : Nonce} {ctr : ℕ} {f : Signed}
+
+open PathVerify
+
+theorem mask_loaded (high : HighData s) (hl : l < 4) :
+    s.getMem (cell 16773592 l) = skipWord l := by
+  rw [high _ (by interval_cases l <;> decide)]
+  apply image_word .signer (53+l) _ _ (by interval_cases l <;> decide)
+    (by change _ ≤ signData.length;rw [signData_length];omega)
+  interval_cases l <;> decide +kernel
+
+theorem path_skip_eq (high : HighData s) (hl : l < 4) (hj : j < HT.slotCount p l) :
+    pathSkip s l (HT.pathLen p l-1) j = HT.skip p l j := by
+  rw [pathSkip,HT.skip]
+  split
+  · rfl
+  · have := pathLen_bounds p hl
+    have hi : HT.pathLen p l-j-2 < 8 := by omega
+    unfold HT.slotCount at hj
+    have addr : maskWord l (HT.pathLen p l-1+1-j) =
+        BitVec.ofNat 64 (16773592+(8*l+(HT.pathLen p l-j-2))) := by
+      unfold maskWord
+      congr 1;omega
+    rw [addr]
+    generalize HT.pathLen p l-j-2 = i at *
+    have b := getByte_aligned_eq s 16773592 (by decide) l i hi
+      (by rw [show (16773592 : Word).toNat=16773592 by rfl];omega)
+    change s.getByte (BitVec.ofNat 64 (16773592+(8*l+i))) =
+      extractByte (s.getMem (cell 16773592 l)) i at b
+    rw [b,mask_loaded high hl]
+    interval_cases l <;> interval_cases i <;> decide
+
+theorem path_skip_small (high : HighData s) (hl : l < 4) (hj : j < HT.slotCount p l) :
+    pathSkip s l (HT.pathLen p l-1) j ≤ 19 := by
+  rw [path_skip_eq high hl hj]
+  exact skip_bound p hl hj
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w : MachineState} {p : Pos} {l j slot bits : ℕ} {n : Node}
+variable {a b c d : OpenLayer}
+
+open Attempt (sp)
+variable {orig : MachineState} {nonce : Nonce} {ctr : ℕ} {f : Signed}
+open HT PathVerify
+set_option exponentiation.threshold 30000
+variable {r i : ℕ}
+
+/-- Only the processed slots contain high bytes. The unfilled suffix is zero. -/
+structure Progress (orig s : MachineState) (nonce : Nonce) (ctr : ℕ) (p : Pos) (f : Signed)
+    (a b c d : OpenLayer) (r i : ℕ) : Prop where
+  data : StreamData orig s nonce ctr p f a b c d
+  sib : ∀ l < r, FieldAt s (52+l) ((fourLayers a b c d l).sibling.toNat / CT l)
+  high : ∀ j < 32, FieldAt s (142+j)
+    (if j < i then ((allPaths (fourLayers a b c d)).getD j 0).toNat / 2^120 else 0)
+  words : ∃ ws, AccumWords s ws ∧ limbValue ws 345 = prefixBits p (allPaths (fourLayers a b c d)) i
+
+theorem Progress.move (h : Progress orig s nonce ctr p f a b c d r i)
+    (st : u.getReg .x2 = s.getReg .x2) (mem : u.mem = s.mem) :
+    Progress orig u nonce ctr p f a b c d r i := by
+  obtain ⟨ws,hw,val⟩ := h.words
+  refine ⟨h.data.move st (fun q _ _ _ => congrFun mem q) (fun q _ _ => congrFun mem q),
+    ?_,?_,ws,fun j hj => (congrFun mem _).trans (hw j hj),val⟩
+  · intro l hl
+    unfold FieldAt fieldValue MachineState.getMem
+    rw [mem];exact h.sib l hl
+  · intro j hj
+    exact (h.high j hj).move (by omega) fun q _ _ => congrFun mem q
+
+theorem Progress.sibling (h : Progress orig s nonce ctr p f a b c d l i)
+    (hl : l < 4) (st : u.getReg .x2 = s.getReg .x2)
+    (val : FieldAt u (52+l) ((fourLayers a b c d l).sibling.toNat / CT l))
+    (mem : ∀ q : Word, (q.toNat < 1888736+24*l ∨ 1888760+24*l ≤ q.toNat) → u.getMem q = s.getMem q) :
+    Progress orig u nonce ctr p f a b c d (l+1) i := by
+  obtain ⟨ws,hw,v⟩ := h.words
+  refine ⟨h.data.move st (fun q hq _ _ => mem q (by omega)) (fun q _ _ => mem q (by omega)),
+    ?_,?_,ws,?_,v⟩
+  · intro j hj
+    by_cases e : j = l
+    · subst j;exact val
+    exact (h.sib j (by omega)).move (by omega) fun q _ _ => mem q (by omega)
+  · intro j hj
+    exact (h.high j hj).move (by omega) fun q _ _ => mem q (by omega)
+  · intro j hj
+    have := accumNat (show j ≤ 350 by omega)
+    exact (mem _ (by omega)).trans (hw j hj)
+
+theorem Progress.top (h : Progress orig s nonce ctr p f a b c d 4 i)
+    (st : u.getReg .x2 = s.getReg .x2)
+    (mem : ∀ q : Word, (q.toNat < 1888832 ∨ 1888856 ≤ q.toNat) → u.getMem q = s.getMem q) :
+    Progress orig u nonce ctr p f a b c d 4 i := by
+  obtain ⟨ws,hw,v⟩ := h.words
+  refine ⟨h.data.move st (fun q hq _ _ => mem q (by omega)) (fun q _ _ => mem q (by omega)),
+    ?_,?_,ws,?_,v⟩
+  · intro j hj
+    exact (h.sib j hj).move (by omega) fun q _ _ => mem q (by omega)
+  · intro j hj
+    exact (h.high j hj).move (by omega) fun q _ _ => mem q (by omega)
+  · intro j hj
+    have := accumNat (show j ≤ 350 by omega)
+    exact (mem _ (by omega)).trans (hw j hj)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w : MachineState} {p : Pos} {l j slot bits : ℕ} {n : Node}
+variable {a b c d : OpenLayer}
+
+open Attempt (sp)
+variable {orig : MachineState} {nonce : Nonce} {ctr : ℕ} {f : Signed}
+open HT PathVerify
+set_option exponentiation.threshold 30000
+variable {r i : ℕ}
+
+theorem top_value (src : Source s nonce ctr p f a b c d) (last : j+1 = pathLen p 3-1)
+    (mem : ∀ q, u.getMem q =
+        if q=fieldAddr packingFields 56+16#64 then 0
+        else if q=fieldAddr packingFields 56+8#64 then topQuotHigh (pathHigh s 3 j)
+        else if q=fieldAddr packingFields 56 then topQuotLow (pathLow s 3 j) (pathHigh s 3 j)
+        else s.getMem q) :
+    FieldAt u 56 (topStrip (d.path.getLastD 0)).1 ∧
+      ∀ q : Word, (q.toNat < 1888832 ∨ 1888856 ≤ q.toNat) → u.getMem q = s.getMem q := by
+  have len : d.path.length = j+1 := (src.lens 3 (by decide)).trans last.symm
+  have e : d.path.getLastD 0 = d.path.getD j 0 := by
+    rw [List.getLastD_eq_getLast?,List.getLast?_eq_getElem?,len,Nat.add_sub_cancel,
+      List.getD_eq_getElem?_getD]
+  have val : (pathLow s 3 j).toNat + (pathHigh s 3 j).toNat * 2^64 = (d.path.getD j 0).toNat :=
+    src.paths 3 (by decide) j (by rw [src.lens 3 (by decide)];omega)
+  constructor
+  · change (u.getMem (fieldAddr packingFields 56)).toNat +
+      2^64*(u.getMem (fieldAddr packingFields 56+8#64)).toNat +
+      2^128*(u.getMem (fieldAddr packingFields 56+16#64)).toNat = _
+    rw [mem,mem,mem,e]
+    simp only [if_true,if_neg (by decide : fieldAddr packingFields 56 ≠ fieldAddr packingFields 56+16#64),
+      if_neg (by decide : fieldAddr packingFields 56 ≠ fieldAddr packingFields 56+8#64),
+      if_neg (by decide : fieldAddr packingFields 56+8#64 ≠ fieldAddr packingFields 56+16#64),
+      show (0:Word).toNat = 0 from rfl,Nat.mul_zero,Nat.add_zero]
+    rw [Nat.mul_comm,topQuot_num,val]
+    rfl
+  · intro q hq
+    rw [mem,if_neg _,if_neg _,if_neg _]
+    all_goals intro eq;subst q;exact absurd hq (by decide)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w : MachineState} {p : Pos} {l j slot bits : ℕ} {n : Node}
+variable {a b c d : OpenLayer}
+
+open Attempt (sp)
+variable {orig : MachineState} {nonce : Nonce} {ctr : ℕ} {f : Signed}
+open HT PathVerify
+set_option exponentiation.threshold 30000
+variable {r i : ℕ}
+
+theorem Progress.start (h : StreamData orig s nonce ctr p f a b c d)
+    (fill : ∀ k < 32, FieldAt s (142+k) 0) (zero : ∀ j < 350, s.getMem (accumAt j) = 0) :
+    Progress orig s nonce ctr p f a b c d 0 (startSlot p 0) := by
+  exact ⟨h,fun _ hj => (Nat.not_lt_zero _ hj).elim,fun k hk => by simpa [startSlot] using fill k hk,
+    fun _ => 0#64,fun j hj => zero j (by omega),prefixBits_init p _⟩
+
+theorem Progress.ready (h : Progress orig s nonce ctr p f a b c d 4 (startSlot p 4))
+    (pc : s.pc = 0x6814) (cfg : PathPackRegs s 4 (startSlot p 4) bits)
+    (top : FieldAt s 56 (topStrip (d.path.getLastD 0)).1) :
+    StreamReady orig s nonce ctr p f a b c d := by
+  obtain ⟨ws,hw,v⟩ := h.words
+  obtain ⟨raw,rest⟩ := prefixBits_finish h.data.source.lens hw v
+  refine ⟨h.data.stack,h.data.saved,pc,cfg.accum,cfg.fields,h.data.source,h.data.salts,
+    h.sib,top,?_,raw,rest,h.data.frame⟩
+  intro j hj
+  have hh := h.high j hj
+  split at hh
+  · exact hh
+  · have len : (allPaths (fourLayers a b c d)).length ≤ j :=
+      (raw_prefix_length h.data.source.lens (Nat.le_refl 4)).le.trans (Nat.le_of_not_gt ‹_›)
+    rw [List.getD_eq_default _ _ len]
+    exact hh
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w : MachineState} {p : Pos} {l j slot bits : ℕ} {n : Node}
+variable {a b c d : OpenLayer}
+
+open Attempt (sp)
+variable {orig : MachineState} {nonce : Nonce} {ctr : ℕ} {f : Signed}
+open HT PathVerify
+set_option exponentiation.threshold 30000
+variable {r i : ℕ}
+
+theorem Progress.changeSlot (h : Progress orig s nonce ctr p f a b c d (l+1) i)
+    (hl : l < 4) (hi : i < 32) (st : u.getReg .x2 = s.getReg .x2)
+    (fr : ∀ q : Word, (q.toNat < 1890896+24*i ∨ 1890920+24*i ≤ q.toNat) →
+      (q.toNat < 12853424 ∨ 12856224 ≤ q.toNat) → u.getMem q = s.getMem q)
+    (field : FieldAt u (142+i) (((allPaths (fourLayers a b c d)).getD i 0).toNat / 2^120))
+    (value : ∃ ws, AccumWords u ws ∧ limbValue ws 345 = prefixBits p (allPaths (fourLayers a b c d)) (i+1)) :
+    Progress orig u nonce ctr p f a b c d (l+1) (i+1) := by
+  refine ⟨h.data.move st (fun q _ hq hr => fr q (by omega) hr)
+    (fun q _ _ => fr q (by omega) (by omega)),?_,?_,value⟩
+  · intro k hk
+    exact (h.sib k hk).move (by omega) fun q _ _ => fr q (by omega) (by omega)
+  · intro k hk
+    by_cases e : k=i
+    · subst k;rw [if_pos (by omega : i < i+1)];exact field
+    have eq : k < i+1 ↔ k < i := by omega
+    rw [if_congr eq rfl rfl]
+    exact (h.high k hk).move (by omega) fun q _ _ => fr q (by omega) (by omega)
+
+theorem ordinary_slot (hj : j < pathLen p l-1) (ord : ¬(l=3 ∧ j+1=pathLen p l-1)) :
+    j < slotCount p l := by
+  unfold slotCount
+  split <;> omega
+
+theorem layer_complete (last : j+1=pathLen p l-1) (hj : j < slotCount p l) :
+    l ≠ 3 ∧ startSlot p l+j+1 = startSlot p (l+1) := by
+  have ne : l ≠ 3 := by
+    intro he
+    rw [slotCount,if_pos he,← last,Nat.add_sub_cancel] at hj
+    exact (lt_irrefl _ hj)
+  exact ⟨ne,by rw [Nat.add_assoc,last,startSlot,slotCount,if_neg ne,Nat.sub_zero]⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w : MachineState} {p : Pos} {l j slot bits : ℕ} {n : Node}
+variable {a b c d : OpenLayer}
+
+open Attempt (sp)
+variable {orig : MachineState} {nonce : Nonce} {ctr : ℕ} {f : Signed}
+open HT PathVerify
+set_option exponentiation.threshold 30000
+variable {r i : ℕ}
+
+theorem Progress.record (h : Progress orig s nonce ctr p f a b c d (l+1) (startSlot p l+j))
+    (hl : l < 4) (hj : j < slotCount p l)
+    (st : u.getReg .x2 = s.getReg .x2)
+    (mem : ∀ q, u.getMem q = pathPatchMem s (startSlot p l+j) (streamOff p (startSlot p l+j))
+      (HT.skip p l j) (pathLow s l j) (pathHigh s l j) q) :
+    Progress orig u nonce ctr p f a b c d (l+1) (startSlot p l+j+1) := by
+  have src := h.data.source
+  have node : (pathLow s l j).toNat + (pathHigh s l j).toNat * 2^64 =
+      ((fourLayers a b c d l).path.getD j 0).toNat :=
+    src.paths l hl j (by rw [src.lens l hl];exact hj.trans_le (Nat.sub_le _ _))
+  have sl := slot_index_lt hl hj
+  have hb : streamOff p (startSlot p l+j) < 3668 := Nat.lt_succ_of_le (streamOff_bound _ _)
+  apply h.changeSlot hl sl st (path_patch_frame sl hb mem)
+  · rw [raw_path_at src.lens hl hj,← node]
+    exact path_patch_field sl hb mem
+  · obtain ⟨ws,hw,v⟩ := h.words
+    exact ⟨_,path_patch_words sl hb hw mem,prefixBits_slot src.lens hl hj v node⟩
+
+def rowPost (orig s : MachineState) (nonce : Nonce) (ctr : ℕ) (p : Pos) (f : Signed)
+    (a b c d : OpenLayer) (l : ℕ) : Prop :=
+  s.pc = 0x6574 ∧ PathPackRegs s l (startSlot p (l+1)) (streamOff p (startSlot p (l+1))) ∧
+    Progress orig s nonce ctr p f a b c d (l+1) (startSlot p (l+1)) ∧
+    (l = 3 → FieldAt s 56 (topStrip (d.path.getLastD 0)).1)
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w : MachineState} {p : Pos} {l j slot bits : ℕ} {n : Node}
+variable {a b c d : OpenLayer}
+
+open Attempt (sp)
+variable {orig : MachineState} {nonce : Nonce} {ctr : ℕ} {f : Signed}
+open HT PathVerify
+set_option exponentiation.threshold 30000
+variable {r i : ℕ}
+
+theorem pack_row {s : MachineState} {j : ℕ} (hl : l < 4) (hj : j < pathLen p l-1)
+    (pc : s.pc = 0x66f4)
+    (cur : PathCursor s l (pathLen p l-1) j (startSlot p l+j) (streamOff p (startSlot p l+j)))
+    (h : Progress orig s nonce ctr p f a b c d (l+1) (startSlot p l+j)) :
+    ∃ u k z, Steps signImage s k z u ∧ k ≤ 64*(pathLen p l-1-j) ∧ z ≤ 64*(pathLen p l-1-j) ∧
+      rowPost orig u nonce ctr p f a b c d l := by
+  have hc : pathLen p l-1 ≤ 9 := by have := pathLen_bounds p hl;omega
+  have high := h.data.source.high
+  obtain ⟨u,k,z,step,hk,hz,up,cu,mem,reg⟩ := native_path_step pc cur hl hc hj (by
+    intro ord
+    have sl := ordinary_slot hj ord
+    exact ⟨slot_index_lt hl sl,Nat.lt_succ_of_le (streamOff_bound _ _),
+      (path_skip_small high hl sl).trans_lt (by decide)⟩)
+  have st := reg .x2 (by decide)
+  by_cases ht : isTopStrip l (pathLen p l-1) j
+  · obtain ⟨rfl,last⟩ := ht
+    have isT : isTopStrip 3 (pathLen p 3-1) j := ⟨rfl,last⟩
+    simp only [nextPathSlot,nextPathBits,nextPathMem,if_pos isT] at cu mem
+    obtain ⟨val,fr⟩ := top_value (u:=u) h.data.source last mem
+    have e : startSlot p 3+j = startSlot p (3+1) := by
+      change _ = startSlot p 3+slotCount p 3
+      rw [slotCount,if_pos rfl,←last,Nat.add_sub_cancel]
+    have hu := h.top st fr
+    rw [e] at hu cu
+    exact ⟨u,k,z,step,by omega,by omega,up.trans (if_pos last),cu.common,hu,fun _ => val⟩
+  · have sl := ordinary_slot hj ht
+    simp only [nextPathSlot,nextPathBits,nextPathMem,if_neg ht,path_skip_eq high hl sl] at cu mem
+    rw [← streamOff_slot hl sl] at cu
+    have hu := h.record hl sl st mem
+    by_cases last : j+1=pathLen p l-1
+    · obtain ⟨ne,e⟩ := layer_complete last sl
+      rw [e] at hu cu
+      exact ⟨u,k,z,step,by omega,by omega,up.trans (if_pos last),cu.common,hu,fun eq => (ne eq).elim⟩
+    · obtain ⟨v,m,t,rest,hm,ht',post⟩ := pack_row (j:=j+1) hl (by omega) (up.trans (if_neg last)) cu hu
+      exact ⟨_,_,_,step.trans rest,by omega,by omega,post⟩
+termination_by pathLen p l - 1 - j
+decreasing_by omega
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+open ShrincsGolf ShrincsGolf.Riscv RiscvZkvm.Rv64 OracleComp OracleSpec
+open ShrincsGolfCandidate.M167_2832.Machine.Rv ShrincsGolfCandidate.S2795.Machine.Base
+open Routing Limbs Contest RingWalk FtsVerify Levels CarryWord Chains
+open KeyRoot (Within)
+open ShrincsGolfCandidate.Match.Tapered.Native.Scan
+set_option maxRecDepth 24000
+set_option maxHeartbeats 1300000
+set_option Elab.async false
+set_option backward.isDefEq.respectTransparency false
+
+
+variable {s u v w : MachineState} {p : Pos} {l j slot bits : ℕ} {n : Node}
+variable {a b c d : OpenLayer}
+
+open Attempt (sp)
+variable {orig : MachineState} {nonce : Nonce} {ctr : ℕ} {f : Signed}
+open HT PathVerify
+set_option exponentiation.threshold 30000
+variable {r i : ℕ}
+
+theorem pack_layers {s : MachineState} {l : ℕ} (hl : l < 4)
+    (entry : PathLayerEntry s l (startSlot p l) (streamOff p (startSlot p l)))
+    (h : Progress orig s nonce ctr p f a b c d l (startSlot p l)) :
+    ∃ u k z, Steps signImage s k z u ∧ k ≤ 700*(4-l) ∧ z ≤ 700*(4-l) ∧
+      StreamReady orig u nonce ctr p f a b c d := by
+  have src := h.data.source
+  obtain ⟨v,hv,pc,st,regs,height,sh,val,mem⟩ :=
+    pack_sibling entry hl src.high (src.siblings l hl) (src.depths l hl)
+  have data := h.sibling hl st val mem
+  have short : shallow p l ≤ 1 := by unfold shallow;split <;> decide
+  obtain ⟨w,hw,wpc,cur,wr,wm⟩ := path_init regs pc hl short height sh
+  have hd := data.move (wr .x2 (by decide)) wm
+  have len := pathLen_bounds p hl
+  obtain ⟨x,k,z,hx,hk,hz,doneP,doneR,doneH,top⟩ := pack_row (j:=0) hl (by omega) wpc cur hd
+  obtain ⟨y,hy,ypc,yr,ys,ym⟩ := layer_next doneP doneR hl
+  have good := doneH.move (ys .x2 (by decide)) ym
+  have steps := ((hv.trans hw).trans hx).trans hy
+  by_cases endL : l = 3
+  · subst l
+    have t := (top rfl).move (u:=y) (by decide) (fun q _ _ => congrFun ym q)
+    exact ⟨_,_,_,steps,by omega,by omega,good.ready (ypc.trans (if_pos rfl)) yr t⟩
+  · obtain ⟨u,m,n,hu,hm,hn,ready⟩ := pack_layers (l:=l+1) (s:=y) (by omega)
+      ⟨ypc.trans (if_neg endL),yr⟩ good
+    exact ⟨_,_,_,steps.trans hu,by omega,by omega,ready⟩
+termination_by 4-l
+decreasing_by omega
+
+theorem pack_stream : StreamGoal := by
+  intro orig nonce ctr p f a b c d pc st src
+  obtain ⟨s,hs,init,ent,zero,blank⟩ := path_start pc st src
+  obtain ⟨u,k,z,hu,hk,hz,ready⟩ :=
+    pack_layers (l:=0) (by decide) ent (Progress.start init zero blank)
+  exact ⟨_,_,_,hs.trans hu,by omega,by omega,ready⟩
+
+end ShrincsGolfCandidate.Match.Tapered.Native.Signer.Pack
+
+
+namespace ShrincsGolfCandidate.Match.Tapered.Native
+
+open ShrincsGolf ShrincsGolf.Riscv OracleComp OracleSpec
+open Contest
+
+/-- All inputs, including malformed signatures and signing failures. -/
+theorem machine_bodies : Bodies := by
+  intro p i
+  cases p with
+  | keygen => exact KeyRoot.Search.BatchPlan.LazyRun.keygen_body i
+  | sign =>
+    obtain ⟨sk,msg⟩ := i
+    exact Signer.Pack.sign_body Signer.Pack.pack_stream
+  | verify => exact VerifyInput.verify_body i
+
+theorem machine_refines (p : Program) (i : Input candidate.sizes p) (h : Hash) :
+    Refines p i h :=
+  refinement p i (machine_bodies p i) h
+
+theorem machine_terminates (p : Program) (i : Input candidate.sizes p) (h : Hash) :
+    (evalWithAnswerFn h (candidate.run p i)).cycles < CYCLE_LIMIT :=
+  (machine_refines p i h).2.2.2.1
+
+theorem machine_completeness : candidate.Completeness :=
+  complete_of_bodies machine_bodies
+
+theorem machine_budgets : candidate.CompressionBudgets :=
+  budgets_of_bodies machine_bodies
+
+theorem certificate_of_security (h : S2795.Transfer.IdealSecure idealProgram) :
+    Certificate candidate 549600 :=
+  certificate_of_bodies machine_bodies h
+
+end ShrincsGolfCandidate.Match.Tapered.Native
