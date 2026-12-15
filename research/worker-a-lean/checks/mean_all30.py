@@ -263,6 +263,13 @@ DEN = 2*10**9
 PMAX = 1953125
 WARM = 980393
 FAR = 468289
+H2 = 492611
+# The ordinary first activation follows the upper schedule in stepPMF.
+# Mark weights still use the maximum over the allowed mark positions.
+W2 = (WARM, H2, H2, H2, H2)
+W1A = (0, WARM, H2, H2, H2)
+W1B = (0, 0, WARM, WARM, WARM)
+SEAM = (W2, W1A, W1B, W1B, W1B, (0,)*5)
 
 
 @cache
@@ -313,7 +320,71 @@ def seam(q):
 
 
 @cache
-def cohort(last, cooled=False):
+def exits(q):
+    """Joint prefix word payment times the number of exits of each age.
+
+    In a signed corner let a denote an on survivor and b the sum of all
+    six exit terms. Mark one of the q-n non-survivors before taking the
+    power. These counts include the initial opposite-root outcome.
+    """
+    x, c = failure_corners()
+    joint = word_tables()[0] // R**4
+    masks = ((x != 7) * (1 << np.arange(5))).sum(axis=1)
+    a = joint[tuple(x.T)]
+    parts = [np.full(len(x),32*R,dtype=np.int64)]
+    for i in range(5):
+        key = tuple(x[:,j] if j < i else 7 for j in range(5))
+        parts.append((((masks >> i)&1)==0)*joint[key]*(1 << (4-i)))
+    # Group by (a,b) before powering. The derivative is linear in each
+    # marked exit weight, including at corners whose signed count is zero.
+    groups = {}
+    for t,z in enumerate(c):
+        pair = int(a[t]),sum(int(v[t]) for v in parts)
+        row = groups.setdefault(pair,[0]*6)
+        for i in range(6):
+            row[i] += z*int(parts[i][t])
+    totals = [[0]*6 for _ in range(q+1)]
+    for (a,b),v in groups.items():
+        if not any(v):
+            continue
+        w = 1
+        for n in range(q):
+            mass = w*b**(q-n-1)
+            for i in range(6):
+                totals[n][i] += v[i]*mass
+            w *= a
+    row, den = prefix_row(q,True)
+    for n in range(q+1):
+        totals[n] = [t*comb(q,n)*(q-n) for t in totals[n]]
+        assert min(totals[n]) >= 0 and sum(totals[n]) == row[n]*(q-n)
+    return totals, den
+
+
+@cache
+def activated_seam(q):
+    # For a singleton activation sum over its actual departure class.
+    # Ignore blank exclusions around it, without conditioning on misses.
+    first,den = exits(q)
+    out = Counter()
+    for n,row in enumerate(first):
+        for i,schedule in enumerate(SEAM):
+            if not sum(schedule) or not row[i]:
+                continue
+            for a,b in enumerate(prefix_row(n,False)[0]):
+                out[a,q-n,schedule] += row[i]*b*4*sum(schedule)
+    return {(a,f,r):up(x*S,DEN*den*prefix_row(q-f,False)[1])
+            for (a,f,r),x in out.items() if x}
+
+
+@cache
+def scheduled(n, schedule):
+    # First-interaction upper mass for j specified active labels, with
+    # all restrictions on other labels dropped.
+    return [up(S*comb(n,j)*(4*sum(schedule))**j,DEN**j) for j in range(n+1)]
+
+
+@cache
+def cohort(last, cooled=False, schedule=()):
     # A uniform first interaction chooses a step and one of four events.
     # Later transitions use the hot kernel. The first interaction's
     # probability and the preceding blanks are priced outside this table.
@@ -342,13 +413,15 @@ def cohort(last, cooled=False):
                 after(j+1,0,cut|(1<<j),read)+after(j+1,0,cut,read|(1<<j)))
 
     a = after(0,1,0,0)
-    b = sum(1024**(j+1)*hit(j,0,0) for j in range(k))
+    rates = schedule or (1,)*k
+    assert len(rates)==k and not (schedule and cooled)
+    b = sum(rates[j]*1024**(j+1)*hit(j,0,0) for j in range(k))
     mark = sum(((masks & (1<<j)) == 0) * after(j+1,1,0,0)*1024**(j+1)
                for j in range(3 if last else 5))
     base = 1024**k * R
     empty, = np.flatnonzero(masks==0)
     actions = 3 if cooled else 4
-    assert sum(a[:,empty]) == base and sum(b[:,empty]) == base*actions*k
+    assert sum(a[:,empty]) == base and sum(b[:,empty]) == base*actions*sum(rates)
     assert sum(mark[:,empty]) == base*(3 if last else 5)
     after.cache_clear()
 
@@ -359,7 +432,7 @@ def cohort(last, cooled=False):
     table = {}
     for i, row in enumerate(pa):
         for j, col in enumerate(pb):
-            norm = R*base**(i+j)*(actions*k)**j
+            norm = R*base**(i+j)*(actions*sum(rates))**j
             direct = [0]*(i+j+1)
             single = [0]*(i+j+2)
             for r, ar in enumerate(row):
@@ -376,10 +449,10 @@ def cohort(last, cooled=False):
 
 
 @cache
-def endpoints(last, i, j, cooled=False):
+def endpoints(last, i, j, cooled=False, schedule=()):
     # Unrestricted final on counts for the two-mark and overflow terms.
-    _, a, b, scale = cohort(last,cooled)
-    den = scale**(i+j)*((3 if cooled else 4)*(4 if last else 5))**j
+    _, a, b, scale = cohort(last,cooled,schedule)
+    den = scale**(i+j)*((3 if cooled else 4)*(sum(schedule) if schedule else (4 if last else 5)))**j
     x = [comb(i,k)*a[0]**(i-k)*a[1]**k for k in range(i+1)]
     y = [comb(j,k)*b[0]**(j-k)*b[1]**k for k in range(j+1)]
     res = np.convolve(np.array(x,dtype=object),np.array(y,dtype=object)).tolist()
@@ -432,8 +505,8 @@ def two_suffixes(last):
 
 
 @cache
-def two_endpoints(last, a, b):
-    raw = endpoints(last,a,b)
+def two_endpoints(last, a, b, schedule=()):
+    raw = endpoints(last,a,b,False,schedule)
     row = [0]*(len(raw)+2)
     for i,x in enumerate(raw):
         for j,y in enumerate(two_suffixes(last)):
@@ -441,7 +514,7 @@ def two_endpoints(last, a, b):
     return [up(v,S) for v in row]
 
 
-def ring_price(q, cap):
+def ring_price(q, cap, ages=True):
     first, den = prefix_row(q, True)
     bill = {0: F(1), 5: F(sum(first), den)}
     # Each full block, including all possible marks, has total
@@ -458,25 +531,33 @@ def ring_price(q, cap):
         last = block_no == 9
         slots = 3 if last else 5
         hazard = WARM if block_no < 5 else FAR
-        table = cohort(last)[0]
         # Group simultaneous first interactions by starting on count,
         # total new interactions, hot count and still-eligible cold count.
         grouped = Counter()
+        if ages and block_no==2:
+            for (a,f,rates), w in activated_seam(q).items():
+                grouped[a,1,-1,f-1,rates] += w*S*S
         for (a,h,f), weight in v.items():
             if weight <= threshold:
                 omitted += weight
                 continue
             # h = -1 retains the original ON_0 cohort. No off
             # donor has activated or taken a mark in this state.
+            if ages and block_no==2:
+                assert h == -1
+                for j,t in enumerate(scheduled(f,(WARM,)*5)):
+                    if j != 1:
+                        grouped[a,j,-1,f-j,()] += weight*S*t
+                continue
             if h == -1:
                 for j,t in enumerate(choices(f,hazard,last)):
-                    grouped[a,j,-1,f-j] += weight*S*t
+                    grouped[a,j,-1,f-j,()] += weight*S*t
                 continue
             for i,u in enumerate(choices(h-a,PMAX,last)):
                 for j,t in enumerate(choices(f,hazard,last)):
-                    grouped[a,i+j,h+j,f-j] += weight*u*t
+                    grouped[a,i+j,h+j,f-j,()] += weight*u*t
         out = Counter()
-        for (a,b,h,f), weight in grouped.items():
+        for (a,b,h,f,rates), weight in grouped.items():
             weight = up(weight,S*S)
             if weight <= threshold:
                 omitted += weight
@@ -492,7 +573,8 @@ def ring_price(q, cap):
             assert waking >= 0
             if clean:
                 h = a+b+waking
-            raw = endpoints(last,a,b)
+            raw = endpoints(last,a,b,False,rates)
+            table = cohort(last,False,rates)[0]
             if (a,b) in table:
                 ordinary, single = table[a,b]
             else:
@@ -507,7 +589,7 @@ def ring_price(q, cap):
                     for o,t in enumerate(ordinary):
                         out[o,-1,q-a] += weight*S*t
                     ordinary = []
-            for d,row,fee in [(0,ordinary,S),(2,single,one),(4,two_endpoints(last,a,b),two)]:
+            for d,row,fee in [(0,ordinary,S),(2,single,one),(4,two_endpoints(last,a,b,rates),two)]:
                 if not fee:
                     continue
                 g = min(q,h+d)
@@ -749,14 +831,18 @@ def main():
     rows = []
     print(" q    direct/cap    local/cap     deep/cap   total/cap   status")
     for q, cap in caps().items():
-        prefix_bill = ring_price(q, cap)
+        old, new = (ring_price(q, cap, mode) for mode in (False, True))
+        prefix_bill = {k:min(old[k],new[k]) for k in old}
         d = prefix_bill[50]
         l, h = gains(q, profiles, prefix_bill)
         total = d+l+h
         status = "PASS" if total < cap else "OPEN"
         print(f"{q:2}", *(f"{float(x/cap):12.6g}" for x in [d, l, h, total]), status, flush=True)
         rows.append(dict(q=q, cap=str(cap), direct_upper=str(d), local_upper=str(l),
-                         deep_upper=str(h), total_upper=str(total), status=status))
+                         deep_upper=str(h), total_upper=str(total), status=status,
+                         direct_ratio=str(d/cap), local_ratio=str(l/cap),
+                         deep_ratio=str(h/cap), total_ratio=str(total/cap),
+                         seam_age_upper=str(new[50])))
     if "--write" in sys.argv:
         (BASE / "audit" / "mean_all30.json").write_text(json.dumps(rows, indent=2)+"\n")
     return 0 if all(r["status"] == "PASS" for r in rows) else 1

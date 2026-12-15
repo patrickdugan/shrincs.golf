@@ -4,7 +4,7 @@ Run `python3 -B research/worker-a-lean/checks/mean_all30.py --write` with NumPy.
 Exit status 1 and OPEN mean that these **upper bounds are insufficient**.
 The exact rational charges and caps are in `audit/mean_all30.json`. All 30 rows
 are open. At load 11 the direct, local and deep bounds are approximately
-39.0631, 3.47689e20 and 6.68161e6 times the full cap. These are ratios of
+32.7609, 3.47683e20 and 6.68161e6 times the full cap. These are ratios of
 relaxed bounds to the cap. They give no lower bound on the row.
 The direct part alone fits at loads 40, 48, 64 and 80. The local and
 deep bounds keep even those four full rows open.
@@ -22,7 +22,9 @@ the illustrative allocations in `MeanQuotaRooms` enter this screen.
 ### Earlier uniform-hazard bound
 
 The previous calculation is retained as `uniform_direct(q)` for cross-checks.
-The current screen uses `ring_price(q, cap)` below.
+The current screen takes the smaller estimate at each boundary from
+`ring_price(q, cap, False)` and `ring_price(q, cap, True)`. The latter
+retains the prefix dependence of singleton activations as detailed below.
 
 Use the all-unmarked term of `seamDirectExact` once and sum the nonempty
 mark profiles of `ringCombBothDirectExact` once. For the first ten slots the
@@ -321,3 +323,31 @@ inclusion-exclusion, preserving nonnegativity. Each block uses fresh
 donor words. The minimum across segment lengths improved the local
 charge at load 4 by about 3.04%. The other 29 totals are unchanged,
 including load 11. The costly union over first extras remains.
+
+## First activation at the seam
+
+The new estimate distinguishes the six departure classes from the
+initial bit through the end of the first word. For a corner of the
+prefix word test let a be the survival weight and b the sum of the
+six exit weights bᵢ, including 32·1190 for the opposite initial bit.
+To count one specified type of interacting donor among q−n exits,
+replace b^(q−n) in the binomial coefficient by
+(q−n) bᵢ b^(q−n−1). Sum over signed corners only after forming the
+product. This retains the dependence of the exit counts on the word
+test. For each survivor count the program checks nonnegativity and
+the sum of these six derivatives against the ordinary prefix kernel.
+
+Apply the exact second-prefix word test to the n remaining labels.
+At the first ring block the singleton term uses W2, W1_a, W1_b,
+W1_b, W1_b or zero in order of exit. The five slot weights in each
+schedule are the upper entries from CodeWMeanChain. The boundary mark
+on W_b0 is still covered by the separate mark charge. No other label
+is charged the selected donor's schedule. The ordinary and one-mark
+kernels use the joint depth words and the same weighted slot mixture.
+The two-mark term uses that mixture for its final on count.
+
+The new estimate drops the other blank restrictions in this block.
+For two or more active labels it still uses the uniform WARM rate.
+Subsequent blocks still use the earlier hot and cold groups. The new
+estimate improves 17 direct bounds. See [the display](audit/mean_all30.log)
+and [exact ratios](audit/mean_all30.json). All 30 full rows remain open.
