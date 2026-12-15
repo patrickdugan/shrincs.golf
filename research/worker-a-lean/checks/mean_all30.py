@@ -452,7 +452,7 @@ def ring_price(q, cap):
     omitted = 0
     threshold = max(1, int(cap*S/10**12))
     for a, fresh, cost in seam(q):
-        v[a,a,fresh] += cost
+        v[a,-1,fresh] += cost
     bill[10] = F(sum(v.values()), S)
     for block_no in range(2,10):
         last = block_no == 9
@@ -466,6 +466,12 @@ def ring_price(q, cap):
             if weight <= threshold:
                 omitted += weight
                 continue
+            # h = -1 retains the original ON_0 cohort. No off
+            # donor has activated or taken a mark in this state.
+            if h == -1:
+                for j,t in enumerate(choices(f,hazard,last)):
+                    grouped[a,j,-1,f-j] += weight*S*t
+                continue
             for i,u in enumerate(choices(h-a,PMAX,last)):
                 for j,t in enumerate(choices(f,hazard,last)):
                     grouped[a,i+j,h+j,f-j] += weight*u*t
@@ -475,14 +481,32 @@ def ring_price(q, cap):
             if weight <= threshold:
                 omitted += weight
                 continue
-            one = mark_price(h,f,hazard,2)
-            two = mark_price(h,f,hazard,4)
+            clean = h == -1
+            # ON_0, its departure states and the sleeping exits from
+            # the previous block all have zero hit hazard. Even a
+            # boundary mark sees zero at W1_a/W1_b in slot zero.
+            eligible = b if clean else h
+            one = mark_price(eligible,f,hazard,2)
+            two = mark_price(eligible,f,hazard,4)
+            waking = q-a-b-f if clean and block_no > 2 else 0
+            assert waking >= 0
+            if clean:
+                h = a+b+waking
             raw = endpoints(last,a,b)
             if (a,b) in table:
                 ordinary, single = table[a,b]
             else:
                 ordinary = raw
                 single = [0]+[slots*x for x in raw]
+            if clean and b == 0 and not last:
+                # The on donors stay or leave with no possible
+                # reactivation. Price their whole word jointly.
+                exact, den = prefix_row(a,False)
+                ordinary = [up(t*S,den) for t in exact]
+                if not waking:
+                    for o,t in enumerate(ordinary):
+                        out[o,-1,q-a] += weight*S*t
+                    ordinary = []
             for d,row,fee in [(0,ordinary,S),(2,single,one),(4,two_endpoints(last,a,b),two)]:
                 if not fee:
                     continue

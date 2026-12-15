@@ -4,7 +4,7 @@ Run `python3 -B research/worker-a-lean/checks/mean_all30.py --write` with NumPy.
 Exit status 1 and OPEN mean that these **upper bounds are insufficient**.
 The exact rational charges and caps are in `audit/mean_all30.json`. All 30 rows
 are open. At load 11 the direct, local and deep bounds are approximately
-43.6569, 3.47692e20 and 6.68161e6 times the full cap. These are ratios of
+39.0631, 3.47689e20 and 6.68161e6 times the full cap. These are ratios of
 relaxed bounds to the cap. They give no lower bound on the row.
 The direct part alone fits at loads 40, 48, 64 and 80. The local and
 deep bounds keep even those four full rows open.
@@ -102,7 +102,18 @@ until the end. This covers the possible states following the first
 interaction in the renewal chain. The `StepCov` edges in
 `CodeWMeanChain` justify the promotions for the ordinary chain. In
 the marked chain an increase of the off hazard converts blanks to
-interactions. On-path donors are promoted immediately.
+interactions. Before any off activation or mark, keep original ON_0 donors in a
+separate state. Their ordinary, nonterminal no-activation word uses
+the exact prefix polynomial at every count. A departure goes to
+C2_0a or C2_0b, then S1_a or S1_b. Both states have zero hazard and
+the entire next block is silent. At its final boundary both possible
+W1 successors have zero slot-zero mark hazard. The transfer retains
+these exits for that sleeping block, then promotes them to hot as
+they wake. The original seam sleepers wake in the cold group.
+On a mark, an off interaction or a previous non-seam cohort waking,
+the calculation returns to the general hot and cold bound. The
+terminal word keeps the hot upper bound for on donors. This change
+reduces the load-eleven direct ratio from 43.6569 to 39.0631.
 
 Without an interaction the other donors follow
 `MeanSingleDom.b2Prob` and `MeanChain.endState`. In the first ring
