@@ -1983,6 +1983,34 @@ theorem pool_probe (g : Hash) (he : pool h seed t ≠ pool g seed t) :
 #print axioms tree_read
 #print axioms pool_probe
 
+/-- Every exposed tree site on a live reference is a visit or an
+actual read in key generation, pool selection, public key evaluation,
+or an attempt on the reference. No auxiliary table occurs on the right. -/
+theorem exposed_tree_read (u : D → Answer) (hp : (pool (hashAt u) seed t).Nonempty)
+    (hu : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t)
+    (w : (D → Answer) → Tape) (T : Targets D) (x : D) (ht : treeAddress x.val)
+    (hx : exposed seed t adv n u hp w T x) :
+    let b := hashAt u
+    x.val ∈ (replayTape seed adv n w b).1 ∨
+    x.val ∈ asked b (makeTopM seed) ∨
+    (∃ p, ∃ l : Fin 4, x.val ∈ asked b (probeM seed t p l.val)) ∨
+    x.val ∈ asked b (HT.rootM ask (nodes t.pair)) ∨
+    ∃ i d, x.val ∈ asked b (attemptM seed t (counterNonce i) d) := by
+  obtain ⟨_,_,z,_,hx'⟩ := hx
+  rcases hx' with hv|hkey|hpool|hpk|hs
+  · exact Or.inl hv
+  · exact Or.inr (Or.inl (tree_read seed u z x.val ht (makeTopM seed)
+      (fun he => hkey (he.symm.trans hu))))
+  · obtain ⟨p,l,hf⟩ := pool_probe (hashAt u) seed t _ hpool
+    exact Or.inr (Or.inr (Or.inl ⟨p,l,tree_read seed u z x.val ht
+      (probeM seed t p l.val) hf⟩))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl (tree_read seed u z x.val ht
+      (HT.rootM ask (nodes t.pair)) hpk))))
+  · obtain ⟨_,_,_,_,_,_,_,i,d,_,ha⟩ := tree_prior_read seed t adv n _ u z x.val ht hs
+    exact Or.inr (Or.inr (Or.inr (Or.inr ⟨i,d,ha⟩)))
+
+#print axioms exposed_tree_read
+
 end Adaptive
 
 end Ring
