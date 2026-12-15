@@ -4,7 +4,7 @@ Run `python3 -B research/worker-a-lean/checks/mean_all30.py --write` with NumPy.
 Exit status 1 and OPEN mean that these **upper bounds are insufficient**.
 The exact rational charges and caps are in `audit/mean_all30.json`. All 30 rows
 are open. At load 11 the direct, local and deep bounds are approximately
-248601, 1.61842e28 and 3.94172e7 times the full cap. These are ratios of
+248601, 4.64395e24 and 7.22648e6 times the full cap. These are ratios of
 relaxed bounds to the cap. They give no lower bound on the row.
 
 The script follows the three summands of `MeanJoint.profileBound` in
@@ -55,21 +55,29 @@ actual cooldown schedule and most within-word correlations.
 `quota_profiles.build` supplies the certificate shape counts, checked
 against the bit generator through size eleven. Price each by the
 `sizeMass` formula. For fixed donor paths, a positive gain requires the
-target index to be known at every later level by `nonzero_known`.
+target index to be known at all levels. Indeed `pay_step` and nonnegative
+factors imply `value 0` is positive, so apply `nonzero_known` at zero.
 Use `RingWindows.spread_wide` for every admissible suffix and the
-one-step cardinality bound. For d fresh bits ending at i ≥ 10, each
+one-step cardinality bound. Below level 10, a known vertex requires
+both children known or cut, and distinct parents have disjoint child
+pairs. Thus 2 K(i) ≤ K(i+1) + q. At levels 1 through `firstLive`,
+the contradiction in `blocked_zero` works for any extra index, giving
+K(i) ≤ q. In particular at load 11 we may add checkpoint 5 to the
+list 16, 27, 38, 49 at an extra factor 11/64. For d fresh bits ending
+at i ≥ 10, each
 index has probability at most ceil(2^d / 2203) / 2^d since scaling by
 the inverse final stride maps the suffix to consecutive residues.
-Minimize the resulting product over checkpoint lists ending at 49.
+For i < 10 the suffix is injective. Minimize the resulting product over checkpoint lists ending at 49.
 
 The deep family is independent of the target. For local gain at i,
-freeze the target bits through i+1, which determine the sibling and
-thus the conditional donor event. Apply the same screen to the
-remaining fresh target bits for each fixed donor history. A zero-mass
+fix the sibling v at level i+1. This fixes the conditional donor event.
+The last-bit flip determining the sibling preserves the fresh-bit bound.
+For each fixed donor history optimize the checkpoint product before
+and after this mandatory singleton checkpoint, sum over the possible
+siblings, then cap the prefix factor at one using the tail-only bound. A zero-mass
 condition has zero conditional quota. This step uses only the support
-of a positive gain, discarding its word magnitude. In particular the
-screen has little leverage on late local terms. A sharper proof needs
-to price the already covered prefix as well. The paid part of the
+of a positive gain, discarding its word magnitude. A sharper proof needs to
+price the word factors on the already covered prefix as well. The paid part of the
 load-eleven `Window` decomposition alone cannot replace the deep charge
 while its remainder is open.
 

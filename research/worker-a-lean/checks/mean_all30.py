@@ -145,22 +145,43 @@ def sites(q):
                 if den > 0:
                     best = min(best, 2**n*(n-j)*q // den)
         k[i] = best
+    # Dense prefix: every known vertex needs both children known or cut.
+    # Different parents have disjoint child pairs.
+    for i in reversed(range(10)):
+        k[i] = min(2**(i+1), (k[i+1]+q)//2)
+    # The blocked_zero contradiction uses only the existence of the
+    # extra index, so levels 1..firstLive have no extra sites.
+    for i in range(1, first_live(q)+1):
+        k[i] = min(k[i], q)
     return k
 
 
-def screen(k, start):
-    """Best checkpoint product with target bits through start fixed."""
-    cost = {start: F(1)}
-    for i in range(max(10, start+1), 50):
-        cost[i] = min(c * min(F(1), F(k[i]*((2**(i-j)+M-1)//M), 2**(i-j)))
-                      for j, c in cost.items())
-    return cost[49]
+def screens(k):
+    """Optimize over known-index checkpoints on both sides of a fixed sibling."""
+    def fresh(width, d):
+        return min(F(1), F(width*((2**d+M-1)//M), 2**d))
+
+    # head[j] pays a list ending at j, tail[j] uses only bits after j.
+    head, singleton, tail = {-1: F(1)}, {}, {49: F(1)}
+    for j in range(50):
+        singleton[j] = min(c*fresh(1, j-i) for i,c in head.items())
+        head[j] = min(c*fresh(k[j], j-i) for i,c in head.items())
+    for j in reversed(range(-1,49)):
+        tail[j] = min(fresh(k[i], i-j)*c for i,c in tail.items())
+    assert head[49] == tail[-1]
+    # For each fixed sibling v at level t, the local conditioning event
+    # is independent of the target. A last-bit flip preserves the fresh
+    # suffix bound. Sum over v, or simply charge 1 for the whole prefix.
+    local = {i: tail[i+1]*min(F(1), min(M, 2**(i+2))*singleton[i+1])
+             for i in range(47)}
+    return head[49], local
 
 
 def gains(q, profiles):
     k = sites(q)
+    deep_screen, local_screens = screens(k)
     if q == 11:
-        assert screen(k, -1) <= F(11*79*83**2, 2048**4)
+        assert deep_screen <= F(11, 64)*F(11*79*83**2, 2048**4)
     prices = {name: price(c, q) for name, c in profiles["shape_counts"].items()}
     terms = {i: prices["quad"] + 4*prices["late"] for i in range(first_live(q), 8)}
     terms[8] = prices["pair"]
@@ -170,10 +191,8 @@ def gains(q, profiles):
     deep = 30*M*prices["deep"]
     check = profiles["assignment_mass_ceiling"][q]
     assert sum(terms.values()) == F(check["local"]) and deep == F(check["deep"])
-    # Local family depends on the sibling through i+1. Fix that prefix
-    # before averaging the tail. Deep family is target-independent.
-    local = sum(mass*screen(k, i+1) for i, mass in terms.items())
-    return local, deep*screen(k, -1)
+    local = sum(mass*local_screens[i] for i, mass in terms.items())
+    return local, deep*deep_screen
 
 
 def main():
