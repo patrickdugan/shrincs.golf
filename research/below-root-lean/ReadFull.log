@@ -1,0 +1,226 @@
+Full CodeWLowerSplit import
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.genuine_unreserved' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.genuine_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadCharge peak so far KiB 1589512 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.consumer_info' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.read_wire' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.same_read' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadSite peak so far KiB 3454672 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.producer_info' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.source_ne_read' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.consumer_unchanged' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadSource peak so far KiB 3460056 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.chain_producer' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.packed_source' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadField peak so far KiB 3460056 swap count 0
+ReadStages.lean:89:60: warning: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+ReadStages.lean:112:42: warning: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.walk_agree' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.row_eq_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.row_output_of_args' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.row_args_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadStages peak so far KiB 3466824 swap count 0
+ReadRedraw.lean:84:42: warning: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+ReadRedraw.lean:90:58: warning: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.edge_site' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.packed_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.start_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.wire_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.packed_redraw' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadRedraw peak so far KiB 3466824 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.projection_fixed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.redraw_test' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.single_test' depends on axioms: [propext,
+ Quot.sound]
+ReadTest peak so far KiB 3466824 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.pair_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.pair_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.consumer_field' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.consumer_back' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadPair peak so far KiB 3466824 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.packed_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadCount peak so far KiB 3466824 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.reduce_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.half_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.projected_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.input_rate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadRate peak so far KiB 3466824 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.possible_consumes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.all_routes_rate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadUnion peak so far KiB 3466824 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.pair_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.packed_budget' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadBudget peak so far KiB 3466824 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.same_args' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.oriented_chain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.oriented_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.same_stage' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadOrientation peak so far KiB 3718188 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.cylinder_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.separate_rate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadSeparate peak so far KiB 3718188 swap count 0
+ReadVector.lean:55:2: warning: Try this: 
+  letI̵
+
+The goal is a proposition, so `let` is preferred over `letI`.
+The difference between `let` and `letI` is that `letI` inlines the value.
+But this is not relevant for proofs because of proof irrelevance.
+
+Note: This linter can be disabled with `set_option linter.style.haveILetI false`
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.vector_wire' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.vector_hit' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.vector_rate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadVector peak so far KiB 3718188 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.exchange_away' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.exchange_same' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.exchange_twice' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.exchange_card' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadExchange peak so far KiB 3718188 swap count 0
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.table_marginal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.exchange_rate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.table_tests' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.tree_not_input' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.upper_marginal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.mixed_rate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.mixed_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.mixed_unseen' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.exchange_union' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.upper_shape_price' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.tree_exchange' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.mixed_average' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.mixed_observed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.reserved_projection' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.reserved_rows' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.billed_union' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.funded_average' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ReadUniform peak so far KiB 3718188 swap count 0
+65 read declaration axiom checks passed

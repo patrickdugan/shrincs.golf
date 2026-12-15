@@ -1,4 +1,5 @@
 import CodeWLowerSplit
+import ReadUniform
 
 namespace ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
 open ShrincsGolf OracleComp OracleSpec OracleComp.EvalDist
@@ -380,6 +381,52 @@ theorem no_uniform_step (target : Node) :
     rate_frac,fr_add (by decide) (by decide),fr_product (by decide)]
   exact frac_strict (by decide) (by decide) (by unfold m; decide)
 
+
+namespace Adaptive
+open scoped Classical
+open S2795.Budgets (tableDraw)
+variable {D : Finset Query}
+
+noncomputable def runTable (g : D → Answer) : Run ask :=
+  Contest.run (S2795.Budgets.extend D ∅ g)
+
+theorem run_lookup (g : D → Answer) (b : Block) (a : D) (ha : a.val = asQuery b) :
+    (runTable g).out (ask b) = g a := by
+  change evalWithAnswerFn _ (S2795.Scheme.hQuery _) = _
+  rw [S2795.Scheme.evalWithAnswerFn_hQuery, ← ha]
+  change (if h : a.val ∈ D then g ⟨a.val,h⟩ else 0) = _
+  exact dif_pos a.property
+
+theorem run_local (hd : Full D) (u v : D → Answer) (b : Block)
+    (he : ∀ a : D, a.val = asQuery b → u a = v a) :
+    (runTable u).out (ask b) = (runTable v).out (ask b) := by
+  let a : D := ⟨asQuery b,hd b⟩
+  exact (run_lookup u b a rfl).trans ((he a rfl).trans (run_lookup v b a rfl).symm)
+
+/-- Convert integer bills on the finite domain to the exact draw used by replay.
+The budget can depend on every entry of the sampled hash. -/
+theorem draw_bill (E : Hash → Prop) (bill : Hash → Nat) (den : Nat)
+    (hd : den ≠ 0)
+    (hc : (Finset.univ.filter fun g : D → Answer => E (S2795.Budgets.extend D ∅ g)).card * den ≤
+      ∑ g : D → Answer, bill (S2795.Budgets.extend D ∅ g)) :
+    Pr[E | drawHash D] ≤ expectedValue (drawHash D) fun h => fr (bill h) den := by
+  let _ := S2795.Budgets.tableSampler D
+  rw [drawHash,probEvent_bind_eq_expectedValue,expectedValue_bind]
+  simp only [probEvent_pure,expectedValue_pure]
+  simp only [tableDraw,expectedValue_def,
+    tsum_fintype,probOutput_uniformSample,← Finset.mul_sum]
+  apply mul_le_mul_right
+  rw [← Finset.sum_filter,Finset.sum_const,nsmul_eq_mul,mul_one]
+  simp only [fr,div_eq_mul_inv,← Finset.sum_mul,← Nat.cast_sum]
+  rw [← div_eq_mul_inv]
+  apply (ENNReal.le_div_iff_mul_le (Or.inl (Nat.cast_ne_zero.mpr hd))
+    (Or.inl (ENNReal.natCast_ne_top _))).mpr
+  exact_mod_cast hc
+
+#print axioms run_lookup
+#print axioms run_local
+#print axioms draw_bill
+end Adaptive
 
 end Ring
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay
