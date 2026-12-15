@@ -10,7 +10,10 @@ from activation_transfer import LOADS, totals
 from water_cohorts import weight, cut, R, P_ROOM, S_ROOM, N
 from water_marked import partner_counts
 from water_bin_dp import check_gate, witness_bounds, M
-from mean_profile_screen import counts
+import cohort_transfer
+import window_transfer
+from late_contacts import ratio as late_ratio
+from partner_support import split_caps
 
 AUDIT = Path(__file__).resolve().parents[1]/"audit"
 
@@ -39,11 +42,10 @@ def branch_caps(q):
     Bound sqrt(LR) by the individual caps and by half the parent cap.
     The prefix buckets partition X+Y at each split. Average only now.
     """
-    suffix = counts(q,suffix=True)
-    sides = [min(F(v),suffix[h]*(1<<(49-h))) for h,v in enumerate(partner_counts(q))]
-    whole = suffix[-1]*N
+    whole,twice = split_caps(q)
+    sides = [F(x,2) for x in twice]
     assert len(sides)==46 and all(x>=0 for x in sides)
-    return whole,[min(x,parent/2) for x,parent in zip(sides,[whole]+sides[:-1],strict=True)]
+    return whole,sides
 
 
 def main():
@@ -80,6 +82,26 @@ def main():
             exact = F(row['exact_ratio'])
             assert exact<=m/limits[q]<=exact*F(100001,100000)<1
         witness[q],marked_upper[q] = m,v
+    window = json.loads((AUDIT/'window_transfer.json').read_text())
+    q = window['q']
+    m,v = window_transfer.totals(window['parts'],next(x for x in activation if x['q']==q))
+    assert (m,v,m/limits[q])==tuple(F(window[k]) for k in ('coverage','marked','ratio'))
+    witness[q],marked_upper[q] = m,v
+    cohorts = json.loads((AUDIT/'cohort_transfer.json').read_text())
+    assert [x['q'] for x in cohorts]==cohort_transfer.LOADS
+    for row in cohorts:
+        q = row['q']
+        m,v = cohort_transfer.totals(list(map(F,row['parts'])),by_load[q])
+        assert (m,v)==(F(row['coverage']),F(row['marked']))
+        witness[q] = min(witness[q],m)
+        marked_upper[q] = min(marked_upper[q],v,witness[q])
+    terminal = json.loads((AUDIT/'late_contacts.json').read_text())
+    assert [x['q'] for x in terminal]==list(range(2,33))
+    for x in terminal:
+        q = x['q']
+        a0 = min(q-1,15)*F(by_load[q]['direct'])
+        assert late_ratio(q,a0)==F(x['previous_ratio'])
+        assert late_ratio(q,min(a0,F(x['terminal_mean'])))==F(x['direct_ratio'])
     mean = {}
     pinned = {}
     coverage = {}
@@ -156,6 +178,7 @@ def main():
         p = min(wp,F(x["path_ratio"]),F(y["path_ratio"]),m*(A-c)/P_ROOM)
         s = min(F(x["pair_ratio"]),F(y["pair_ratio"]),m*c*(A+partners+late*B)/(S_ROOM*N))
         both_sides = []
+        components = {}
         if q in (2,3):
             p = min(p,F(extra[q]['path']))
             s = min(s,F(extra[q]['pair']))
@@ -170,9 +193,19 @@ def main():
             # Also bound the disjoint union of partner classes at once.
             early = min(sum(both_sides),cost*whole)
             diagonal = min(cost*A,wd)
-            s = min(s,early+diagonal+cost*late*B)
+            # Orient the symmetric late-pair AM-GM bound by its
+            # charged endpoint. The other endpoint only needs a
+            # terminal reader. Virtual histories retain the full
+            # marked bound, including all subsequent activations.
+            direct_late = F(terminal[q-2]['direct_ratio'])
+            virtual_late = late_ratio(q,late*marked_upper[q])
+            tails = min(cost*late*B,direct_late+virtual_late)
+            components = dict(early=str(early),diagonal=str(diagonal),
+                              late=str(tails),direct_late=str(direct_late),
+                              marked_late=str(virtual_late),whole=str(whole))
+            s = min(s,early+diagonal+tails)
         assert 0 <= p and 0 <= s
-        rows.append(dict(q=q,mean_load=k,early_bounds=list(map(str,both_sides)),path_ratio=str(p),pair_ratio=str(s),
+        rows.append(dict(q=q,mean_load=k,components=components,early_bounds=list(map(str,both_sides)),path_ratio=str(p),pair_ratio=str(s),
                          witness_path_ratio=str(wp),witness_diagonal_ratio=str(wd),
                          direct_path_ratio=str(a),direct_diagonal_ratio=str(b),
                          reader_path_ratio=y["path_ratio"],reader_pair_ratio=y["pair_ratio"],
