@@ -20,6 +20,10 @@ python3 -B checks/mask_audit.py --write
 python3 -B checks/water_bin_dp.py --direct-only --write
 python3 -B checks/water_bin_dp.py --write
 python3 -B checks/water_caps.py --write
+python3 -B checks/ray_grant_check.py
+python3 -B checks/coverage_gaps.py
+python3 -B checks/coverage_transfer.py --screen
+python3 -B checks/coverage_transfer.py --write
 python3 -B checks/joint_rooms.py --write
 ```
 
@@ -28,7 +32,7 @@ and denominator of every reported upper ratio. The [mask audit](MASK_COUNTS.md)
 explains the joint contact bound and why the reader sets matter.
 
 The [exact joint report](audit/joint_rooms.json) contains all thirty
-mean ratios, all thirty direct coverage ratios, and all thirty-two
+mean ratios, all thirty coverage ratios, and all thirty-two
 water contributions for each calculation. The [log](audit/joint_rooms.log)
 shows rounded values. The [direct coverage calculation](MEAN_PINNED.md)
 has thirty upper estimates below their caps. The full mean table and
@@ -115,3 +119,69 @@ The raw word-weighted estimates and the older independent comparison
 via the mean and positive-partner counts are both included in the
 joint report. The latter still gives the smaller total. None of these
 upper estimates shows a violation by the actual experiment.
+
+## Checking the three-block grant
+
+[ray_grant_check.py](checks/ray_grant_check.py) tests one term of the
+suggested two-ray bound. Fix the target and two labelled donors. For
+the sibling at slot 34 require the left hit at layer 35 and the right
+hit at 40. Give full ranks to the three blocks covering slots 30–44.
+For all other slots impose direct word coverage. The resulting charge
+already exceeds the entire cap at loads 4 and 11.
+
+The lower calculation retires each of the other q−2 paths at its
+first binary mismatch through slot 29, retaining the exit mask.
+The signed corner calculation is checked against the unmarked native
+kernel. The two ray positions each have at least floor(2^d/2203)
+preimages on d bits, with d equal to 36 and 41 respectively. From
+every layer-30 endpoint there are at least 14 of the 32,768 suffixes
+that reach the target at layer 45. A designated path can then stay for
+all four bits and supply an identical last word at cost 1/(16·1190).
+This yields lower ratios 5.09396 and 1.08305, rounded down.
+
+Requiring an unoccupied sibling and first hits still gives lower
+ratios 5.28460 and 2.56784 using disjoint choices of the unique
+layer-45 match. These are lower bounds for the relaxed charge alone.
+The two rays do not force the other descendants to be supplied. A
+certificate retaining those extra tests or an exact virtual-count
+restriction may give a smaller charge.
+
+## Transfer with optional masks
+
+[coverage_transfer.json](audit/coverage_transfer.json) gives four
+upper bounds per load, for zero, one, two and at least three virtual
+siblings. The unmarked class can use the pinned upper. Every class
+runs all ten blocks. At a signed failure corner with u eligible
+unconstrained coordinates the coefficient for m additional masks is
+binom(u,m). Only the first three coordinates of the last word are
+eligible. Each donor keeps its shared word. No new draw is introduced
+at a witness. The histogram check recombines all coefficients with
+weight 1/8 per mask.
+
+The transfer uses the simultaneous RingWindows debt from WATER_BIN.md.
+For score H, debt D and power p choose an integer B satisfying
+B^1024 ≤ 2^(pD). Each actual subset with V masks has weight at least
+one after multiplication by 2^(pH/1024) B^(−V). Nonnegative terms
+permit saturated convolution at three and separate minimization for
+each class. The zero-power comparison takes B=1. The gap calculation
+maximizes a sliding sum over the common target suffix. It bounds
+weighted contacts even with repeated labels. All rounding of positive
+terms is upward and the decisions compare fractions.
+
+There are two further relaxations. Above 14 active donors a block can
+pay rank one while keeping the outgoing-count distribution. Above
+load 17 the transfer allows every off donor the highest rate. The
+large-count estimates can be very loose. The reported coverage is
+the minimum with the earlier bounds. No such minimum is substituted
+for the separate Lean renewal expression.
+
+For each early split and fixed donor history, form the two sets of
+positive suffixes under the same prefix. Let L,R be their sizes and
+X,Y their sums of clipped full ten-word ranks. Both orientations cost
+2XY ≤ c sqrt(LR) (X+Y), where c is the cutoff. Bound sqrt(LR) by the
+individual support bound and half the parent's support bound. Summing
+X+Y over prefixes recovers the full path sum. This argument preserves
+both suffixes until applying the inequality, then bounds the sum by
+the single-target transfer. It does not compute the exact joint
+two-target transition kernel. The report records the 46 separate
+bounds before the additional all-splits minimum for loads 4 through 32.
