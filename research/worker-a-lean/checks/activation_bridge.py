@@ -6,44 +6,51 @@ from math import perm, prod
 
 from virtual_height import height
 from gate_bridge import Gate, other
-from leaf_bridge import BASE, M, atom, price, radius, sites, step, timed_bridges
+from leaf_bridge import BASE, M, atom, price, radius, sites, timed_bridges
 
 
 @cache
-def segment(departure, returns):
+def segment(departure, returns, radii=tuple(radius(k) for k in range(10))):
     """Off segment from the last departure through its next action or silence.
 
     A terminal segment owes no action factor. The scale 1/512 in that
     case is just a choice of potential. Every check below uses integers
     or fractions, including every possible next witness and action date.
     """
+    indices = range(len(radii))
+
+    @cache
+    def move(i,r):
+        return max(atom(g) for g in range(1,50)
+                   if (2*radii[i]+3)*(1<<g)-2 >= 2*(M//2-r))
+
     scale = BASE if returns else F(1,512)
-    p = [min(F(1),scale/step(i,-1)) for i in range(10)]
+    p = [min(F(1),scale/move(i,0)) for i in indices]
     initial = [max(atom(g) for g in range(49)
-                   if (departure+1)*(1<<g)-1 >= M//2-radius(k)) for k in range(10)]
-    goal = [max(initial[k],*(p[i]*step(i,k) for i in range(10)))/p[k] for k in range(10)]
+                   if (departure+1)*(1<<g)-1 >= M//2-radii[k]) for k in indices]
+    goal = [max(initial[k],*(p[i]*move(i,radii[k]) for i in indices))/p[k] for k in indices]
     potential = {}
     for j in reversed(range(10,49)):
-        for i in range(10):
+        for i in indices:
             bound = F(1)
             for g in range(1,49-j):
-                reach = (2*radius(i)+3)*(1<<g)-2
+                reach = (2*radii[i]+3)*(1<<g)-2
                 if returns and reach>=2*(M//2):
                     bound = min(bound,BASE/atom(g))
-                for k in range(10):
-                    if reach>=2*(M//2-radius(k)):
+                for k in indices:
+                    if reach>=2*(M//2-radii[k]):
                         bound = min(bound,potential[j+g,k]*goal[k]/atom(g))
             assert p[i]<=bound<=1
             potential[j,i] = bound
 
     weight = {}
     for j in range(10,49):
-        for k in range(10):
+        for k in indices:
             need = max(atom(g) for g in range(j+1)
-                       if (departure+1)*(1<<g)-1>=M//2-radius(k))
+                       if (departure+1)*(1<<g)-1>=M//2-radii[k])
             for g in range(1,j-9):
-                for i in range(10):
-                    if (2*radius(i)+3)*(1<<g)-2>=2*(M//2-radius(k)):
+                for i in indices:
+                    if (2*radii[i]+3)*(1<<g)-2>=2*(M//2-radii[k]):
                         need = max(need,potential[j-g,i]*atom(g))
             weight[j,k] = need/potential[j,k]
             assert weight[j,k]<=goal[k]
@@ -51,12 +58,12 @@ def segment(departure, returns):
 
 
 @cache
-def classes(j,k):
+def classes(j,k,radii=tuple(radius(k) for k in range(10))):
     # A shared read is the only departure of radius two. A label with
     # one activation can never have both a previous and a next action.
-    silent = segment(1,False)[j,k]
-    single = max(silent,segment(2,False)[j,k],segment(1,True)[j,k])
-    repeated = max(single,segment(2,True)[j,k])
+    silent = segment(1,False,radii)[j,k]
+    single = max(silent,segment(2,False,radii)[j,k],segment(1,True,radii)[j,k])
+    repeated = max(single,segment(2,True,radii)[j,k])
     return silent,single,repeated
 
 
