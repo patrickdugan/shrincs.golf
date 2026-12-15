@@ -488,8 +488,10 @@ def numerator (h : Hash) :=
   (∑ a ∈ c.paid h, c.fee h a) * 135 +
     (c.free h + c.rem / 28445) * ((2^59+135)*2^77)
 
-noncomputable def row (u : D → Answer) :=
-  referenceRow runTable seed Finset.univ (fun g => c.event (hashAt g)) u
+noncomputable def rowsOf (e : Hash → D → Prop) (u : D → Answer) :=
+  referenceRow runTable seed Finset.univ (fun g => e (hashAt g)) u
+
+noncomputable def row (u : D → Answer) := rowsOf seed c.event u
 
 structure Valid : Prop where
   targets : ∀ h (a : D), treeAddress a.val →
@@ -498,13 +500,13 @@ structure Valid : Prop where
     ∃ r i, i < 50 ∧ Consumes r i (fieldValue (genuine h seed r) i) a.val
   stable : ∀ h (a : D), treeAddress a.val → c.event h a →
     ∀ y, h a.val ∈ c.upper (Function.update h a.val y) a
-  saved : ∀ u z, z ∈ c.row seed u → z.1 ∈ c.paid (hashAt u) →
+  saved : ∀ u z, z ∈ Redraw.rowsOf seed c.event u → z.1 ∈ c.paid (hashAt u) →
     proper (hashAt (exchange runTable seed z.1.val (u,z.2)).1) seed z.1.val ∧
     ∃ r i x, i < 50 ∧ Consumes r i x z.1.val ∧
       (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) ≤ c.fee (hashAt u) z.1
   room : ∀ u,
     let h := hashAt u
-    let rest := (c.row seed u).filter fun z => z.1 ∉ c.paid h
+    let rest := (Redraw.rowsOf seed c.event u).filter fun z => z.1 ∉ c.paid h
     let used := ((rest.filter fun z => z.1 ∈ c.seen h).image Prod.fst).card
     used ≤ c.free h ∧
     (rest.filter fun z => z.1 ∉ c.seen h).card * (135*2^179) ≤
@@ -730,7 +732,7 @@ theorem units_iff (k n : Nat) :
 variable (c : Redraw D)
 
 noncomputable def unpaid (u : D → Answer) :=
-  (c.row seed u).filter fun z => z.1 ∉ c.paid (hashAt u)
+  (Redraw.rowsOf seed c.event u).filter fun z => z.1 ∉ c.paid (hashAt u)
 
 noncomputable def observed (u : D → Answer) :=
   ((c.unpaid seed u).filter fun z => z.1 ∈ c.seen (hashAt u)).image Prod.fst
@@ -789,6 +791,90 @@ theorem Redraw.unseen_le (c : Redraw D) (hd : Full D) (hc : c.Valid seed)
     · exact Or.inr hi
 
 #print axioms Redraw.unseen_le
+
+theorem Redraw.settle_valid (c : Redraw D)
+    (targets : ∀ h (a : D), treeAddress a.val →
+      ∃ t : UpperShape, ∀ y ∈ c.upper h a, t.passes y)
+    (classify : ∀ h (a : D), c.event h a → treeAddress a.val ∨
+      ∃ r i, i < 50 ∧ Consumes r i (fieldValue (genuine h seed r) i) a.val)
+    (stable : ∀ h (a : D), treeAddress a.val → c.event h a →
+      ∀ y, h a.val ∈ c.upper (Function.update h a.val y) a)
+    (saved : ∀ u z, z ∈ Redraw.rowsOf seed c.event u → z.1 ∈ c.paid (hashAt u) →
+      proper (hashAt (exchange runTable seed z.1.val (u,z.2)).1) seed z.1.val ∧
+      ∃ r i x, i < 50 ∧ Consumes r i x z.1.val ∧
+        (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) ≤ c.fee (hashAt u) z.1)
+    : (c.settle seed).Valid seed := by
+  refine ⟨targets,classify,stable,?_,?_⟩
+  · intro u z hz hp
+    rw [show (c.settle seed).event = c.event from rfl] at hz
+    exact saved u z hz hp
+  · intro u
+    rw [show (c.settle seed).event = c.event from rfl]
+    have hr := c.settle_room seed u
+    unfold Redraw.observed Redraw.unseen Redraw.unpaid at hr
+    exact hr
+
+#print axioms Redraw.settle_valid
+
+/-- A deterministic trace can request any hash-dependent family of
+successful addresses and reserve any of the visited non-tree cells. -/
+structure Trace (D : Finset Query) where
+  want : Hash → D → Prop
+  seen : Hash → Finset D
+  reserve : Hash → Finset D
+
+namespace Trace
+variable (p : Trace D)
+
+noncomputable def wireCost (a : Query) : Nat :=
+  if ∃ b, asQuery b = a ∧ savedFee b = fr (2^128) (2^256) then 2^128 else chainCount
+
+theorem wire_le (b : Block) (x : Prop) [Decidable x]
+    (he : savedFee b = fr (if x then 2^128 else chainCount) (2^256)) :
+    (if x then 2^128 else chainCount) ≤ wireCost (asQuery b) := by
+  unfold wireCost
+  by_cases hx : x
+  · rw [if_pos hx] at he ⊢
+    rw [if_pos (show ∃ z, asQuery z = asQuery b ∧ savedFee z = fr (2^128) (2^256)
+      from ⟨b,rfl,he⟩)]
+  · rw [if_neg hx]
+    split <;> decide
+
+noncomputable def raw : Redraw D where
+  event h a := p.want h a ∧ ((treeAddress a.val ∧ Fits p.want h a) ∨
+    (proper h seed a.val ∧ ∃ r i, i < 50 ∧
+      Consumes r i (fieldValue (genuine h seed r) i) a.val ∧
+      (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) ≤ wireCost a.val))
+  upper := fibre p.want
+  paid h := (p.reserve h).filter fun a => ¬ treeAddress a.val
+  seen := p.seen
+  fee _ a := wireCost a.val
+  free _ := 0
+  rem := 0
+
+noncomputable def plan := (p.raw seed).settle seed
+
+theorem valid : (p.plan seed).Valid seed := by
+  refine Redraw.settle_valid seed (p.raw seed) (fun h a _ => fibre_shape p.want h a) ?_ ?_ ?_
+  · intro h a he
+    rcases he.2 with ⟨ht,_⟩|⟨_,r,i,hi,hc,_⟩
+    · exact Or.inl ht
+    · exact Or.inr ⟨r,i,hi,hc⟩
+  · intro h a ht he y
+    apply (fibre_stable p.want h a y).mpr
+    rcases he with ⟨hw,⟨_,hf⟩|⟨_,r,i,_,hc,_⟩⟩
+    · exact ⟨hf,hw⟩
+    · exact (tree_not_input ht hc).elim
+  · intro u z hz hp
+    have he : (p.raw seed).event (hashAt (exchange runTable seed z.1.val (u,z.2)).1) z.1 :=
+      (Finset.mem_filter.mp hz).2
+    rcases he.2 with ⟨ht,_⟩|⟨hproper,r,i,hi,hc,hcost⟩
+    · exact ((Finset.mem_filter.mp hp).2 ht).elim
+    · exact ⟨hproper,r,i,_,hi,hc,hcost⟩
+
+#print axioms wire_le
+#print axioms valid
+end Trace
 
 end Adaptive
 
