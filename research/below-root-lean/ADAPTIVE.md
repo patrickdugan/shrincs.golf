@@ -93,3 +93,11 @@ Upper or MissingCut event outside the isolated fee and transport the
 bound to total with the actual externalQueries and all its deductions.
 The audit checks the table lemmas against the extracted Replay
 definitions. It does not check a specialization of below_of_split.
+
+AdaptivePlain.observed_count supplies the external count for
+adaptive_debit when the observed list is the replay list. It takes
+the signatures of plain_count and reserved_plain from CodeWLowerSplit
+and one eligible, unreserved plain block per payable observed cell
+outside the funded set. The block choices are injective because each
+encodes its own query. This leaves the eligibility proof and transport
+from signIdeal to the actual tableSign list to the application.

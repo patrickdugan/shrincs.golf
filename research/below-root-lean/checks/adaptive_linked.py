@@ -20,7 +20,7 @@ def main():
                "AdaptiveTable","AdaptiveIdeal","AdaptiveVisible","AdaptiveResidual",
                "AdaptiveSensitivity","AdaptiveBudget","UpperCounterM",
                "UpperTable","UpperVisits","AdaptiveCounter",
-               "AdaptiveUnion","AdaptiveAllowance","AdaptiveDebit")
+               "AdaptiveUnion","AdaptiveAllowance","AdaptiveDebit","AdaptivePlain")
     generated = {"ReplaySlice":source.getvalue(),"UpperCounterM":IMPORTS+PROOF}
     with tempfile.TemporaryDirectory() as tmp:
         for name in modules:
