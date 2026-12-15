@@ -514,6 +514,23 @@ def two_endpoints(last, a, b, schedule=()):
     return [up(v,S) for v in row]
 
 
+@cache
+def word_rows(last,a,b,rates):
+    if rates==(-1,):
+        assert not last and b==1
+        schedules = (W2,W1A,W1B)
+        rows = [word_rows(last,a,b,r) for r in schedules]
+        return tuple([max(up(x*sum(r),5*WARM) for x,r in zip(col,schedules))
+                      for col in zip(*parts)] for parts in zip(*rows))
+    table = cohort(last,False,rates)[0]
+    if (a,b) in table:
+        ordinary,single = table[a,b]
+    else:
+        ordinary = endpoints(last,a,b,False,rates)
+        single = [0]+[(3 if last else 5)*x for x in ordinary]
+    return ordinary,single,two_endpoints(last,a,b,rates)
+
+
 def ring_price(q, cap, ages=True):
     first, den = prefix_row(q, True)
     bill = {0: F(1), 5: F(sum(first), den)}
@@ -549,13 +566,25 @@ def ring_price(q, cap, ages=True):
                     if j != 1:
                         grouped[a,j,-1,f-j,()] += weight*S*t
                 continue
-            if h == -1:
-                for j,t in enumerate(choices(f,hazard,last)):
-                    grouped[a,j,-1,f-j,()] += weight*S*t
-                continue
-            for i,u in enumerate(choices(h-a,PMAX,last)):
-                for j,t in enumerate(choices(f,hazard,last)):
-                    grouped[a,i+j,h+j,f-j,()] += weight*u*t
+            # On the second ring block the non-promoted donors can
+            # have W1a, W1b or a schedule bounded by W2. Sum an
+            # entire one-activation word before taking the maximum.
+            # On the third block all three successors are <= W2.
+            hot = [S] if h==-1 else choices(h-a,PMAX,last)
+            for i,u in enumerate(hot):
+                cold = choices(f,hazard,last)
+                use_w2 = ages and block_no==4 and i==0
+                if ages and block_no in (3,4):
+                    cold = scheduled(f,(WARM,)*5)
+                if use_w2:
+                    cold = scheduled(f,W2)
+                for j,t in enumerate(cold):
+                    rates = ()
+                    if ages and block_no==3 and j==1 and i==0:
+                        rates = (-1,)
+                    elif use_w2 and j:
+                        rates = W2
+                    grouped[a,i+j,-1 if h==-1 else h+j,f-j,rates] += weight*u*t
         out = Counter()
         for (a,b,h,f,rates), weight in grouped.items():
             weight = up(weight,S*S)
@@ -573,13 +602,7 @@ def ring_price(q, cap, ages=True):
             assert waking >= 0
             if clean:
                 h = a+b+waking
-            raw = endpoints(last,a,b,False,rates)
-            table = cohort(last,False,rates)[0]
-            if (a,b) in table:
-                ordinary, single = table[a,b]
-            else:
-                ordinary = raw
-                single = [0]+[slots*x for x in raw]
+            ordinary,single,double = word_rows(last,a,b,rates)
             if clean and b == 0 and not last:
                 # The on donors stay or leave with no possible
                 # reactivation. Price their whole word jointly.
@@ -589,7 +612,7 @@ def ring_price(q, cap, ages=True):
                     for o,t in enumerate(ordinary):
                         out[o,-1,q-a] += weight*S*t
                     ordinary = []
-            for d,row,fee in [(0,ordinary,S),(2,single,one),(4,two_endpoints(last,a,b,rates),two)]:
+            for d,row,fee in [(0,ordinary,S),(2,single,one),(4,double,two)]:
                 if not fee:
                     continue
                 g = min(q,h+d)
@@ -828,6 +851,7 @@ def gains(q, profiles, prefix_bill):
 def main():
     with redirect_stdout(StringIO()):
         profiles = build()
+    from mean_word_rows import windows
     rows = []
     print(" q    direct/cap    local/cap     deep/cap   total/cap   status")
     for q, cap in caps().items():
@@ -835,6 +859,14 @@ def main():
         prefix_bill = {k:min(old[k],new[k]) for k in old}
         d = prefix_bill[50]
         l, h = gains(q, profiles, prefix_bill)
+        by_words = windows(q,profiles)
+        assert l<=by_words[0][0] and h<=by_words[0][1]
+        if q==11:
+            assert by_words[4][1]<F(36,10**39)
+        # For each restriction also keep the unconditional upper.
+        # No one-word factor is applied to its complement.
+        restricted = [dict(min_words=k,local_upper=str(min(x,l)),deep_upper=str(min(y,h)))
+                      for k,(x,y) in enumerate(by_words)]
         total = d+l+h
         status = "PASS" if total < cap else "OPEN"
         print(f"{q:2}", *(f"{float(x/cap):12.6g}" for x in [d, l, h, total]), status, flush=True)
@@ -842,7 +874,7 @@ def main():
                          deep_upper=str(h), total_upper=str(total), status=status,
                          direct_ratio=str(d/cap), local_ratio=str(l/cap),
                          deep_ratio=str(h/cap), total_ratio=str(total/cap),
-                         seam_age_upper=str(new[50])))
+                         seam_age_upper=str(new[50]),restricted=restricted))
     if "--write" in sys.argv:
         (BASE / "audit" / "mean_all30.json").write_text(json.dumps(rows, indent=2)+"\n")
     return 0 if all(r["status"] == "PASS" for r in rows) else 1

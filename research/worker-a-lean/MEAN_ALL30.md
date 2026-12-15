@@ -374,3 +374,21 @@ fits the cap before direct costs. At load 11 the k=4 deep term fits
 36/10^39, while the k=4 local upper bound is still 2.316e12 times
 the cap. The sum first fits at k=9. Dropping the fewer-word terms
 would invalidate the gate. The full rows in mean_all30.json retain them.
+
+## Second and third ring blocks
+
+The current check also uses W1_a, W1_b and W2 after the first ring
+block. For a single cold activation without hot activations, sum all
+five slots of each possible schedule against the full correlated word
+kernel before taking an entrywise maximum. The W2 schedule covers
+W2L and FAR. In the following block all surviving cold schedules are
+bounded by W2, so the same kernel works for several cold activations.
+On these two blocks drop all exclusions on untouched cold labels.
+Simultaneous hot and cold activations retain a uniform upper bound.
+A hot departure can still enter MAX in the Lean transition.
+
+The [new run](audit/mean_all30.log) gives 25.4493 times the direct
+cap at load eleven. Every [exact row](audit/mean_all30.json) includes
+the eleven nested word restrictions from the RingWindows calculation,
+intersected with the unconditional bound by taking the lesser estimate.
+The unconditional local and deep charges still include fewer-word cases.
