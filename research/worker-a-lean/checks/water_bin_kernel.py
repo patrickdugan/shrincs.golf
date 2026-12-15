@@ -95,9 +95,17 @@ def primitives(rates, bonus):
     return np.stack([e,unit,f,b,z],axis=-1),ed,fd,zd
 
 
-def distribution(n, m, rates, bonus, states, reference=False):
+def distribution(n, m, rates, bonus, states, reference=False, *, selected=False):
     """Column j collects outgoing counts through states[j], last uncapped."""
     x, ed, fd, zd = primitives(tuple(rates),bonus)
+    if selected:
+        # Exactly m off donors interact. Remove the silent term from each
+        # factor before exponentiation. Normalize to uniform slot/action.
+        assert all(a == 1 for a in rates)
+        x = x.copy()
+        x[...,2] -= fd
+        fd = ed * (3 * len(rates)) // 2
+        assert sum(x[-1,-1,-1,-1,-1,2:4]) == fd
     assert 0 <= n <= 32 and 0 <= m <= 32 and 1 <= len(states) <= 33
     assert sorted(set(states)) == list(states) and states[-1] <= 32 and states[0] == 0
     if reference:
@@ -132,6 +140,25 @@ def check():
         assert got == distribution(n,m,rates,bonus,states,True)
         if n==1 and m==0:
             assert got[1][326] == S//32 and sum(got[1]) == S//32
+    # Reassemble the unpartitioned CDF from the selected-donor basis.
+    # Rounding in each piece and the unsplit law is independent.
+    for steps in (4, 5):
+        n,m,h = 2,3,32
+        states = [0] if steps == 4 else list(range(n+m+1))
+        full = distribution(n,m,(h,)*steps,0,states)
+        acc = {k: [0]*327 for k in states}
+        den = 65536**m
+        for j in range(m+1):
+            d = distribution(n,j,(1,)*steps,0,states,selected=True)
+            if j == 1:
+                assert d == distribution(n,j,(1,)*steps,0,states,True,selected=True)
+            w = comb(m,j)*(3*steps*h)**j*65536**(m-j)
+            for k in states:
+                acc[k] = [u+w*v for u,v in zip(acc[k],d[k])]
+        for k in states:
+            assert all(-den < u-den*v < (65536+3*steps*h)**m
+                       for u,v in zip(acc[k],full[k]))
+    print('Selected-donor expansion PASS')
     v = [S//3,S,1,0,1]
     w = [S//7,S//2,0,S]
     c = unroll(multiply(packed(v),packed(w)),len(v)+len(w)-1)
