@@ -281,4 +281,58 @@ theorem exchange_union (wins : Finset (D → Answer))
     (Nat.mul_le_mul_right _ Finset.card_image_le).trans (charge u hu)
 
 #print axioms exchange_union
+
+variable (event : (D → Answer) → D → Prop)
+
+/-- Exact rows in the reference experiment. Only the original table
+must win. Its auxiliary draw need not win or induce the same visit. -/
+noncomputable def referenceRow (u : D → Answer) : Finset (D × (D → Answer)) :=
+  (D.attach ×ˢ space).filter fun z =>
+    event (exchange atTable seed z.1.val (u,z.2)).1 z.1
+
+include locality lookup in
+theorem mixed_average
+    (allTables : ∀ g, g ∈ space)
+    (upper : (D → Answer) → D → Finset Answer)
+    (seen : (D → Answer) → Finset D) (free : (D → Answer) → Nat) (rem : Nat)
+    (sources : ∀ u (a : D) b y side,
+      cylinder (atTable u) seed a.val side (b,y) → asQuery b ∈ D)
+    (price : ∀ u (a : D), treeAddress a.val →
+      (upper u a).card * (135*2^179) ≤ 2^256 * (2^59+135))
+    (classify : ∀ u (a : D), event u a → treeAddress a.val ∨
+      ∃ r i, i < 50 ∧ Consumes r i
+        (fieldValue (packFts ((atTable u).out (ftsSignM call r seed))) i) a.val)
+    (stable : ∀ u v (a : D), treeAddress a.val → event u a →
+      u a ∈ upper (exchange atTable seed a.val (u,v)).1 a)
+    (eligible : ∀ u, let row := referenceRow atTable seed space event u
+      ((row.filter fun z => z.1 ∈ seen u).image Prod.fst).card ≤ free u)
+    (sensitive : ∀ u, let row := referenceRow atTable seed space event u
+      (row.filter fun z => z.1 ∉ seen u).card * (135*2^179) ≤
+        (free u - ((row.filter fun z => z.1 ∈ seen u).image Prod.fst).card + rem / 28445) *
+          (space.card * (2^59+135))) :
+    (space.filter fun u => ∃ a, event u a).card * (135*2^179) ≤
+      (∑ u ∈ space, (free u + rem / 28445)) * (2^59+135) := by
+  refine exchange_union atTable seed space locality _ (referenceRow atTable seed space event)
+    (fun u => free u + rem / 28445) ⟨fun _ => 0,allTables _⟩ ?_ ?_
+  · intro u hu v _
+    obtain ⟨a,ha⟩ := (Finset.mem_filter.mp hu).2
+    refine ⟨a,allTables _,Finset.mem_filter.mpr
+      ⟨Finset.mem_product.mpr ⟨Finset.mem_attach _ _,allTables _⟩,?_⟩⟩
+    change event (exchange atTable seed a.val (exchange atTable seed a.val (u,v))).1 a
+    rwa [exchange_twice atTable seed a.val locality]
+  intro u _
+  refine mixed_unseen atTable seed u space (upper u) locality lookup (sources u)
+    (fun _ _ _ _ => allTables _) (price u) (seen u) _ (fun _ _ => allTables _) ?_
+    (free u) rem (eligible u) (sensitive u)
+  rintro ⟨a,v⟩ hz
+  have he : event (exchange atTable seed a.val (u,v)).1 a := (Finset.mem_filter.mp hz).2
+  rcases classify _ a he with ht|hi
+  · refine Or.inl ⟨ht,?_⟩
+    have h := stable _ (exchange atTable seed a.val (u,v)).2 a ht he
+    rw [exchange_twice atTable seed a.val locality] at h
+    have hq : redrawAt atTable seed a.val u a.val := Or.inl rfl
+    simpa only [exchange,if_pos hq] using h
+  · exact Or.inr hi
+
+#print axioms mixed_average
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
