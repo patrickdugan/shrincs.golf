@@ -26,6 +26,11 @@ python3 -B checks/leaf_bridge.py
 python3 -B checks/leaf_gate.py
 python3 -B checks/gate_bridge.py
 python3 -B checks/coverage_transfer.py --check --write
+python3 -B checks/virtual_height.py
+python3 -B checks/activation_bridge.py
+python3 -B checks/activation_check.py
+python3 -B checks/activation_sites.py
+python3 -B checks/activation_transfer.py --write
 python3 -B checks/completion_floor.py
 python3 -B checks/joint_rooms.py --write
 ```
@@ -235,17 +240,81 @@ uses the smaller of the failed-set mass and (j)_r/t^r. The latter
 counts injections from r slots to j uniform activation labels in a
 word of length t. This bound does not factor the word and action laws.
 
+## Conditioning on the total number of actions
+
+The [activation table](audit/activation_transfer.json) refines loads
+2 through 11. Partition labelled histories by the number A of positive
+off actions. In the last bucket A ≥ min(16,2q), allow all q labels to
+have acted twice. The transfer adds activation counts across every
+block, including the final one, and only then selects the desired
+coefficient. All higher coefficients remain in the last bucket.
+Within a bucket each donor is silent, acts once or acts repeatedly.
+A silent donor starts its off segment at distance at most one and
+owes no return. A singleton can start at distance two only after
+its action, so it cannot also owe a return on that segment. A repeated
+donor may have both. The backward and forward potential checks above
+apply simultaneously to every selected date on each such segment.
+
+For a fixed assignment of these classes, all site weights have the
+same label order. For m distinct required sites use the falling
+factorial (q)ₘ times the product of the column means. To see the
+inequality, expand each column in nonnegative increments of its
+superlevel sets. These sets are nested. Order their sizes sᵢ from
+smallest to largest starting at i = 0. There are at most
+∏ max(0,sᵢ−i) injections, bounded by (q)ₘ ∏ (sᵢ/q). The transfer
+maximizes each column mean over r repeaters and at most
+min(q−r,A−2r) singletons. This argument operates within a root.
+Across roots the same label may recur, so the common segment
+potentials and the distinct simultaneous site checks are essential.
+
+For q ≤ 10, [virtual_height.py](checks/virtual_height.py) bounds the
+actual height before dropping the inner child. If a virtual subtree
+has height at least q, take a deepest branch and descend to height
+exactly q. At each level the occupied alternate parents are distinct.
+The complete descendant intervals admit no reuse of a donor between
+these q levels, as checked over all binary continuations modulo 2203.
+Earlier binary dates can only remove possible hits. If n required
+nodes leave n′ on the next level, the run count gives at least
+1+n−n′ hits. Summing from one to zero requires q+1 donors.
+Thus no level k ≥ q−1 needs a witness. The disjointness test fails
+for eleven levels and the previous unfinished bound is retained there.
+
+At load eight [activation_sites.py](checks/activation_sites.py) counts
+injections by the three remaining class sizes, restoring no selected
+donor within a root. It also holds back the n on labels and j positive
+off labels of the current block through relative depth three. From
+the start of the block to the last such site there are at most eight
+bits. Even from distance two the maximum displacement is 767, less
+than the required 1086. In the opposite order there are at most four
+bits from a selected witness to an action in this block, too few to
+reach a near parent. At equal dates the tested outer positions exclude
+both near parents. The extra near test is used only on a silent slot.
+At depth four the withheld donors become eligible again. The near
+cut and the middle boundary of the next pair have radii zero and two
+respectively. The recurrence separately sums neither, either or both
+of the two boundary hits, preserving the remaining labels in each case.
+
+## Gate status
+
 The [floor calculation](audit/completion_floor.log) restricts the
-transfer to histories with no off activations. At load 4 the historical
-15.4243 caps fall to 0.1206 with the single outer gate, 0.1253 including
-target cuts and 0.1632 with every silent branch. The full gated transfer
-costs 2.1081 caps. At loads 8 and 11 the silent branches alone cost
-over 10^13 caps. At load 16 even the pinned direct mean costs more
-than 5.83 pair rooms under the late partner envelope. These estimates
-give no lower bound on the game. The Lean renewal rowPrice retains a
-separate comparison obligation. None of the 30 coverage or rowPrice
-upper bounds clears its cap. The Water path and pair ratios sum to
-about 9.452×10^21 and 7.296×10^24 respectively.
+transfer to histories with no off activations. At load four the
+historical 15.4243 caps fall to 0.1206 with the single outer gate,
+0.1253 including target cuts and 0.1632 with every silent branch.
+The activation refinement costs 0.1232 caps on the quiet histories.
+The independent [Fraction recurrence](audit/activation_check.log)
+gives 0.9649899930 across all buckets, against an outward endpoint
+of 0.9649902217 or less. Load eight costs 1.42789008 caps, including
+0.01230057 for its zero-action bucket. At eleven
+the quiet coefficient alone still exceeds 10^11 caps. At sixteen
+even the pinned direct mean costs over 5.83 pair rooms under the
+late partner envelope. These are estimates of upper bounds.
+
+One of thirty coverage bounds clears its cap. The renewal part of
+Lean rowPrice alone has an upper estimate of 7.0377651 caps at four,
+before the separate split terms. None of the thirty rowPrice bounds
+clears its cap. The Water path and pair totals are approximately
+9.42715×10^21 and 7.29354×10^24 rooms respectively. The exact fractions
+for all rows and both sums are in [joint_ratios.csv](audit/joint_ratios.csv).
 
 For each early split and fixed donor history, form the two sets of
 positive suffixes under the same prefix. Let L,R be their sizes and
