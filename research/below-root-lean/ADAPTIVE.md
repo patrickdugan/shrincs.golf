@@ -47,3 +47,22 @@ Bounding this residual sum still requires the concrete replay tests.
 A universally small cost for arbitrary erased-table tests does not
 follow from a per-cell rate. The application must also leave room for
 the other debits in the split.
+
+## Adaptive counters
+
+The audit now generates UpperCounterM with the compiled RedFts import
+and checks UpperTable, UpperVisits and AdaptiveCounter in the same
+temporary directory. In counter_redraw, successful changes to a counter
+word preserve the ordered reference history by changed_counter_trace
+or fresh_counter_trace. The latter uses the failed or mismatched opening
+conditions carried by CounterSite.hit. This transports tests that depend
+on the whole counter history, beyond the erased-cell tests of
+changed_budget.
+
+In counter_budget an external visit incurred after a fresh trial either
+already occurs on the reference run or belongs to the sensitive set.
+Only entries with a matching site address are billed. The result sums
+fresh fees over the union once, even for repeated visits. The choice of
+a site for each query is fixed before drawing the table. This theorem
+does not build the site assignment for every outstanding replay event
+or bound the sum of these fees by allowance.

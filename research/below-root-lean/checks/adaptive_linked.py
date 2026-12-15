@@ -7,6 +7,7 @@ import tempfile
 
 from replay_slice import emit
 from upper_signer import check
+from upper_counter import IMPORTS, PROOF
 
 
 def main():
@@ -17,10 +18,12 @@ def main():
         emit()
     modules = ("ReplaySlice","TableCharge","TableVisits","AdaptiveTrace",
                "AdaptiveTable","AdaptiveIdeal","AdaptiveVisible","AdaptiveResidual",
-               "AdaptiveSensitivity","AdaptiveBudget")
+               "AdaptiveSensitivity","AdaptiveBudget","UpperCounterM",
+               "UpperTable","UpperVisits","AdaptiveCounter")
+    generated = {"ReplaySlice":source.getvalue(),"UpperCounterM":IMPORTS+PROOF}
     with tempfile.TemporaryDirectory() as tmp:
         for name in modules:
-            code = source.getvalue() if name=="ReplaySlice" else (base/(name+".lean")).read_text()
+            code = generated[name] if name in generated else (base/(name+".lean")).read_text()
             out = check(Path(tmp),name,code)
             axioms = re.findall(r"depends on axioms: \[([^\]]*)\]",out)
             assert len(axioms)+out.count("does not depend on any axioms")==code.count("#print axioms")
