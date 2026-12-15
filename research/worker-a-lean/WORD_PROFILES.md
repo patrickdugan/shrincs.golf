@@ -23,6 +23,8 @@ python3 -B checks/water_caps.py --write
 python3 -B checks/ray_grant_check.py
 python3 -B checks/leaf_witness.py
 python3 -B checks/leaf_bridge.py
+python3 -B checks/leaf_gate.py
+python3 -B checks/gate_bridge.py
 python3 -B checks/coverage_transfer.py --check --write
 python3 -B checks/completion_floor.py
 python3 -B checks/joint_rooms.py --write
@@ -196,16 +198,54 @@ rank and later blocks pay the entire transfer. The word kernels retain
 every active count through 80. All thirty unmarked endpoints must
 equal the independent pinned report.
 The native loop rounds positive arithmetic upward to dyadic rationals.
-The independent Fraction check compares zero and 1/8 weights at load 4.
+The independent Fraction check compares zero, 1/8 and the gated
+weights at load 4. It also repeats a load to test table reuse.
 
-The [floor calculation](audit/completion_floor.log) retains only zero
-off activations and immediate outer completions. Even this subset costs
-over 15 caps at load 4 and over 657 at load 11. Removing every deeper
-completion from this estimate cannot close these rows. At load 16, using
-only the pinned direct mean, the late partner envelope alone costs more
-than 5.83 pair rooms. These are obstructions to the upper estimates.
-They give no lower bound on the underlying game. The Lean renewal
-rowPrice is checked separately and still requires its own comparison.
+## Which immediate contacts emit an action?
+
+The [exhaustive check](audit/leaf_gate.log) shifts the target to zero.
+The two near parents 1102 and 1101 have children {1,2} and {-1,0}
+modulo 2203. For a positive sibling the target/donor bits 00, 01, 10,
+11 give mask, read, join, target cut respectively. For a negative
+sibling the order reverses. In a target cut the donor's other child is
+the target. There is no off-path emission. At slot 9 each sign admits
+both absolute parents in 946 of its 1024 prefixes, neither in 77 and
+only the outer parent in one. The logged four-donor example has a
+virtual grant at 9, no off action at 10 and a positive change in mean.
+
+The single outer charge requires a next-slot action. Without one, an
+immediate pair must pay for two distinct occupied parents, including
+the silent cut. If only the outer parent is present, the inner child
+must be virtual. Follow its outer half with one fewer label. If the
+outer parent is absent, follow the original outer frontier. A completed
+outer frontier at depth d uses at least d distinct witnesses by the
+run-count inequality in leaf_witness.py. An unfinished frontier has
+its own bound and need not have that many hits. At loads 8 and 11
+the unfinished bound reaches one in 26 and 33 slots respectively.
+All these tests use the same timed potentials as the direct suffix.
+
+For each failed coordinate use off + (on - off) I, where I records
+an action in the following slot. The last such indicator of a full
+block becomes a requirement on the first slot of its successor.
+At degree up to eight, joint inversion in the allowed action and
+granted coordinate sets retains the action mask. A single activation
+is pinned exactly at every degree. For larger unpinned multiple
+activations the nonnegative expansion requiring r distinct slots
+uses the smaller of the failed-set mass and (j)_r/t^r. The latter
+counts injections from r slots to j uniform activation labels in a
+word of length t. This bound does not factor the word and action laws.
+
+The [floor calculation](audit/completion_floor.log) restricts the
+transfer to histories with no off activations. At load 4 the historical
+15.4243 caps fall to 0.1206 with the single outer gate, 0.1253 including
+target cuts and 0.1632 with every silent branch. The full gated transfer
+costs 2.1081 caps. At loads 8 and 11 the silent branches alone cost
+over 10^13 caps. At load 16 even the pinned direct mean costs more
+than 5.83 pair rooms under the late partner envelope. These estimates
+give no lower bound on the game. The Lean renewal rowPrice retains a
+separate comparison obligation. None of the 30 coverage or rowPrice
+upper bounds clears its cap. The Water path and pair ratios sum to
+about 9.452×10^21 and 7.296×10^24 respectively.
 
 For each early split and fixed donor history, form the two sets of
 positive suffixes under the same prefix. Let L,R be their sizes and
