@@ -1,0 +1,83 @@
+MeanOneWord.lean
+exit 0 duration 3.727 peakKiB 3935600
+
+MeanWordPay.lean
+exit 0 duration 5.259 peakKiB 3940144
+
+MeanWordSplit.lean
+exit 0 duration 3.109 peakKiB 3933988
+
+MeanWordAudit.lean
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.oneWord' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.word_antichain' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.one_cdf' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.pay_oneWord' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.wordBlocks' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.word_product' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.value_le_words' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.manyWords' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.fewWords' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.many_screen' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.manyPrice' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.manyPrice_nn' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.gain_many' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deepWordPart' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deepFewPart' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.avg1_conditional_many' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_gain_many' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_many_numeric' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_many_under_room' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.conditional_add' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.profile_add' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_parts' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_remainder_eleven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.solo_change_zero' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+exit 0 duration 3.184 peakKiB 3895544

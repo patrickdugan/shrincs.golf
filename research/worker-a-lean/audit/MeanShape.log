@@ -1,0 +1,169 @@
+MeanShapeCounts.lean
+exit 0 duration 0.557 peakKiB 503900
+
+MeanShape1.lean
+exit 0 duration 0.579 peakKiB 540332
+
+MeanShape2.lean
+exit 0 duration 1.253 peakKiB 681584
+
+MeanShape3.lean
+exit 0 duration 1.206 peakKiB 683004
+
+MeanShape4.lean
+exit 0 duration 1.403 peakKiB 682288
+
+MeanShape5.lean
+exit 0 duration 1.323 peakKiB 683572
+
+MeanShape6.lean
+exit 0 duration 1.23 peakKiB 682872
+
+MeanShape7.lean
+exit 0 duration 0.506 peakKiB 538944
+
+MeanShape8.lean
+exit 0 duration 0.347 peakKiB 503684
+
+MeanShape9.lean
+exit 0 duration 0.301 peakKiB 497324
+
+MeanPad.lean
+exit 0 duration 2.92 peakKiB 3930612
+
+MeanShapeBridge.lean
+exit 0 duration 3.43 peakKiB 3934444
+
+MeanShapeBound.lean
+exit 0 duration 3.402 peakKiB 3935304
+
+MeanDeepScale.lean
+exit 0 duration 0.41 peakKiB 492180
+
+MeanDeepMass.lean
+exit 0 duration 3.175 peakKiB 3948256
+
+MeanShapeAudit.lean
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.branchSum' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.statsScan' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.statsRow' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.stripLeft' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.strip' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.liveCount' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.shapeCount' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.shape_empty' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.shape_low' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.oneLayer' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.Cell' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.patched' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.layerOK' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.patched_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab0' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab0_eq' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells1' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab1' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab1_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells2' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab2' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab2_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells3' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab3' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab3_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells4' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab4' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab4_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells5' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab5' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab5_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells6' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab6' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab6_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells7' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab7' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab7_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells8' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab8' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab8_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.cells9' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab9' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.tab9_eq' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_eleven_count' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.late_ten_count' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.late_eleven_count' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.strip_right' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.statsScan_right' depends on axioms: [Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.statsRow_right' depends on axioms: [Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.statsRow_left' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.live_right' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.shape_right' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.shape_left' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.shape_strip' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.live_eq' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.inactive_scan' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.inactive_trees' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.last_tail' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.terminal_min' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.sum_flat' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.branch_sum' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.scan_sum' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.row_sum' depends on axioms: [propext, Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.acceptShape' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.ticket' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.ticket_tail' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.shape_bound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.ticket_card' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.size_card_le' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_card_eleven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.late_card_ten' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.late_card_eleven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deepMassCeiling' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_scale' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_scale_decimal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_case_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_mass_single' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_mass_eleven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_hit_eleven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.conditional_le_one' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_profile_eleven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.MeanJoint.deep_profile_avg_eleven' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+exit 0 duration 2.771 peakKiB 3893664
