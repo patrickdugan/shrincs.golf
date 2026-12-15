@@ -52,6 +52,65 @@ CDF in every block. Diagonal and late rounding cost at most 25/16
 and the early product is only clipped. For the path price use
 max(0, z−C) ≤ z²/(4C) on the rounded edge.
 
+## The three-donor row
+
+[water_three.py](checks/water_three.py) uses the same second-moment
+inequality and all ten joint word CDFs. The entire load-three charge
+uses less than 0.000283 of the path room and 0.000236 of the pair room.
+The larger-load transfer below still leaves both totals open.
+
+A virtual position is known and has no donor. At layers 10 through
+48, if a virtual position has one donor at distance 1 through 4,
+the other two must occupy its offsets ±1/2 modulo 2203. To check this,
+first use the capacity bound below to restrict each of those two
+offsets, granting the other its maximum nonzero-offset capacity.
+For each remaining triple, enumerate two levels of donor bits. Each
+child must be supplied by a donor parent or recursively pass this
+same necessary test, using the capacity bound at the final level.
+Terminal positions require a donor.
+
+Four consecutive virtual seam nodes cannot be paid by three donors
+even if each donor maximizes its total capacity over the four nodes.
+Thus no virtual node occurs in the binary prefix through layer 8.
+At layer 9, a virtual child of a visited parent would require two
+consecutive virtual seam nodes with a donor within three of both.
+The other two donors cannot be at offsets ±1/2 from both nodes.
+Consequently, start at a visited root and follow visited children,
+allowing the following two-step exception beginning at layer 9.
+
+If a visited parent has a virtual child, exactly one donor is at that
+parent. It goes to the sibling. The other two donors must be at the
+prescribed ±1/2 offsets from the virtual child. Sum over both witness
+assignments. Allow both target bits, full masks and fork factors of two
+for each of two steps. At every possible grandchild the three donor
+offsets are now integers of magnitude at most four, so the grandchild
+cannot be virtual. Charge every nonempty subset of at most two donors
+at that position. This exception also covers following the visited
+child when its sibling is virtual.
+
+For each fixed target and labelled history of contacts, retain the
+positive requirements on the donor bits and drop all exclusions of
+intervening contacts. Each off-target donor starts its fresh bits
+at a nonzero offset of magnitude at most four. After d fresh bits
+the absolute difference before reduction lies between 1 and
+5 × 2^d − 1. For d below 8 it cannot reach the adjacent-parent
+offsets ±1/2 or witness offsets ±1/2 and ±3/2 from the visited child.
+For d at least 8 each prescribed residue costs at most 1/256 because
+the fresh suffix is uniform on a cyclic interval with multiplicities.
+The two-step exception tests witnesses at the child, one bit later
+than an ordinary parent test. The saturated age permits both tests
+after seven fresh bits, overpaying the impossible ordinary test there.
+
+These estimates apply successively to each labelled history. Each
+test uses fresh bits since that donor's last required event. An
+ignored donor contributes unit mass and its bits remain free up to
+the next required event. When a test succeeds, condition on the newly
+exposed bits and apply the bound afresh. Thus the calculation does
+not impose a density bound conditional on surviving earlier exclusions.
+A direct step records the exact sibling reader subset or a mask.
+The terminal uses the matching donors. Coordinate and label symmetry
+reduce the number of distinct five-dimensional CDFs before differencing.
+
 ## A necessary condition for a positive target
 
 Use the normalized coordinates of [WATER_TARGETS.md](WATER_TARGETS.md).

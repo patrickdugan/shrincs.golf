@@ -217,7 +217,13 @@ def main():
              for mask in range(2**5)]
     a, b = two_rooms()
     print("q 2 two-donor moment room fractions", float(a), float(b))
-    for q in range(3, 33):
+    # Import here since the three-donor geometry uses capacities above.
+    from water_three import rooms as three_rooms
+    c, e = three_rooms()
+    print("q 3 three-donor moment room fractions", float(c), float(e))
+    a += c
+    b += e
+    for q in range(4, 33):
         def best(charged):
             return min(transfer(q, charged, h) for h in plans)
         u = min(best(True), screen(q))
