@@ -4,8 +4,10 @@ Run `python3 -B research/worker-a-lean/checks/mean_all30.py --write` with NumPy.
 Exit status 1 and OPEN mean that these **upper bounds are insufficient**.
 The exact rational charges and caps are in `audit/mean_all30.json`. All 30 rows
 are open. At load 11 the direct, local and deep bounds are approximately
-4417.56, 3.48624e20 and 6.68161e6 times the full cap. These are ratios of
+63.3967, 3.47692e20 and 6.68161e6 times the full cap. These are ratios of
 relaxed bounds to the cap. They give no lower bound on the row.
+The direct part alone fits at loads 40, 48, 64 and 80. The local and
+deep bounds keep even those four full rows open.
 
 The script bounds `MeanJoint.quotaBound` in `MeanQuota.lean`. It takes
 the cheaper of two estimates of the same nonnegative quota terms. The
@@ -16,6 +18,11 @@ It does not evaluate the full Lean sums or discharge a Lean theorem. None of
 the illustrative allocations in `MeanQuotaRooms` enter this screen.
 
 ## Direct
+
+### Earlier uniform-hazard bound
+
+The previous calculation is retained as `uniform_direct(q)` for cross-checks.
+The current screen uses `ring_price(q, cap)` below.
 
 Use the all-unmarked term of `seamDirectExact` once and sum the nonempty
 mark profiles of `ringCombBothDirectExact` once. For the first ten slots the
@@ -70,6 +77,89 @@ block is entrywise nonnegative, so previous upper rounding remains
 valid. Marked histories and histories with more than five non-silent
 donors still use the previous relaxations. The cooldown schedule is
 still discarded.
+
+### Seam and age calculation
+
+The current estimate keeps the actual prefix word correlations. At
+each signed corner let A be the number of first-block words strictly
+below the chosen target on the required coordinates, and U the sum
+of the five counts for first exit. At exit j only earlier reads matter,
+a required failure at j disallows the exit, and there are 2^(4-j)
+unused suffixes. The one-donor polynomial is U + A z in units 32·1190.
+For the first block, add 32·1190 to the constant and double the
+denominator for initial mismatch. The coefficients after taking the
+nth power and summing the 1,541 grouped signed corners give the joint
+price and survivor count. Apply the second block to those survivors.
+Thus the first two blocks are exact before upward conversion to the
+grid. The donors that exit in the second block all remain dormant in
+the first ring block, including the possible boundary mark.
+
+At ring entry, track on donors, those using the maximum hazard and
+those still following the seam schedule. This gives an upper bound
+on both chains used to price the direct summand. A donor promoted to
+the maximum hazard uses ON_P on path or MAX off path. It stays there
+until the end. This covers the possible states following the first
+interaction in the renewal chain. The `StepCov` edges in
+`CodeWMeanChain` justify the promotions for the ordinary chain. In
+the marked chain an increase of the off hazard converts blanks to
+interactions. On-path donors are promoted immediately.
+
+Without an interaction the other donors follow
+`MeanSingleDom.b2Prob` and `MeanChain.endState`. In the first ring
+block the active seam roles have schedules W2, W1_a or W1_b. W_b0 is
+allowed the same upper hazard, covering the possible boundary mark.
+All these and the second-block exits are in FAR within three ring
+blocks. Use hW10 while the classes can still be mixed and hFAR once
+all are in FAR. An increase of the hazard only adds first interactions.
+For a donor with per-event probability p, retain (1-4p)^k for a blank
+block of k steps and charge p for each possible step and type of first
+interaction, dropping the preceding blank factors. The resulting mass
+can exceed one.
+
+The four interaction types are join, blank reset, cut and read.
+After that first interaction, sample the rest of the block with the
+maximum-hazard kernel. For each signed corner keep a polynomial in
+the number of donors finishing on path. The zero-degree and degree-one
+terms are computed from exact joint counts of the same 1,190 words.
+Starting-on and newly activated donors use separate polynomials.
+For up to five of each, multiply the polynomials first and sum signed
+corners last, including the terminal read at slot 49. Above either
+limit grant coverage and retain the exact unrestricted endpoint counts.
+
+For a mark, expose an ordinary history for the designated donors up to
+the mark. Extend it independently past the mark and keep its emissions.
+An additional independent ON_P continuation from the next step
+supplies the near donor's marked suffix. A far reset is silent for
+the rest of this block. Force the marked coordinate, include the
+extra on count, and allow both selected donors to use the maximum
+hazard thereafter. This dominates the actual masks and final counts.
+For two marks grant the word and promote up to two donors to on.
+Bound each assignment weight by the ending group's hazard, paying
+hMAX even for a donor first activated after the mark. Sum over ordered
+distinct donors by how many lie in each group.
+
+Use these same prefix bounds in the local calculation. To keep the
+unprojected state space manageable, any cohort below one trillionth
+of the cap (or a single grid unit) is paid in full before taking the
+next step. Carry the omitted mass explicitly and multiply by 5/4
+per remaining block, rounded up. The bound follows by dropping word
+tests and counting ordered mark assignments at hMAX. The script checks
+1 + 5·(q)₂/512² + 10·(q)₄/512⁴ ≤ 5/4 on every load. The same calculation
+bounds the marked sum within a cohort of fixed first interactions,
+since its individual traces have been normalized. No small positive
+cohort is replaced by zero.
+
+### Interpreting the earlier 0.92453 figure
+
+The handoff's load-eleven figure is for a direct-only experiment in
+`../worker-a-python/test_exact_seam_true_ages.py`. The script uses
+floating-point arithmetic, skips small masses and replaces the first
+four exit classes by a fixed 8:4:2:1 mixture. Its two alternatives put
+exit 9 in S1_a or W1_b at the next boundary. The Lean `b2Prob` uses
+W1_b for exit 9, W1_a for exit 0 and W1_b for exits 1 through 3.
+The script also imports `tapered_ring_audit` and `gate_a_pareto_sweep`,
+absent here. The historical ratio supplies no certificate for the
+current direct sum, local quota or deep quota.
 
 ## Known-index bounds for local and deep gains
 

@@ -243,7 +243,7 @@ def block(v, r, last, kernels, final):
             + up(b[2]*perm(q, 4), 512**4))
 
 
-def direct(q):
+def uniform_direct(q):
     prefix, ring = (transitions(q, r) for r in (0, 1))
     final = terminal(q)
     v = np.array([comb(q, n)*(S >> q) for n in range(q+1)], dtype=object)
@@ -252,6 +252,208 @@ def direct(q):
         v = block(v, int(i >= 2), i == 9, prefix if i < 2 else ring, final)
         prefix_bill[5*(i+1)] = F(sum(v), S)
     return prefix_bill
+
+
+# Correlated depth words with a two-tier hazard envelope for the ring.
+# At most LIMIT initial on donors and LIMIT activating off donors are
+# evaluated by signed inclusion-exclusion. Higher terms keep their final
+# on count, but the whole word is granted. All positive rounding is upward.
+LIMIT = 5
+DEN = 2*10**9
+PMAX = 1953125
+WARM = 980393
+FAR = 468289
+
+
+@cache
+def prefix_terms():
+    x, c = failure_corners()
+    masks = ((x != 7) * (1 << np.arange(5))).sum(axis=1)
+    joint = word_tables()[0] // R**4
+    survive = joint[tuple(x.T)]
+    leave = np.zeros(len(x), dtype=np.int64)
+    for i in range(5):
+        key = tuple(x[:, j] if j < i else 7 for j in range(5))
+        leave += (((masks >> i) & 1) == 0)*joint[key]*(1 << (4-i))
+    terms = Counter()
+    for a, b, v in zip(survive.tolist(), leave.tolist(), c):
+        terms[a,b] += v
+    return [(a, b, v) for (a,b),v in terms.items() if v]
+
+
+@cache
+def prefix_row(n, initial):
+    # An initially absent donor contributes a constant 32R in the
+    # exit column and cannot appear in the second prefix block.
+    scale = 32*R
+    row = [0]*(n+1)
+    for a, b, weight in prefix_terms():
+        if initial:
+            b += scale
+        t = weight
+        for k in range(n+1):
+            row[k] += t*b**(n-k)
+            t *= a
+    out = [v*comb(n,k) for k,v in enumerate(row)]
+    den = R*(scale*(2 if initial else 1))**n
+    assert 0 <= min(out) and sum(out) <= den
+    return out, den
+
+
+def seam(q):
+    # Keep the first block survivors to retain their full second-block
+    # correlation with the age-zero cohort entering the ring.
+    x, t = prefix_row(q, True)
+    for n, a in enumerate(x):
+        if a:
+            y, u = prefix_row(n, False)
+            for o, b in enumerate(y):
+                if b:
+                    yield o, q-n, up(a*b*S, t*u)
+
+
+@cache
+def cohort(last):
+    # A uniform first interaction chooses a step and one of four events.
+    # Later transitions use the hot kernel. The first interaction's
+    # probability and the preceding blanks are priced outside this table.
+    k = 4 if last else 5
+    x, c = failure_corners()
+    masks = ((x != 7) * (1 << np.arange(5))).sum(axis=1)
+    joint = word_tables()[0] // R**4
+
+    @cache
+    def after(start, on, cut, read):
+        if start == k:
+            read |= 16 if last and on else 0
+            key = tuple(x[:, j] if read >> j & 1 else 7 for j in range(5))
+            arr = zeros(2,len(x))
+            arr[on] = ((masks & cut) == 0)*joint[key]
+            return arr
+        bit = 1 << start
+        if on:
+            return 512*(after(start+1,1,cut,read|bit)+after(start+1,0,cut|bit,read))
+        return (1020*after(start+1,0,cut,read) + hit(start,cut,read))
+
+    def hit(j,cut,read):
+        return (after(j+1,1,cut,read)+after(j+1,0,cut,read)+
+                after(j+1,0,cut|(1<<j),read)+after(j+1,0,cut,read|(1<<j)))
+
+    a = after(0,1,0,0)
+    b = sum(1024**(j+1)*hit(j,0,0) for j in range(k))
+    mark = sum(((masks & (1<<j)) == 0) * after(j+1,1,0,0)*1024**(j+1)
+               for j in range(3 if last else 5))
+    base = 1024**k * R
+    empty, = np.flatnonzero(masks==0)
+    assert sum(a[:,empty]) == base and sum(b[:,empty]) == base*4*k
+    assert sum(mark[:,empty]) == base*(3 if last else 5)
+    after.cache_clear()
+
+    def powers(d):
+        return [[comb(n,i)*d[0]**(n-i)*d[1]**i for i in range(n+1)]
+                for n in range(LIMIT+1)]
+    pa, pb = powers(a), powers(b)
+    table = {}
+    for i, row in enumerate(pa):
+        for j, col in enumerate(pb):
+            norm = R*base**(i+j)*(4*k)**j
+            direct = [0]*(i+j+1)
+            single = [0]*(i+j+2)
+            for r, ar in enumerate(row):
+                for s, bs in enumerate(col):
+                    vec = c*ar*bs
+                    direct[r+s] += sum(vec)
+                    for on in range(2):
+                        single[r+s+on] += sum(vec*mark[on])
+            assert 0 <= min(direct) and sum(direct) <= norm
+            assert 0 <= min(single) and sum(single) <= (3 if last else 5)*norm*base
+            table[i,j] = ([up(x*S,norm) for x in direct],
+                          [up(x*S,norm*base) for x in single])
+    return table, tuple(a[:,empty]), tuple(b[:,empty]), base
+
+
+@cache
+def endpoints(last, i, j):
+    # Unrestricted final on counts for the two-mark and overflow terms.
+    _, a, b, scale = cohort(last)
+    den = scale**(i+j)*(16 if last else 20)**j
+    x = [comb(i,k)*a[0]**(i-k)*a[1]**k for k in range(i+1)]
+    y = [comb(j,k)*b[0]**(j-k)*b[1]**k for k in range(j+1)]
+    res = np.convolve(np.array(x,dtype=object),np.array(y,dtype=object)).tolist()
+    assert sum(res) == den
+    return [up(t*S,den) for t in res]
+
+
+@cache
+def choices(n, p, last):
+    k = 4 if last else 5
+    blank = (DEN-4*p)**k
+    activated = 4*k*p*DEN**(k-1)
+    # The coefficient ignores the pre-activation blanks, so total mass
+    # can exceed one. Keep the no-activation probability exact.
+    den = DEN**(k*n)
+    return [up(S*comb(n,i)*activated**i*blank**(n-i),den) for i in range(n+1)]
+
+
+@cache
+def mark_price(hot, cold, hazard, n):
+    return up(S*sum(comb(n,j)*perm(hot,j)*perm(cold,n-j)*PMAX**j*hazard**(n-j)
+                    for j in range(n+1)),(DEN//2)**n)
+
+
+def ring_price(q, cap):
+    first, den = prefix_row(q, True)
+    bill = {0: F(1), 5: F(sum(first), den)}
+    # Each full block, including all possible marks, has total
+    # pre-payoff mass bounded by this constant. Use it on any small
+    # cohort that we charge in full without further subdivision.
+    assert 1 + 5*F(perm(q,2),512**2) + 10*F(perm(q,4),512**4) <= F(5,4)
+    v = Counter()
+    omitted = 0
+    threshold = max(1, int(cap*S/10**12))
+    for a, fresh, cost in seam(q):
+        v[a,a,fresh] += cost
+    bill[10] = F(sum(v.values()), S)
+    for block_no in range(2,10):
+        last = block_no == 9
+        slots = 3 if last else 5
+        hazard = WARM if block_no < 5 else FAR
+        table = cohort(last)[0]
+        # Group simultaneous first interactions by starting on count,
+        # total new interactions, hot count and still-eligible cold count.
+        grouped = Counter()
+        for (a,h,f), weight in v.items():
+            if weight <= threshold:
+                omitted += weight
+                continue
+            for i,u in enumerate(choices(h-a,PMAX,last)):
+                for j,t in enumerate(choices(f,hazard,last)):
+                    grouped[a,i+j,h+j,f-j] += weight*u*t
+        out = Counter()
+        for (a,b,h,f), weight in grouped.items():
+            weight = up(weight,S*S)
+            if weight <= threshold:
+                omitted += weight
+                continue
+            one = mark_price(h,f,hazard,2)
+            two = mark_price(h,f,hazard,4)*comb(slots,2)
+            raw = endpoints(last,a,b)
+            if (a,b) in table:
+                ordinary, single = table[a,b]
+            else:
+                ordinary = raw
+                single = [0]+[slots*x for x in raw]
+            for d,row,fee in [(0,ordinary,S),(2,single,one),(4,raw,two)]:
+                if not fee:
+                    continue
+                g = min(q,h+d)
+                w = weight*fee
+                for o,p in enumerate(row):
+                    out[min(q,o+2 if d==4 else o),g,q-g] += w*p
+        omitted = up(omitted*5,4)
+        v = Counter({k:up(vv,S*S) for k,vv in out.items() if vv})
+        bill[5*(block_no+1)] = F(omitted+sum(v.values()), S)
+    return bill
 
 
 def sites(q):
@@ -438,7 +640,7 @@ def main():
     rows = []
     print(" q    direct/cap    local/cap     deep/cap   total/cap   status")
     for q, cap in caps().items():
-        prefix_bill = direct(q)
+        prefix_bill = ring_price(q, cap)
         d = prefix_bill[50]
         l, h = gains(q, profiles, prefix_bill)
         total = d+l+h
