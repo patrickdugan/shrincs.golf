@@ -605,4 +605,91 @@ theorem reserved_projection (a : D) (r : Route) (i : Nat) (x : Node)
   exact Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
 
 #print axioms reserved_projection
+
+/- Sum proper input guesses at the saved price. The designated route
+can depend on the reference table and address, never on the fresh draw.
+A reservation with no possible successes requires no designated route. -/
+include locality lookup closed in
+theorem reserved_rows (paid : Finset D) (fee : D → Nat)
+    (properAt : (D → Answer) → Query → Prop)
+    (unique : ∀ g (s : Site), s.Valid → ∀ u v b c,
+      properAt g (asQuery (wire s u v)) → properAt g (asQuery (wire s b c)) →
+      (u,v) = (b,c))
+    (realized : ∀ g r i, i < 50 → ∃ z, properAt g z ∧
+      Consumes r i (fieldValue (packFts ((atTable g).out (ftsSignM call r seed))) i) z)
+    (wins : Finset (D × (D → Answer)))
+    (sub : ∀ z ∈ wins, z.1 ∈ paid ∧ z.2 ∈ space)
+    (win : ∀ z ∈ wins, properAt (exchange atTable seed z.1.val (f,z.2)).1 z.1.val ∧
+      ∃ r i x, i < 50 ∧ Consumes r i x z.1.val ∧
+        asQuery (producerWire (atTable f) r seed i) ∈ D ∧
+        (if i = 49 ∧ (r.depth i).val = 6 then 2^128 else chainCount) ≤ fee z.1) :
+    wins.card * 2^256 ≤ space.card * ∑ a ∈ paid, fee a := by
+  let sectionAt := fun a : D => wins.filter fun z => z.1 = a
+  have section_price (a : D) :
+      (sectionAt a).card * 2^256 ≤ space.card * fee a := by
+    by_cases ne : (sectionAt a).Nonempty
+    · obtain ⟨⟨b,g⟩,hz⟩ := ne
+      obtain ⟨hw,he⟩ := Finset.mem_filter.mp hz
+      change b = a at he
+      subst b
+      obtain ⟨_,r,i,x,hi,hx,hb,hc⟩ := win _ hw
+      have inj : Set.InjOn Prod.snd (sectionAt a : Set (D × (D → Answer))) := by
+        intro x hx y hy eq
+        exact Prod.ext ((Finset.mem_filter.mp hx).2.trans (Finset.mem_filter.mp hy).2.symm) eq
+      rw [← Finset.card_image_iff.mpr inj]
+      refine le_trans (reserved_projection atTable seed f space locality lookup closed
+        a r i x hi hx hb properAt unique (fun h => realized h _ _ hi) _ ?_ ?_)
+        (Nat.mul_le_mul_left _ hc)
+      · intro v hv
+        obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp hv
+        exact (sub z (Finset.mem_filter.mp hz).1).2
+      · intro v hv
+        obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp hv
+        obtain ⟨hw,he⟩ := Finset.mem_filter.mp hz
+        rw [← he]
+        exact (win _ hw).1
+    rw [Finset.not_nonempty_iff_eq_empty.mp ne,Finset.card_empty,Nat.zero_mul]
+    exact Nat.zero_le _
+  have cover : wins ⊆ paid.biUnion sectionAt := by
+    intro z hz
+    exact Finset.mem_biUnion.mpr ⟨z.1,(sub _ hz).1,Finset.mem_filter.mpr ⟨hz,rfl⟩⟩
+  refine (Nat.mul_le_mul_right _ ((Finset.card_le_card cover).trans Finset.card_biUnion_le)).trans ?_
+  rw [Finset.sum_mul,Finset.mul_sum]
+  exact Finset.sum_le_sum fun a _ => section_price a
+
+#print axioms reserved_rows
+
+/- Exchange all successes first and then sum the actual numerator on
+each reference table. This permits different amounts of reserved credit
+and different numbers of external reads. -/
+include locality in
+theorem billed_union (allTables : ∀ g, g ∈ space)
+    (den : Nat) (bill : (D → Answer) → Nat)
+    (charge : ∀ u, (referenceRow atTable seed space event u).card * den ≤ space.card * bill u) :
+    (space.filter fun u => ∃ a, event u a).card * den ≤ ∑ u ∈ space, bill u := by
+  let back := fun (u : D → Answer) (z : D × (D → Answer)) =>
+    exchange atTable seed z.1.val (u,z.2)
+  let hits := fun u => (referenceRow atTable seed space event u).image (back u)
+  have sub : (space.filter fun u => ∃ a, event u a) ×ˢ space ⊆ space.biUnion hits := by
+    rintro ⟨u,v⟩ h
+    obtain ⟨a,ha⟩ := (Finset.mem_filter.mp (Finset.mem_product.mp h).1).2
+    let p := exchange atTable seed a.val (u,v)
+    have he : exchange atTable seed a.val p = (u,v) :=
+      exchange_twice atTable seed a.val locality (u,v)
+    refine Finset.mem_biUnion.mpr ⟨p.1,allTables _,Finset.mem_image.mpr
+      ⟨(a,p.2),Finset.mem_filter.mpr
+        ⟨Finset.mem_product.mpr ⟨Finset.mem_attach _ _,allTables _⟩,?_⟩,he⟩⟩
+    change event (exchange atTable seed a.val p).1 a
+    rwa [he]
+  have count := (Finset.card_le_card sub).trans Finset.card_biUnion_le
+  rw [Finset.card_product] at count
+  apply Nat.le_of_mul_le_mul_right _ (Finset.card_pos.mpr
+    (show space.Nonempty from ⟨fun _ => 0,allTables _⟩))
+  rw [Nat.mul_right_comm _ den, Nat.mul_comm (∑ u ∈ space, bill u) space.card]
+  refine (Nat.mul_le_mul_right _ count).trans ?_
+  rw [Finset.sum_mul,Finset.mul_sum]
+  exact Finset.sum_le_sum fun u _ =>
+    (Nat.mul_le_mul_right _ Finset.card_image_le).trans (charge u)
+
+#print axioms billed_union
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
