@@ -887,9 +887,63 @@ def treeTest (T : Targets D) (h : Hash) (a : D) : Prop :=
 def opportunity (T : Targets D) (h : Hash) (xs : List Query) :=
   ∃ a : D, a.val ∈ xs ∧ treeAddress a.val ∧ treeTest T h a
 
+/-- Exclude addresses that already have a probe, root or reserved
+payment. Any successful exchange outside this list still enters unseen. -/
+noncomputable def availableVisits (D : Finset Query) (xs : List Query) :=
+  D.attach.filter fun a => a.val ∈ xs ∧ a.val ∉ probes xs ∧
+    a.val ∉ (reserved h seed xs).image asQuery ∧ ∀ r, rootWire r ≠ a.val
+
+theorem available_count (xs : List Query) :
+    (availableVisits h seed D xs).card ≤
+      xs.length - (probes xs).card - (rootPairs t xs).card - (reserved h seed xs).card := by
+  let ys := (reserved h seed xs).image asQuery
+  let zs := (availableVisits h seed D xs).image Subtype.val
+  have hd : Disjoint (probes xs) ys := by
+    rw [Finset.disjoint_left]
+    intro q hq hy
+    obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp hy
+    have hg := (reserved_plain h seed xs z hz).1.1
+    obtain ⟨-,k,m,he⟩ := Finset.mem_filter.mp hq
+    rw [← he,Budget.salt_tag] at hg
+    exact (by decide : ¬5 ≤ 2) hg
+  have hd' : Disjoint (probes xs ∪ ys) zs := by
+    rw [Finset.disjoint_left]
+    intro q hq hz
+    obtain ⟨a,ha,rfl⟩ := Finset.mem_image.mp hz
+    obtain ⟨_,_,hp,hr,_⟩ := Finset.mem_filter.mp ha
+    exact (Finset.mem_union.mp hq).elim hp hr
+  have hc : (probes xs ∪ ys ∪ zs).card + (rootPairs t xs).card ≤ xs.length := by
+    refine separate_card xs _ _ rootWire rootWire_inj ?_ ?_ ?_
+    · intro i hi
+      rcases Finset.mem_union.mp hi with hy|hz
+      · rcases Finset.mem_union.mp hy with hp|hy
+        · exact List.mem_toFinset.mp (Finset.mem_filter.mp hp).1
+        · obtain ⟨z,hz,rfl⟩ := Finset.mem_image.mp hy
+          exact (reserved_plain h seed xs z hz).2
+      · obtain ⟨a,ha,rfl⟩ := Finset.mem_image.mp hz
+        exact (Finset.mem_filter.mp ha).2.1
+    · unfold rootPairs
+      exact paid_mem _ rootWire (nodes t.pair) xs
+    · intro r hr
+      rcases Finset.mem_union.mp hr with hy|hz
+      · rcases Finset.mem_union.mp hy with hp|hy
+        · obtain ⟨-,k,m,he⟩ := Finset.mem_filter.mp hp
+          exact salt_separate r k m he
+        · obtain ⟨z,hz,he⟩ := Finset.mem_image.mp hy
+          exact root_plain r (reserved_plain h seed xs z hz).1 he
+      · obtain ⟨a,ha,he⟩ := Finset.mem_image.mp hz
+        exact (Finset.mem_filter.mp ha).2.2.2.2 r he.symm
+  rw [Finset.card_union_of_disjoint hd',Finset.card_union_of_disjoint hd] at hc
+  unfold ys zs at hc
+  rw [Finset.card_image_of_injective _ query_inj,
+    Finset.card_image_of_injective _ Subtype.val_injective] at hc
+  omega
+
+#print axioms available_count
+
 noncomputable def requests (T : Targets D) (v : Hash → Visits) : Trace D where
   want h a := (v h).2 = true ∧ a.val ∈ (v h).1 ∧ (treeAddress a.val → treeTest T h a)
-  seen h := D.attach.filter fun a => a.val ∈ (v h).1
+  seen h := availableVisits h seed D (v h).1
   reserve h := D.attach.filter fun a => ∃ b ∈ reserved h seed (v h).1,
     asQuery b = a.val ∧ savedFee b = fr (Trace.wireCost a.val) (2^256)
 

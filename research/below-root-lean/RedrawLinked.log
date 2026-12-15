@@ -49,6 +49,9 @@
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.Trace.valid' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.available_count' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.requests_fit' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
@@ -82,4 +85,4 @@
 'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive.below_of_visit_charge' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
-peak 3505736 KiB swap 0
+peak 3495380 KiB swap 0
