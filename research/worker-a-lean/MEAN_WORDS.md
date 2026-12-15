@@ -85,3 +85,39 @@ donor conditioning matters.
 Replay `MeanRankRate`, `MeanPartialBlock`, `MeanPartialRank` and
 `MeanPartialAudit` after the previous modules. The
 [audit](audit/MeanPartial.log) covers all 29 new declarations.
+
+## Six donors sharing a distant index
+
+For the actual `deepQuota` expectation, a further independent estimate
+is available. At load eleven each donor pays one label in the ten-layer
+certificate. At a level i from 10 to 49 at least eleven layers from
+that entire window, requiring one specified donor to visit a second
+specified index costs at most (1/2048)² for the two requirements
+together. This follows by conditioning the later index on the earlier
+prefix. The product formula in `MeanDistantMass` uses independence of
+the eleven donor paths before imposing either requirement.
+
+`MeanMeet` and `MeanCrowd` sum over the assignments and certificates,
+the 462 possible six-donor subsets, 2,203 indices and at most 40
+levels. Relative to the deep mass envelope the additional factor is
+at most `40 * 2203 * 462 / 2048^6`. This covers the high-multiplicity
+example above. The crowd event is independent of the target, so the
+four-index estimate still applies after imposing it.
+
+`MeanCrowdGain` combines that estimate with the rank-product bound on
+the actual donor event. Its theorem `quota_remainder_numeric` leaves
+the following sufficient inequality for this deep term
+
+```lean
+avgPaths1 (fun y => quotaRemainder origin y) ≤ 60 / 10^39
+```
+
+This uses `quotaBound`, which bounds the original `rowPrice` and
+keeps the true event mass. It does not assume a lower bound on the
+normalizing probability in the other, conditional `profileBound`.
+The remaining histories fail the rank threshold and avoid all the
+specified six-way coincidences. Their weight, the local terms and the
+direct terms are still open.
+
+Replay `MeanDistantMass`, `MeanMeet`, `MeanCrowd`, `MeanCrowdGain` and
+`MeanFarAudit`. The [audit](audit/MeanFar.log) covers 30 declarations.
