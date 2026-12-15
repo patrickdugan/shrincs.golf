@@ -210,6 +210,70 @@ theorem signed_levels (pairs : Nat → VT × VT) (words : Nat → List Nat)
   | succ i => simpa only [Nat.succ_ne_zero,if_false,Nat.succ_sub_one] using hq
 
 #print axioms signed_levels
+
+/-- Internal comparison words only. No hash response or successful
+counter search is required to obtain them. -/
+def comparisonDigits : Nat → List Nat
+  | 0 => 37 :: List.replicate 19 25
+  | 1 => 19 :: List.replicate 21 18
+  | 2 => List.replicate 21 21
+  | _ => 19 :: List.replicate 21 18
+
+theorem comparison_valid {i : Nat} (hi : i < 4) :
+    HT.validDigits i (comparisonDigits i) = true := by
+  rcases (show i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 by omega) with rfl|rfl|rfl|rfl <;>
+    decide +kernel
+
+open ShrincsGolfCandidate.S2769 (PairGood)
+open Contest (context treeShape topPath)
+open Contest.Wots (node openings)
+
+variable (h₀ : Hash) (seed₀ : Seed) (p₀ : Pos) (pairs₀ : Nat → VT × VT)
+
+def comparisonLayer (i : Nat) : OpenLayer :=
+  ⟨node h₀ seed₀ p₀ i (HT.leaf p₀ i ^^^ 1), (topPath p₀ i (pairs₀ i)).1,
+   (topPath p₀ i (pairs₀ i)).2,
+   openings h₀ p₀ i (coeff h₀ seed₀ p₀ i (HT.leaf p₀ i)) (comparisonDigits i)⟩
+
+variable (good : ∀ i, i < 4 → PairGood h₀ (context p₀ i (treeNodes h₀ seed₀ p₀ i))
+    (treeShape i) (ht i) (pairs₀ i))
+
+include good in
+theorem comparison_fits : FitsLayers p₀ (comparisonLayer h₀ seed₀ p₀ pairs₀) := by
+  intro i hi
+  obtain ⟨ha,hb,hc,_⟩ := Contest.Path.honest_pair h₀ p₀ i hi _ _ (good i hi)
+  exact ⟨hb,Contest.Wots.node_in h₀ seed₀ p₀ i _,ha,hc,
+    Contest.Wots.openings_length _ _ _ _ _,Contest.Wots.openings_in _ _ _ _ _⟩
+
+/-- For a family of good tree pairs we can compare against every layer
+even when the signing attempt stopped before it decoded the first word. -/
+def unissuedAttempt (i : Nat) (hi : i < 4) :
+    AttemptAt (fun b => h₀ (asQuery b)) p₀ i (nodes (pairs₀ i)) := by
+  let o := comparisonLayer h₀ seed₀ p₀ pairs₀
+  have f := comparison_fits h₀ seed₀ p₀ pairs₀ good
+  have hf := verify_leaf h₀ p₀ i (coeff h₀ seed₀ p₀ i (HT.leaf p₀ i))
+    (comparisonDigits i) (comparison_valid hi) (packed p₀ o) (fun _ hc => packed_cut f hi hc)
+  have hs : (o i).sibling = (treeNodes h₀ seed₀ p₀ i).getD (HT.leaf p₀ i ^^^ 1) 0 := by
+    rw [treeNodes,map_at _ _ (Contest.Path.lane_spec p₀ hi).2.2.1]
+    rfl
+  have hp := Contest.Path.path_fwd h₀ p₀ o f i hi _ _ (good i hi) rfl rfl hs
+    (comparisonDigits i) (hf.trans (Contest.Wots.self_node h₀ seed₀ p₀ i hi).symm)
+  exact fromPath (Contest.run h₀) p₀ i
+    (startOf (coeff h₀ seed₀ p₀ i (HT.leaf p₀ i)) (HT.leaf p₀ i))
+    (packed p₀ o) (Contest.Path.topValue o) (comparisonDigits i) (nodes (pairs₀ i))
+    (o i).sibling none (fun _ hn => by cases hn) hf hp
+
+theorem unissued_fields (i : Nat) (hi : i < 4) :
+    let a := unissuedAttempt h₀ seed₀ p₀ pairs₀ good i hi
+    a.issued = none ∧ a.sib = node h₀ seed₀ p₀ i (HT.leaf p₀ i ^^^ 1) ∧
+      a.u.seed = startOf (coeff h₀ seed₀ p₀ i (HT.leaf p₀ i)) (HT.leaf p₀ i) :=
+  ⟨rfl,rfl,rfl⟩
+
+#print axioms comparison_valid
+#print axioms comparison_fits
+#print axioms unissuedAttempt
+#print axioms unissued_fields
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree
 """
 
