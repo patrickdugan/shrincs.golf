@@ -229,21 +229,66 @@ bound on drawHash. plan_price interchanges the hash and plan draws and
 cancels only the finite hit probability. below_of_plans then averages
 over the real secret keys and applies below_of_residual.
 
-The open premise is PlanBound for every seed on a common covering domain
-at every allowed load. One must construct a distribution of valid plans
-for which the live residual plus the expected bill is covered by the
-live allowance, the hit probability and the remaining margin. In
-particular, a choice of upper target must survive an answer update.
-The reference table must fund the reserved queries and bound successful
-unseen pairs when a source change alters a previous signature or strategy.
-The successful-table contact alone does not establish these properties.
-There is no proof of BelowRoot in this audit.
+## Concrete plans and outstanding excess
+
+The definitions and proofs below are in
+[CodeWLowerAdaptive.lean](CodeWLowerAdaptive.lean). The two ways of
+using the constructed plans have different budget obligations.
+
+* For an address a, fibre keeps the requested successes when a single
+  UpperShape covers the answer line. requests_fit proves this for
+  every assignment T of targets on erased hashes. fibre_stable proves
+  the hit criterion across every update of a. Choosing T still matters
+  for the number of actual upper events missed.
+* visits records the entire external list even on a losing strategy
+  run. visits_cover uses residual_contact and the savedFee identity.
+  Every nonzero residual gives a contact or is an upper success with
+  no external query passing the selected target. The latter indicator
+  is called missed.
+* visitPlans samples deterministic functions on the finite table
+  domain before the hash draw. Each function retains the strategy,
+  fibre, salts and values and reruns the external trace on its hash.
+  slot_same shares the same coordinate for identical laws. replay_event
+  and replay_value prove the required marginal identities.
+  tape_active identifies the actual top and parameters on live
+  tables. same_tape proves equality of the tape samplers if the active
+  top, pool and public key agree. The external queries and success flags
+  can still change when executing the same tape.
+* Redraw.units is the smallest whole number of rate units covering
+  the cardinality of the successful unseen pairs in the auxiliary
+  experiment. The count is rounded once per reference table.
+  Redraw.settle_room proves the budget condition for this choice.
+  Redraw.unseen_le bounds the charge by the number of distinct
+  addresses in those pairs. This alone gives no small bound on the
+  number of addresses across all successful auxiliary tables.
+* Trace.valid and visitPlans_valid discharge the structural validity
+  conditions. available_count excludes probes, root queries and the
+  reserved wires. paid_cost injects paid cells into the reserved blocks
+  at their saved fees. sample_credit pays for the observed and reserved
+  terms from the actual live allowance. bill_split and charge_le keep
+  the extra successful pairs in the bound.
+
+plans_of_charge supplies PlanBound for the pointwise budget route.
+below_of_visit_charge needs the budget only on average. In particular
+below_of_excess proves a sufficient condition over the full requested
+range. For each adversary and 381547 ≤ q ≤ 2^127, find a full covering
+domain D and a target assignment T for each seed such that
+
+    onKeys D (fun g i => excess g i a q (T i)) ≤
+      ENNReal.ofReal ((q : ℝ) / (30000 * 2^127))
+
+Here excess adds the live missed upper indicator to the expected
+rate times the rounded unseen charge. No bound of this size is proved.
+The missing comparison has to account for upper references that change
+when erased and for redraws that change the strategy or earlier
+signatures. Counting the visits on a single successful trace does
+not control that union. There is no theorem belowRoot_proved yet.
 
 ## Verification scope
 
 [ReadFull.log](ReadFull.log) records 65 checks with the complete
-CodeWLowerSplit import. [RedrawLinked.log](RedrawLinked.log) records nine
-additional checks, including both conditional reductions. With the
+CodeWLowerSplit import. [RedrawLinked.log](RedrawLinked.log) records 45
+additional checks, including the conditional reductions. With the
 prerequisites on LEAN_PATH, run from this directory
 
 ```sh

@@ -76,5 +76,7 @@ and isolated_paid. See the [linked checks](RedrawLinked.log) and
 [verification scope](ADAPTIVE.md#verification-scope).
 
 Ring.Adaptive.below_of_plans reduces the residual inequality to a
-distribution of valid redraws for each seed. Constructing such a
-distribution for every adversary and query budget remains open.
+distribution of valid redraws for each seed. visitPlans now constructs a valid
+distribution for each target assignment. below_of_excess reduces the
+remaining budget to missed upper events and unseen successful pairs.
+See the [current conditions](ADAPTIVE.md#concrete-plans-and-outstanding-excess).
