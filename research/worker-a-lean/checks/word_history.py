@@ -2,7 +2,7 @@
 from fractions import Fraction
 from functools import cache
 from itertools import product
-from math import prod
+from math import comb, prod
 
 M=2203
 def X(i):
@@ -64,6 +64,35 @@ def payoff(contributors, free):
         subset = (subset-1) & active
     assert 0 <= count <= 1190**12
     return Fraction(count,1190**12)
+
+
+# The seven classes of MeanOverlapCount. A pair can use the same
+# donor at both dates. The two pricing tests use different fresh bits.
+SINGLE = {3: 10**8, 4: 10**5, 5: 100}
+DOUBLE = {4: 10**9, 5: 10**7, 6: 10**4, 7: 10}
+
+
+def dates(start):
+    far = [i for i in range(10, 50) if i+11 <= start or start+20 <= i]
+    return far, [(i, j) for i in far for j in far if i+11 <= j]
+
+
+def collision_budget():
+    days = [dates(start) for start in range(10, 40)]
+    n = sum(len(far) for far, _ in days)
+    m = sum(len(pairs) for _, pairs in days)
+    assert (n, m) == (400, 450)
+    single = sum(Fraction(n*M*comb(11, k), 2048**k*den) for k, den in SINGLE.items())
+    double = 0
+    for k, den in DOUBLE.items():
+        teams = sum(comb(11, i)*comb(11, j) for i, j in product(range(2, 6), repeat=2)
+                    if i+j == k)
+        double += Fraction(m*M*M*teams, 2048**k*den)
+    per_family = Fraction(9136*39916800, 2048**11)
+    windows = Fraction(11*79*83**2, 2048**4)
+    bound = M*per_family*windows*(single+double)
+    assert 139 < bound*10**39 < 140
+    print("Seven collision classes, upper bound in units of 10^-39", bound*10**39)
 
 
 def check(low_multiplicity):
@@ -129,11 +158,19 @@ def check(low_multiplicity):
     assert all(f[b]==Fraction(1,1190) for b in solo)
     delta=prod(f)-prod(g)
     assert delta>Fraction(1,200000000000)
+    if low_multiplicity:
+        # For this certificate starting at 39 the three labels at 10
+        # also meet at 21. A positive difference is at most prod(f).
+        assert (10, 21) in dates(39)[1]
+        assert peaks[0] == peaks[11] == 3
+        assert Fraction(1, 10**10) < delta <= prod(f) <= Fraction(1, DOUBLE[6])
+        print("Two meetings of three, full payoff within the 10^-4 limit")
     print("per-block full payoffs:", [float(v) for v in f])
     print("per-block base payoffs:", [float(v) for v in g])
     print("exact endpoint difference:",delta)
     print("approximate endpoint difference:",float(delta))
 
 if __name__=="__main__":
+    collision_budget()
     check(False)
     check(True)
