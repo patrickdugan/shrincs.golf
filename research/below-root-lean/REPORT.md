@@ -74,3 +74,40 @@ All 138 named declarations passed the axiom audit. Their dependencies are confin
 | `CodeWLowerGhost` | 3,889,676 |
 | `CodeWLowerJointGhost` | 3,945,668 |
 | `Audit` | 3,851,004 |
+
+## Evaluated upper layers
+
+The Upper modules now prove the deterministic part of item 1 above
+for a block-answer function and supplied reference paths. The main
+entry points are in the UpperTree namespace under Replay.Ring.
+
+* `changed` in UpperWitness follows a successful four-layer computation
+  with changed input roots. It yields a distinct root input with the same
+  root response or evidence at a reached layer. Its word query differs
+  from every valid reference counter query. The alternatives are a
+  parent rejoin, a leaf or chain collision, an opening before the
+  disclosed step, or the issued digits with the reference sibling. The
+  last alternative disappears when the reference attempt failed.
+* `same_roots` and `other_roots` in UpperBottom preserve the bottom
+  scan under replacement at the verifier word block. For equal roots
+  the search must have failed or selected a different counter, and
+  a parent rejoin is charged separately.
+* `scan_trace` in UpperTrace derives both the result and the exact
+  ordered list of queries from the zero and successor equations of
+  the monadic search and the two corresponding observation laws.
+
+These results evaluate the verifier with Id. It remains to instantiate
+the search equations with the oracle computation, construct AttemptAt
+for the actual signer, and prove the adaptive probability bound. The
+83 checks in [UpperAudit.log](UpperAudit.log) cover these modules.
+With the compiled SkelParams, SkelScheme and SkelCodec on LEAN_PATH,
+run the following from this directory with Lean 4.33.1.
+
+```sh
+export LEAN_NUM_THREADS=1 LEAN_PATH="$PWD:$LEAN_PATH"
+for m in UpperIndex UpperDigits UpperWalk UpperCounter UpperParents UpperFold UpperLeaf UpperAttempt UpperLayer UpperLevels UpperFresh UpperWitness UpperBottom UpperTrace
+do
+  lean -j1 -M3750 -DautoImplicit=false -o "$m.olean" "$m.lean" || exit 1
+done
+lean -j1 -M3750 -DautoImplicit=false UpperAudit.lean
+```

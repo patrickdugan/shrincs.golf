@@ -1,0 +1,144 @@
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.disclosed' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.prior' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.Reference.node' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.sides' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.collision' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.earlier' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.attempt' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.same_roots' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.other_roots' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.candidate' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.accepts' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.Result' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.scan' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.visited' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.scan_congr' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.outside_search' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.larger_digit' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.decoded' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.valid_parts' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.earlier_step' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.joined' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.fold_cover' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.lanes' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.run_queries' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.counter_inj' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.bottomScan' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.counter_fresh' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.descend' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.parent_bit' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.descend_bits' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.atTip' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.index_bounds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.index_match' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.read_layer' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.above' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.searchAgreement' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.search_match' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.layer_match' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.suffix' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.ends_get' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.early' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.late' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.early_get' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.late_get' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.full' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.side_lanes' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.mergeAt' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.leaf_match' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.Reached' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.rootQuery' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.root_inj' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.word_inj' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.peel' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.boundary' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.parent_fields' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.nonce_lt' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.orient_eq' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.extend' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.climb' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.rejoins' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.climb_match' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.firstParent' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.parents' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.path_match' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.Outcome' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.view' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.record' does not depend on any axioms
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.advance' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.record_view' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.scan_trace' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.run' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.run_step' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.run_append' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.step_input' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.meets' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.meet_of_equal' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.opening_or_meet' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.discrepancy_step' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.AttemptAt' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.evidence' depends on axioms: [propext]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.classify' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.word_pair' depends on axioms: [propext,
+ Quot.sound]
+'ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.UpperTree.changed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
