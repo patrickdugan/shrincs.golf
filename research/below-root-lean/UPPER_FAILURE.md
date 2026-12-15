@@ -94,3 +94,20 @@ of queries, `asked`, copied verbatim from RedFts.lean. The 12 axiom
 reports used only propext, Classical.choice and Quot.sound. Peak RSS
 was 3,152,072 KiB with zero swap. The separate --full mode imports
 RedFts in its entirety and remains unchecked.
+
+## Successful attempts
+
+`UpperSuccess.lean` imports the generated UpperSigner module alone.
+It uses the compiled signer including the cached tree search.
+`issued_of_success` recovers the four reference witnesses and ties
+the packed fields to the actual encoded signature. With a successful
+makeTopM, `successful_change` reduces verification from any different
+starting pair to a root collision or reachable layer evidence. Neither
+theorem requires externally supplied layer witnesses. Both passed the
+three-axiom audit at 3,151,948 KiB RSS with zero swap.
+
+```sh
+python3 -B checks/upper_signer.py --emit > "$tmp/UpperSigner.lean"
+build_part UpperSigner
+lean -j1 -M3750 -DautoImplicit=false UpperSuccess.lean
+```
