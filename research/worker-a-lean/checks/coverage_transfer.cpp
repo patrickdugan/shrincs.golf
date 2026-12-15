@@ -165,6 +165,7 @@ struct Table {
     }
 } tables[10];
 
+#ifndef COVERAGE_LIBRARY
 int main(){
     int limit,q;
     cin>>limit;
@@ -184,3 +185,4 @@ int main(){
         cout<<endl;
     }
 }
+#endif
