@@ -1,0 +1,5 @@
+sibling 1 relative parent 1102 actions {(0, 0): 'mask', (0, 1): 'read', (1, 0): 'join', (1, 1): 'target_cut'}
+seam (near, outer) feasible {(True, True): 946, (False, False): 77, (False, True): 1}
+sibling -1 relative parent 1101 actions {(0, 0): 'target_cut', (0, 1): 'join', (1, 0): 'read', (1, 1): 'mask'}
+seam (near, outer) feasible {(True, True): 946, (False, True): 1, (False, False): 77}
+target 274877906944 donors [274877906944, 1374389534720, 606105784811520, 606380662718464] actual / direct 551012801/228911843
