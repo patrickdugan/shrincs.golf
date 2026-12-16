@@ -87,4 +87,4 @@ all three statuses separate. Do not stage a contest submission from this note.
 
 See [ReferenceWords: fixed-reference consistency](REFERENCE_WORDS_REDUCTION.md) for the abstract reduction and finite replay.
 
-After the baseline audit, repeat the same command with `--exact-count` to include `InputBudgetExact.lean`. The new file has two axiom-report declarations and is pending compilation. It proves an equivalent gate if accepted by Lean; it does not establish the inequality on any native tape. The original source pin does not have the optional `--exact-count` flag.
+After the baseline audit, repeat the same command with `--exact-count` to include `InputBudgetExact.lean`. The new file audits the exact-count interface, abstract mask-fibre count, ReadExchange specialization, native pair regrouping, and within-fibre success invariance. It is pending compilation. It proves an equivalent gate if accepted by Lean; it does not establish the inequality on any native tape. The original source pin does not have the optional `--exact-count` flag.
