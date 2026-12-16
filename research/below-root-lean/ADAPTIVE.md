@@ -347,3 +347,48 @@ and numerical certificates and used alternative kernel-checked proofs.
 It omitted unrelated signer-cost results in UnsentBud60Gen and its
 prerequisites, and compBlocks_verifyIdeal_le in S2795.Counts.
 This audit does not establish a clean build of the complete submission.
+
+## Screened requests and the two remaining implications
+
+The proposed assembly in CodeWLowerAdaptive.lean is conditional.
+`below_of_screened_words` uses `plans_of_pairs` and `below_of_plans`
+with one reference specification per seed. Two inputs remain.
+
+* `InputBudget` bounds the number of different unpaid, unseen choices
+  across all relevant exchanges at a fixed reference table and tape.
+  In `other_selected` the argument to the replay is the first component
+  of `exchange runTable seed x.val (u,z)`. It depends on both x and z.
+  The option in `selectInput` enforces uniqueness on one hash. The
+  proposed `screened_room_of_choices` combines the cross-table bound with
+  `screened_mass` and `room_of_tree_mass`. An alternative is to price
+  the successful pairs directly, retaining their multiplicities.
+* `ReferenceWords` asks for a clear external tree visit and equality
+  of the decoded digits **and carry** with the fixed reference evaluated
+  on the erased hash. The proposed `missed_layer` describes what must
+  go wrong at each of the four layers if no screened opportunity exists.
+  `upper_no_input` only determines the downstream option. It supplies
+  neither clearance nor equality with the reference.
+
+Two smaller results isolate why the suggested implications need more
+information. `varying_selection` realizes all m choices on m different
+one-coordinate changes from the all-zero table. `two_word_residues`
+uses the actual codec to produce different packed residues for the same
+valid digit list by changing the carry. These examples concern the
+intermediate inferences only. Neither constructs an adversary or refutes
+BelowRoot.
+
+With the compiled candidate on LEAN_PATH and LEAN_NUM_THREADS=1, run
+
+```sh
+python3 -B checks/adaptive_full.py --obstructions
+python3 -B checks/adaptive_full.py
+```
+
+The first command extracts only these two results and imports the real
+SkelCodec. Lean 4.33.1 checked both under -j1 -M3750 with no axioms
+outside propext, Classical.choice and Quot.sound. The second builds
+the local dependency closure in a temporary directory and checks
+the printed axioms, using the complete CodeWLowerSplit source. It
+requires the compiled CodeWLower and Mathlib dependencies. The
+conditional assembly has not passed that audit. There is no
+unconditional `belowRoot_proved` axiom report.

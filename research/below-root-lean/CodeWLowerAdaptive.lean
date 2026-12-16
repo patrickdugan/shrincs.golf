@@ -2712,6 +2712,191 @@ theorem screened_mass (u : D → Answer) {w : (D → Answer) → Tape}
 #print axioms screened_seen
 #print axioms screened_mass
 
+/-- An option-valued replay can select every coordinate on single-cell
+changes of one reference table. This tests uniqueness alone, without
+assuming the extra properties of the actual replay. -/
+theorem varying_selection (m : Nat) :
+    ∃ pick : (Fin m → Answer) → Option (Fin m), pick (fun _ => 0) = none ∧
+      ∀ i, pick (fun j => if j = i then 1 else 0) = some i := by
+  classical
+  let pick := fun g : Fin m → Answer =>
+    if h : ∃ i, g i ≠ 0 then some h.choose else none
+  refine ⟨pick,by simp [pick],?_⟩
+  intro i
+  have h : ∃ j : Fin m, (if j = i then (1 : Answer) else 0) ≠ 0 :=
+    ⟨i,by simp⟩
+  have e : h.choose = i := by
+    apply Classical.byContradiction
+    intro hn
+    exact h.choose_spec (if_neg hn)
+  simp only [pick,dif_pos h,e]
+
+/-- Even a successful decode cannot by itself fix the packed residue.
+The same valid digit list admits carries zero and one. -/
+theorem two_word_residues {l : Nat} (hl : l < 4) {a : Answer} {ds : List Nat} {c : Nat}
+    (ha : HT.decodeWord l a = some (ds,c)) :
+    ∃ x y : Answer, HT.decodeWord l x = some (ds,0) ∧ HT.decodeWord l y = some (ds,1) ∧
+      x.toNat % 2^144 % (CT l * NX l) ≠ y.toNat % 2^144 % (CT l * NX l) := by
+  have bounds : 0 < NX l ∧ 1 < CT l ∧ 2*NX l ≤ CT l * NX l ∧
+      CT l * NX l ≤ 2^144 ∧ CT l * NX l ≤ KH * CT l * NX l := by
+    have h : l = 0 ∨ l = 1 ∨ l = 2 ∨ l = 3 := by omega
+    rcases h with rfl|rfl|rfl|rfl <;> decide
+  obtain ⟨hn,hc,hlo,hhi,hkh⟩ := bounds
+  let r := a.toNat % 2^144 % NX l
+  have hr : r < NX l := Nat.mod_lt _ hn
+  have low (z : Nat) (hz : z < CT l * NX l) :
+      (BitVec.ofNat 256 z).toNat % 2^144 = z := by
+    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (show z < 2^256 by omega),
+      Nat.mod_eq_of_lt (show z < 2^144 by omega)]
+  have h₀ : r < CT l * NX l := by omega
+  have h₁ : r+NX l < CT l * NX l := by omega
+  simp only [HT.decodeWord] at ha
+  split at ha <;> try contradiction
+  split at ha <;> try contradiction
+  rename_i hv
+  obtain ⟨he,_⟩ := Prod.mk.inj (Option.some.inj ha)
+  have hd : (r+NX l) / NX l = 1 := by
+    rw [Nat.add_div_right _ hn,Nat.div_eq_of_lt hr]
+  refine ⟨BitVec.ofNat 256 r,BitVec.ofNat 256 (r+NX l),?_,?_,?_⟩
+  · rw [HT.decodeWord,low _ h₀,if_pos (Nat.lt_of_lt_of_le h₀ hkh)]
+    simp only [Nat.mod_eq_of_lt hr,Nat.div_eq_of_lt hr,Nat.zero_mod]
+    rw [if_pos hv,he]
+  · rw [HT.decodeWord,low _ h₁,if_pos (Nat.lt_of_lt_of_le h₁ hkh)]
+    simp only [Nat.add_mod_right,Nat.mod_eq_of_lt hr,hd,Nat.mod_eq_of_lt hc]
+    rw [if_pos hv,he]
+  · rw [low _ h₀,low _ h₁,Nat.mod_eq_of_lt h₀,Nat.mod_eq_of_lt h₁]
+    omega
+
+#print axioms varying_selection
+#print axioms two_word_residues
+
+/-- Uniqueness is local to the hash on which the replay is evaluated. -/
+theorem input_unique (T : Targets D) (v : Hash → Visits) (x y : D)
+    (hx : ¬treeAddress x.val) (hy : ¬treeAddress y.val)
+    (ex : ((requests seed T v).raw seed).event h x)
+    (ey : ((requests seed T v).raw seed).event h y) : x = y :=
+  Subtype.ext (Option.some.inj ((ex.1.2.2.2 hx).symm.trans (ey.1.2.2.2 hy)))
+
+theorem upper_no_input {p : Script} (hu : Upper h seed t n a f v P p) :
+    (visits h seed t n a f v P p).2.2 = none := by
+  simp only [visits,selectInput,if_pos hu]
+
+/-- The selected input in a non-tree pair belongs to the exchanged run.
+The table depends on both coordinates of the pair. -/
+theorem other_selected (T : Targets D) (v : Hash → Visits) (u : D → Answer)
+    (x : D) (z : D → Answer)
+    (hx : (x,z) ∈ otherPairs seed ((requests seed T v).raw seed) u) :
+    (v (hashAt (exchange runTable seed x.val (u,z)).1)).2.2 = some x.val := by
+  obtain ⟨hu,ht⟩ := Finset.mem_filter.mp hx
+  obtain ⟨hp,_⟩ := Finset.mem_filter.mp hu
+  obtain ⟨hr,_⟩ := Finset.mem_filter.mp hp
+  have hn : ¬treeAddress x.val := fun htree =>
+    ht (Finset.mem_filter.mpr ⟨Finset.mem_attach _ x,htree⟩)
+  exact (Finset.mem_filter.mp hr).2.1.2.2.2 hn
+
+/-- A menu of possible downstream choices across exchanges suffices.
+It may depend on the original table and tape. No bound on the number
+of auxiliary tables per choice is needed. -/
+def InputBudget (T : Targets D) (u : D → Answer) : Prop :=
+    ∀ w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)),
+      let v := replayTape seed adv n w
+      let c := (requests seed (screened seed T) v).raw seed
+      ∃ s : Finset D,
+        s.card ≤ n / 28445 + ((c.seen (hashAt u)).card - (c.observed seed u).card) ∧
+        ∀ (x : D) (z : D → Answer),
+          (v (hashAt (exchange runTable seed x.val (u,z)).1)).2.2 = some x.val →
+          x ∉ c.paid (hashAt u) → x ∉ c.seen (hashAt u) → x ∈ s
+
+theorem screened_room_of_choices (T : Targets D) (u : D → Answer) (hd : Full D)
+    (choices : InputBudget seed adv n T u) :
+    PairRoom seed adv n (screened seed T) u := by
+  apply room_of_tree_mass seed adv n (screened seed T) u hd
+  intro w hw c
+  let v := replayTape seed adv n w
+  obtain ⟨s,hs,hmem⟩ := choices w hw
+  have sub : (otherPairs seed c u).image Prod.fst ⊆ s := by
+    intro x hx
+    obtain ⟨⟨x,z⟩,hz,rfl⟩ := Finset.mem_image.mp hx
+    have sel := other_selected seed (screened seed T) v u x z hz
+    obtain ⟨hp,hseen⟩ := Finset.mem_filter.mp (Finset.mem_filter.mp hz).1
+    exact hmem x z sel (Finset.mem_filter.mp hp).2 hseen
+  have zero : treeMass c u = 0 := screened_mass seed adv n u hw T
+  rw [zero,Nat.zero_mul,Nat.zero_add]
+  exact Nat.mul_le_mul_right _ ((Finset.card_le_card sub).trans hs)
+
+/-- A missing screened opportunity supplies a failing external word
+at *each* layer. The decode cutoff is automatic. Clearance and the
+reference residue are the two tests still capable of failing. -/
+theorem missed_layer (T : Targets D) (hd : Full D) {p : Script}
+    (hp : p ∈ support (strategies adv (rootPK h t)))
+    (hu : Upper h seed t n a f v P p)
+    (miss : ¬ opportunity (screened seed T) h (externalQueries h t a f v seed P p n LIFETIME))
+    (l : Nat) (hl : l < 4) :
+    ∃ (pos : Pos) (ctr : Nat) (r : Node × Node), ∃ ds c,
+      let b := HT.wordBlock pos l ctr r
+      let x : D := ⟨asQuery b,hd b⟩
+      x.val ∈ externalQueries h t a f v seed P p n LIFETIME ∧
+      HT.decodeWord l (h x.val) = some (ds,c) ∧
+      ¬ (Clear h seed x.val ∧
+        ∃ y : Answer, HT.decodeWord l y = some (ds,c) ∧
+          T (Function.update h x.val 0) x = .word l (y.toNat % 2^144 % (CT l * NX l))) := by
+  obtain ⟨pos,ctr,r,ds,c,hx,hy,_⟩ := upper_words h seed t adv n a f v P hp hu l hl
+  let b := HT.wordBlock pos l ctr r
+  let x : D := ⟨asQuery b,hd b⟩
+  refine ⟨pos,ctr,r,ds,c,hx,hy,?_⟩
+  rintro ⟨hc,y,href,he⟩
+  apply miss
+  refine ⟨x,hx,word_tree pos l ctr r,(screened_test h seed T x).mpr ⟨hc,?_⟩⟩
+  unfold treeTest
+  rw [he]
+  exact decoded_passes hl href hy
+
+#print axioms input_unique
+#print axioms upper_no_input
+#print axioms other_selected
+#print axioms screened_room_of_choices
+#print axioms missed_layer
+
+/-- Reference agreement must hold for a single assignment fixed before
+the supported table and the replay draws. The matching layer can vary. -/
+def ReferenceWords (spec : D → Nat × OracleComp HashSpec Answer) : Prop :=
+  ∀ t P, Represents h seed adv n t P →
+    ∀ f ∈ support (fiberDraw (pool h seed t) (topTarget t)),
+    ∀ p ∈ support (strategies adv (rootPK h t)),
+    ∀ a ∈ support salts, ∀ v ∈ support (valueDraw (pool h seed t) (topTarget t)),
+      withoutIsolated h t seed P n f p a v ≠ 0 → Upper h seed t n a f v P p →
+      ∃ x : D, ∃ ds c, x.val ∈ externalQueries h t a f v seed P p n LIFETIME ∧
+        treeAddress x.val ∧ Clear h seed x.val ∧ (spec x).1 < 4 ∧
+        HT.decodeWord (spec x).1 (evalWithAnswerFn (Function.update h x.val 0) (spec x).2) =
+          some (ds,c) ∧ HT.decodeWord (spec x).1 (h x.val) = some (ds,c)
+
+theorem cover_of_reference_words (spec : D → Nat × OracleComp HashSpec Answer)
+    (matchRef : ReferenceWords h seed adv n spec) :
+    UpperCover h seed adv n (screened seed (wordTargets spec)) := by
+  intro t P ht f hf p hp a ha v hv hr hu
+  obtain ⟨x,ds,c,hx,htree,hc,hl,he,hy⟩ := matchRef t P ht f hf p hp a ha v hv hr hu
+  refine ⟨x,hx,htree,(screened_test h seed (wordTargets spec) x).mpr ⟨hc,?_⟩⟩
+  exact decoded_passes hl he hy
+
+theorem below_of_screened_words
+    (check : ∀ (adv : Adversary sizes) (q : Nat), 381547 ≤ q → q ≤ 2^127 →
+      let D := (full_domain adv).choose
+      ∀ seed, ∃ spec : D → Nat × OracleComp HashSpec Answer,
+        (∀ g ∈ support (drawHash D), ReferenceWords g seed adv q spec) ∧
+        ∀ u, InputBudget seed adv q (wordTargets spec) u) : BelowRoot := by
+  apply below_of_plans
+  intro a q hlo hhi
+  obtain ⟨hc,hd⟩ := (full_domain a).choose_spec
+  refine ⟨(full_domain a).choose,hc,hd,?_⟩
+  intro seed
+  obtain ⟨spec,hw,hb⟩ := check a q hlo hhi seed
+  exact plans_of_pairs seed a q (screened seed (wordTargets spec)) hd
+    (fun g hg => cover_of_reference_words g seed a q spec (hw g hg))
+    (fun u => screened_room_of_choices seed a q (wordTargets spec) u hd (hb u))
+
+#print axioms cover_of_reference_words
+#print axioms below_of_screened_words
+
 end Adaptive
 
 end Ring
