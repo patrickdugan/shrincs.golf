@@ -1,8 +1,7 @@
 # BelowRoot: compilation handoff and open proof obligations
 
 Source pin: `bc929854164f5a631b98147655b214b912cbbeb6`, branch
-`research/frameup-05-below-root`. This handoff does not change Lean sources,
-submission files, verifier, workflow, or pins. No compilation or contest
+`research/frameup-05-below-root`. This branch adds an opt-in standalone research lemma and audit entry point. It does not change the original conditional assembly, submission files, verifier, workflow, or pins. No compilation or contest
 verification was performed when preparing this handoff.
 
 ## Restore the verification environment
@@ -23,15 +22,16 @@ the submission and verifier.
 
 ## Capture the first real error
 
-Run from the repository root, on the pinned source or this documentation-only
-handoff branch:
+Run from the repository root, on the pinned source or this research handoff branch:
 
 ```bash
 set -euo pipefail
 git rev-parse HEAD
 git diff --exit-code bc929854164f5a631b98147655b214b912cbbeb6 -- \
   . ':!research/below-root-lean/COMPILE_HANDOFF.md' \
-    ':!research/below-root-lean/REFERENCE_WORDS_REDUCTION.md'
+    ':!research/below-root-lean/REFERENCE_WORDS_REDUCTION.md' \
+    ':!research/below-root-lean/InputBudgetExact.lean' \
+    ':!research/below-root-lean/checks/adaptive_full.py'
 test "$(cat lean-toolchain)" = leanprover/lean4:v4.33.1
 test -f .lake/packages/VCVio/VCVio/OracleComp/SimSemantics/SimulateQ.lean
 export LEAN_NUM_THREADS=1
@@ -86,3 +86,5 @@ counterexamples, but no full audit of the conditional assembly, no unconditional
 all three statuses separate. Do not stage a contest submission from this note.
 
 See [ReferenceWords: fixed-reference consistency](REFERENCE_WORDS_REDUCTION.md) for the abstract reduction and finite replay.
+
+After the baseline audit, repeat the same command with `--exact-count` to include `InputBudgetExact.lean`. The new file has two axiom-report declarations and is pending compilation. It proves an equivalent gate if accepted by Lean; it does not establish the inequality on any native tape. The original source pin does not have the optional `--exact-count` flag.
