@@ -88,4 +88,67 @@ theorem fibre_card [Fintype ι] [Fintype A]
 
 end FrozenMask
 
+
+/-- A projected table with the right off-mask entries has exactly the
+same auxiliary fibre as the restriction of the table to the redraw mask. -/
+noncomputable def exchangeFibreEquiv
+    (q : Query) (u g : D → Answer)
+    (hoff : ∀ i : D, ¬ redrawAt runTable seed q u i.val → g i = u i) :
+    {z : D → Answer // (exchange runTable seed q (u,z)).1 = g} ≃
+      ({i : D // ¬ redrawAt runTable seed q u i.val} → Answer) := by
+  classical
+  let e :
+      {z : D → Answer // (exchange runTable seed q (u,z)).1 = g} ≃
+      {z : D → Answer // ∀ i : D, redrawAt runTable seed q u i.val → z i = g i} :=
+    { toFun := fun z =>
+        ⟨z.val, by
+          intro i hi
+          simpa only [exchange, if_pos hi] using congrFun z.property i⟩
+      invFun := fun z =>
+        ⟨z.val, by
+          funext i
+          by_cases hi : redrawAt runTable seed q u i.val
+          · simpa only [exchange, if_pos hi] using z.property i hi
+          · simpa only [exchange, if_neg hi] using (hoff i hi).symm⟩
+      left_inv := fun _ => Subtype.ext rfl
+      right_inv := fun _ => Subtype.ext rfl }
+  exact e.trans (FrozenMask.fibreEquiv (fun i : D => redrawAt runTable seed q u i.val) g)
+
+/-- Exact weight of a compatible projected table, before imposing success. -/
+theorem exchange_fibre_card
+    (q : Query) (u g : D → Answer)
+    (hoff : ∀ i : D, ¬ redrawAt runTable seed q u i.val → g i = u i) :
+    Nat.card {z : D → Answer // (exchange runTable seed q (u,z)).1 = g} =
+      Fintype.card Answer ^ Nat.card {i : D // ¬ redrawAt runTable seed q u i.val} := by
+  classical
+  let m := fun i : D => redrawAt runTable seed q u i.val
+  calc
+    _ = Nat.card ({i : D // ¬ m i} → Answer) :=
+      Nat.card_congr (exchangeFibreEquiv seed q u g hoff)
+    _ = _ :=
+      (Nat.card_congr (FrozenMask.fibreEquiv m g)).symm.trans
+        (FrozenMask.fibre_card m g)
+
+/-- Regroup the native finite set by address and first exchanged table.
+Each successful auxiliary remains in exactly one fibre. -/
+theorem other_pairs_sum_projected_fibres (c : Redraw D) (u : D → Answer) :
+    let P := otherPairs seed c u
+    let project := fun p : D × (D → Answer) =>
+      (p.1, (exchange runTable seed p.1.val (u,p.2)).1)
+    P.card = ∑ g ∈ P.image project, (P.filter fun p => project p = g).card := by
+  classical
+  let P := otherPairs seed c u
+  let project := fun p : D × (D → Answer) =>
+    (p.1, (exchange runTable seed p.1.val (u,p.2)).1)
+  change P.card = ∑ g ∈ P.image project, (P.filter fun p => project p = g).card
+  have hall : (P.filter fun p => project p ∈ P.image project) = P := by
+    ext p
+    simp only [Finset.mem_filter]
+    exact ⟨And.left, fun hp => ⟨hp, Finset.mem_image_of_mem project hp⟩⟩
+  rw [Finset.sum_card_fiberwise_eq_card_filter P (P.image project) project, hall]
+
+#print axioms exchangeFibreEquiv
+#print axioms exchange_fibre_card
+#print axioms other_pairs_sum_projected_fibres
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
