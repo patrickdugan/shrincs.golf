@@ -11,7 +11,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--obstructions',action='store_true',
                         help='Only check the two local implications against SkelCodec')
+    parser.add_argument('--exact-count', action='store_true',
+                        help='Extend the full assembly audit with InputBudgetExact')
     args = parser.parse_args()
+    if args.obstructions and args.exact_count:
+        parser.error('--exact-count requires the full audit, not --obstructions')
     base = Path(__file__).resolve().parents[1]
     done = set()
     with tempfile.TemporaryDirectory() as tmp:
@@ -38,7 +42,7 @@ set_option maxHeartbeats 350000
             if audit(Path(tmp),"LocalImplications",code)!=2:
                 raise RuntimeError("Expected two local checks")
             return
-        checks = build("CodeWLowerAdaptive")
+        checks = build("InputBudgetExact" if args.exact_count else "CodeWLowerAdaptive")
         if not {'CodeWLowerSplit','CodeWLowerAdaptive'} <= done:
             raise RuntimeError('Missing full replay import')
         print(len(done),"modules and",checks,"axiom checks passed")
