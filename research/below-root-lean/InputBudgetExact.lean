@@ -626,4 +626,55 @@ theorem inactive_pin_cylinder_card (T : Targets D) (u : D → Answer)
 #print axioms inactive_pin_cylinder_zero
 #print axioms inactive_pin_cylinder_card
 
+/-- On a non-tree address the raw event never consults the tree-word
+specification. Retain the properness and wire-cost conditions: selection
+and activity alone do not characterize a raw event by definition. -/
+theorem non_tree_event_targets_irrelevant (T T' : Targets D) (v : Hash → Visits)
+    (h : Hash) (x : D) (hn : ¬ treeAddress x.val) :
+    ((requests seed T v).raw seed).event h x ↔
+      ((requests seed T' v).raw seed).event h x := by
+  simp [Trace.raw, requests, hn]
+
+/-- The entire non-tree pair set is invariant under changing the tree
+targets, not just its cardinality. This does not replace the screened
+specification in the final budget: the observed term also sees tree rows. -/
+theorem other_pairs_targets_irrelevant (T T' : Targets D) (v : Hash → Visits)
+    (u : D → Answer) :
+    otherPairs seed ((requests seed T v).raw seed) u =
+      otherPairs seed ((requests seed T' v).raw seed) u := by
+  classical
+  ext p
+  rcases p with ⟨x,z⟩
+  by_cases hx : x ∈ treeCells D
+  · simp [otherPairs, hx]
+  · have hn : ¬ treeAddress x.val := fun ht =>
+      hx (Finset.mem_filter.mpr ⟨Finset.mem_attach _ x, ht⟩)
+    have hp : ((requests seed T v).raw seed).paid =
+        ((requests seed T' v).raw seed).paid := rfl
+    have hs : ((requests seed T v).raw seed).seen =
+        ((requests seed T' v).raw seed).seen := rfl
+    have he := non_tree_event_targets_irrelevant seed T T' v
+      (hashAt (exchange runTable seed x.val (u,z)).1) x hn
+    simp only [otherPairs, Redraw.unseen, Redraw.unpaid, Redraw.rowsOf, referenceRow,
+      Finset.mem_filter, Finset.mem_product, Finset.mem_attach, Finset.mem_univ,
+      true_and, and_assoc, hp, hs, he]
+
+/-- Live tables with identical top, pool and root key use the same tape
+slot. This removes one dependency on table completion, not the dependence
+of the visits computation on the exchanged hash. -/
+theorem live_tape_slot_eq_of_key_summary (g₀ g₁ : D → Answer) (t : Contest.Top)
+    (h₀ : evalWithAnswerFn (hashAt g₀) (makeTopM seed) = some t)
+    (h₁ : evalWithAnswerFn (hashAt g₁) (makeTopM seed) = some t)
+    (hp : (pool (hashAt g₀) seed t).Nonempty)
+    (he : pool (hashAt g₀) seed t = pool (hashAt g₁) seed t)
+    (hk : rootPK (hashAt g₀) t = rootPK (hashAt g₁) t) :
+    slot (tapes seed adv n D) g₀ = slot (tapes seed adv n D) g₁ := by
+  apply slot_same
+  unfold tapes
+  rw [same_tape (hashAt g₀) seed t adv n (hashAt g₁) h₀ h₁ hp he hk]
+
+#print axioms non_tree_event_targets_irrelevant
+#print axioms other_pairs_targets_irrelevant
+#print axioms live_tape_slot_eq_of_key_summary
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
