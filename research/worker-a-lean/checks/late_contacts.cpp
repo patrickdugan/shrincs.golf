@@ -11,14 +11,25 @@ int main(){
     blocks[0].read(5,limit);
     blocks[1].read(4,limit);
     for(int q=2;q<=limit;q++){
-        auto out=transfer(q,[q](int layer,int n,int j,int u){
-            const auto& a=blocks[layer==9].law[n][j][u];
-            if(layer!=9)return a;
-            assert(a.size()==1 && (n+j || !a[0].x));
-            int active=max(0,n+j-1);
-            int units=min(15*1024,active*1024+15*(q-n-j));
-            return vector<V>{a[0]*V::integer(units,-10)};
-        },V::integer(1));
-        cout<<q<<" "<<out.x<<" "<<out.e<<endl;
+        V fee;
+        cin>>fee.x>>fee.e;
+        assert(cin && fee.x && fee.x<=(1u<<30));
+        cout<<q;
+        for(bool joint:{false,true}){
+            auto out=transfer(q,[q,fee,joint](int layer,int n,int j,int u){
+                const auto& a=blocks[layer==9].law[n][j][u];
+                if(layer!=9)return a;
+                assert(a.size()==1 && (n+j || !a[0].x));
+                if(joint && n==2 && j==0){
+                    // Other on donor plus the unchanged off-terminal charge.
+                    return vector<V>{fee+a[0]*V::integer(15*(q-2),-10)};
+                }
+                int active=max(0,n+j-1);
+                int units=min(15*1024,active*1024+15*(q-n-j));
+                return vector<V>{a[0]*V::integer(units,-10)};
+            },V::integer(1));
+            cout<<" "<<out.x<<" "<<out.e;
+        }
+        cout<<endl;
     }
 }

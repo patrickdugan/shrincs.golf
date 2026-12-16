@@ -13,7 +13,8 @@ from water_bin_dp import check_gate, witness_bounds, M
 import cohort_transfer
 import window_transfer
 from late_contacts import ratio as late_ratio
-from interval_support import split_caps
+from interval_support import split_caps, interval, tails
+from last_word_joint import ROUND, joint_fee
 
 AUDIT = Path(__file__).resolve().parents[1]/"audit"
 
@@ -45,6 +46,24 @@ def branch_caps(q):
     whole,twice = split_caps(q)
     sides = [F(x,2) for x in twice]
     assert len(sides)==46 and all(x>=0 for x in sides)
+    # Condition on occupied checkpoint prefixes in the two branches.
+    # If there are l and r positive prefixes at j, their descendants
+    # contribute at most l*T(j), r*T(j) paths. 2XY/(X+Y) increases
+    # in each argument. At fixed l+r its maximum is at the even split.
+    # A common prefix through h-1 reaches one translated interval at j.
+    t = tails(q)
+    for h in range(46):
+        for j in range(h,50):
+            k = min(1<<(j-h+1),interval(q,j,j-h+1))
+            if j<10:
+                # An empty binary prefix needs every seam descendant.
+                # Occupied prefixes each consume at least one such site.
+                seam = interval(q,10,11-h)
+                a = min(q,seam)
+                k = min(k,a+(seam-a)//(1<<(10-j)))
+            assert k>0
+            left = k//2
+            sides[h] = min(sides[h],F(2*left*(k-left)*t[j],k))
     return whole,sides
 
 
@@ -95,6 +114,14 @@ def main():
         assert (m,v)==(F(row['coverage']),F(row['marked']))
         witness[q] = min(witness[q],m)
         marked_upper[q] = min(marked_upper[q],v,witness[q])
+    assert [x['q'] for x in window['grouped']]==list(window_transfer.LOADS)
+    cohort_base = {r['q']:r for r in cohorts}
+    for row in window['grouped']:
+        q = row['q']
+        m,v = window_transfer.grouped_totals(list(map(F,row['parts'])),cohort_base[q])
+        assert (m,v)==(F(row['coverage']),F(row['marked']))
+        witness[q] = min(witness[q],m)
+        marked_upper[q] = min(marked_upper[q],v,witness[q])
     terminal = json.loads((AUDIT/'late_contacts.json').read_text())
     assert [x['q'] for x in terminal]==list(range(2,33))
     for x in terminal:
@@ -102,6 +129,9 @@ def main():
         a0 = min(q-1,15)*F(by_load[q]['direct'])
         assert late_ratio(q,a0)==F(x['previous_ratio'])
         assert late_ratio(q,min(a0,F(x['terminal_mean'])))==F(x['direct_ratio'])
+        assert F(x['joint_fee'])==joint_fee(q)
+        assert late_ratio(q,min(a0,F(x['terminal_mean']),F(x['joint_mean'])),ROUND)==F(x['joint_ratio'])
+        assert 0<F(x['joint_ratio'])<=F(x['direct_ratio'])
     mean = {}
     pinned = {}
     coverage = {}
@@ -139,9 +169,9 @@ def main():
     # Ten path bins inflate the true rank product by at most 2^(10/32).
     # Late pair rounding costs at most 2^(1/16) on the last two words.
     A = F(5,4)
-    B = F(21,20)
+    B = ROUND
     c = F(cut,R**10)
-    assert A**32 >= 2**10 and B**16 >= 2 and c<1
+    assert A**32 >= 2**10 and B**32 >= 2 and c<1
     assert len({i%M for i in range(16)})==16
     rows = []
     path = pair = F()
@@ -191,17 +221,18 @@ def main():
             both_sides = [min(F(a0),F(a1),cost*cap) for a0,a1,cap in
                           zip(x['early_split_ratios'],y['early_split_ratios'],branches,strict=True)]
             # Also bound the disjoint union of partner classes at once.
-            early = min(sum(both_sides),cost*whole)
+            early = min(sum(both_sides),cost*(whole-1))
             diagonal = min(cost*A,wd)
             # Orient the symmetric late-pair AM-GM bound by its
             # charged endpoint. The other endpoint only needs a
             # terminal reader. Virtual histories retain the full
             # marked bound, including all subsequent activations.
-            direct_late = F(terminal[q-2]['direct_ratio'])
-            virtual_late = late_ratio(q,late*marked_upper[q])
+            direct_late = F(terminal[q-2]['joint_ratio'])
+            virtual_late = late_ratio(q,late*marked_upper[q],B)
             tails = min(cost*late*B,direct_late+virtual_late)
             components = dict(early=str(early),diagonal=str(diagonal),
                               late=str(tails),direct_late=str(direct_late),
+                              dominant_split=both_sides.index(max(both_sides)),
                               marked_late=str(virtual_late),whole=str(whole))
             s = min(s,early+diagonal+tails)
         assert 0 <= p and 0 <= s
@@ -213,6 +244,13 @@ def main():
         print(f"{q:2} {k:8} {float(p):16.9g} {float(s):16.9g}")
         path += p
         pair += s
+    splits = [sum(F(r['early_bounds'][h]) for r in rows if r['early_bounds'])
+              for h in range(46)]
+    dominant = splits.index(max(splits))
+    print("Largest early split before union cap",dominant,float(splits[dominant]))
+    late16 = rows[15]['components']
+    print("Load 16 late, direct and marked",*(float(F(late16[k])) for k in
+                                             ('late','direct_late','marked_late')))
     water_ok = path < 1 and pair < 1
     mean_ok = sum(mean[q]<limits[q] for q in mean)
     print("Direct path and diagonal",float(dp),float(dd),"below 4/5",max(dp,dd)<F(4,5))
@@ -227,7 +265,8 @@ def main():
     ok = water_ok and mean_ok==len(mean)
     print("Combined gate","PASS" if ok else "OPEN")
     if "--write" in sys.argv:
-        report = dict(loads=rows,pinned_mean_ratios={q:str(v) for q,v in pinned.items()},
+        report = dict(loads=rows,dominant_split=dominant,early_by_split=list(map(str,splits)),
+                      pinned_mean_ratios={q:str(v) for q,v in pinned.items()},
                       witness_ratios={q:str(witness[q]/limits[q]) for q in limits},
                       coverage_ratios={q:str(coverage[q]/limits[q]) for q in limits},
                       ray_path_ratio=str(rp),ray_pair_ratio=str(rs),

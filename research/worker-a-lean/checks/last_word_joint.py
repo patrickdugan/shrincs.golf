@@ -96,5 +96,53 @@ def main():
             denominator=R**2,laws=rows,ordered_examples=examples),separators=(',',':'))+'\n')
 
 
+
+# For common prefix product p, min(p² edge,c²) <= p c sqrt(edge).
+# Allocate the two orientations proportionally to the exact last ranks.
+# Each charged endpoint then costs at most ROUND times its own rank.
+ROUND = F(1022,1000)
+assert ROUND**32 >= 2
+
+
+@cache
+def joint_means():
+    """Average the clean joint fee and the full endpoint fee over distinct tails."""
+    from math import isqrt
+    saved = json.loads((AUDIT/'last_word_joint.json').read_text())
+    assert saved['denominator']==R**2
+    assert [row['split'] for row in saved['laws']]==list(range(4))
+    clean = direct = 0
+    scale = 1<<32
+    for h,row in enumerate(saved['laws']):
+        freq = law(h)
+        assert row['counts']==[[x,y,n] for (x,y),n in freq.items()]
+        count = row['tail_count']
+        assert count==128>>h
+        for (x,y),n in freq.items():
+            assert n==freq[y,x] and x*y>0
+            # By symmetry, averaging 2x/(x+y) times the rounded
+            # square root gives exactly the unweighted average.
+            v = pair_edge(x,y)*scale**2
+            root = isqrt(v-1)+1
+            assert (root-1)**2<v<=root**2
+            clean += count*n*root
+            direct += count*n*x
+    den = 16*256*R**3  # target tail, two donor tails, words and rank
+    # Either labelled donor may occupy the charged endpoint.
+    return F(2*clean,den*scale)/ROUND,F(2*direct,den)
+
+
+def joint_fee(q):
+    # With n=2,j=0, only the other on label is treated here. A third
+    # donor can interfere with the partner at its parent or either
+    # alternate parent at each slot, at its terminal, or along a
+    # fixed child ray of a virtual sibling at 46, 47 or 48.
+    assert 2<=q<=32
+    clean,direct = joint_means()
+    bad = min(F(1),F((q-2)*(4*3+1+3+2+1),512))
+    assert 0<=clean<=direct
+    return clean+(direct-clean)*bad
+
+
 if __name__=='__main__':
     main()

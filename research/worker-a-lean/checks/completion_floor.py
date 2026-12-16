@@ -13,6 +13,7 @@ from coverage_transfer import AUDIT, caps, coefficients
 from gate_bridge import gates
 from activation_bridge import gates as active_gates
 import activation_sites
+from window_transfer import grouped_price
 from mean_rank import failure_laws
 from water_cohorts import N, R, S_ROOM, cut, weight
 
@@ -40,14 +41,14 @@ def quiet(q, laws, weights):
     return v[0]/caps()[q]
 
 
-def window_quiet(laws):
+def window_quiet(laws,q):
     """Independent rational check of the native zero-activation bucket."""
-    q = activation_sites.Q
     v = {(n,q-n):F(comb(q,n),2**q) for n in range(q+1)}
     for b in range(10):
         out = defaultdict(F)
         for (n,a),p in v.items():
             w = [activation_sites.window_price(i,n,q,0,0,min(2,a))[0]
+                 if q==activation_sites.Q else grouped_price(q,i,n,0)[0]
                  for i in range(5*b+1,min(5*b+6,49))]
             vals,d = coefficients(laws,4 if b==9 else 5,n,0,-1)
             for s,row in enumerate(vals):
@@ -93,15 +94,23 @@ def main():
                         ('including target cuts',cut_only),('all silent branches',full),
                         ('zero-activation prices',refined)):
             print(q,label,'/ cap',v,float(v),flush=True)
-        if q==activation_sites.Q:
+        if q in (activation_sites.Q,11):
             data = json.loads((AUDIT/'window_transfer.json').read_text())
-            exact = window_quiet(laws)
-            native = F(data['parts'][0]['transfer'])/caps()[q]
+            exact = window_quiet(laws,q)
+            if q==activation_sites.Q:
+                native = F(data['parts'][0]['transfer'])/caps()[q]
+            else:
+                grouped = next(r for r in data['grouped'] if r['q']==q)
+                native = F(grouped['parts'][2])/caps()[q]
             assert base<=exact<=native<=exact*F(100001,100000)
             print(q,'window quiet / cap',exact,float(exact),flush=True)
     v = direct_late(16)
     assert v>1
     print(16,'direct-only late envelope / pair room',v,float(v))
+    row = next(r for r in json.loads((AUDIT/'late_contacts.json').read_text()) if r['q']==16)
+    assert F(row['joint_ratio']) < F(row['direct_ratio']) < 1
+    print(16,'terminal contacts and joint last word / pair room',
+          float(F(row['direct_ratio'])),float(F(row['joint_ratio'])))
 
 
 if __name__=='__main__':

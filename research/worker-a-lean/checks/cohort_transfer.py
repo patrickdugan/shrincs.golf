@@ -2,7 +2,7 @@
 from fractions import Fraction as F
 from functools import cache
 import json
-from math import perm
+from math import lcm, perm
 from pathlib import Path
 import subprocess
 import sys
@@ -18,39 +18,58 @@ LOADS = sorted(set(caps())|set(range(2,33)))
 
 
 @cache
-def recurrence(w,width):
-    # At relative levels 0..3 current on labels and current off
-    # activations are unavailable. Restore those labels at level four.
-    # A truncated branch still gets the entire surviving frontier.
+def recurrence(w,width,restore=4):
+    # With m unused labels every product has denominator dividing D^m.
+    # A j-hit transition consumes exactly j powers, even across restoration.
+    D = lcm(*(x.denominator for x in w))
+    rate = tuple(int(x*D) for x in w)
+
+    end = max((k+1 for k,x in enumerate(rate) if x),default=0)
+
+    @cache
+    def costs(free,k):
+        return tuple(perm(free,j)*rate[k]**j for j in range(free+1))
+
     @cache
     def go(n,k,m,runs,held):
-        if held and k>=4:
+        if held and k>=restore:
             return go(n,k,m,runs,0)
-        if not n:
-            return F(1)
+        one = D**m
         span = 1<<(10-k)
         if span*n<=width:
-            return F(1)
-        if k==10 or (n-m)*span>width or (not width and n>=m):
-            return F()
-        if w[k]>=1:
-            return F(1)
-        free = m-held if k<4 else m
+            return one
+        if k==10 or (n-m)*span>width or (not width and (k>=end or n>=m)):
+            return 0
+        if rate[k]>=D:
+            return one
+        if not width and k+1==end:
+            # Closing in a single level requires every interior and
+            # both boundaries of every run. Multiplicity is one.
+            free = m-held
+            return min(one,max((costs(free,k)[n+r]*D**(m-n-r)
+                                for r in range(1,min(runs,free-n)+1)),default=0))
+        # The no-hit continuation occurs once at each run count. If it
+        # alone saturates, no injection coefficients need be computed.
+        empty = go(2*n,k+1,m,runs,held)
+        if empty==one or not rate[k]:
+            return empty
+        free = m-held
         assert free>=0
-        costs = [perm(free,j)*w[k]**j for j in range(min(free,2*n)+1)]
-        best = F()
+        rates = costs(free,k)
+        best = empty
         for r in range(1,min(n,runs)+1):
-            total = F()
-            for j,left,mult in shapes(n,r,len(costs)-1):
-                if not costs[j]:
+            total = empty if r==runs else go(2*n,k+1,m,r,held)
+            for j,left,mult in shapes(n,r,min(2*n,free)):
+                if not j:
                     continue
-                total += costs[j]*mult*go(left,k+1,m-j,min(left,r+2*n-left-j),held)
-                if total>=1:
-                    return F(1)
+                child = go(left,k+1,m-j,min(left,r+2*n-left-j),held)
+                total += rates[j]*mult*child
+                if total>=one:
+                    return one
             best = max(best,total)
         return best
 
-    return go
+    return lambda n,k,m,runs,held: F(go(n,k,m,runs,held),D**m)
 
 
 def price(q,held,w,width):
@@ -97,14 +116,14 @@ def emit(f,q):
                     print(pack(*price(q,d,*columns(q,i,busy))),file=f)
 
 
-def solve(loads,write):
+def solve(loads,write,*,source=Path(__file__).with_suffix(".cpp"),prepare=emit):
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile(mode='w+') as f:
         exe = Path(tmp)/'transfer'
-        subprocess.run(['g++','-std=c++17','-O3',str(Path(__file__).with_suffix('.cpp')),
+        subprocess.run(['g++','-std=c++17','-O3',str(source),
                         '-o',exe],check=True)
         write(f,max(loads))
         for q in loads:
-            emit(f,q)
+            prepare(f,q)
             recurrence.cache_clear()
             print("prepared",q,flush=True)
         f.seek(0)

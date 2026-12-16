@@ -31,7 +31,13 @@ python3 -B checks/activation_bridge.py
 python3 -B checks/activation_check.py
 python3 -B checks/activation_sites.py
 python3 -B checks/activation_transfer.py --write
+python3 -B checks/interval_support.py
+python3 -B checks/cohort_transfer.py --write
+python3 -B checks/window_transfer.py --write
+python3 -B checks/last_word_joint.py --write
+python3 -B checks/late_contacts.py --write
 python3 -B checks/completion_floor.py
+python3 -B checks/water_bin_dp.py --write
 python3 -B checks/joint_rooms.py --write
 ```
 
@@ -294,35 +300,123 @@ cut and the middle boundary of the next pair have radii zero and two
 respectively. The recurrence separately sums neither, either or both
 of the two boundary hits, preserving the remaining labels in each case.
 
-## Gate status
+## Adjacent blocks at higher loads
 
-The [floor calculation](audit/completion_floor.log) restricts the
-transfer to histories with no off activations. At load four the
-historical 15.4243 caps fall to 0.1206 with the single outer gate,
-0.1253 including target cuts and 0.1632 with every silent branch.
-The activation refinement costs 0.1232 caps on the quiet histories.
-The independent [Fraction recurrence](audit/activation_check.log)
-gives 0.9649899930 across all buckets, against an outward endpoint
-of 0.9649902217 or less. Load eight costs 1.42789008 caps, including
-0.01230057 for its zero-action bucket. At eleven
-the quiet coefficient alone still exceeds 10^11 caps. At sixteen
-even the pinned direct mean costs over 5.83 pair rooms under the
-late partner envelope. These are estimates of upper bounds.
+The [window report](audit/window_transfer.json) retains the full load-eight
+count table. For loads 9 through 32, [the native transfer](checks/window_buckets.cpp)
+records whether the next block has an off action and whether any later
+block has one. Prepending a block with j off actions changes these flags to
+(j > 0, either previous flag). The two nonzero buckets at the start
+are the quiet and active histories. The stored parts are the control
+direct mean followed by the direct, total and marked sums for each
+bucket in that order. The control must reproduce the unconditioned
+direct endpoint. Intersect competing bounds only after adding the buckets.
 
-One of thirty coverage bounds clears its cap. The renewal part of
-Lean rowPrice alone has an upper estimate of 7.0377651 caps at four,
-before the separate split terms. None of the thirty rowPrice bounds
-clears its cap. The Water path and pair totals are approximately
-9.42715×10^21 and 7.29354×10^24 rooms respectively. The exact fractions
-for all rows and both sums are in [joint_ratios.csv](audit/joint_ratios.csv).
+For a slot at offset 1 through 5, hold back the current on and acting
+labels through depths 7, 6, 5, 4 and 3 respectively. When the next
+block acts, at least one more label is unavailable because current
+exits sleep. The reach checks in [window_transfer.py](checks/window_transfer.py)
+test both orders of witness and action. When the next block acts and
+the rest is quiet, every potential returning label is excluded up
+to restoration, so those early sites use the quiet prices. Subsequent
+sites may require the full return prices.
 
-For each early split and fixed donor history, form the two sets of
-positive suffixes under the same prefix. Let L,R be their sizes and
-X,Y their sums of clipped full ten-word ranks. Both orientations cost
-2XY ≤ c sqrt(LR) (X+Y), where c is the cutoff. Bound sqrt(LR) by the
-individual support bound and half the parent's support bound. Summing
-X+Y over prefixes recovers the full path sum. This argument preserves
-both suffixes until applying the inequality, then bounds the sum by
-the single-target transfer. It does not compute the exact joint
-two-target transition kernel. The report records the 46 separate
-bounds before the additional all-splits minimum for loads 4 through 32.
+The deterministic height cutoff applies through q = 10. Eleven levels
+permit label reuse. At larger loads charge at most ten levels, tracking
+unused labels across both children of a frontier. With m labels left
+and common site denominator D, store each state in units of D⁻ᵐ.
+A j-hit injection consumes j powers of D. A one-level closure with
+n required vertices and r runs uses all n+r boundaries. At depth ten
+the outer half has a single ancestor at depth one, and the inner
+child's outer half has one at depth two. Apply the [interval bound](checks/interval_support.py)
+to their 512 and 256 possible descendants separately. Subtrees of
+different roots can still share donors.
+
+At q = 11 the zero-action price drops from 1.52827×10¹¹ caps to
+107164.5211 caps in the [independent Fraction check](audit/completion_floor.log).
+The outward endpoint is 107164.5396 caps or less. Even this bucket
+exceeds the cap. The quiet off price with no labels held reaches one
+at 0, 17, 34 and 39 of 48 slots for q = 11, 12, 16 and 32 respectively.
+At eleven the active histories dominate even without quiet saturation.
+These comparisons concern the estimates, not lower bounds on coverage.
+
+## Late partners and early splits
+
+For exact last ranks x,y and common prefix product p the late charge is
+min(p² edge(x,y), cut²). Bound it by p cut √edge. Allocate both orders
+in proportion to x and y. Each endpoint pays at most 1.022 times its
+own rank times the cutoff, since 1.022³² ≥ 2 and 2√(xy) ≤ x+y.
+The old 1.05 factor is retained in the terminal-only comparison.
+
+In the n = 2, j = 0 final block, the other on donor can supply a
+distinct endpoint only on unequal tails. The [two-donor law](audit/last_word_joint.json)
+averages the oriented charge over both words and all tail pairs.
+Exchanging the two ranks removes the factor 2x/(x+y) in this average.
+Round √edge upward at scale 2³². Reinstating the equal tails in the
+unclipped marginal recovers the independent pinned two-reader mean.
+
+The other q−2 donors can change the partner's profile. Test the parent
+and both alternate parents at each of four dates, the terminal, and
+one fixed ray of lengths 3, 2 and 1 from the possible virtual siblings.
+A virtual sibling must have a supplied child somewhere along its ray
+because a terminal cannot be virtual. The two on donors cannot reach
+these alternate sites. After dropping blank exclusions, each tested
+site for another donor costs at most 1/512 from its last departure.
+Before nine fresh bits the displacement is too small to reach an
+alternate site and the two continuation intervals are disjoint.
+The tests concern positions alone, so the final words remain independent.
+Use the full endpoint fee on at most min(1,19(q−2)/512) of this branch.
+Keep the existing terminal contact charge for off donors and the full
+marked estimate for virtual histories.
+
+At q = 16 the direct late bound falls from 5.834201 rooms to 0.456661
+with [terminal contacts](audit/late_contacts.json), then to 0.444484
+with the tighter rounding and 0.418446 with the joint kernel. The
+direct estimate alone cannot certify the total late charge.
+
+For an early split h, group positive paths by their common prefix of
+length h. At checkpoint j ≥ h, let l,r be the counts of positive
+prefixes in its two branches. Each prefix supports at most T(j)
+positive suffixes. If X,Y are the clipped sums, then 2XY/(X+Y)
+is increasing in both arguments and is at most
+cut T(j) · 2lr/(l+r). Given l+r ≤ k, maximize with the two integers
+as equal as possible. The shared interval supplies k. Before the seam,
+an unoccupied known prefix requires every seam descendant to be
+known, while an occupied prefix needs at least one. Sum X+Y over the
+common prefixes only after imposing the joint cap. In the additional
+union bound the charged endpoint itself cannot be an early partner.
+
+## Gate status at the shared mean-table and water-bounds revision
+
+Both Water entry points write [the joint report](audit/joint_rooms.json)
+and [the ratio table](audit/joint_ratios.csv). The [joint log](audit/joint_rooms.log)
+shows the rounded values. The older water_bin_dp.log accompanies the
+historical mask-tail calculation in WATER_BIN.md.
+
+| Estimate | Before | After |
+| --- | ---: | ---: |
+| Coverage rows below cap | 2/30 | 2/30 |
+| Lean rowPrice estimates below cap | 0/30 | 0/30 |
+| Water path / room | 9.42715281564 × 10²¹ | 9.42715281564 × 10²¹ |
+| Water pair / room | 4.21097885547 × 10²⁴ | 4.21097885062 × 10²⁴ |
+| q = 16 total late / room | 5.77599 × 10¹⁵ | 5.62196 × 10¹⁵ |
+| Split 0 before the union cap / room | 2.10548940 × 10²⁴ | 2.10513713 × 10²⁴ |
+
+The window intersection improves the witness estimates at 11–14,
+20–26 and 29–32. The reader bounds are smaller in every affected
+coverage row. The final coverage and Water path rationals are unchanged.
+The two passing coverage ratios are 0.96499022 at four and 0.95973205
+at eight. All thirty underlying pinned direct estimates pass separately.
+The renewal estimate alone is 7.0377651 caps at four.
+
+At sixteen the marked late estimate still costs 1.22428 × 10²⁴ rooms.
+The smaller all-partner bound sets the total late charge. For early
+partners, split 0 (opposite first bits) remains the largest across
+loads, followed by split 1 at 1.41638 × 10²⁴ rooms. These are separate
+upper bounds before the all-splits minimum, not a decomposition of the
+final sum. The dominant load at split 0 is 21. The checkpoint method
+shares the available prefixes between the branches but still bounds
+their clipped rank sums by support counts.
+
+The numerical gate remains open. The coverage-to-Lean interface is
+deferred until all thirty coverage rows and both Water rooms pass.
