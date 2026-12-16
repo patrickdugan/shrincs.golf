@@ -228,4 +228,48 @@ theorem other_pairs_projected_weight_sum (c : Redraw D) (u : D → Answer) :
 #print axioms exchange_fibre_card
 #print axioms other_pairs_sum_projected_fibres
 
+
+namespace LeafBudget
+
+/-- A total partition bills each auxiliary input exactly once.  A leaf
+may supply an exact volume or a proved upper bound. -/
+theorem sum_le_leaf_bill {Z L : Type} [Fintype Z] [DecidableEq L]
+    (leaves : Finset L) (leaf : Z → L) (load : Z → Nat)
+    (volume cap : L → Nat)
+    (hcover : ∀ z, leaf z ∈ leaves)
+    (hcap : ∀ z, load z ≤ cap (leaf z))
+    (hvolume : ∀ l ∈ leaves, (Finset.univ.filter fun z => leaf z = l).card ≤ volume l) :
+    (∑ z, load z) ≤ ∑ l ∈ leaves, volume l * cap l := by
+  classical
+  calc
+    (∑ z, load z) =
+        ∑ z, ∑ l ∈ leaves, if leaf z = l then load z else 0 := by
+      apply Finset.sum_congr rfl
+      intro z _
+      symm
+      rw [Finset.sum_eq_single (leaf z)]
+      · simp only [if_pos rfl]
+      · intro l _ hne
+        exact if_neg (Ne.symm hne)
+      · intro hn
+        exact (hn (hcover z)).elim
+    _ = ∑ l ∈ leaves, ∑ z, if leaf z = l then load z else 0 := Finset.sum_comm
+    _ ≤ ∑ l ∈ leaves, ∑ z, if leaf z = l then cap l else 0 := by
+      apply Finset.sum_le_sum
+      intro l _
+      apply Finset.sum_le_sum
+      intro z _
+      by_cases hz : leaf z = l
+      · simpa only [hz, if_pos rfl] using hcap z
+      · simp only [if_neg hz, le_refl]
+    _ ≤ ∑ l ∈ leaves, volume l * cap l := by
+      apply Finset.sum_le_sum
+      intro l hl
+      rw [← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul]
+      exact Nat.mul_le_mul_right (cap l) (hvolume l hl)
+
+#print axioms sum_le_leaf_bill
+
+end LeafBudget
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
