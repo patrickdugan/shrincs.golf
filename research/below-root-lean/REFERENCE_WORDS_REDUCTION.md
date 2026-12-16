@@ -87,3 +87,50 @@ the reference separately for each tuple. An abstract compatible selection is
 a checkpoint. To obtain ReferenceWords, still exhibit a single oracle
 computation per address and prove its output decodes to the selected value.
 InputBudget still needs its separate count for the same specification.
+
+## InputBudget: bypass the oversized menu premise, retain the exact gate
+
+Read [PairRoom](https://github.com/patrickdugan/shrincs.golf/blob/bc929854164f5a631b98147655b214b912cbbeb6/research/below-root-lean/CodeWLowerAdaptive.lean#L1918-L1929),
+[the unseen split](https://github.com/patrickdugan/shrincs.golf/blob/bc929854164f5a631b98147655b214b912cbbeb6/research/below-root-lean/CodeWLowerAdaptive.lean#L2534-L2587),
+and [screened_mass](https://github.com/patrickdugan/shrincs.golf/blob/bc929854164f5a631b98147655b214b912cbbeb6/research/below-root-lean/CodeWLowerAdaptive.lean#L2694-L2711).
+
+For a fixed supported tape and reference table, let c be the existing
+**screened** request set. Put U = card(unseen), P = card(otherPairs),
+M = card(all auxiliary tables), and B = floor(n/28445) plus the existing
+spare seen-minus-observed allowance (Nat subtraction). The existing split
+gives U*2^256 = M*treeMass + P*2^256. The existing screened_mass gives
+treeMass = 0 for these very same requests. Cancelling the positive 2^256
+gives U = P. Consequently, under screening the pointwise PairRoom check
+is **exactly**
+
+    135 * 2^179 * P <= B * M * (2^59 + 135).
+
+This is a source-level derivation using already stated lemmas. It is not a
+new compiled theorem and does not show this inequality holds on native inputs.
+It preserves every original constant, every supported tape, and the same
+reference specification used for coverage. Without screening the reduction
+does not follow: the tree term must still be paid.
+
+The proposed InputBudget bounds a menu of addresses over arbitrary exchanges.
+The existing screened_room_of_choices then bounds the image of successful
+pairs, effectively billing every selected address at a full uniform upper
+rate. Neither step is needed if we can bound P directly. A feasible proof
+target is a checked partition of the **actual successful, unpaid, unseen
+non-tree pairs** with counts whose sum satisfies the displayed inequality.
+For instance, partition by the first coordinate and add proved fibre bounds,
+preserving multiplicity. Do not deduplicate pairs by address, or invoke
+per-replay uniqueness across different exchanged tables. No artificial
+rounding up of separate fibres is needed: compare integers once after summing.
+
+Illustration only, in units where a full four-slot fibre costs one budget
+unit: among all 4,096 Boolean incidence matrices with 3 address rows and
+4 auxiliary slots, budget 1 admits 46 matrices under a one-address menu
+cap, but 794 under the exact four-pair cap. The difference (748) illustrates
+why failing the menu argument does not establish failure of the pair bound.
+This is not evidence of sparsity in actual SHRINCS replays.
+
+Next Lean milestone: prove and audit the screened equality U = P by
+rewrite and positive-factor cancellation, then expose a sibling interface
+accepting the exact pair inequality for the same spec as ReferenceWords.
+Only after that, seek a native counting certificate. Existing
+below_of_screened_words remains conditional and no claim is ready for submission.
