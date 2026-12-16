@@ -364,4 +364,51 @@ theorem auxiliary_load_zero_on_selector_leaf {L : Type}
 #print axioms auxiliary_load_zero_of_selector_exclusion
 #print axioms auxiliary_load_zero_on_selector_leaf
 
+
+/-- The original-table read test removes an address from every auxiliary
+fibre, using the existing uniform localization theorem. -/
+theorem other_pair_mem_reference_candidates (T : Targets D) (u : D → Answer)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (x : D) (z : D → Answer)
+    (hp : (x,z) ∈ otherPairs seed
+      ((requests seed T (replayTape seed adv n w)).raw seed) u) :
+    x ∈ candidates seed adv n u w T := by
+  classical
+  have hu := (Finset.mem_filter.mp hp).1
+  have hr := unseen_reference seed adv n u hw T x
+    (Finset.mem_image_of_mem Prod.fst hu)
+  obtain ⟨hb,hseen⟩ := Finset.mem_filter.mp hu
+  exact Finset.mem_filter.mpr
+    ⟨Finset.mem_attach _ _, (Finset.mem_filter.mp hb).2, hseen, hr⟩
+
+/-- Strengthen selector exclusion: inspect only the reference candidates,
+a set independent of the auxiliary table, and only non-tree members. -/
+theorem auxiliary_load_zero_on_reference_leaf {L : Type}
+    (T : Targets D) (u : D → Answer) {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (leaf : (D → Answer) → L) (l : L)
+    (exclude : ∀ z, leaf z = l → ∀ x ∈ candidates seed adv n u w T,
+      x ∉ treeCells D →
+      (replayTape seed adv n w
+        (hashAt (exchange runTable seed x.val (u,z)).1)).2.2 ≠ some x.val) :
+    ∀ z, leaf z = l →
+      auxiliaryLoad seed ((requests seed T (replayTape seed adv n w)).raw seed) u z = 0 := by
+  classical
+  intro z hz
+  unfold auxiliaryLoad
+  apply Finset.card_eq_zero.mpr
+  apply Finset.eq_empty_iff_forall_notMem.mpr
+  intro p hp
+  rcases p with ⟨x,z'⟩
+  obtain ⟨hpair,haux⟩ := Finset.mem_filter.mp hp
+  change z' = z at haux
+  subst z'
+  exact exclude z hz x (other_pair_mem_reference_candidates seed adv n T u hw x z hpair)
+    (Finset.mem_filter.mp hpair).2
+    (other_selected seed T (replayTape seed adv n w) u x z hpair)
+
+#print axioms other_pair_mem_reference_candidates
+#print axioms auxiliary_load_zero_on_reference_leaf
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
