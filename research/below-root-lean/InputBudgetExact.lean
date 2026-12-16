@@ -272,4 +272,56 @@ theorem sum_le_leaf_bill {Z L : Type} [Fintype Z] [DecidableEq L]
 
 end LeafBudget
 
+
+/-- Multiplicity on one original auxiliary table. Overlapping projected
+classes still pay one unit each. -/
+noncomputable def auxiliaryLoad (c : Redraw D) (u z : D → Answer) : Nat := by
+  classical
+  exact ((otherPairs seed c u).filter fun p => p.2 = z).card
+
+theorem other_pairs_sum_auxiliary_load (c : Redraw D) (u : D → Answer) :
+    (otherPairs seed c u).card = ∑ z : D → Answer, auxiliaryLoad seed c u z := by
+  classical
+  simpa [auxiliaryLoad] using
+    (Finset.sum_card_fiberwise_eq_card_filter (otherPairs seed c u)
+      (Finset.univ : Finset (D → Answer)) Prod.snd).symm
+
+theorem other_pairs_le_leaf_bill {L : Type} [DecidableEq L]
+    (c : Redraw D) (u : D → Answer)
+    (leaves : Finset L) (leaf : (D → Answer) → L) (volume cap : L → Nat)
+    (cover : ∀ z, leaf z ∈ leaves)
+    (cap_valid : ∀ z, auxiliaryLoad seed c u z ≤ cap (leaf z))
+    (volume_valid : ∀ l ∈ leaves,
+      (Finset.univ.filter fun z => leaf z = l).card ≤ volume l) :
+    (otherPairs seed c u).card ≤ ∑ l ∈ leaves, volume l * cap l := by
+  rw [other_pairs_sum_auxiliary_load seed c u]
+  exact LeafBudget.sum_le_leaf_bill leaves leaf (auxiliaryLoad seed c u) volume cap
+    cover cap_valid volume_valid
+
+/-- Audit interface: check the original integer budget for every supported
+tape, using the same screened specification that supplies coverage. -/
+theorem screened_pair_room_of_leaf_certificates {L : Type} [DecidableEq L]
+    (T : Targets D) (u : D → Answer)
+    (cert : ∀ w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)),
+      let c := (requests seed (screened seed T) (replayTape seed adv n w)).raw seed
+      ∃ (leaves : Finset L) (leaf : (D → Answer) → L) (volume cap : L → Nat),
+        (∀ z, leaf z ∈ leaves) ∧
+        (∀ z, auxiliaryLoad seed c u z ≤ cap (leaf z)) ∧
+        (∀ l ∈ leaves, (Finset.univ.filter fun z => leaf z = l).card ≤ volume l) ∧
+        (∑ l ∈ leaves, volume l * cap l) * (135*2^179) ≤
+          (n / 28445 + ((c.seen (hashAt u)).card - (c.observed seed u).card)) *
+            ((Finset.univ : Finset (D → Answer)).card * (2^59+135))) :
+    PairRoom seed adv n (screened seed T) u := by
+  apply (screened_pair_room_iff_exact_count seed adv n T u).2
+  intro w hw
+  let c := (requests seed (screened seed T) (replayTape seed adv n w)).raw seed
+  change (otherPairs seed c u).card * (135*2^179) ≤ _
+  obtain ⟨leaves,leaf,volume,cap,cover,hcap,hvol,hbill⟩ := cert w hw
+  have hb := other_pairs_le_leaf_bill seed c u leaves leaf volume cap cover hcap hvol
+  exact (Nat.mul_le_mul_right _ hb).trans hbill
+
+#print axioms other_pairs_sum_auxiliary_load
+#print axioms other_pairs_le_leaf_bill
+#print axioms screened_pair_room_of_leaf_certificates
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
