@@ -510,4 +510,42 @@ theorem other_pair_excluded_of_missing_top (T : Targets D) (u z : D → Answer)
 #print axioms top_result_eq_on_reference_reads
 #print axioms other_pair_excluded_of_missing_top
 
+
+/-- Pool probes are observable only through their answers on the reference
+path; preserving those reads preserves the full pool. -/
+theorem pool_eq_on_reference_probe_reads (b g : Hash) (t : Contest.Top)
+    (agree : ∀ p (l : Fin 4), ∀ q ∈ asked b (probeM seed t p l.val), b q = g q) :
+    pool b seed t = pool g seed t := by
+  by_contra h
+  obtain ⟨p,l,hbad⟩ := pool_probe b seed t g h
+  obtain ⟨q,hq,hne⟩ := changed_read_on_reference b g (probeM seed t p l.val) hbad
+  exact hne (agree p l q hq)
+
+/-- The other inactive-reference case: an existing top with an empty pool
+cannot contribute when its exchange preserves both top and probe reads. -/
+theorem other_pair_excluded_of_empty_pool (T : Targets D) (u z : D → Answer)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (x : D) (t : Contest.Top)
+    (top_at_reference : evalWithAnswerFn (hashAt u) (makeTopM seed) = some t)
+    (empty_at_reference : ¬ (pool (hashAt u) seed t).Nonempty)
+    (top_agree : ∀ q ∈ asked (hashAt u) (makeTopM seed),
+      hashAt u q = hashAt (exchange runTable seed x.val (u,z)).1 q)
+    (probe_agree : ∀ p (l : Fin 4), ∀ q ∈ asked (hashAt u) (probeM seed t p l.val),
+      hashAt u q = hashAt (exchange runTable seed x.val (u,z)).1 q) :
+    (x,z) ∉ otherPairs seed ((requests seed T (replayTape seed adv n w)).raw seed) u := by
+  intro hp
+  let e := (exchange runTable seed x.val (u,z)).1
+  have active : (replayTape seed adv n w (hashAt e)).2.1 = true :=
+    (other_pair_active_and_visited seed T (replayTape seed adv n w) u z x hp).1
+  obtain ⟨t',ht',hnonempty⟩ := visit_live seed adv n e hw active
+  have ht := top_result_eq_on_reference_reads seed (hashAt u) (hashAt e) top_agree
+  rw [top_at_reference, ht'] at ht
+  have heq : t = t' := Option.some.inj ht
+  have pool_eq := pool_eq_on_reference_probe_reads seed (hashAt u) (hashAt e) t probe_agree
+  exact empty_at_reference (pool_eq.symm ▸ (heq.symm ▸ hnonempty))
+
+#print axioms pool_eq_on_reference_probe_reads
+#print axioms other_pair_excluded_of_empty_pool
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
