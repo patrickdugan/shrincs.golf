@@ -117,6 +117,9 @@ def fixed_history_fixture(w5, room, cut, n, r):
 
     fixture("repeated", (0,)*5)
     fixture("one-rejoin", tuple((j*M << 8) | j for j in range(5)))
+    fixture("repeat-rejoin", tuple(
+        (j*M << 36) | (j*M << 22) | (j*M << 8) | j for j in range(5)
+    ))
 
 
 def main():
