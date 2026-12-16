@@ -185,3 +185,34 @@ sets. Direct pair enumeration matched the weighted projected-table count
 in all 5,184 cases (6,912 pairs across the panel). The toy predicate used
 the selector alone; the algebra applies to any predicate of the first
 exchanged table and the fixed address. This is not native evidence.
+
+### A checkable budget certificate for the weighted sum
+
+Projected-table uniqueness does not make the auxiliary fibres disjoint.
+In a two-bit toy example with reference 00, select address x on projected 10 and
+address y on projected 01, using masks {x} and {y} respectively. Each projected
+output selects only one address. Auxiliary 11 nevertheless belongs to both
+fibres. Counting the auxiliary union once would undercount.
+
+A concrete sufficient certificate partitions the original auxiliary tables
+by a complete finite coordinate decision tree. On a path do not query a
+coordinate twice. A leaf with assignments on J contains exactly A^(d-|J|)
+tables. For each leaf l, prove an upper bound b_l on the number of successful
+occupied classes over every auxiliary table in that leaf. By double counting,
+
+    P = sum_z number of compatible successful classes
+      <= sum_l b_l * A^(d-|J_l|).
+
+The certificate must close the original exact scaled PairRoom inequality
+with this upper bound for each supported tape and reference table.
+A constant nonzero b_l on all leaves is unlikely to be sharp enough;
+the useful certificate is one proving zero or sufficiently small
+multiplicity in most of the auxiliary mass.
+
+There is an exact hybrid version: an established class (x,g) contributes
+nothing to a leaf inconsistent on J intersect S_x, and contributes
+A^(d-|J union S_x|) to a compatible leaf. Sum those established contributions
+exactly, then upper-bound only the remaining classes; do not also include
+them in the leaf envelope. Use the full redraw mask and preserve multiplicity
+of overlapping classes. No native leaf bound has been proved, and this
+section does not constitute a certificate for a real supported tape.
