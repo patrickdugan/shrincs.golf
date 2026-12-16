@@ -207,6 +207,37 @@ theorem pin_cylinder_update_off_pins (K : Finset D) (u z : D → Answer)
   rw [Function.update_of_ne hne]
   exact h y hy
 
+/-- A coordinate cylinder, represented as a subset of the finite auxiliary
+space. The reference values can be any fixed leaf assignment. -/
+noncomputable def livePinLeaf (K : Finset D) (u : D → Answer) : Finset (D → Answer) := by
+  classical
+  exact Finset.univ.filter fun z => ∀ y ∈ K, z y = u y
+
+/-- Direct per-query bill for actual non-tree pair multiplicity in a leaf.
+For the pinned-prefix cylinder instantiate K with livePrefixPinSet; the
+producer freshness premise must then be justified separately. -/
+theorem other_pairs_rate_on_pin_leaf (T : Targets D) (v : Hash → Visits)
+    (u pinValues : D → Answer) (x : D) (hd : Full D) (K : Finset D)
+    (off : ∀ (j : D) (y : Answer) (side : Bool), j.val ≠ x.val →
+      (∃ b : Block, asQuery b = j.val ∧ cylinder (runTable u) seed x.val side (b,y)) →
+      j ∉ K) :
+    let space := livePinLeaf K pinValues
+    let wins := space.filter fun z => (x,z) ∈ otherPairs seed ((requests seed T v).raw seed) u
+    wins.card * (135*2^179) ≤ space.card * (2^59+135) := by
+  classical
+  intro space wins
+  apply exchange_rate_on_source_closed_leaf seed u x hd space wins
+  · exact Finset.filter_subset _ _
+  · intro j y side hne hsrc z hz a
+    change z ∈ livePinLeaf K pinValues at hz
+    change Function.update z j a ∈ livePinLeaf K pinValues
+    exact Finset.mem_filter.mpr ⟨Finset.mem_univ _,
+      pin_cylinder_update_off_pins K pinValues z j (off j y side hne hsrc) a
+        (Finset.mem_filter.mp hz).2⟩
+  · intro z hz
+    exact other_pair_consumes_on_exchange seed T v u z x (Finset.mem_filter.mp hz).2
+
+#print axioms other_pairs_rate_on_pin_leaf
 #print axioms other_pair_consumes_on_exchange
 #print axioms pin_cylinder_update_off_pins
 #print axioms prior_eq_of_prefix_agrees
