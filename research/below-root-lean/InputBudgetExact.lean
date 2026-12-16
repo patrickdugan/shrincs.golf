@@ -464,4 +464,50 @@ theorem auxiliary_load_le_reference_selector_list
 #print axioms auxiliary_load_eq_address_count
 #print axioms auxiliary_load_le_reference_selector_list
 
+
+/-- Success needs both a live residual flag and a recorded external visit,
+regardless of the selector result. -/
+theorem other_pair_active_and_visited (T : Targets D) (v : Hash → Visits)
+    (u z : D → Answer) (x : D)
+    (hp : (x,z) ∈ otherPairs seed ((requests seed T v).raw seed) u) :
+    let g := hashAt (exchange runTable seed x.val (u,z)).1
+    (v g).2.1 = true ∧ x.val ∈ (v g).1 := by
+  classical
+  obtain ⟨hunseen,_⟩ := Finset.mem_filter.mp hp
+  obtain ⟨hunpaid,_⟩ := Finset.mem_filter.mp hunseen
+  obtain ⟨hrow,_⟩ := Finset.mem_filter.mp hunpaid
+  exact ⟨(Finset.mem_filter.mp hrow).2.1.1, (Finset.mem_filter.mp hrow).2.1.2.1⟩
+
+/-- Agreement on top-generation reads preserves its evaluator result. This
+is weaker than requiring equality of the full tables or tape selection. -/
+theorem top_result_eq_on_reference_reads (b g : Hash)
+    (agree : ∀ q ∈ asked b (makeTopM seed), b q = g q) :
+    evalWithAnswerFn b (makeTopM seed) = evalWithAnswerFn g (makeTopM seed) := by
+  by_contra h
+  obtain ⟨q,hq,hne⟩ := changed_read_on_reference b g (makeTopM seed) h
+  exact hne (agree q hq)
+
+/-- A candidate cannot succeed when top-generation failed on the
+reference and its own exchange preserves every top-generation read. -/
+theorem other_pair_excluded_of_missing_top (T : Targets D) (u z : D → Answer)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (x : D) (none_at_reference :
+      evalWithAnswerFn (hashAt u) (makeTopM seed) = none)
+    (agree : ∀ q ∈ asked (hashAt u) (makeTopM seed),
+      hashAt u q = hashAt (exchange runTable seed x.val (u,z)).1 q) :
+    (x,z) ∉ otherPairs seed ((requests seed T (replayTape seed adv n w)).raw seed) u := by
+  intro hp
+  let e := (exchange runTable seed x.val (u,z)).1
+  have active : (replayTape seed adv n w (hashAt e)).2.1 = true :=
+    (other_pair_active_and_visited seed T (replayTape seed adv n w) u z x hp).1
+  obtain ⟨t,ht,_⟩ := visit_live seed adv n e hw active
+  have h := top_result_eq_on_reference_reads seed (hashAt u) (hashAt e) agree
+  rw [none_at_reference, ht] at h
+  exact Option.noConfusion h
+
+#print axioms other_pair_active_and_visited
+#print axioms top_result_eq_on_reference_reads
+#print axioms other_pair_excluded_of_missing_top
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
