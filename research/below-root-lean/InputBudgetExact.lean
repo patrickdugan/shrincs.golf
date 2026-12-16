@@ -411,4 +411,57 @@ theorem auxiliary_load_zero_on_reference_leaf {L : Type}
 #print axioms other_pair_mem_reference_candidates
 #print axioms auxiliary_load_zero_on_reference_leaf
 
+
+/-- Once the original auxiliary input is fixed, retaining the first
+coordinate preserves multiplicity: there is one pair per surviving address. -/
+theorem auxiliary_load_eq_address_count (c : Redraw D) (u z : D → Answer) :
+    auxiliaryLoad seed c u z =
+      (((otherPairs seed c u).filter fun p => p.2 = z).image Prod.fst).card := by
+  classical
+  let S := (otherPairs seed c u).filter fun p => p.2 = z
+  change S.card = (S.image Prod.fst).card
+  refine Finset.card_bij' (fun p _ => p.1) (fun x _ => (x,z)) ?_ ?_ ?_ ?_
+  · intro p hp
+    exact Finset.mem_image_of_mem Prod.fst hp
+  · intro x hx
+    obtain ⟨⟨a,b⟩,hm,he⟩ := Finset.mem_image.mp hx
+    change a = x at he
+    have hz := (Finset.mem_filter.mp hm).2
+    change b = z at hz
+    simpa only [he,hz] using hm
+  · intro p hp
+    exact Prod.ext rfl (Finset.mem_filter.mp hp).2.symm
+  · intro x hx
+    rfl
+
+/-- To certify a positive leaf cap, cover only surviving selectors in a
+finite list. The outer certificate charges this list per auxiliary input
+in the leaf; it does not assume disjoint projected fibres. -/
+theorem auxiliary_load_le_reference_selector_list
+    (T : Targets D) (u z : D → Answer) {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (S : Finset D)
+    (cover : ∀ x ∈ candidates seed adv n u w T, x ∉ treeCells D →
+      (replayTape seed adv n w
+        (hashAt (exchange runTable seed x.val (u,z)).1)).2.2 = some x.val →
+      x ∈ S) :
+    auxiliaryLoad seed ((requests seed T (replayTape seed adv n w)).raw seed) u z ≤
+      S.card := by
+  classical
+  rw [auxiliary_load_eq_address_count]
+  apply Finset.card_le_card
+  intro x hx
+  obtain ⟨⟨a,b⟩,hm,he⟩ := Finset.mem_image.mp hx
+  change a = x at he
+  have ⟨hpair,hz⟩ := Finset.mem_filter.mp hm
+  change b = z at hz
+  subst a
+  subst b
+  exact cover x (other_pair_mem_reference_candidates seed adv n T u hw x z hpair)
+    (Finset.mem_filter.mp hpair).2
+    (other_selected seed T (replayTape seed adv n w) u x z hpair)
+
+#print axioms auxiliary_load_eq_address_count
+#print axioms auxiliary_load_le_reference_selector_list
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
