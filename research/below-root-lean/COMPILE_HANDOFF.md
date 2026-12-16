@@ -30,7 +30,8 @@ handoff branch:
 set -euo pipefail
 git rev-parse HEAD
 git diff --exit-code bc929854164f5a631b98147655b214b912cbbeb6 -- \
-  . ':!research/below-root-lean/COMPILE_HANDOFF.md'
+  . ':!research/below-root-lean/COMPILE_HANDOFF.md' \
+    ':!research/below-root-lean/REFERENCE_WORDS_REDUCTION.md'
 test "$(cat lean-toolchain)" = leanprover/lean4:v4.33.1
 test -f .lake/packages/VCVio/VCVio/OracleComp/SimSemantics/SimulateQ.lean
 export LEAN_NUM_THREADS=1
@@ -83,3 +84,5 @@ The repository records successful narrower Lean checks, including two local
 counterexamples, but no full audit of the conditional assembly, no unconditional
 `belowRoot_proved` audit, and no acceptance receipt for the 7-byte save. Keep
 all three statuses separate. Do not stage a contest submission from this note.
+
+See [ReferenceWords: fixed-reference consistency](REFERENCE_WORDS_REDUCTION.md) for the abstract reduction and finite replay.
