@@ -26,3 +26,72 @@ The next native obligation is one such proved partition or symbolic volume bound
 ## Independent finite check
 
 Exhausted all 64 triples of masks on two binary coordinates and all 4,096 Boolean incidence tables on three addresses and four auxiliaries. Retained the tables that obey each address's own reference-equality exclusion (reference 00). Among the 4,913 admissible cases, both inequalities held throughout; 3,505 included overlapping successful addresses, and 60 of 64 mask triples gave a strictly tighter local cap. This checks the counting logic only, not native replay or the decision tree.
+
+## Bounded certificate replay
+
+A checker can stop early without reporting an unsound bound. Maintain three
+integer volumes for each candidate: excluded, live for the relaxed gate, and
+unknown. Store path assignments only for fresh coordinates in its frozen mask.
+An accepted split covers **every** answer at that coordinate, either enumerated
+or represented by a proved disjoint partition with exact class sizes. Prove any
+terminal classification on its whole cylinder; if that proof is missing, label
+it unknown. A semantic label attached to an example is not a certificate.
+
+The three volumes sum to M on each candidate. Count live plus unknown as the
+upper bound on that candidate's contribution. Refinement of an unknown leaf
+preserves total volume and cannot increase this upper bound. Sum the bounds
+over candidates and substitute once into the original scaled integer inequality.
+Stop when that inequality passes; a bound that still exceeds the threshold is
+inconclusive. A live leaf is a lower bound only for the relaxed predicate, never
+for the original pair count. To claim a native lower bound would require
+certificates for the full pair predicate, including selection and eligibility.
+
+The following stand-alone JavaScript fixture treats Boolean leaves as trusted
+toy labels. It checks 6,144 cases (all three-bit functions, all six coordinate
+orders, all four depth limits), including conservation, monotone upper bounds,
+and exact volume at full depth. It executes no native verification.
+
+```js
+const assert = (ok) => { if (!ok) throw Error("count mismatch"); };
+// An inspectable tree for an inert Boolean function on three bits.
+// A leaf is 0, 1, or null (unexplored). Internal nodes name a fresh bit.
+function tree(mask, order, bits = 0) {
+  if (order.length === 0) return (mask >> bits) & 1;
+  const [bit, ...rest] = order;
+  const kids = [tree(mask, rest, bits), tree(mask, rest, bits | (1 << bit))];
+  return (kids[0] === 0 || kids[0] === 1) && kids[0] === kids[1]
+    ? kids[0] : { bit, kids };
+}
+function truncate(t, remaining) {
+  if (typeof t !== "object" || t === null) return t;
+  return remaining === 0 ? null : { bit: t.bit, kids: t.kids.map(k => truncate(k, remaining - 1)) };
+}
+function count(t, left, seen = 0) {
+  const mass = 2 ** left;
+  if (t === 0) return [mass, 0, 0];
+  if (t === 1) return [0, mass, 0];
+  if (t === null) return [0, 0, mass];
+  assert(left > 0 && Number.isInteger(t.bit) && t.bit >= 0 && t.bit < 3 &&
+    (seen & (1 << t.bit)) === 0 && t.kids.length === 2);
+  const [a, b] = t.kids.map(k => count(k, left - 1, seen | (1 << t.bit)));
+  return a.map((v, i) => v + b[i]);
+}
+let checks = 0;
+for (let mask = 0; mask < 256; mask++) {
+  let actual = 0;
+  for (let z = 0; z < 8; z++) actual += (mask >> z) & 1;
+  for (const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]) {
+    const t = tree(mask, order);
+    let prev = 8;
+    for (let d = 0; d <= 3; d++) {
+      const [no, yes, unknown] = count(truncate(t, d), 3);
+      assert(no + yes + unknown === 8 && yes <= actual && actual <= yes + unknown);
+      assert(yes + unknown <= prev);
+      if (d === 3) assert(yes === actual && unknown === 0);
+      prev = yes + unknown;
+      checks++;
+    }
+  }
+}
+console.log({ checks });
+```
