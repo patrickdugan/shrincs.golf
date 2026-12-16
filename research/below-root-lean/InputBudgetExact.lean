@@ -548,4 +548,82 @@ theorem other_pair_excluded_of_empty_pool (T : Targets D) (u z : D → Answer)
 #print axioms pool_eq_on_reference_probe_reads
 #print axioms other_pair_excluded_of_empty_pool
 
+
+/-- The union of relevant mask/read intersections on an inactive reference.
+Pinning these coordinates does not pin the entire auxiliary table. -/
+noncomputable def inactivePinSet (T : Targets D) (u : D → Answer)
+    (w : (D → Answer) → Tape) : Finset D := by
+  classical
+  exact D.attach.filter fun y =>
+    (∃ x ∈ candidates seed adv n u w T,
+      x ∉ treeCells D ∧ redrawAt runTable seed x.val u y.val) ∧
+    (y.val ∈ asked (hashAt u) (makeTopM seed) ∨
+      ∃ t : Contest.Top, evalWithAnswerFn (hashAt u) (makeTopM seed) = some t ∧
+        ∃ p, ∃ l : Fin 4, y.val ∈ asked (hashAt u) (probeM seed t p l.val))
+
+/-- Only reads inside an exchange mask can change. -/
+theorem exchange_agree_of_pinned_coordinate (u z : D → Answer)
+    (x : D) (q : Query)
+    (pin : ∀ y : D, y.val = q → redrawAt runTable seed x.val u q → z y = u y) :
+    hashAt u q = hashAt (exchange runTable seed x.val (u,z)).1 q := by
+  classical
+  by_cases hq : q ∈ D
+  · simp only [hashAt, S2795.Budgets.extend, dif_pos hq]
+    by_cases hm : redrawAt runTable seed x.val u q
+    · simpa only [exchange, if_pos hm] using (pin ⟨q,hq⟩ rfl hm).symm
+    · simp only [exchange, if_neg hm]
+  · simp only [hashAt, S2795.Budgets.extend, dif_neg hq]
+
+/-- All auxiliary inputs in the pinned cylinder have zero multiplicity
+when the reference is inactive. -/
+theorem inactive_pin_cylinder_zero (T : Targets D) (u z : D → Answer)
+    {w : (D → Answer) → Tape}
+    (hw : w ∈ support (S2795.Security.Proj.tab (tapes seed adv n D)))
+    (inactive : ∀ t : Contest.Top,
+      evalWithAnswerFn (hashAt u) (makeTopM seed) = some t →
+      ¬ (pool (hashAt u) seed t).Nonempty)
+    (pin : ∀ y ∈ inactivePinSet seed adv n T u w, z y = u y) :
+    auxiliaryLoad seed ((requests seed T (replayTape seed adv n w)).raw seed) u z = 0 := by
+  classical
+  unfold auxiliaryLoad
+  apply Finset.card_eq_zero.mpr
+  apply Finset.eq_empty_iff_forall_notMem.mpr
+  intro p hp
+  rcases p with ⟨x,z'⟩
+  obtain ⟨hpair,haux⟩ := Finset.mem_filter.mp hp
+  change z' = z at haux
+  subst z'
+  have hx := other_pair_mem_reference_candidates seed adv n T u hw x z hpair
+  have htree := (Finset.mem_filter.mp hpair).2
+  have preserve (q : Query)
+      (hread : q ∈ asked (hashAt u) (makeTopM seed) ∨
+        ∃ t : Contest.Top, evalWithAnswerFn (hashAt u) (makeTopM seed) = some t ∧
+          ∃ p, ∃ l : Fin 4, q ∈ asked (hashAt u) (probeM seed t p l.val)) :
+      hashAt u q = hashAt (exchange runTable seed x.val (u,z)).1 q := by
+    apply exchange_agree_of_pinned_coordinate
+    intro y hy hm
+    subst q
+    exact pin y (Finset.mem_filter.mpr ⟨Finset.mem_attach _ _, ⟨x,hx,htree,hm⟩, hread⟩)
+  cases ht : evalWithAnswerFn (hashAt u) (makeTopM seed) with
+  | none =>
+      exact other_pair_excluded_of_missing_top seed adv n T u z hw x ht
+        (fun q hq => preserve q (Or.inl hq)) hpair
+  | some t =>
+      exact other_pair_excluded_of_empty_pool seed adv n T u z hw x t ht (inactive t ht)
+        (fun q hq => preserve q (Or.inl hq))
+        (fun p l q hq => preserve q (Or.inr ⟨t,ht,p,l,hq⟩)) hpair
+
+/-- The pinned cylinder always includes the reference auxiliary table.
+The fraction under a uniform draw is A^(-|inactivePinSet|). -/
+theorem inactive_pin_cylinder_card (T : Targets D) (u : D → Answer)
+    (w : (D → Answer) → Tape) :
+    Nat.card {z : D → Answer // ∀ y ∈ inactivePinSet seed adv n T u w, z y = u y} =
+      Fintype.card Answer ^ Nat.card {y : D // y ∉ inactivePinSet seed adv n T u w} := by
+  classical
+  exact FrozenMask.fibre_card (fun y : D => y ∈ inactivePinSet seed adv n T u w) u
+
+#print axioms exchange_agree_of_pinned_coordinate
+#print axioms inactive_pin_cylinder_zero
+#print axioms inactive_pin_cylinder_card
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
