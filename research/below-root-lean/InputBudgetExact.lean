@@ -48,4 +48,44 @@ theorem screened_pair_room_iff_exact_count (T : Targets D) (u : D → Answer) :
 #print axioms screened_unseen_eq_other_pairs
 #print axioms screened_pair_room_iff_exact_count
 
+
+namespace FrozenMask
+
+variable {ι A : Type}
+
+/-- Complete an arbitrary function on the complement of a fixed mask with
+the given values on that mask. No replay assumptions enter this equivalence. -/
+def fibreEquiv (mask : ι → Prop) [DecidablePred mask] (g : ι → A) :
+    {z : ι → A // ∀ i, mask i → z i = g i} ≃
+      ({i : ι // ¬ mask i} → A) where
+  toFun z := fun i => z.val i.val
+  invFun a :=
+    ⟨fun i => if hm : mask i then g i else a ⟨i, hm⟩,
+      by intro i hi; simp only [dif_pos hi]⟩
+  left_inv z := by
+    apply Subtype.ext
+    funext i
+    by_cases hi : mask i
+    · simp only [dif_pos hi]
+      exact (z.property i hi).symm
+    · simp only [dif_neg hi]
+  right_inv a := by
+    funext i
+    simp only [dif_neg i.property]
+
+/-- The actual fibre has one free answer per coordinate off the mask. -/
+theorem fibre_card [Fintype ι] [Fintype A]
+    (mask : ι → Prop) [DecidablePred mask] (g : ι → A) :
+    Nat.card {z : ι → A // ∀ i, mask i → z i = g i} =
+      Fintype.card A ^ Nat.card {i : ι // ¬ mask i} := by
+  classical
+  rw [Nat.card_congr (fibreEquiv mask g)]
+  letI : Fintype {i : ι // ¬ mask i} := Fintype.ofFinite _
+  rw [Nat.card_eq_fintype_card, Nat.card_eq_fintype_card, Fintype.card_fun]
+
+#print axioms fibreEquiv
+#print axioms fibre_card
+
+end FrozenMask
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
