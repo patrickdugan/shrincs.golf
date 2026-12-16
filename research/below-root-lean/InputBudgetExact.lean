@@ -162,6 +162,68 @@ theorem other_pairs_mem_iff_of_same_projection (c : Redraw D) (u : D → Answer)
 
 #print axioms other_pairs_mem_iff_of_same_projection
 
+
+/-- The exact weight of an occupied native projection class. -/
+theorem occupied_projected_fibre_card (c : Redraw D) (u : D → Answer)
+    (x : D) (z₀ : D → Answer) (hz₀ : (x,z₀) ∈ otherPairs seed c u) :
+    let g := (exchange runTable seed x.val (u,z₀)).1
+    ((otherPairs seed c u).filter fun p =>
+       (p.1, (exchange runTable seed p.1.val (u,p.2)).1) = (x,g)).card =
+      Fintype.card Answer ^ Nat.card {i : D // ¬ redrawAt runTable seed x.val u i.val} := by
+  classical
+  let g := (exchange runTable seed x.val (u,z₀)).1
+  let F := (otherPairs seed c u).filter fun p =>
+    (p.1, (exchange runTable seed p.1.val (u,p.2)).1) = (x,g)
+  change F.card = _
+  have hoff : ∀ i : D, ¬ redrawAt runTable seed x.val u i.val → g i = u i := by
+    intro i hi
+    simp only [g, exchange, if_neg hi]
+  let e : (↥F) ≃ {z : D → Answer // (exchange runTable seed x.val (u,z)).1 = g} :=
+    { toFun := fun p =>
+        ⟨p.val.2, by
+          have hk := (Finset.mem_filter.mp p.property).2
+          have hx := congrArg Prod.fst hk
+          simpa only [hx] using congrArg Prod.snd hk⟩
+      invFun := fun z =>
+        ⟨(x,z.val), Finset.mem_filter.mpr
+          ⟨(other_pairs_mem_iff_of_same_projection seed c u x z₀ z.val
+              z.property.symm).mp hz₀, Prod.ext rfl z.property⟩⟩
+      left_inv := fun p => by
+        apply Subtype.ext
+        exact Prod.ext (congrArg Prod.fst (Finset.mem_filter.mp p.property).2).symm rfl
+      right_inv := fun _ => Subtype.ext rfl }
+  calc
+    F.card = Nat.card (↥F) := by rw [Nat.card_eq_fintype_card, Fintype.card_coe]
+    _ = Nat.card {z : D → Answer // (exchange runTable seed x.val (u,z)).1 = g} :=
+      Nat.card_congr e
+    _ = _ := exchange_fibre_card seed x.val u g hoff
+
+/-- Express the native successful pair count as a sum of exact weights
+over occupied address/projected-table classes. This is an identity only. -/
+theorem other_pairs_projected_weight_sum (c : Redraw D) (u : D → Answer) :
+    let P := otherPairs seed c u
+    let project := fun p : D × (D → Answer) =>
+      (p.1, (exchange runTable seed p.1.val (u,p.2)).1)
+    P.card = ∑ k ∈ P.image project,
+      Fintype.card Answer ^ Nat.card {i : D // ¬ redrawAt runTable seed k.1.val u i.val} := by
+  classical
+  let P := otherPairs seed c u
+  let project := fun p : D × (D → Answer) =>
+    (p.1, (exchange runTable seed p.1.val (u,p.2)).1)
+  change P.card = ∑ k ∈ P.image project,
+    Fintype.card Answer ^ Nat.card {i : D // ¬ redrawAt runTable seed k.1.val u i.val}
+  calc
+    P.card = ∑ k ∈ P.image project, (P.filter fun p => project p = k).card :=
+      other_pairs_sum_projected_fibres seed c u
+    _ = _ := by
+      apply Finset.sum_congr rfl
+      intro k hk
+      obtain ⟨⟨x,z₀⟩,hz₀,rfl⟩ := Finset.mem_image.mp hk
+      exact occupied_projected_fibre_card seed c u x z₀ hz₀
+
+#print axioms occupied_projected_fibre_card
+#print axioms other_pairs_projected_weight_sum
+
 #print axioms exchangeFibreEquiv
 #print axioms exchange_fibre_card
 #print axioms other_pairs_sum_projected_fibres
