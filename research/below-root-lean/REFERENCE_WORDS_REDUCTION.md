@@ -134,3 +134,54 @@ rewrite and positive-factor cancellation, then expose a sibling interface
 accepting the exact pair inequality for the same spec as ReferenceWords.
 Only after that, seek a native counting certificate. Existing
 below_of_screened_words remains conditional and no claim is ready for submission.
+
+### Next reduction: count projected outcomes on the frozen redraw masks
+
+The single-cell exchange formula in `tree_unseen_iff` applies only to tree
+addresses, so it cannot count the remaining non-tree pairs. Instead use the
+actual [ReadExchange definition](https://github.com/patrickdugan/shrincs.golf/blob/bc929854164f5a631b98147655b214b912cbbeb6/research/below-root-lean/ReadExchange.lean#L15-L66).
+For fixed reference table u and unpaid, unseen non-tree address x, the
+exchange mask S_x consists of coordinates satisfying redrawAt for u and x.
+The mask may have several coordinates, but is fixed for this x and this u,
+before the auxiliary table z is varied. Use the entire mask including any
+producer coordinates.
+
+Set A = card(Answer)=2^256, d = card(D), and m_x = card(S_x).
+Let G_x consist of tables g agreeing with u off S_x such that the original
+request event c.event (hashAt g) x holds. For this count, keep the original
+filters defining c.unseen and otherPairs: if x is paid, seen, or a tree
+address, take G_x empty. The first exchanged table is u off S_x and z on
+S_x. For each g in G_x, z must match g on S_x and is arbitrary off it,
+giving exactly A^(d-m_x) choices. The sets for distinct g are disjoint
+within the fibre for x. Therefore
+
+    P = sum_x card(G_x) * A^(d-m_x)
+    P / A^d = sum_x card(G_x) / A^m_x.
+
+These are exact integer and rational identities, respectively. Combine the
+integer identity with the existing scaled PairRoom inequality; do not round
+per mask or count distinct addresses. This is a source-level counting
+argument and still needs its Lean proof.
+
+Since the original event implies selection of x on the resulting table,
+input_unique makes G_x disjoint across distinct non-tree x. This does **not**
+allow dropping the weights A^(d-m_x): the mass of a table depends on its
+selected address's mask size. It also does not, by itself, prove the budget.
+The native obligation is a bound on the accepted outcomes per frozen
+mask (or a joint bound on their weighted sum), not a bound on the number of
+possible selectors across all auxiliary tables.
+
+**Lean seam to implement:** first prove the set bijection from auxiliary
+tables mapping to g to functions on the complement of S_x. Do it for
+arbitrary finite tables, detached from the replay. Then instantiate it with
+the exact ReadExchange and referenceRow definitions, and sum over x.
+Keep the non-tree filter and both original-table eligibility filters in
+the specialization. No need to assume the mask has one coordinate.
+
+**Independent toy check:** exhaustively tested two binary coordinates,
+all four pairs of masks containing their respective selected address,
+all four reference tables, all 81 selector functions and all four exclusion
+sets. Direct pair enumeration matched the weighted projected-table count
+in all 5,184 cases (6,912 pairs across the panel). The toy predicate used
+the selector alone; the algebra applies to any predicate of the first
+exchanged table and the fixed address. This is not native evidence.
