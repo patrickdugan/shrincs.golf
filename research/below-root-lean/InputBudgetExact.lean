@@ -324,4 +324,44 @@ theorem screened_pair_room_of_leaf_certificates {L : Type} [DecidableEq L]
 #print axioms other_pairs_le_leaf_bill
 #print axioms screened_pair_room_of_leaf_certificates
 
+
+/-- A concrete zero-load criterion: after each eligible coordinate's
+own exchange, the resulting replay must not select that coordinate.
+Only unpaid, unseen non-tree addresses need to be checked. -/
+theorem auxiliary_load_zero_of_selector_exclusion
+    (T : Targets D) (v : Hash → Visits) (u z : D → Answer)
+    (exclude : ∀ x : D, x ∉ treeCells D →
+      x ∉ ((requests seed T v).raw seed).paid (hashAt u) →
+      x ∉ ((requests seed T v).raw seed).seen (hashAt u) →
+      (v (hashAt (exchange runTable seed x.val (u,z)).1)).2.2 ≠ some x.val) :
+    auxiliaryLoad seed ((requests seed T v).raw seed) u z = 0 := by
+  classical
+  unfold auxiliaryLoad
+  apply Finset.card_eq_zero.mpr
+  apply Finset.eq_empty_iff_forall_notMem.mpr
+  intro p hp
+  rcases p with ⟨x,z'⟩
+  have ⟨hpair,haux⟩ := Finset.mem_filter.mp hp
+  change z' = z at haux
+  subst z'
+  obtain ⟨hunseen,hntree⟩ := Finset.mem_filter.mp hpair
+  obtain ⟨hunpaid,hnseen⟩ := Finset.mem_filter.mp hunseen
+  have hnpaid := (Finset.mem_filter.mp hunpaid).2
+  exact exclude x hntree hnpaid hnseen (other_selected seed T v u x z hpair)
+
+/-- Pointwise selector exclusion lifts to an entire symbolic leaf. -/
+theorem auxiliary_load_zero_on_selector_leaf {L : Type}
+    (T : Targets D) (v : Hash → Visits) (u : D → Answer)
+    (leaf : (D → Answer) → L) (l : L)
+    (exclude : ∀ z, leaf z = l → ∀ x : D, x ∉ treeCells D →
+      x ∉ ((requests seed T v).raw seed).paid (hashAt u) →
+      x ∉ ((requests seed T v).raw seed).seen (hashAt u) →
+      (v (hashAt (exchange runTable seed x.val (u,z)).1)).2.2 ≠ some x.val) :
+    ∀ z, leaf z = l → auxiliaryLoad seed ((requests seed T v).raw seed) u z = 0 := by
+  intro z hz
+  exact auxiliary_load_zero_of_selector_exclusion seed T v u z (exclude z hz)
+
+#print axioms auxiliary_load_zero_of_selector_exclusion
+#print axioms auxiliary_load_zero_on_selector_leaf
+
 end ShrincsGolfCandidate.Match.Tapered.Closure.Frontier.Replay.Ring.Adaptive
