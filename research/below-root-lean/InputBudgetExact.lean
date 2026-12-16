@@ -147,6 +147,21 @@ theorem other_pairs_sum_projected_fibres (c : Redraw D) (u : D → Answer) :
     exact ⟨And.left, fun hp => ⟨hp, Finset.mem_image_of_mem project hp⟩⟩
   rw [Finset.sum_card_fiberwise_eq_card_filter P (P.image project) project, hall]
 
+
+/-- In the native set, success and eligibility are constant on a fibre
+with the address and first exchanged table held fixed. -/
+theorem other_pairs_mem_iff_of_same_projection (c : Redraw D) (u : D → Answer)
+    (x : D) (z z' : D → Answer)
+    (he : (exchange runTable seed x.val (u,z)).1 =
+      (exchange runTable seed x.val (u,z')).1) :
+    (x,z) ∈ otherPairs seed c u ↔ (x,z') ∈ otherPairs seed c u := by
+  classical
+  simp only [otherPairs, Redraw.unseen, Redraw.unpaid, Redraw.rowsOf, referenceRow,
+    Finset.mem_filter, Finset.mem_product, Finset.mem_attach, Finset.mem_univ,
+    true_and, and_assoc, he]
+
+#print axioms other_pairs_mem_iff_of_same_projection
+
 #print axioms exchangeFibreEquiv
 #print axioms exchange_fibre_card
 #print axioms other_pairs_sum_projected_fibres
