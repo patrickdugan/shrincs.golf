@@ -8,56 +8,56 @@
   "clean_kernel_build": {
     "lean_version": "Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)",
     "modules_built": 9,
-    "total_seconds": 6.608,
-    "peak_rss_kib": 570072,
-    "peak_rss_mib": 556.71,
+    "total_seconds": 7.559,
+    "peak_rss_kib": 570100,
+    "peak_rss_mib": 556.74,
     "swap_events": 0,
     "warnings": 0,
     "timings": [
       {
         "module": "LowerBound.Workload",
-        "seconds": 2.791,
-        "rss_kib": 524996
+        "seconds": 3.065,
+        "rss_kib": 524836
       },
       {
         "module": "LowerBound.Schedule",
-        "seconds": 0.377,
-        "rss_kib": 512828
+        "seconds": 0.417,
+        "rss_kib": 512852
       },
       {
         "module": "LowerBound.WorkBound",
-        "seconds": 0.305,
-        "rss_kib": 504488
+        "seconds": 0.355,
+        "rss_kib": 504300
       },
       {
         "module": "LowerBound.DepthAndMemory",
-        "seconds": 0.376,
-        "rss_kib": 510756
+        "seconds": 0.441,
+        "rss_kib": 510636
       },
       {
         "module": "LowerBound.Budget",
-        "seconds": 0.328,
-        "rss_kib": 511300
+        "seconds": 0.398,
+        "rss_kib": 511304
       },
       {
         "module": "LowerBound.Counterexamples",
-        "seconds": 1.892,
-        "rss_kib": 570072
+        "seconds": 2.219,
+        "rss_kib": 570100
       },
       {
         "module": "LowerBound.YukonInstantiation",
-        "seconds": 0.212,
+        "seconds": 0.256,
         "rss_kib": 498688
       },
       {
         "module": "LowerBound",
-        "seconds": 0.163,
-        "rss_kib": 490064
+        "seconds": 0.203,
+        "rss_kib": 490068
       },
       {
         "module": "LowerBound.AxiomAudit",
-        "seconds": 0.164,
-        "rss_kib": 490504
+        "seconds": 0.205,
+        "rss_kib": 490636
       }
     ],
     "ok": true
@@ -77,7 +77,7 @@
     "ran": true,
     "theorems_replayed": 36,
     "definitions_replayed": 5,
-    "seconds": 5.05,
+    "seconds": 5.939,
     "verdict": "Your solution is okay!",
     "ok": true
   },

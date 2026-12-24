@@ -129,6 +129,7 @@ Real-world contest evidence reinforces this distinction without optimizing the s
 - In `1a9c2f8b`, `v7.34/v7.35` fails Yukon primarily because prime-ring wrap-around coupling (`M = 2203`) combined with `+0.8%` security slack drives an enormous multi-block `EVB`/DP state space.
 - By contrast, upstream `#1` (`Layr-Labs/shrincs.golf@eab8f72c`, `2,753 B`, `CodeW` + `Paired2753`) uses a zero-`Event B` FTS architecture whose Gate 2 proof clears Yukon well inside `20 CPU-h` (while sitting near the file/byte walls: `980/1,000` files, `30.40/32 MiB`).
 - Neither fact proves that no clever analytic/algebraic proof architecture exists for `M = 2203` — proving a Level 3 lower bound would require an unconditional proof-complexity lower bound over all dependent-type derivations in Lean `v4.33.1`.
+- **Addendum ([`ARCH3_POTENTIAL_AUDIT.md`](ARCH3_POTENTIAL_AUDIT.md)):** A subsequent self-contained analytic and empirical audit ([`arch3_audit.py`](arch3_audit.py), [`arch3_audit_results.json`](arch3_audit_results.json)) tests compact potential, Beurling–Selberg Fourier–Laplace, Collatz–Wielandt, and `N_PAIRS = 1` Forward Radon–Nikodym (`w_RN(k) = min(1, 2^(k-11))`) relaxations on `M = 2203`, finding a sharp supercritical phase transition at `q · 2^(k-11) > 1` (`q ≥ 14`, `EVB = 8.49 × 10^-7` at `q = 10` vs `184.5` at `q = 18`) and `1.22×–1.54×` 10-block `(d, c)` potential inflation.
 
 ---
 
