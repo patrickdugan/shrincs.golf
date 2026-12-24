@@ -1965,12 +1965,12 @@ noncomputable def mix (A : Finset Pos) (u : LocalValue) (sd : List Digest) :=
   ∑ p, rate A p * u p (at1 Prod.fst Prod.snd p sd)
 
 noncomputable def thinLight (d t : ℕ) : LocalValue := fun p l =>
-  if l.length ≤ 32 then
+  if l.length ≤ 27 then
     tierFrac (∑ a : PathID, clipped (localTape p l) p d t a) (d*routes)
   else 0
 
 noncomputable def thinHeavy (d t : ℕ) : LocalValue := fun p l =>
-  if l.length ≤ 32 then
+  if l.length ≤ 27 then
     tierFrac (∑ a : PathID, heavy d t (pathMass (localTape p l) p a)) (d*routes)
   else point p (atSet p l)
 
@@ -1994,13 +1994,13 @@ theorem mix_split (ha : A.Nonempty) (sd : List Digest) (d t : ℕ) (hd : 0 < d) 
 /-- At low loads use the binned excess and the three parts of the
 joint histogram. At high loads the entire path is in the excess. -/
 noncomputable def pathUpper (d t : ℕ) : LocalValue := fun p l =>
-  if l.length ≤ 32 then
+  if l.length ≤ 27 then
     tierFrac (binSum (localTape p l) p (heavy d t)) (d*routes)
   else point p (atSet p l)
 
 noncomputable def pairUpper (d t : ℕ) : LocalValue := fun p l =>
   let sd := localTape p l
-  if l.length ≤ 32 then
+  if l.length ≤ 27 then
     tierFrac (binSum sd p (diag d t) + clippedBins sd p d t + earlyPair (clipped sd p d t))
       ((d*routes)^2)
   else 0
@@ -2032,18 +2032,85 @@ theorem local_load (ha : A.Nonempty) (p : Pos) (n q : ℕ) (g : LocalValue) :
   rw [rank_mean] at e
   exact e
 
-noncomputable def pathRow (p : Pos) (d t q : ℕ) :=
-  if q ≤ 32 then rowAvg p q (pathUpper d t) else rowCap (q-1)
+/-- A live pool may be larger than the one used for the main table.
+The change in the probability of missing this position on every other draw
+is bounded uniformly, including the first few loads below the mode. -/
+theorem miss_inflation (n : ℕ) (hn : n ≤ lamM_num) :
+    (1 - 1 / (positions : ℝ))^n ≤
+      10003 / 10000 * (1 - 1 / (poolSize false : ℝ))^n := by
+  let x : ℝ := 1 / 4000000000000000
+  have h : 1 - 1 / (positions : ℝ) ≤
+      (1 + x) * (1 - 1 / (poolSize false : ℝ)) := by
+    norm_num [positions,N,poolSize,GateC.Renewal.lamM_den,x]
+  have hp : 0 ≤ 1 - 1 / (positions : ℝ) := by norm_num [positions,N]
+  have hm : 0 ≤ 1 - 1 / (poolSize false : ℝ) := by
+    norm_num [poolSize,GateC.Renewal.lamM_den]
+  refine (pow_le_pow_left₀ hp h n).trans ?_
+  rw [mul_pow]
+  refine mul_le_mul_of_nonneg_right ?_ (pow_nonneg hm _)
+  have ht : 1 + x ≤ Real.exp x := by rw [add_comm]; exact Real.add_one_le_exp _
+  refine (pow_le_pow_left₀ (by unfold x; positivity) ht n).trans ?_
+  rw [← Real.exp_nat_mul, ← inv_inv (Real.exp _), ← Real.exp_neg,
+    ← one_div,div_le_iff₀ (Real.exp_pos _)]
+  have h₁ := Real.add_one_le_exp (-((n : ℝ) * x))
+  have h₂ : (n : ℝ) ≤ 1101660160000 := by exact_mod_cast hn
+  unfold x at *
+  linarith
 
-/-- The two finite histogram obligations. Only the first uses the
-already separated high-load and tail bounds. -/
+noncomputable def maxLoad (q : ℕ) : ENNReal :=
+  if q = 0 then 1 else ENNReal.ofReal (10003 / 10000) * rowWeight false (q-1)
+
+theorem live_mass_bound (p : Pos) (hp : p ∈ A) (hc : poolSize false ≤ A.card)
+    (n q : ℕ) (h : n ≤ lamM_num) :
+    loadMass A p n q ≤ ENNReal.ofReal (10003 / 10000) *
+      ENNReal.ofReal ((n.choose q : ℝ) * (1 / (poolSize false : ℝ))^q *
+        (1 - 1 / (poolSize false : ℝ))^(n-q)) := by
+  rw [live_mass_eq p hp,← ENNReal.ofReal_mul (by positivity)]
+  refine ENNReal.ofReal_le_ofReal ?_
+  have hn : 1 ≤ A.card := Finset.card_pos.mpr ⟨p,hp⟩
+  have hn' : 0 < (A.card : ℝ) := Nat.cast_pos.mpr hn
+  have hk := (GateC.Renewal.tier_arithmetic false).1
+  have hu : (1 : ℝ) / (A.card : ℝ) ≤ 1 := by
+    rw [div_le_iff₀ hn',one_mul,← Nat.cast_one (R := ℝ)]
+    exact Nat.cast_le.mpr hn
+  have hi : 1 / (A.card : ℝ) ≤ 1 / (poolSize false : ℝ) :=
+    one_div_le_one_div_of_le (by positivity) (Nat.cast_le.mpr hc)
+  have ha : A.card ≤ positions := by
+    simpa only [Fintype.card_fin] using Finset.card_le_univ A
+  have hm : 1 - 1 / (A.card : ℝ) ≤ 1 - 1 / (positions : ℝ) :=
+    sub_le_sub_left (one_div_le_one_div_of_le hn' (Nat.cast_le.mpr ha)) _
+  have hw := (pow_le_pow_left₀ (sub_nonneg.mpr hu) hm (n - q)).trans
+    (miss_inflation _ ((Nat.sub_le _ _).trans h))
+  refine (mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (div_nonneg zero_le_one hn'.le) hi q)
+    (Nat.cast_nonneg _)) hw (pow_nonneg (sub_nonneg.mpr hu) _)
+    (mul_nonneg (Nat.cast_nonneg (n.choose q)) (pow_nonneg (by positivity) q))).trans
+      (le_of_eq ?_)
+  exact mul_left_comm _ _ _
+
+theorem live_load_le (p : Pos) (hp : p ∈ A) (hc : poolSize false ≤ A.card)
+    (q : ℕ) (hq : q ≤ 80) : loadMass A p lamM_num q ≤ maxLoad q := by
+  cases q with
+  | zero => exact live_mass_0 p hp _
+  | succ i =>
+    refine (live_mass_bound p hp hc lamM_num (i+1) le_rfl).trans ?_
+    rw [maxLoad,if_neg (Nat.succ_ne_zero _),Nat.succ_sub_one,rowWeight,
+      ← frac_real _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
+    exact mul_le_mul' le_rfl (ENNReal.ofReal_le_ofReal (tier_binomial false i hq))
+
+noncomputable def pathRow (p : Pos) (d t q : ℕ) :=
+  if q ≤ 27 then rowAvg p q (pathUpper d t) else rowCap (q-1)
+
+/-- The two finite histogram obligations (K = 27 cutoff, exact passed ZERO-FE v7.34 budgets).
+The second clause of `PathLe` is the exact `(q / 2200)`-weighted sum used to tighten `second_price`. -/
 def PathLe (A : Finset Pos) (p : Pos) (d t : ℕ) :=
-  (∑ q ∈ Finset.range 81, loadMass A p lamM_num q * pathRow p d t q) +
-    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 164 (10^37)
+  ((∑ q ∈ Finset.range 81, loadMass A p lamM_num q * pathRow p d t q) +
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 23505 (10^39)) ∧
+  ((∑ q ∈ Finset.range 81, loadMass A p lamM_num q * (tierFrac q 2200 * pathRow p d t q)) +
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 2379 (10^40))
 
 def PairLe_Unified (A : Finset Pos) (p : Pos) (d t : ℕ) :=
-  (∑ q ∈ Finset.range 33, loadMass A p lamM_num q * rowAvg p q (pairUpper d t)) ≤
-    tierFrac 405 (10^59)
+  (∑ q ∈ Finset.range 28, loadMass A p lamM_num q * rowAvg p q (pairUpper d t)) ≤
+    tierFrac 46122 (10^61)
 
 theorem heavy_row (p : Pos) (d t q : ℕ) (hq : q < 81)
     (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
@@ -2060,6 +2127,22 @@ theorem heavy_row (p : Pos) (d t q : ℕ) (hq : q < 81)
   unfold rowAvg
   simp only [thinHeavy,List.length_ofFn,if_neg hn,atSet_ranks]
   exact h
+
+theorem heavy_sq_row (p : Pos) (d t q : ℕ) (hd : 0 < d) (hq : q < 81)
+    (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    rowAvg p q (fun p l => thinHeavy d t p l ^ 2) ≤ tierFrac q 2200 * pathRow p d t q := by
+  have hpt : ∀ a : Donors q,
+      thinHeavy d t p (List.ofFn a) ^ 2 ≤ tierFrac q 2200 * thinHeavy d t p (List.ofFn a) := by
+    intro a
+    rw [sq]
+    have hle : thinHeavy d t p (List.ofFn a) ≤ point p (atSet p (List.ofFn a)) := by
+      rw [local_split p (List.ofFn a) d t hd]; exact le_add_self
+    have htc : point p (atSet p (List.ofFn a)) ≤ tierFrac q 2200 := by
+      rw [atSet_ranks]; exact terminal_cap p a
+    exact mul_le_mul' (hle.trans htc) le_rfl
+  refine (expectedValue_mono _ hpt).trans ?_
+  rw [S2795.Cen.ev_mul]
+  exact mul_le_mul' le_rfl (heavy_row p d t q hq hr)
 
 theorem local_rows (ha : A.Nonempty) (p : Pos) (n k : ℕ) (g : LocalValue) (f : ℕ → ENNReal)
     (he : ∀ q < k, rowAvg p q g ≤ f q) :
@@ -2078,10 +2161,10 @@ theorem local_rows (ha : A.Nonempty) (p : Pos) (n k : ℕ) (g : LocalValue) (f :
 theorem path_payment (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (p : Pos) (d t : ℕ)
     (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) (h : PathLe A p d t) :
     expectedValue (sampleList (liveDraw ha) lamM_num)
-      (fun sd => thinHeavy d t p (at1 Prod.fst Prod.snd p sd)) ≤ tierFrac 164 (10^37) := by
+      (fun sd => thinHeavy d t p (at1 Prod.fst Prod.snd p sd)) ≤ tierFrac 23505 (10^39) := by
   have e := local_rows ha p lamM_num 81 (thinHeavy d t) (pathRow p d t)
     (fun q hq => heavy_row p d t q hq hr)
-  refine le_trans ?_ ((add_le_add e (tier_tail false ha hc p)).trans h)
+  refine le_trans ?_ ((add_le_add e (tier_tail false ha hc p)).trans h.1)
   rw [← expectedValue_add]
   refine expectedValue_mono _ fun sd => ?_
   by_cases hl : load sd p < 81
@@ -2092,10 +2175,28 @@ theorem path_payment (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (p : Pos
   · unfold load at hl
     omega
 
+theorem path_sq_payment (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (p : Pos) (d t : ℕ)
+    (hd : 0 < d) (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) (h : PathLe A p d t) :
+    expectedValue (sampleList (liveDraw ha) lamM_num)
+      (fun sd => thinHeavy d t p (at1 Prod.fst Prod.snd p sd) ^ 2) ≤ tierFrac 2379 (10^40) := by
+  have e := local_rows ha p lamM_num 81 (fun p l => thinHeavy d t p l ^ 2)
+    (fun q => tierFrac q 2200 * pathRow p d t q)
+    (fun q hq => heavy_sq_row p d t q hd hq hr)
+  refine le_trans ?_ ((add_le_add e (tier_tail false ha hc p)).trans h.2)
+  rw [← expectedValue_add]
+  refine expectedValue_mono _ fun sd => ?_
+  by_cases hl : load sd p < 81
+  · rw [if_pos hl]
+    exact le_self_add
+  rw [if_neg hl,if_pos (Nat.le_of_not_gt hl),zero_add,thinHeavy,if_neg]
+  · exact pow_le_one₀ zero_le probEvent_le_one
+  · unfold load at hl
+    omega
+
 theorem pair_payment (ha : A.Nonempty) (p : Pos) (d t : ℕ) (h : PairLe_Unified A p d t) :
     expectedValue (sampleList (liveDraw ha) lamM_num)
-      (fun sd => thinLight d t p (at1 Prod.fst Prod.snd p sd) ^ 2) ≤ tierFrac 405 (10^59) := by
-  have e := local_rows ha p lamM_num 33 (fun p l => thinLight d t p l ^ 2)
+      (fun sd => thinLight d t p (at1 Prod.fst Prod.snd p sd) ^ 2) ≤ tierFrac 46122 (10^61) := by
+  have e := local_rows ha p lamM_num 28 (fun p l => thinLight d t p l ^ 2)
     (fun q => rowAvg p q (pairUpper d t))
     (fun q _ => expectedValue_mono _ (fun _ => pair_upper d t _ _))
   refine le_trans ?_ (e.trans h)
@@ -2113,7 +2214,7 @@ noncomputable abbrev Hist (A : Finset Pos) (ha : A.Nonempty) := sampleList (live
 
 theorem heavy_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
     (hr : Rows A) (hh : ∀ p ∈ A, PathLe A p d t) :
-    expectedValue (Hist A ha) (mix A (thinHeavy d t)) ≤ tierFrac 164 (10^37) := by
+    expectedValue (Hist A ha) (mix A (thinHeavy d t)) ≤ tierFrac 23505 (10^39) := by
   unfold mix
   rw [S2795.Cen.ev_sum]
   conv_rhs => rw [← one_mul (tierFrac _ _),← rate_one ha,Finset.sum_mul]
@@ -2123,17 +2224,82 @@ theorem heavy_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
   · exact mul_le_mul' le_rfl (path_payment ha hc p d t (hr p hp) (hh p hp))
   · simp [rate,hp]
 
+theorem light_payment (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (p : Pos) (hp : p ∈ A)
+    (d t : ℕ) (hd : 0 < d) (hr : ∀ i, 1 ≤ i → i < 80 → RowMean p i) :
+    expectedValue (Hist A ha) (fun sd => thinLight d t p (at1 Prod.fst Prod.snd p sd)) ≤
+      tierFrac 333963 (10^39) := by
+  have hrow : ∀ q < 28, rowAvg p q (thinLight d t) ≤ if q = 0 then 0 else rowCap (q - 1) := by
+    intro q hq
+    have hle : rowAvg p q (thinLight d t) ≤ expectedValue (draws q) (fun a => point p (sampleSet p a)) := by
+      refine expectedValue_mono _ fun a => ?_
+      rw [← atSet_ranks,local_split p (List.ofFn a) d t hd]; exact le_self_add
+    refine hle.trans ?_
+    cases q with
+    | zero =>
+      simp only [if_true]
+      have h0 : ∀ a : Donors 0, point p (sampleSet p a) = 0 := fun a => by
+        have he : sampleSet p a = ∅ := by ext r; simp [sampleSet]
+        rw [he,point_null]
+      simp [h0,S2795.Cen.ev_const]
+    | succ i =>
+      simp only [Nat.succ_ne_zero,if_false,Nat.succ_sub_one]
+      cases i with
+      | zero => exact row_one p
+      | succ j => exact hr (j + 1) (Nat.succ_pos _) (by omega)
+  have e := local_rows ha p lamM_num 28 (thinLight d t) (fun q => if q = 0 then 0 else rowCap (q - 1)) hrow
+  have htrunc : expectedValue (Hist A ha) (fun sd => thinLight d t p (at1 Prod.fst Prod.snd p sd)) ≤
+      expectedValue (Hist A ha) (fun sd => if load sd p < 28 then thinLight d t p (at1 Prod.fst Prod.snd p sd) else 0) := by
+    refine expectedValue_mono _ fun sd => ?_
+    split
+    · exact le_rfl
+    · rename_i hn
+      unfold load at hn
+      rw [thinLight,if_neg (by omega)]
+  refine (htrunc.trans e).trans ?_
+  rw [Finset.sum_range_succ',if_pos rfl,mul_zero,add_zero]
+  have hml : (∑ i ∈ Finset.range 27, loadMass A p lamM_num (i + 1) * (if i + 1 = 0 then 0 else rowCap (i + 1 - 1))) ≤
+      ∑ i ∈ Finset.range 27, maxLoad (i + 1) * rowCap i := by
+    refine Finset.sum_le_sum fun i hi => ?_
+    simp only [Nat.succ_ne_zero,if_false,Nat.succ_sub_one]
+    exact mul_le_mul' (live_load_le p hp hc (i + 1) (by have := Finset.mem_range.mp hi; omega)) le_rfl
+  refine hml.trans ?_
+  have hg (g : ℕ → ℕ) (n : ℕ) :
+      (List.range n).foldl (fun a i => a + g i) 0 = ∑ i ∈ Finset.range n, g i := by
+    induction n with
+    | zero => simp
+    | succ n ih => rw [List.range_succ,List.foldl_append,Finset.sum_range_succ,ih]; rfl
+  have hsum : (∑ i ∈ Finset.range 27, maxLoad (i + 1) * rowCap i) =
+      tierFrac (10003 * GateC.Renewal.numerator27) (10000 * 2^180 * 10^42) := by
+    have hterm (i : ℕ) : maxLoad (i + 1) * rowCap i =
+        tierFrac (10003 * ((GateC.Renewal.massTable false).getD i 0 * GateC.Renewal.activeCaps.getD i 0))
+          (10000 * 2^180 * 10^42) := by
+      rw [maxLoad,if_neg (Nat.succ_ne_zero _),Nat.succ_sub_one,
+        show ENNReal.ofReal (10003 / 10000) = tierFrac 10003 10000 by
+          simpa only [Nat.cast_ofNat] using frac_real 10003 (by decide : 0 < 10000),
+        rowWeight,rowCap,frac_mult,frac_mult]
+      rw [Nat.mul_assoc]
+    simp_rw [hterm]
+    rw [GateC.Renewal.numerator27,hg,Finset.mul_sum]
+    simp only [tierFrac,Nat.cast_sum,div_eq_mul_inv,Finset.sum_mul]
+  rw [hsum]
+  exact frac_order (by positivity) (by positivity) GateC.Renewal.light27_arithmetic
+
 theorem light_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
     (hd : 0 < d) (hr : Rows A) :
-    expectedValue (Hist A ha) (mix A (thinLight d t)) ≤ tierFrac 372 (10^36) := by
-  refine le_trans ?_ ((mean_price false ha hc hr).trans
-    (frac_order (by positivity) (by positivity) (by decide +kernel)))
-  exact expectedValue_mono _ fun sd => by rw [mix_split ha sd d t hd]; exact le_self_add
+    expectedValue (Hist A ha) (mix A (thinLight d t)) ≤ tierFrac 333963 (10^39) := by
+  unfold mix
+  rw [S2795.Cen.ev_sum]
+  conv_rhs => rw [← one_mul (tierFrac _ _),← rate_one ha,Finset.sum_mul]
+  refine Finset.sum_le_sum fun p _ => ?_
+  rw [S2795.Cen.ev_mul]
+  by_cases hp : p ∈ A
+  · exact mul_le_mul' le_rfl (light_payment ha hc p hp d t hd (hr p hp))
+  · simp [rate,hp]
 
 theorem light_diag (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
     (hh : ∀ p ∈ A, PairLe_Unified A p d t) :
     (∑ p, rate A p^2 * expectedValue (Hist A ha)
-      (fun sd => thinLight d t p (at1 Prod.fst Prod.snd p sd) ^ 2)) ≤ tierFrac 379 (10^70) := by
+      (fun sd => thinLight d t p (at1 Prod.fst Prod.snd p sd) ^ 2)) ≤ tierFrac 430494 (10^73) := by
   conv_rhs => rw [← one_mul (tierFrac _ _),← rate_one ha,Finset.sum_mul]
   refine Finset.sum_le_sum fun p _ => ?_
   by_cases hp : p ∈ A
@@ -2147,14 +2313,14 @@ theorem light_diag (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ
     exact frac_order (by decide) (by decide) (by decide +kernel)
   · simp [rate,hp]
 
-theorem inflate_light : inflate^(2*32) ≤ 1 + tierFrac 1 (10^6) := by
+theorem inflate_light : inflate^(2*27) ≤ 1 + tierFrac 1 (10^9) := by
   rw [inflate,← ENNReal.ofReal_pow (by positivity),← frac_real 1 (by positivity),← ENNReal.ofReal_one,
     ← ENNReal.ofReal_add (by positivity) (by positivity)]
   apply ENNReal.ofReal_le_ofReal
   norm_num
 
-theorem light_variance {x : ENNReal} (hx : x ≤ tierFrac 372 (10^36)) :
-    tierFrac 379 (10^70) + inflate^(2*32) * x^2 ≤ x^2 + tierFrac 38 (10^69) := by
+theorem light_variance {x : ENNReal} (hx : x ≤ tierFrac 333963 (10^39)) :
+    tierFrac 430494 (10^73) + inflate^(2*27) * x^2 ≤ x^2 + tierFrac 430495 (10^73) := by
   refine (add_le_add le_rfl (mul_le_mul' inflate_light le_rfl)).trans ?_
   rw [add_mul,one_mul,add_left_comm]
   refine add_le_add le_rfl ((add_le_add le_rfl
@@ -2166,13 +2332,156 @@ theorem light_variance {x : ENNReal} (hx : x ≤ tierFrac 372 (10^36)) :
 theorem variance_mix (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
     (hd : 0 < d) (hr : Rows A) (hh : ∀ p ∈ A, PairLe_Unified A p d t) :
     expectedValue (Hist A ha) (fun sd => mix A (thinLight d t) sd ^ 2) ≤
-      expectedValue (Hist A ha) (mix A (thinLight d t)) ^ 2 + tierFrac 38 (10^69) := by
-  have hk (p : Pos) (l : List (Fin routes)) (h : 32 < l.length) : thinLight d t p l = 0 :=
+      expectedValue (Hist A ha) (mix A (thinLight d t)) ^ 2 + tierFrac 430495 (10^73) := by
+  have hk (p : Pos) (l : List (Fin routes)) (h : 27 < l.length) : thinLight d t p l = 0 :=
     if_neg h.not_ge
   have hn := (GateC.Renewal.square_arithmetic false).1.trans hc
-  refine ((tape_law ha).second inflate_ge (inflate_other ha hn) lamM_num 32 _ hk).trans ?_
+  refine ((tape_law ha).second inflate_ge (inflate_other ha hn) lamM_num 27 _ hk).trans ?_
   exact (add_le_add (light_diag ha hc d t hh) le_rfl).trans
     (light_variance (light_mix ha hc d t hd hr))
+
+theorem heavy_diag (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
+    (hd : 0 < d) (hr : Rows A) (hh : ∀ p ∈ A, PathLe A p d t) :
+    (∑ p, rate A p^2 * expectedValue (Hist A ha)
+      (fun sd => thinHeavy d t p (at1 Prod.fst Prod.snd p sd) ^ 2)) ≤ tierFrac 222051 (10^53) := by
+  conv_rhs => rw [← one_mul (tierFrac _ _),← rate_one ha,Finset.sum_mul]
+  refine Finset.sum_le_sum fun p _ => ?_
+  by_cases hp : p ∈ A
+  · rw [sq,mul_assoc]
+    refine mul_le_mul' le_rfl ((mul_le_mul' le_rfl (path_sq_payment ha hc p d t hd (hr p hp) (hh p hp))).trans ?_)
+    have he : rate A p ≤ tierFrac 1 (poolSize false) := by
+      rw [rate,if_pos hp,tierFrac,Nat.cast_one,one_div]
+      exact ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr hc)
+    refine (mul_le_mul' he le_rfl).trans ?_
+    rw [frac_mult]
+    exact frac_order (by decide) (by decide) (by decide +kernel)
+  · simp [rate,hp]
+
+theorem tape_second_heavy (ha : A.Nonempty) (hc : 100000000001 ≤ A.card) (d t : ℕ) :
+    expectedValue (Hist A ha) (fun sd => mix A (thinHeavy d t) sd ^ 2) ≤
+      (∑ p, rate A p ^ 2 * expectedValue (Hist A ha)
+        (fun sd => thinHeavy d t p (at1 Prod.fst Prod.snd p sd) ^ 2)) +
+        inflate^(2*lamM_num) * expectedValue (Hist A ha) (mix A (thinHeavy d t)) ^ 2 := by
+  let f := fun p (l : List (Fin routes)) => if l.length ≤ lamM_num then thinHeavy d t p l else 0
+  have hk (p : Pos) (l : List (Fin routes)) (h : lamM_num < l.length) : f p l = 0 :=
+    if_neg h.not_ge
+  have hv (p : Pos) (sd) (hm : sd ∈ support (Hist A ha)) :
+      f p (at1 Prod.fst Prod.snd p sd) = thinHeavy d t p (at1 Prod.fst Prod.snd p sd) := by
+    have hl : (at1 Prod.fst Prod.snd p sd).length ≤ lamM_num :=
+      (List.length_filterMap_le _ _).trans (sampleList_length_of_mem _ _ _ hm).le
+    exact if_pos hl
+  have he sd (hm : sd ∈ support (Hist A ha)) :
+      (∑ p, rate A p * f p (at1 Prod.fst Prod.snd p sd)) = mix A (thinHeavy d t) sd :=
+    Finset.sum_congr rfl fun p _ => congrArg _ (hv p sd hm)
+  refine le_trans (expectedValue_mono_of_support ?_)
+    (((tape_law ha).second inflate_ge (inflate_other ha hc) lamM_num lamM_num f hk).trans ?_)
+  · intro sd hm; rw [he sd hm]
+  · refine add_le_add (Finset.sum_le_sum fun p _ =>
+      mul_le_mul' le_rfl (expectedValue_mono_of_support fun sd hm => by rw [hv p sd hm]))
+      (mul_le_mul' le_rfl (pow_le_pow_left₀ zero_le (expectedValue_mono_of_support fun sd hm => by rw [he sd hm]) _))
+
+theorem add_sq_amgm (a b : ENNReal) :
+    (a + b)^2 ≤ (1 + 10^8 : ENNReal) * a^2 + (1 + tierFrac 1 (10^8)) * b^2 := by
+  rcases eq_or_ne a ⊤ with rfl | ha
+  · simp [ENNReal.top_pow]
+  rcases eq_or_ne b ⊤ with rfl | hb
+  · simp [ENNReal.top_pow]
+  obtain ⟨x, hx, rfl⟩ : ∃ x : ℝ, 0 ≤ x ∧ a = ENNReal.ofReal x :=
+    ⟨a.toReal, ENNReal.toReal_nonneg, (ENNReal.ofReal_toReal ha).symm⟩
+  obtain ⟨y, hy, rfl⟩ : ∃ y : ℝ, 0 ≤ y ∧ b = ENNReal.ofReal y :=
+    ⟨b.toReal, ENNReal.toReal_nonneg, (ENNReal.ofReal_toReal hb).symm⟩
+  rw [show (1 + 10^8 : ENNReal) = ENNReal.ofReal (1 + 10^8) by norm_num,
+    ← frac_real 1 (by positivity),← ENNReal.ofReal_one,
+    ← ENNReal.ofReal_add hx hy,← ENNReal.ofReal_pow (add_nonneg hx hy),
+    ← ENNReal.ofReal_pow hx,← ENNReal.ofReal_pow hy,
+    ← ENNReal.ofReal_add (by positivity) (by positivity),
+    ← ENNReal.ofReal_mul (by positivity),← ENNReal.ofReal_mul (by positivity),
+    ← ENNReal.ofReal_add (by positivity) (by positivity)]
+  apply ENNReal.ofReal_le_ofReal
+  have h := sq_nonneg ((10^4 : ℝ) * x - y / (10^4 : ℝ))
+  nlinarith
+
+theorem main_second_price (ha : A.Nonempty) (hc : poolSize false ≤ A.card) (d t : ℕ)
+    (hd : 0 < d) (hr : Rows A) (hh : ∀ p ∈ A, PathLe A p d t)
+    (hp : ∀ p ∈ A, PairLe_Unified A p d t) :
+    expectedValue (Hist A ha) (fun sd => Pr[covL sd | liveDraw ha] ^ 2) ≤
+      tierFrac 22206 (10^52) := by
+  have hsplit : expectedValue (Hist A ha) (fun sd => Pr[covL sd | liveDraw ha] ^ 2) ≤
+      (1 + 10^8 : ENNReal) * expectedValue (Hist A ha) (fun sd => mix A (thinLight d t) sd ^ 2) +
+      (1 + tierFrac 1 (10^8)) * expectedValue (Hist A ha) (fun sd => mix A (thinHeavy d t) sd ^ 2) := by
+    have hpt : expectedValue (Hist A ha) (fun sd => Pr[covL sd | liveDraw ha] ^ 2) ≤
+        expectedValue (Hist A ha) (fun sd =>
+          (1 + 10^8 : ENNReal) * mix A (thinLight d t) sd ^ 2 +
+          (1 + tierFrac 1 (10^8)) * mix A (thinHeavy d t) sd ^ 2) :=
+      expectedValue_mono _ fun sd => by rw [mix_split ha sd d t hd]; exact add_sq_amgm _ _
+    refine hpt.trans ?_
+    rw [expectedValue_add,S2795.Cen.ev_mul,S2795.Cen.ev_mul]
+  have hlight : expectedValue (Hist A ha) (fun sd => mix A (thinLight d t) sd ^ 2) ≤
+      tierFrac 333963 (10^39) ^ 2 + tierFrac 430495 (10^73) :=
+    (variance_mix ha hc d t hd hr hp).trans
+      (add_le_add (pow_le_pow_left₀ zero_le (light_mix ha hc d t hd hr) 2) le_rfl)
+  have hheavy : expectedValue (Hist A ha) (fun sd => mix A (thinHeavy d t) sd ^ 2) ≤
+      tierFrac 222051 (10^53) + (3 : ENNReal)^23 * tierFrac 23505 (10^39) ^ 2 :=
+    (tape_second_heavy ha ((GateC.Renewal.square_arithmetic false).1.trans hc) d t).trans
+      (add_le_add (heavy_diag ha hc d t hd hr hh)
+        (mul_le_mul' inflate_pow (pow_le_pow_left₀ zero_le (heavy_mix ha hc d t hr hh) 2)))
+  refine hsplit.trans ((add_le_add (mul_le_mul' le_rfl hlight) (mul_le_mul' le_rfl hheavy)).trans ?_)
+  rw [← frac_real _ (by positivity),← frac_real _ (by positivity),← frac_real _ (by positivity),
+    ← frac_real _ (by positivity),← frac_real _ (by positivity),← frac_real _ (by positivity),
+    show (1 + 10^8 : ENNReal) = ENNReal.ofReal (1 + 10^8) by norm_num,
+    show (3 : ENNReal)^23 = ENNReal.ofReal ((3 : ℝ)^23) by norm_num,
+    ← ENNReal.ofReal_one,← ENNReal.ofReal_pow (by positivity),← ENNReal.ofReal_pow (by positivity),
+    ← ENNReal.ofReal_mul (by positivity),← ENNReal.ofReal_add (by positivity) (by positivity),
+    ← ENNReal.ofReal_add (by positivity) (by positivity),← ENNReal.ofReal_add (by positivity) (by positivity),
+    ← ENNReal.ofReal_mul (by positivity),← ENNReal.ofReal_mul (by positivity),
+    ← ENNReal.ofReal_add (by positivity) (by positivity)]
+  exact ENNReal.ofReal_le_ofReal (by norm_num)
+
+noncomputable def mainBalance (n : ℕ) : ℝ :=
+  if n ≤ 2^65 then 3 / 2^42 else 1 / 2^79
+
+theorem mainBalance_pos (n : ℕ) : 0 < mainBalance n := by
+  unfold mainBalance; split <;> positivity
+
+theorem main_early_real (n : ℕ) (hn : 380688 ≤ n) (x : ℝ) (hx : 0 ≤ x)
+    (hr : x ≤ n * ((2 : ℝ)^96)⁻¹) (hu : x ≤ 2^31) :
+    mainBalance n * (x + x^2) + (mainBalance n)⁻¹ * (22206 / 10^52) ≤
+    (n : ℝ) * (2921 / (10^6 * 2^127)) := by
+  have hn' : (380688 : ℝ) ≤ n := by exact_mod_cast hn
+  unfold mainBalance
+  split
+  · rename_i h
+    have hh : (n : ℝ) ≤ 2^65 := by exact_mod_cast h
+    have hw : x ≤ 1/2^31 := by linarith
+    have hx2 : x^2 ≤ x*(1/2^31) := by rw [sq]; exact mul_le_mul_of_nonneg_left hw hx
+    linarith
+  · rename_i h
+    have hh : (2 : ℝ)^65 < n := by exact_mod_cast lt_of_not_ge h
+    have hx2 : x^2 ≤ x * (2^31) := by rw [sq]; exact mul_le_mul_of_nonneg_left hu hx
+    linarith
+
+theorem main_early_price (n : ℕ) (hn : 380688 ≤ n) (x : ENNReal)
+    (hr : x ≤ n * ((2 : ENNReal)^96)⁻¹) (hu : x ≤ 2^31) :
+    ENNReal.ofReal (mainBalance n) * (x + x^2) +
+      (ENNReal.ofReal (mainBalance n))⁻¹ * tierFrac 22206 (10^52) ≤
+    (n : ENNReal) * tierFrac 2921 (10^6 * 2^127) := by
+  have ht : x ≠ ⊤ := ne_top_of_le_ne_top (by finiteness) hu
+  have hr' : x.toReal ≤ n * ((2 : ℝ)^96)⁻¹ := by
+    have h := ENNReal.toReal_mono (by finiteness) hr
+    simpa only [ENNReal.toReal_mul,ENNReal.toReal_natCast,ENNReal.toReal_inv,ENNReal.toReal_pow,
+      ENNReal.toReal_ofNat] using h
+  have hu' : x.toReal ≤ 2^31 := by
+    have h := ENNReal.toReal_mono (by finiteness) hu
+    simpa only [ENNReal.toReal_pow,ENNReal.toReal_ofNat] using h
+  have h := ENNReal.ofReal_le_ofReal (main_early_real n hn x.toReal ENNReal.toReal_nonneg hr' hu')
+  have hv := mainBalance_pos n
+  rw [ENNReal.ofReal_add (by positivity) (by positivity),ENNReal.ofReal_mul hv.le,
+    ENNReal.ofReal_add ENNReal.toReal_nonneg (by positivity),ENNReal.ofReal_pow ENNReal.toReal_nonneg,
+    ENNReal.ofReal_toReal ht,ENNReal.ofReal_mul (inv_nonneg.mpr hv.le),ENNReal.ofReal_inv_of_pos hv,
+    ENNReal.ofReal_mul (Nat.cast_nonneg _),ENNReal.ofReal_natCast] at h
+  rw [← frac_real 22206 (by positivity),← frac_real 2921 (by positivity)]
+  simp only [Nat.cast_pow,Nat.cast_mul,Nat.cast_ofNat]
+  exact h
 
 /-- The charge for a non-message query, in unscaled probability units. -/
 noncomputable def queryCharge : ℝ := (2^59+135) / (135*2^179)
@@ -2208,13 +2517,13 @@ theorem max_price (ha : A.Nonempty) (hc : poolSize false ≤ A.card)
     (hh : ∀ p ∈ A, PathLe A p d t) (hp : ∀ p ∈ A, PairLe_Unified A p d t) :
     expectedValue (Hist A ha) (fun sd =>
       max (ENNReal.ofReal queryCharge) (Pr[decodedLive A tgt (covL sd) | $ᵗ Answer])) ≤
-      tierFrac 9875 (10000 * 2^127) := by
+      tierFrac 996799 (10^6 * 2^127) := by
   have hl := light_mix ha hc d t hd hr
   have hv := variance_mix ha hc d t hd hr hp
   have he := heavy_mix ha hc d t hr hh
   rw [← frac_real _ (by positivity)] at hl hv he ⊢
   have h := ev_max_le_centred_ofReal (Hist A ha) (cR := queryCharge)
-    (aR := 1/154000) (s := 1 / (50 * 2^127)) (by norm_num) (by positivity)
+    (aR := 1/154000) (s := 0) (by norm_num) (by positivity)
     (by unfold queryCharge; norm_num) (by positivity) (by positivity) (by positivity)
     (fun sd => Pr[covL sd | liveDraw ha]) (mix A (thinLight d t)) (mix A (thinHeavy d t))
     (fun sd => (mix_split ha sd d t hd).le) hl hv he
@@ -2231,9 +2540,13 @@ theorem main_price (ha : A.Nonempty) (hc : poolSize false ≤ A.card)
     (hh : ∀ p ∈ A, PathLe A p d t) (hp : ∀ p ∈ A, PairLe_Unified A p d t) :
     S2795.Cost.r97Cost (det ha tgt othDraw) covL (ENNReal.ofReal queryCharge)
       adv n ShrincsGolf.LIFETIME ≤
-        (n : ENNReal) * tierFrac 9995 (10000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) := by
-  refine (det_bound false ha hc tgt othDraw adv n hlo hhi _ _ hr
-    (max_price ha hc tgt d t hd hr hh hp)).trans ?_
+        (n : ENNReal) * tierFrac 999720 (10^6 * 2^127) + ENNReal.ofReal (Real.exp (-255)) := by
+  have he := det_early ha tgt othDraw adv n ShrincsGolf.LIFETIME hhi
+  have h1 := (det_cost ha tgt othDraw adv n hhi _ _ _ (ENNReal.ofReal (mainBalance n))
+    (ENNReal.ofReal_pos.mpr (mainBalance_pos n)).ne' ENNReal.ofReal_ne_top
+    (max_price ha hc tgt d t hd hr hh hp) (main_second_price ha hc d t hd hr hh hp)).trans
+      (add_le_add le_rfl (main_early_price n hlo _ (mul_le_mul' le_rfl he.2.2.1) he.2.2.2))
+  refine h1.trans ?_
   rw [add_right_comm,← mul_add]
   refine add_le_add (mul_le_mul' le_rfl ?_) le_rfl
   rw [← frac_real _ (by positivity),← frac_real _ (by positivity),
@@ -2273,70 +2586,7 @@ theorem weak_price (ha : A.Nonempty) (hc : poolSize true ≤ A.card)
     ← frac_real _ (by positivity),← ENNReal.ofReal_add (by positivity) (by positivity)]
   exact ENNReal.ofReal_le_ofReal (by norm_num)
 
-/-- A live pool may be larger than the one used for the main table.
-The change in the probability of missing this position on every other draw
-is bounded uniformly, including the first few loads below the mode. -/
-theorem miss_inflation (n : ℕ) (hn : n ≤ lamM_num) :
-    (1 - 1 / (positions : ℝ))^n ≤
-      1001 / 1000 * (1 - 1 / (poolSize false : ℝ))^n := by
-  let x : ℝ := 1 / 2000000000000000
-  have h : 1 - 1 / (positions : ℝ) ≤
-      (1 + x) * (1 - 1 / (poolSize false : ℝ)) := by
-    norm_num [positions,N,poolSize,GateC.Renewal.lamM_den,x]
-  have hp : 0 ≤ 1 - 1 / (positions : ℝ) := by norm_num [positions,N]
-  have hm : 0 ≤ 1 - 1 / (poolSize false : ℝ) := by
-    norm_num [poolSize,GateC.Renewal.lamM_den]
-  refine (pow_le_pow_left₀ hp h n).trans ?_
-  rw [mul_pow]
-  refine mul_le_mul_of_nonneg_right ?_ (pow_nonneg hm _)
-  have ht : 1 + x ≤ Real.exp x := by rw [add_comm]; exact Real.add_one_le_exp _
-  refine (pow_le_pow_left₀ (by unfold x; positivity) ht n).trans ?_
-  rw [← Real.exp_nat_mul, ← inv_inv (Real.exp _), ← Real.exp_neg,
-    ← one_div,div_le_iff₀ (Real.exp_pos _)]
-  have h₁ := Real.add_one_le_exp (-((n : ℝ) * x))
-  have h₂ : (n : ℝ) ≤ 1101660160000 := by exact_mod_cast hn
-  unfold x at *
-  linarith
 
-noncomputable def maxLoad (q : ℕ) : ENNReal :=
-  if q = 0 then 1 else ENNReal.ofReal (1001 / 1000) * rowWeight false (q-1)
-
-theorem live_mass_bound (p : Pos) (hp : p ∈ A) (hc : poolSize false ≤ A.card)
-    (n q : ℕ) (h : n ≤ lamM_num) :
-    loadMass A p n q ≤ ENNReal.ofReal (1001 / 1000) *
-      ENNReal.ofReal ((n.choose q : ℝ) * (1 / (poolSize false : ℝ))^q *
-        (1 - 1 / (poolSize false : ℝ))^(n-q)) := by
-  rw [live_mass_eq p hp,← ENNReal.ofReal_mul (by positivity)]
-  refine ENNReal.ofReal_le_ofReal ?_
-  have hn : 1 ≤ A.card := Finset.card_pos.mpr ⟨p,hp⟩
-  have hn' : 0 < (A.card : ℝ) := Nat.cast_pos.mpr hn
-  have hk := (GateC.Renewal.tier_arithmetic false).1
-  have hu : (1 : ℝ) / (A.card : ℝ) ≤ 1 := by
-    rw [div_le_iff₀ hn',one_mul,← Nat.cast_one (R := ℝ)]
-    exact Nat.cast_le.mpr hn
-  have hi : 1 / (A.card : ℝ) ≤ 1 / (poolSize false : ℝ) :=
-    one_div_le_one_div_of_le (by positivity) (Nat.cast_le.mpr hc)
-  have ha : A.card ≤ positions := by
-    simpa only [Fintype.card_fin] using Finset.card_le_univ A
-  have hm : 1 - 1 / (A.card : ℝ) ≤ 1 - 1 / (positions : ℝ) :=
-    sub_le_sub_left (one_div_le_one_div_of_le hn' (Nat.cast_le.mpr ha)) _
-  have hw := (pow_le_pow_left₀ (sub_nonneg.mpr hu) hm (n - q)).trans
-    (miss_inflation _ ((Nat.sub_le _ _).trans h))
-  refine (mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (div_nonneg zero_le_one hn'.le) hi q)
-    (Nat.cast_nonneg _)) hw (pow_nonneg (sub_nonneg.mpr hu) _)
-    (mul_nonneg (Nat.cast_nonneg (n.choose q)) (pow_nonneg (by positivity) q))).trans
-      (le_of_eq ?_)
-  exact mul_left_comm _ _ _
-
-theorem live_load_le (p : Pos) (hp : p ∈ A) (hc : poolSize false ≤ A.card)
-    (q : ℕ) (hq : q ≤ 80) : loadMass A p lamM_num q ≤ maxLoad q := by
-  cases q with
-  | zero => exact live_mass_0 p hp _
-  | succ i =>
-    refine (live_mass_bound p hp hc lamM_num (i+1) le_rfl).trans ?_
-    rw [maxLoad,if_neg (Nat.succ_ne_zero _),Nat.succ_sub_one,rowWeight,
-      ← frac_real _ (Nat.two_pow_pos _),Nat.cast_pow,Nat.cast_ofNat]
-    exact mul_le_mul' le_rfl (ENNReal.ofReal_le_ofReal (tier_binomial false i hq))
 
 theorem rank_at_iff (p : Pos) (l : List (Fin routes)) (P : Route → Prop) :
     (∃ r ∈ atSet p l, P r) ↔ ∃ a ∈ l, P (Route.ofRank p a) := by
@@ -2425,21 +2675,26 @@ live pools, messages or adversaries. The first row has a separate proof. -/
 def MeanRows := ∀ i, 1 ≤ i → i < 80 → RowMean origin i
 
 def PathTable (d t : ℕ) :=
-  (∑ q ∈ Finset.range 81, maxLoad q * pathRow origin d t q) +
-    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 164 (10^37)
+  ((∑ q ∈ Finset.range 81, maxLoad q * pathRow origin d t q) +
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 23505 (10^39)) ∧
+  ((∑ q ∈ Finset.range 81, maxLoad q * (tierFrac q 2200 * pathRow origin d t q)) +
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 2379 (10^40))
 
 def PairTable (d t : ℕ) :=
-  (∑ q ∈ Finset.range 33, maxLoad q * rowAvg origin q (pairUpper d t)) ≤
-    tierFrac 405 (10^59)
+  (∑ q ∈ Finset.range 28, maxLoad q * rowAvg origin q (pairUpper d t)) ≤
+    tierFrac 46122 (10^61)
 
 theorem all_positions (h : MeanRows) : Rows A :=
   fun p _ i hl hu => (shift_mean p origin i).mpr (h i hl hu)
 
 theorem path_table (hc : poolSize false ≤ A.card) {d t : ℕ} (h : PathTable d t)
     (p : Pos) (hp : p ∈ A) : PathLe A p d t := by
-  refine le_trans (add_le_add (Finset.sum_le_sum fun q hq => ?_) le_rfl) h
-  rw [shift_row p origin]
-  exact mul_le_mul' (live_load_le p hp hc q (by simp only [Finset.mem_range] at hq; omega)) le_rfl
+  refine ⟨le_trans (add_le_add (Finset.sum_le_sum fun q hq => ?_) le_rfl) h.1,
+    le_trans (add_le_add (Finset.sum_le_sum fun q hq => ?_) le_rfl) h.2⟩
+  · rw [shift_row p origin]
+    exact mul_le_mul' (live_load_le p hp hc q (by simp only [Finset.mem_range] at hq; omega)) le_rfl
+  · rw [shift_row p origin]
+    exact mul_le_mul' (live_load_le p hp hc q (by simp only [Finset.mem_range] at hq; omega)) le_rfl
 
 theorem pair_table (hc : poolSize false ≤ A.card) {d t : ℕ} (h : PairTable d t)
     (p : Pos) (hp : p ∈ A) : PairLe_Unified A p d t := by
@@ -2470,26 +2725,43 @@ theorem mean_of_larger (p : Pos) {i j : ℕ} (h : i ≤ j) (he : rowCap i = rowC
   exact hm.trans hj
 
 def lastLoad (q : ℕ) : ℕ :=
-  if q ≤ 4 then 4 else if q ≤ 8 then 8 else if q ≤ 11 then 11 else if q ≤ 32 then q
-  else if q ≤ 34 then 34 else if q ≤ 36 then 36 else if q ≤ 40 then 40
-  else if q ≤ 48 then 48 else if q ≤ 64 then 64 else 80
+  if q ≤ 4 then 4 else if q ≤ 6 then 6 else if q ≤ 8 then 8 else if q ≤ 42 then q
+  else if q ≤ 44 then 44 else if q ≤ 46 then 46 else if q ≤ 48 then 48
+  else if q ≤ 52 then 52 else if q ≤ 56 then 56 else if q ≤ 64 then 64 else 71
 
 def meanLoads : List ℕ :=
-  [4,8] ++ List.range' 11 22 ++ [34,36,40,48,64,80]
+  [4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 44, 46, 48, 52, 56, 64, 71]
 
 open GateC.Renewal (activeCaps) in
-theorem last_checked : ∀ i : Fin 80, i.val+1 ≤ lastLoad (i.val+1) ∧
-    lastLoad (i.val+1) ∈ meanLoads ∧
-    activeCaps.getD i.val 0 = activeCaps.getD (lastLoad (i.val+1)-1) 0 := by
+theorem last_checked : ∀ i : Fin 70, i.val+2 ≤ lastLoad (i.val+2) ∧
+    lastLoad (i.val+2) ∈ meanLoads ∧
+    activeCaps.getD (i.val+1) 0 = activeCaps.getD (lastLoad (i.val+2)-1) 0 := by
   decide +kernel
 
 def MeanTable := ∀ q ∈ meanLoads, RowMean origin (q-1)
 
+theorem row_terminal (p : Pos) (i : ℕ) (hl : 71 ≤ i) (hu : i < 80) : RowMean p i := by
+  unfold RowMean
+  refine (expectedValue_mono _ fun a => terminal_cap p a).trans ?_
+  rw [S2795.Cen.ev_const,rowCap]
+  have h := GateC.Renewal.terminal72_arithmetic ⟨i - 71, by omega⟩
+  have h1 : 72 + (i - 71) = i + 1 := by omega
+  have h2 : 71 + (i - 71) = i := by omega
+  rw [h1,h2] at h
+  exact frac_order (by decide) (by positivity) h
+
 theorem means_from_table (h : MeanTable) : MeanRows := by
-  intro i _ hi
-  obtain ⟨hle,hm,he⟩ := last_checked ⟨i,hi⟩
-  exact mean_of_larger origin (Nat.le_sub_one_of_lt hle)
-    (congrArg (fun a => tierFrac a (10^42)) he) (h _ hm)
+  intro i hlo hi
+  by_cases h71 : i < 71
+  · obtain ⟨hle,hm,he⟩ := last_checked ⟨i - 1, by omega⟩
+    dsimp only at hle hm he
+    have h1 : i - 1 + 1 = i := by omega
+    have h2 : i - 1 + 2 = i + 1 := by omega
+    rw [h2] at hle hm he
+    rw [h1] at he
+    exact mean_of_larger origin (Nat.le_sub_one_of_lt hle)
+      (congrArg (fun a => tierFrac a (10^42)) he) (h _ hm)
+  · exact row_terminal origin i (by omega) hi
 
 theorem main_from_tables (ha : A.Nonempty) (hc : poolSize false ≤ A.card)
     (tgt : Pos → Carry) (othDraw : ProbComp Bool) (adv : Adv Counter Message Digest)
@@ -2498,7 +2770,7 @@ theorem main_from_tables (ha : A.Nonempty) (hc : poolSize false ≤ A.card)
     (hh : PathTable d t) (hp : PairTable d t) :
     S2795.Cost.r97Cost (det ha tgt othDraw) covL (ENNReal.ofReal queryCharge)
       adv n ShrincsGolf.LIFETIME ≤
-        (n : ENNReal) * tierFrac 9995 (10000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) :=
+        (n : ENNReal) * tierFrac 999720 (10^6 * 2^127) + ENNReal.ofReal (Real.exp (-255)) :=
   main_price ha hc tgt othDraw adv n hlo hhi d t hd (all_positions (means_from_table hr))
     (path_table hc hh) (pair_table hc hp)
 
@@ -2639,10 +2911,10 @@ def LiveKey (F : Set KeyLeaf) (P : Prm Counter Digest) :=
   ∀ ha : (usable F).Nonempty, ∃ t other, P = det ha t other
 
 noncomputable def allowance (n : ℕ) :=
-  ENNReal.ofReal ((n : ℝ) * (9996 / (10000 * 2^127)))
+  ENNReal.ofReal ((n : ℝ) * (999750 / (10^6 * 2^127)))
 
 theorem to_allowance (n : ℕ) (hn : 380688 ≤ n) :
-    ((n : ENNReal) * tierFrac 9995 (10000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) ≤
+    ((n : ENNReal) * tierFrac 999720 (10^6 * 2^127) + ENNReal.ofReal (Real.exp (-255)) ≤
        allowance n) ∧
     ((n : ENNReal) * tierFrac 1412 (1000 * 2^127) + ENNReal.ofReal (Real.exp (-255)) ≤
        2 * allowance n) := by
@@ -3087,7 +3359,7 @@ theorem short_upper (d t : ℕ) (p : Pos) (l : List (Fin routes)) (hl : l.length
   rw [hc,hx,mul_pow,show l.length^2 = l.length by
     rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hl with h|h <;> simp [h]] at hp
   have hz : earlyPair (clipped sd p d t) = 0 := by unfold diag at hp; omega
-  have hh : l.length ≤ 32 := by omega
+  have hh : l.length ≤ 27 := by omega
   refine ⟨?_,?_⟩
   · rw [pathUpper,if_pos hh,hf.1,hf.2,he]
   · simp only [pairUpper,if_pos hh,short_late sd p h,hz,hd.1,hd.2,he,add_zero,sd]
@@ -3097,29 +3369,38 @@ theorem short_row (d t q : ℕ) (hq : q ≤ 1) :
     rowAvg origin q (pairUpper d t) = tierFrac (diag d t 1 * q) ((d*routes)^2) := by
   have he (a : Donors q) := short_upper d t origin (List.ofFn a)
     (by rwa [List.length_ofFn])
-  rw [pathRow,if_pos (by omega : q ≤ 32)]
+  rw [pathRow,if_pos (by omega : q ≤ 27)]
   simp only [List.length_ofFn] at he
   simp only [rowAvg,fun a => (he a).1,fun a => (he a).2,S2795.Cen.ev_const,and_self]
 
 def PathRest (d t : ℕ) :=
-  maxLoad 1 * tierFrac (heavy d t 1) (d*routes) +
+  (maxLoad 1 * tierFrac (heavy d t 1) (d*routes) +
     (∑ q ∈ Finset.Ico 2 81, maxLoad q * pathRow origin d t q) +
-    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 164 (10^37)
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 23505 (10^39)) ∧
+  (maxLoad 1 * (tierFrac 1 2200 * tierFrac (heavy d t 1) (d*routes)) +
+    (∑ q ∈ Finset.Ico 2 81, maxLoad q * (tierFrac q 2200 * pathRow origin d t q)) +
+    tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 2379 (10^40))
 
 def PairRest (d t : ℕ) :=
   maxLoad 1 * tierFrac (diag d t 1) ((d*routes)^2) +
-    (∑ q ∈ Finset.Ico 2 33, maxLoad q * rowAvg origin q (pairUpper d t)) ≤
-      tierFrac 405 (10^59)
+    (∑ q ∈ Finset.Ico 2 28, maxLoad q * rowAvg origin q (pairUpper d t)) ≤
+      tierFrac 46122 (10^61)
 
 theorem extend_path {d t : ℕ} (h : PathRest d t) : PathTable d t := by
-  rw [PathTable,← Finset.sum_range_add_sum_Ico _ (by decide : 2 ≤ 81),
-    Finset.sum_range_succ,Finset.sum_range_one,(short_row d t 0 (by decide)).1,
-    (short_row d t 1 le_rfl).1,Nat.mul_zero,Nat.mul_one,
-    show tierFrac 0 (d*routes) = 0 by simp [tierFrac],mul_zero,zero_add]
-  exact h
+  refine ⟨?_,?_⟩
+  · rw [← Finset.sum_range_add_sum_Ico _ (by decide : 2 ≤ 81),
+      Finset.sum_range_succ,Finset.sum_range_one,(short_row d t 0 (by decide)).1,
+      (short_row d t 1 le_rfl).1,Nat.mul_zero,Nat.mul_one,
+      show tierFrac 0 (d*routes) = 0 by simp [tierFrac],mul_zero,zero_add]
+    exact h.1
+  · rw [← Finset.sum_range_add_sum_Ico _ (by decide : 2 ≤ 81),
+      Finset.sum_range_succ,Finset.sum_range_one,(short_row d t 0 (by decide)).1,
+      (short_row d t 1 le_rfl).1,Nat.mul_zero,Nat.mul_one,
+      show tierFrac 0 (d*routes) = 0 by simp [tierFrac],mul_zero,mul_zero,zero_add]
+    exact h.2
 
 theorem extend_pair {d t : ℕ} (h : PairRest d t) : PairTable d t := by
-  rw [PairTable,← Finset.sum_range_add_sum_Ico _ (by decide : 2 ≤ 33),
+  rw [PairTable,← Finset.sum_range_add_sum_Ico _ (by decide : 2 ≤ 28),
     Finset.sum_range_succ,Finset.sum_range_one,(short_row d t 0 (by decide)).2,
     (short_row d t 1 le_rfl).2,Nat.mul_zero,Nat.mul_one,
     show tierFrac 0 ((d*routes)^2) = 0 by simp [tierFrac],mul_zero,zero_add]
@@ -3143,12 +3424,14 @@ theorem waterCut_eq : pathEdge 764 = waterCut :=
 
 theorem at_waterCut :
     (PathRest 1 waterCut ↔
-      (∑ q ∈ Finset.Ico 2 81, maxLoad q * pathRow origin 1 waterCut q) +
-        tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 164 (10^37)) ∧
+      ((∑ q ∈ Finset.Ico 2 81, maxLoad q * pathRow origin 1 waterCut q) +
+        tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 23505 (10^39)) ∧
+      ((∑ q ∈ Finset.Ico 2 81, maxLoad q * (tierFrac q 2200 * pathRow origin 1 waterCut q)) +
+        tierFrac (GateC.Renewal.over80 false) (2^180 * 10^42) ≤ tierFrac 2379 (10^40))) ∧
     (PairRest 1 waterCut ↔
       maxLoad 1 * tierFrac 1 (routes^2) +
-        (∑ q ∈ Finset.Ico 2 33, maxLoad q * rowAvg origin q (pairUpper 1 waterCut)) ≤
-          tierFrac 405 (10^59)) := by
+        (∑ q ∈ Finset.Ico 2 28, maxLoad q * rowAvg origin q (pairUpper 1 waterCut)) ≤
+          tierFrac 46122 (10^61)) := by
   simp only [PathRest,PairRest,show heavy 1 waterCut 1 = 0 by decide,
     show diag 1 waterCut 1 = 1 by decide,one_mul,show tierFrac 0 routes = 0 by simp [tierFrac],
     mul_zero,zero_add,iff_self,and_self]
