@@ -71,6 +71,17 @@ Fixed ideal-signer baseline consumes `t_cR = 0.948148 / 2^127` (`94.81%` of the 
 | Direct-only (`0`-virtual) lower bound (`q = 2..27`) | `PATH = 0.6130`, `DIAG = 0.3057`, `LATE = 0.3348` (`v7.34/dir = 1.51–1.86×`) | — | Confirms prime-ring virtual coupling is an intrinsic `O(1)` factor |
 | Precomputed `V_b` / `EVB` literals in `.lean` | Still must evaluate `T_b(V_{b+1})` (`100%` of DP work) + `> 1.14 GiB` literals | — | **IMPOSSIBLE** (`20 CPU-h`, `15.4 MiB`) |
 
+### `v8.0 / v8.1` Causal `F_{b+1}` Donor-Promotion Audit (Eliminating `(a1, a2, a3)` Future Conditioning)
+
+To test whether replacing `v7.34`'s `49–98`-bin backward-Bayes conditioning with causal `F_{b+1}` donor promotion (`a_{b+1} += v_loc` for `F_{b+1}`-measurable Class-I hits) could recover enough slack and speed to fit inside Yukon's `20 CPU-h` ceiling:
+
+| Variant (`q = 2..27` or `q = 14, 18, 22, 27`) | Result vs. Passing `v7.34` | Native C++ / Op Count | Verdict |
+|---|---|---|---|
+| **Optimistic `v8.0-b1`** (`N_PAIRS=1`, **NO `EVB`**, `r1=r2=r3=0`, `6x4`, `bin-b3`, `pat-j=2`, all `q = 2..27`) | `PATH = 0.9106` (**`-20.1%`** vs `1.1396`), `D+L = 0.9246` (`-7.0%` vs `0.9942`) | **`413.8 s × 10 cores = 1.15 CPU-h`** C++; **`78,663,639`** `Val<P>` convs (`1.82 CPU-h` Lean SWAR for convs alone, before `mpset`/`poly`/`EVB`/`b4`/`EARLY`/`MeanTable`) | **Floor alone still too slow** once `b4/b8` (`≥4×`), `EARLY`, `MeanTable`, `EVB` are restored (`~100–500 CPU-h` Lean) |
+| **Sound `v8.1`** (`N_PAIRS=1` + `EVB(rH=80, r2=80, r3=80)` + `c2_r80`, `6x4`, `pat-j=2`) | `q=14`: `2.49×`, `q=18`: **`77.8×`**, `q=22`: **`22,234×`**, `q=27`: **`2,656,725×`** | `115.5 s` (4 loads), `21.4M` convs | **DEAD** — `r2=r3=80` in `EVB` explodes (`33×` at `q=18` alone), proving multi-block `(a2, a3)` tracking cannot be eliminated on `M = 2203` |
+| **Coarse `b1` NO-`EVB`** (`3x2` grid `DB={0,3,32}, CB={0,32}`, `pat-j=0`, `P=96`) | `q=14`: **`5.08×`**, `q=18`: **`8.10×`**, `q=22`: **`9.10×`** | `27.1 s` (3 loads), `4.94M` convs | **DEAD** — `3x2 + pat-j=0` explodes `5×–9×` even with zero `EVB` |
+| **Isolation (`3x2`, `pat-j=0`, `P=192`, `q = 14, 18`)** | `EVB(80,0,0)`: `4.66× / 7.70×` vs `c2_r80`: `5.05× / 9.01×` vs `EVB(80,80,80)`: **`9.80× / 254.4×`** | `8.6–15.8 s` (2 loads) | Confirms `EVB` `r2=r3=80` (`33×`) and `pat-j=0 + 3x2` (`5.4×`) independently block compression |
+
 ---
 
 ## 4. Conclusion & Recommended Path to Beat `2,754 B`
