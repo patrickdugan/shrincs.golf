@@ -1,0 +1,101 @@
+{
+  "study": "SHRINCS-LOWERBOUND-01",
+  "hygiene": {
+    "checked_files": 9,
+    "violations": 0,
+    "ok": true
+  },
+  "clean_kernel_build": {
+    "lean_version": "Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)",
+    "modules_built": 9,
+    "total_seconds": 6.608,
+    "peak_rss_kib": 570072,
+    "peak_rss_mib": 556.71,
+    "swap_events": 0,
+    "warnings": 0,
+    "timings": [
+      {
+        "module": "LowerBound.Workload",
+        "seconds": 2.791,
+        "rss_kib": 524996
+      },
+      {
+        "module": "LowerBound.Schedule",
+        "seconds": 0.377,
+        "rss_kib": 512828
+      },
+      {
+        "module": "LowerBound.WorkBound",
+        "seconds": 0.305,
+        "rss_kib": 504488
+      },
+      {
+        "module": "LowerBound.DepthAndMemory",
+        "seconds": 0.376,
+        "rss_kib": 510756
+      },
+      {
+        "module": "LowerBound.Budget",
+        "seconds": 0.328,
+        "rss_kib": 511300
+      },
+      {
+        "module": "LowerBound.Counterexamples",
+        "seconds": 1.892,
+        "rss_kib": 570072
+      },
+      {
+        "module": "LowerBound.YukonInstantiation",
+        "seconds": 0.212,
+        "rss_kib": 498688
+      },
+      {
+        "module": "LowerBound",
+        "seconds": 0.163,
+        "rss_kib": 490064
+      },
+      {
+        "module": "LowerBound.AxiomAudit",
+        "seconds": 0.164,
+        "rss_kib": 490504
+      }
+    ],
+    "ok": true
+  },
+  "axiom_audit": {
+    "theorems_checked": 36,
+    "all_permitted": true,
+    "permitted_set": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "choice_free_count": 10,
+    "ok": true
+  },
+  "comparator_replay": {
+    "ran": true,
+    "theorems_replayed": 36,
+    "definitions_replayed": 5,
+    "seconds": 5.05,
+    "verdict": "Your solution is okay!",
+    "ok": true
+  },
+  "python_verification": {
+    "diamond_chain_verified_k": "0..15",
+    "pebbling_recomp_verified": true,
+    "fuzzed_dags": 200,
+    "fuzzed_schedules": 1000,
+    "violations": 0,
+    "ok": true
+  },
+  "receipt_crosscheck": {
+    "verify_py_constants_match": true,
+    "threshold_conv_us": 191,
+    "threshold_mpset_us": 703,
+    "gate2_v734_json_verified": true,
+    "gate2_v734_main_p_u": 0.9997090628548819,
+    "submission_untouched": true,
+    "ok": true
+  }
+}
